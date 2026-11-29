@@ -127,22 +127,50 @@ pub trait InventoryStore: Send + Sync {
         &self,
         after: Option<ResourceKey>,
         limit: u16,
-    ) -> impl Future<Output = Result<Vec<ProjectionResource>, StoreError>> + Send;
+    ) -> impl Future<Output = Result<Vec<ProjectionResource>, StoreError>> + Send {
+        async move {
+            let mut snapshot = self.begin_projection_snapshot().await?;
+            let resources = snapshot.resources(after, limit).await?;
+            snapshot.finish().await?;
+            Ok(resources)
+        }
+    }
     fn projection_resource(
         &self,
         key: &ResourceKey,
-    ) -> impl Future<Output = Result<Option<ProjectionResource>, StoreError>> + Send;
+    ) -> impl Future<Output = Result<Option<ProjectionResource>, StoreError>> + Send {
+        async move {
+            let mut snapshot = self.begin_projection_snapshot().await?;
+            let resource = snapshot.resource(key).await?;
+            snapshot.finish().await?;
+            Ok(resource)
+        }
+    }
     fn projection_edges(
         &self,
         after: Option<ProjectionEdgeCursor>,
         limit: u16,
-    ) -> impl Future<Output = Result<ProjectionEdgePage, StoreError>> + Send;
+    ) -> impl Future<Output = Result<ProjectionEdgePage, StoreError>> + Send {
+        async move {
+            let mut snapshot = self.begin_projection_snapshot().await?;
+            let edges = snapshot.edges(after, limit).await?;
+            snapshot.finish().await?;
+            Ok(edges)
+        }
+    }
     fn projection_edges_for(
         &self,
         key: &ResourceKey,
         after: Option<ProjectionEdgeCursor>,
         limit: u16,
-    ) -> impl Future<Output = Result<ProjectionEdgePage, StoreError>> + Send;
+    ) -> impl Future<Output = Result<ProjectionEdgePage, StoreError>> + Send {
+        async move {
+            let mut snapshot = self.begin_projection_snapshot().await?;
+            let edges = snapshot.edges_for(key, after, limit).await?;
+            snapshot.finish().await?;
+            Ok(edges)
+        }
+    }
     fn registry(&self) -> &SchemaRegistry;
 }
 

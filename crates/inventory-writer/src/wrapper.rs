@@ -1,9 +1,8 @@
-use inventory_core::inventory::{AccountId, ResourceKey, ScopeOutcome};
+use inventory_core::inventory::{AccountId, ScopeOutcome};
 use inventory_engine::inventory::{
     ChangeStats, CommitResult, InventoryStore, PageCommit, PendingProjection, PgFleetStore,
-    ProjectionAck, ProjectionEdgeCursor, ProjectionEdgePage, ProjectionIdentity,
-    ProjectionResource, ProjectionState, SchemaRegistry, StoreError, SweepId, SweepSummary,
-    WorkLease, WorkSpec,
+    ProjectionAck, ProjectionIdentity, ProjectionState, SchemaRegistry, StoreError, SweepId,
+    SweepSummary, WorkLease, WorkSpec,
     postgres::{PgDelivery, PgProjectionSnapshot},
 };
 
@@ -143,34 +142,6 @@ impl InventoryStore for BufferedFleetStore<'_> {
     }
     async fn projection_state(&self) -> Result<ProjectionState, StoreError> {
         self.inner.projection_state().await
-    }
-    async fn projection_resources(
-        &self,
-        after: Option<ResourceKey>,
-        limit: u16,
-    ) -> Result<Vec<ProjectionResource>, StoreError> {
-        self.inner.projection_resources(after, limit).await
-    }
-    async fn projection_resource(
-        &self,
-        key: &ResourceKey,
-    ) -> Result<Option<ProjectionResource>, StoreError> {
-        self.inner.projection_resource(key).await
-    }
-    async fn projection_edges(
-        &self,
-        after: Option<ProjectionEdgeCursor>,
-        limit: u16,
-    ) -> Result<ProjectionEdgePage, StoreError> {
-        self.inner.projection_edges(after, limit).await
-    }
-    async fn projection_edges_for(
-        &self,
-        key: &ResourceKey,
-        after: Option<ProjectionEdgeCursor>,
-        limit: u16,
-    ) -> Result<ProjectionEdgePage, StoreError> {
-        self.inner.projection_edges_for(key, after, limit).await
     }
     fn registry(&self) -> &SchemaRegistry {
         self.inner.registry()

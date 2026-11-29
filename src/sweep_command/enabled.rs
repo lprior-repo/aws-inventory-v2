@@ -58,12 +58,7 @@ fn exit_code(
     if drain && (state.pending > 0 || state.rebuild_required) {
         return std::process::ExitCode::from(3);
     }
-    if outcomes.partial > 0
-        || outcomes.inaccessible > 0
-        || outcomes.unsupported > 0
-        || outcomes.failed > 0
-        || outcomes.unobserved > 0
-    {
+    if !outcomes.is_collection_complete(work_remaining) {
         return std::process::ExitCode::from(2);
     }
     if projection_attempted && (state.pending > 0 || state.rebuild_required) {

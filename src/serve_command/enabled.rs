@@ -220,17 +220,15 @@ fn classify(result: &Result<SweepSummary, SweepError>, profile: &str) -> RunOutc
     match result {
         Ok(summary) => {
             let outcomes = &summary.outcomes;
-            if outcomes.failed > 0
-                || outcomes.partial > 0
-                || outcomes.inaccessible > 0
-                || outcomes.unsupported > 0
-            {
+            if !outcomes.is_collection_complete(summary.work_remaining) {
                 error!(
                     profile,
                     failed = outcomes.failed,
                     partial = outcomes.partial,
                     inaccessible = outcomes.inaccessible,
                     unsupported = outcomes.unsupported,
+                    unobserved = outcomes.unobserved,
+                    work_remaining = summary.work_remaining,
                     "sweep completed with issues"
                 );
                 RunOutcome::Failed
@@ -345,6 +343,33 @@ impl Environment for ServeEnv<'_> {
 mod tests {
     use super::*;
     use inventory_engine::limiter::ApiError;
+
+    #[test]
+    fn given_unobserved_scopes_or_pending_work_when_classified_then_the_daemon_reports_failure() {
+        let complete = SweepSummary {
+            outcomes: inventory_sweep::ScopeOutcomes {
+                complete: 1,
+                ..inventory_sweep::ScopeOutcomes::default()
+            },
+            graph_pending: 1,
+            ..SweepSummary::default()
+        };
+        assert_eq!(classify(&Ok(complete), "p"), RunOutcome::Completed);
+        let unobserved = SweepSummary {
+            outcomes: inventory_sweep::ScopeOutcomes {
+                unobserved: 1,
+                ..complete.outcomes
+            },
+            ..complete
+        };
+        let pending = SweepSummary {
+            work_remaining: 1,
+            ..complete
+        };
+        for summary in [unobserved, pending] {
+            assert_eq!(classify(&Ok(summary), "p"), RunOutcome::Failed);
+        }
+    }
 
     #[test]
     fn given_a_cancelled_sweep_when_classified_then_the_daemon_is_interrupted_not_failed() {

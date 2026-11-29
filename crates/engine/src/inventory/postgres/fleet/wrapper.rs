@@ -2,10 +2,10 @@ use super::FleetLease;
 use crate::inventory::postgres::{PgDelivery, PgProjectionSnapshot, PgStore};
 use crate::inventory::{
     ChangeStats, CommitResult, InventoryStore, PageCommit, PendingProjection, ProjectionAck,
-    ProjectionEdgeCursor, ProjectionEdgePage, ProjectionIdentity, ProjectionResource,
-    ProjectionState, SchemaRegistry, StoreError, SweepId, SweepSummary, WorkLease, WorkSpec,
+    ProjectionIdentity, ProjectionState, SchemaRegistry, StoreError, SweepId, SweepSummary,
+    WorkLease, WorkSpec,
 };
-use inventory_core::inventory::{AccountId, ResourceKey, ScopeOutcome};
+use inventory_core::inventory::{AccountId, ScopeOutcome};
 
 /// An account coordinator capability over an existing PostgreSQL pool.
 ///
@@ -167,38 +167,6 @@ impl InventoryStore for PgFleetStore<'_> {
 
     async fn projection_state(&self) -> Result<ProjectionState, StoreError> {
         self.store.projection_state().await
-    }
-
-    async fn projection_resources(
-        &self,
-        after: Option<ResourceKey>,
-        limit: u16,
-    ) -> Result<Vec<ProjectionResource>, StoreError> {
-        self.store.projection_resources(after, limit).await
-    }
-
-    async fn projection_resource(
-        &self,
-        key: &ResourceKey,
-    ) -> Result<Option<ProjectionResource>, StoreError> {
-        self.store.projection_resource(key).await
-    }
-
-    async fn projection_edges(
-        &self,
-        after: Option<ProjectionEdgeCursor>,
-        limit: u16,
-    ) -> Result<ProjectionEdgePage, StoreError> {
-        self.store.projection_edges(after, limit).await
-    }
-
-    async fn projection_edges_for(
-        &self,
-        key: &ResourceKey,
-        after: Option<ProjectionEdgeCursor>,
-        limit: u16,
-    ) -> Result<ProjectionEdgePage, StoreError> {
-        self.store.projection_edges_for(key, after, limit).await
     }
 
     fn registry(&self) -> &SchemaRegistry {

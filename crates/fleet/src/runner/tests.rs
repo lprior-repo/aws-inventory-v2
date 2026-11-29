@@ -1,0 +1,61 @@
+use super::{AccountSweepSummary, FleetPlan, Instant, Outcome, Target, report};
+use inventory_sweep::ScopeOutcomes;
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+fn target() -> Result<Target, Box<dyn std::error::Error>> {
+    FleetPlan::from_json(
+        br#"{"version":1,"targets":[{"account":"123456789012","home_region":"us-east-1"}]}"#,
+    )?
+    .targets()
+    .first()
+    .cloned()
+    .ok_or_else(|| "missing target".into())
+}
+
+#[test]
+fn unobserved_scopes_and_pending_work_remain_partial_in_fleet_reports() -> TestResult {
+    let target = target()?;
+    for (unobserved, work_remaining, expected) in [
+        (0, 0, Outcome::Complete),
+        (1, 0, Outcome::Partial),
+        (0, 1, Outcome::Partial),
+    ] {
+        let summary = AccountSweepSummary {
+            outcomes: ScopeOutcomes {
+                complete: 1,
+                unobserved,
+                ..ScopeOutcomes::default()
+            },
+            work_remaining,
+            ..AccountSweepSummary::default()
+        };
+        let result = report(&target, summary, Instant::now())?;
+        assert_eq!(result.outcome, expected);
+        assert_eq!(result.scopes_incomplete, unobserved);
+        assert_eq!(result.work_remaining, work_remaining);
+        assert_eq!(
+            result.error_code.as_deref(),
+            (expected == Outcome::Partial).then_some("incomplete_scopes")
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn overflowing_incomplete_counts_preserve_the_fleet_failure_code() -> TestResult {
+    let summary = AccountSweepSummary {
+        outcomes: ScopeOutcomes {
+            partial: u64::MAX,
+            failed: 1,
+            ..ScopeOutcomes::default()
+        },
+        ..AccountSweepSummary::default()
+    };
+    let error = report(&target()?, summary, Instant::now())
+        .err()
+        .ok_or("overflow was not rejected")?;
+    assert_eq!(error.outcome, Outcome::Failed);
+    assert_eq!(error.code, "scope_count_overflow");
+    Ok(())
+}

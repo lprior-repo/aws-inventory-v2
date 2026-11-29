@@ -4,11 +4,10 @@ use super::{
 };
 use crate::inventory::{
     ChangeStats, CommitResult, InventoryStore, PageCommit, PendingProjection, ProjectionAck,
-    ProjectionEdgeCursor, ProjectionEdgePage, ProjectionIdentity, ProjectionResource,
-    ProjectionSnapshotRead, ProjectionState, SchemaRegistry, StoreError, SweepId, SweepSummary,
+    ProjectionIdentity, ProjectionState, SchemaRegistry, StoreError, SweepId, SweepSummary,
     WorkLease, WorkSpec,
 };
-use inventory_core::inventory::{AccountId, ResourceKey, ScopeOutcome};
+use inventory_core::inventory::{AccountId, ScopeOutcome};
 
 impl InventoryStore for PgStore {
     type Snapshot = PgProjectionSnapshot;
@@ -118,46 +117,6 @@ impl InventoryStore for PgStore {
     }
     async fn projection_state(&self) -> Result<ProjectionState, StoreError> {
         projection_state::state(self).await
-    }
-    async fn projection_resources(
-        &self,
-        after: Option<ResourceKey>,
-        limit: u16,
-    ) -> Result<Vec<ProjectionResource>, StoreError> {
-        let mut snapshot = projection_read::begin(self).await?;
-        let resources = snapshot.resources(after, limit).await?;
-        snapshot.finish().await?;
-        Ok(resources)
-    }
-    async fn projection_resource(
-        &self,
-        key: &ResourceKey,
-    ) -> Result<Option<ProjectionResource>, StoreError> {
-        let mut snapshot = projection_read::begin(self).await?;
-        let resource = snapshot.resource(key).await?;
-        snapshot.finish().await?;
-        Ok(resource)
-    }
-    async fn projection_edges(
-        &self,
-        after: Option<ProjectionEdgeCursor>,
-        limit: u16,
-    ) -> Result<ProjectionEdgePage, StoreError> {
-        let mut snapshot = projection_read::begin(self).await?;
-        let edges = snapshot.edges(after, limit).await?;
-        snapshot.finish().await?;
-        Ok(edges)
-    }
-    async fn projection_edges_for(
-        &self,
-        key: &ResourceKey,
-        after: Option<ProjectionEdgeCursor>,
-        limit: u16,
-    ) -> Result<ProjectionEdgePage, StoreError> {
-        let mut snapshot = projection_read::begin(self).await?;
-        let edges = snapshot.edges_for(key, after, limit).await?;
-        snapshot.finish().await?;
-        Ok(edges)
     }
     fn registry(&self) -> &SchemaRegistry {
         &self.registry
