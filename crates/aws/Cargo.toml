@@ -11,7 +11,7 @@ path = "src/lib.rs"
 [dependencies]
 aws-wire = { path = "../aws-wire" }
 inventory-sweep = { path = "../sweep", optional = true }
-aws-config = "1.13.2"
+aws-config = { version = "1.13.2", features = ["credentials-login"] }
 aws-types = "1.7.0"
 aws-credential-types = "1.3.1"
 tokio.workspace = true

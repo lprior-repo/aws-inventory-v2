@@ -35,7 +35,7 @@ async fn fleet_e2e_metadata_lock_times_out_before_aws_and_preserves_a_failed_rec
             String::from_utf8_lossy(&output.stderr)
         );
         let report = artifacts::receipt(&recovery, &output).await?;
-        artifacts::status(&report, "complete", true, true, true)?;
+        artifacts::status(&report, "complete", 2, true, true, true)?;
         let _sweeps = assertions::settled(&session, true).await?;
         ensure!(
             session.snapshots().await? == before,
@@ -73,7 +73,7 @@ async fn fleet_e2e_export_budget_failure_preserves_durable_collection() -> Resul
             "fleet failed for a reason other than the requested row budget"
         );
         let report = artifacts::receipt(&directory, &output).await?;
-        artifacts::status(&report, "failed", true, true, false)?;
+        artifacts::status(&report, "failed", 2, true, true, false)?;
         artifacts::fleet_outcomes(&directory, &report, "complete", "complete").await?;
         ensure!(
             report.get("failed_phase").and_then(Value::as_str) == Some("export"),

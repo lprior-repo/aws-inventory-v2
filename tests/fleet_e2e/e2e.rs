@@ -43,7 +43,7 @@ async fn fleet_e2e_command_publishes_verified_account_exports_after_durable_comp
         let elapsed = started.elapsed();
         ensure!(output.status.code() == Some(0), "complete e2e failed: {}", String::from_utf8_lossy(&output.stderr));
         let report = artifacts::receipt(&directory, &output).await?;
-        artifacts::status(&report, "complete", true, true, true)?;
+        artifacts::status(&report, "complete", 2, true, true, true)?;
         artifacts::fleet_outcomes(&directory, &report, "complete", "complete").await?;
         let _sweeps = assertions::settled(&session, true).await?;
         assertions::sql_state(&session, Image::Original).await?;
@@ -52,6 +52,28 @@ async fn fleet_e2e_command_publishes_verified_account_exports_after_durable_comp
         println!("{}", json!({"proof":"actual_fleet_e2e_command","environment":"local TLS AWS protocol fixture and real PostgreSQL; not live AWS", "spawn_to_receipt_and_process_exit_us":elapsed.as_micros(), "spawn_to_independently_verified_sql_and_export_us":started.elapsed().as_micros(), "report":report}));
         Ok(())
     }.await;
+    session.finish(result).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB; actual fleet e2e CLI"]
+async fn fleet_e2e_uses_cached_aws_login_without_static_credentials() -> Result<()> {
+    let session = Session::new(&[FIRST.to_owned()], 2, 2, Behavior::Complete).await?;
+    let result = async {
+        session.fixture.use_cached_login(FIRST)?;
+        let directory = session.fixture.root.path().join("login-e2e");
+        let (output, _) = run(&session, &directory).await?;
+        ensure!(
+            output.status.success(),
+            "AWS Login fleet failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let report = artifacts::receipt(&directory, &output).await?;
+        artifacts::status(&report, "complete", 1, true, true, true)?;
+        ensure!(session.rows(FIRST).await? == 4, "AWS Login rows missing");
+        Ok(())
+    }
+    .await;
     session.finish(result).await
 }
 
@@ -84,7 +106,7 @@ async fn fleet_e2e_partial_receipt_exports_preserved_state_without_claiming_comp
             String::from_utf8_lossy(&output.stderr)
         );
         let report = artifacts::receipt(&directory, &output).await?;
-        artifacts::status(&report, "partial", false, true, true)?;
+        artifacts::status(&report, "partial", 2, false, true, true)?;
         artifacts::fleet_outcomes(&directory, &report, "partial", "complete").await?;
         let _sweeps = assertions::settled(&session, false).await?;
         assertions::sql_state(&session, Image::Changed).await?;

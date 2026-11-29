@@ -1,7 +1,8 @@
 use crate::SweepError;
 use inventory_core::{
     catalog::runtime::{
-        CallablePlan, ExecutionBranch, PlanScope, RequestRouting, ResolvedEndpoint,
+        CallablePlan, EndpointPathMode, ExecutionBranch, PlanScope, RequestRouting,
+        ResolvedEndpoint,
     },
     inventory::{Region, RegionId},
 };
@@ -59,6 +60,9 @@ pub(crate) fn resolve(
         PlanScope::Region | PlanScope::HomeRegion => Region::Regional(region.clone()),
     };
     let mut endpoint = plan.endpoint(region, &scope)?;
+    if plan.service_name() == "s3-control" {
+        endpoint.path_mode = EndpointPathMode::S3;
+    }
     if matches!(plan.routing(), RequestRouting::S3Outposts) {
         endpoint.url = routed_url("s3-outposts", region, &endpoint.url)?;
         endpoint.signing_name = "s3-outposts".to_owned();

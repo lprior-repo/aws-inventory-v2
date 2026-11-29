@@ -74,7 +74,7 @@ async fn exercise(session: &Session, script: &Script) -> Result<()> {
         String::from_utf8_lossy(&output.stderr)
     );
     let report = artifacts::receipt(&directory, &output).await?;
-    artifacts::status(&report, "cancelled", false, false, false)?;
+    artifacts::status(&report, "cancelled", 2, false, false, false)?;
     ensure!(
         report
             .get("exports")
@@ -108,7 +108,7 @@ async fn exercise(session: &Session, script: &Script) -> Result<()> {
         String::from_utf8_lossy(&output.stderr)
     );
     let recovered = artifacts::receipt(&recovery, &output).await?;
-    artifacts::status(&recovered, "complete", true, true, true)?;
+    artifacts::status(&recovered, "complete", 2, true, true, true)?;
     let sweeps = assertions::settled(session, true).await?;
     ensure!(
         sweeps.first() == Some(&before.0),

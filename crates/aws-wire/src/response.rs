@@ -10,7 +10,7 @@ use crate::request::Protocol;
 use http::{HeaderMap, StatusCode};
 use inventory_core::{
     catalog::{CatalogError, Operation, Service},
-    record::{BuildError, MAX_DEPTH, MAX_RECORD_BYTES, RecordError},
+    record::{BuildError, RecordError, MAX_DEPTH, MAX_RECORD_BYTES},
 };
 use std::collections::TryReserveError;
 
@@ -22,6 +22,7 @@ pub struct DecodeLimits {
     nodes: usize,
     depth: usize,
     preserve_fields: bool,
+    json_null_root_field: Option<inventory_core::record::FieldId>,
     raw_values: bool,
     emulator_numeric_timestamps: bool,
     excluded_members: inventory_core::record::MemberExclusions,
@@ -43,6 +44,7 @@ impl DecodeLimits {
             nodes,
             depth,
             preserve_fields: false,
+            json_null_root_field: None,
             raw_values: false,
             emulator_numeric_timestamps: false,
             excluded_members: inventory_core::record::MemberExclusions::default(),
@@ -63,6 +65,12 @@ impl DecodeLimits {
 
     pub fn preserve_field_presence(mut self) -> Self {
         self.preserve_fields = true;
+        self
+    }
+
+    /// Keep a reviewed top-level JSON cursor's explicit null in presence mode.
+    pub fn preserve_json_null_root_field(mut self, field: inventory_core::record::FieldId) -> Self {
+        self.json_null_root_field = Some(field);
         self
     }
 
@@ -93,6 +101,7 @@ impl Default for DecodeLimits {
             nodes: MAX_NODES,
             depth: MAX_DEPTH,
             preserve_fields: false,
+            json_null_root_field: None,
             raw_values: false,
             emulator_numeric_timestamps: false,
             excluded_members: inventory_core::record::MemberExclusions::default(),

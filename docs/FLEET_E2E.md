@@ -4,7 +4,7 @@
 
 Build from the repository root using the [catalog bootstrap and build instructions](../README.md#build). Use an existing **read-only** AWS CLI profile for the intended AWS account and an enabled Region with a known EC2 instance, if available. The smoke test uses `DescribeInstances`, `DescribeRegions` and `GetCallerIdentity`. It does not provision AWS resources or change IAM.
 
-Set `AWS_INVENTORY_PROFILE`, `TARGET_ACCOUNT_ID` and `AWS_INVENTORY_HOME_REGION` to your test values. For an expired AWS login profile use `aws login --profile "$AWS_INVENTORY_PROFILE" --region "$AWS_INVENTORY_HOME_REGION"`. For an IAM Identity Center profile use `aws sso login --profile "$AWS_INVENTORY_PROFILE"`. Run the following blocks in the same shell and stop if any command fails. In particular, do not collect if the account check fails:
+Set `AWS_INVENTORY_PROFILE`, `TARGET_ACCOUNT_ID` and `AWS_INVENTORY_HOME_REGION` to your test values. The collector reads an `aws login` profile directly: use `aws login --profile "$AWS_INVENTORY_PROFILE" --region "$AWS_INVENTORY_HOME_REGION"` to start or renew the session. For an IAM Identity Center profile use `aws sso login --profile "$AWS_INVENTORY_PROFILE"`. There is no need to export access keys. Run the following blocks in the same shell and stop if any command fails. In particular, do not collect if the account check fails:
 
 ```sh
 actual_account="$(aws sts get-caller-identity --profile "$AWS_INVENTORY_PROFILE" \
