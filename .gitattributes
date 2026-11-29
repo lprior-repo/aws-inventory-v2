@@ -1,5 +1,5 @@
 # Large, non-regenerable catalog inputs live in Git LFS. Run `git lfs pull`
-# (scripts/bootstrap-catalog.sh does this) before building or testing.
+# before generating the catalog.
 catalog/field-ids.txt filter=lfs diff=lfs merge=lfs -text
 catalog/cloudcontrol-capabilities.toml filter=lfs diff=lfs merge=lfs -text
 catalog/cloudcontrol-resources.toml filter=lfs diff=lfs merge=lfs -text

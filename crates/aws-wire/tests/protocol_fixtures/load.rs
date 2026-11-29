@@ -7,7 +7,7 @@ pub(crate) fn load(name: &str) -> Result<String, Box<dyn Error>> {
     fs::read_to_string(&path).map_err(|source| -> Box<dyn Error> {
         let reason = if source.kind() == io::ErrorKind::NotFound {
             format!(
-                "missing Smithy protocol fixture {}; run scripts/bootstrap-protocol-tests.sh",
+                "missing Smithy protocol fixture {}; restore tests/fixtures/protocol-tests from the pinned Smithy release",
                 path.display()
             )
         } else {

@@ -11,6 +11,7 @@ pub mod manifest;
 pub mod names;
 pub mod overlay;
 pub mod package;
+pub mod parent;
 pub mod plans;
 pub mod relations;
 pub mod runtime_catalog;

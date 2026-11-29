@@ -250,6 +250,12 @@ async fn dispatch_inventory(command: Command) -> Result<serde_json::Value, Harne
         } => snapshot::freeze(&evidence, &output, &binary, &root).await,
         Command::Install { destination, root } => install::install(&root, &destination),
         Command::InstallGraph { destination, jobs } => install::graph::install(&destination, jobs),
+        Command::CatalogBootstrap { root } => {
+            tokio::task::spawn_blocking(move || inventory_harness::catalog::bootstrap(&root))
+                .await
+                .map_err(|error| HarnessError::invalid(format!("catalog bootstrap: {error}")))??;
+            Ok(serde_json::Value::Null)
+        }
         Command::CatalogUniversal { root, check } => universal(root, check),
         Command::AssertCloudControl {
             database,

@@ -37,7 +37,7 @@ pub enum Error {
     #[error("git ls-tree failed for .local/aws-models: {source}")]
     GitModelsRevision { source: io::Error },
 
-    #[error("generated catalog file {file} is missing; run scripts/bootstrap-catalog.sh")]
+    #[error("generated catalog file {file} is missing; run `cargo run --locked -p inventory-harness -- catalog bootstrap --root .`")]
     MissingGenerated { file: PathBuf },
 
     #[error("no catalog files found")]

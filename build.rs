@@ -14,7 +14,7 @@ fn main() {
         println!("cargo:rerun-if-changed={}", path.display());
         assert!(
             path.is_file(),
-            "missing generated catalog file {}; run scripts/bootstrap-catalog.sh",
+            "missing generated catalog file {}; run `cargo run --locked -p inventory-harness -- catalog bootstrap --root .`",
             path.display()
         );
     }

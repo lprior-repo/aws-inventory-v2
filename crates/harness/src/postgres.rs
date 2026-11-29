@@ -4,6 +4,7 @@ mod cleanup;
 pub mod command;
 mod creation;
 mod database;
+mod fixture;
 mod names;
 mod prune;
 pub mod runtime;

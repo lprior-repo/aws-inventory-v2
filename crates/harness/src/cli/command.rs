@@ -3,6 +3,7 @@ use std::path::PathBuf;
 pub(super) const USAGE: &str = "usage:\n  inventory-harness snapshot freeze --evidence <dir> --output <file> \
 --binary <file> [--root <dir>]\n  inventory-harness install <destination> [--root <dir>]\n  \
 inventory-harness install-graph <destination> [--jobs N]\n  \
+inventory-harness catalog bootstrap [--root <dir>]\n  \
 inventory-harness catalog universal --root <dir> [--check]\n  \
 inventory-harness probe --catalog <file> --endpoint <https-loopback> \
 --ca-bundle <file> --region <name> --report <file> [--child-samples <1..64>] [--service <name>]...\n  \
@@ -26,7 +27,7 @@ inventory-harness assert-parents --db <file> --scan-id <id> [--seed-results <fil
 inventory-harness assert-regional --db <file> --scan-id <id> [--seed-results <file>] \
 [--root <dir>] [--region <region>]\n  \
 inventory-harness head-to-head --work <dir> --ours <binary> --tool <name>=<definition.toml> ... [--runs 3]\n  \
-inventory-harness postgres up [--runtime docker|podman] | down [--volumes] | url | prune";
+inventory-harness postgres up [--runtime docker|podman] | down [--volumes] | url | prune | fixture -- COMMAND [ARG ...]";
 
 pub(super) enum Command {
     HeadToHead(inventory_harness::head_to_head::Args),
@@ -38,6 +39,9 @@ pub(super) enum Command {
     },
     Install {
         destination: PathBuf,
+        root: PathBuf,
+    },
+    CatalogBootstrap {
         root: PathBuf,
     },
     InstallGraph {

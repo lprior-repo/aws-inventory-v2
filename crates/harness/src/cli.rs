@@ -29,6 +29,12 @@ pub(super) fn parse(arguments: &[String]) -> Result<Command, HarnessError> {
         }
         Some("install") => parse_install(arguments.get(1..).unwrap_or_default()),
         Some("install-graph") => parse_install_graph(arguments.get(1..).unwrap_or_default()),
+        Some("catalog") if arguments.get(1).map(String::as_str) == Some("bootstrap") => {
+            let options = options(arguments.get(2..).unwrap_or_default(), &["--root"], &[])?;
+            Ok(Command::CatalogBootstrap {
+                root: options.get("--root").unwrap_or_else(workspace_root),
+            })
+        }
         Some("catalog") if arguments.get(1).map(String::as_str) == Some("universal") => {
             parse_universal(arguments.get(2..).unwrap_or_default())
         }

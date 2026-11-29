@@ -1,4 +1,5 @@
 mod archive;
+mod bootstrap;
 mod capabilities;
 mod cloudcontrol;
 mod json;
@@ -13,6 +14,7 @@ use std::path::Path;
 
 use crate::HarnessError;
 use crate::provenance::{file_sha256, sha256_hex};
+pub use bootstrap::run as bootstrap;
 pub use json::Json;
 
 pub const ARCHIVE: &str = "catalog/upstream/cloudformation-us-east-1-2026-11-12.zip";

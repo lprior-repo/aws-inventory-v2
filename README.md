@@ -17,19 +17,31 @@ catalog before the first build:
 
 ```bash
 git lfs install
-git submodule update --init --depth 1 .local/aws-models
-scripts/bootstrap-catalog.sh
+git lfs pull
+git submodule update --init --depth 1 -- .local/aws-models
+cargo run --locked --release -p inventory-harness --bin inventory-harness -- catalog bootstrap --root .
 cargo build --locked --release --features fleet
 ```
 
-`scripts/bootstrap-catalog.sh` writes `catalog/aws-api.catalog` and the other
-generated catalog outputs (all Git-ignored) plus an untracked `MANIFEST.sha256`.
+The bootstrap command writes `catalog/aws-api.catalog`, the other ignored
+catalog outputs, and `MANIFEST.sha256`. It requires a clean models submodule at
+the pinned commit.
 
 ## Check
 
 ```bash
 cargo check --workspace --all-targets --all-features
 cargo test --workspace
+```
+
+For tests that require a disposable PostgreSQL 18+ server, put `initdb` and
+`pg_ctl` on `PATH` and run the test command through the harness as a non-root
+user. The harness supplies a loopback `verify-full` TLS connection and shuts down
+the cluster when the command exits.
+
+```bash
+cargo run --locked -p inventory-harness --bin inventory-harness -- postgres fixture -- \
+  cargo test --locked --features fleet --test fleet_e2e -- --ignored --test-threads=1
 ```
 
 ## Run

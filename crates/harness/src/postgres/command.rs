@@ -3,12 +3,18 @@ use std::process::ExitCode;
 use super::{admin_url, database, prune, runtime};
 use crate::HarnessError;
 
-const USAGE: &str = "inventory-harness postgres up [--runtime docker|podman] | down [--runtime docker|podman] [--volumes] | url | prune";
+const USAGE: &str = "inventory-harness postgres up [--runtime docker|podman] | down [--runtime docker|podman] [--volumes] | url | prune | fixture -- COMMAND [ARG ...]";
 const DEFAULT_URL: &str = "postgres://inventory:inventory-local-only@127.0.0.1:54329/inventory";
 
 pub async fn run(arguments: &[String]) -> ExitCode {
-    match execute(arguments).await {
-        Ok(()) => ExitCode::SUCCESS,
+    let result = match arguments {
+        [action, separator, program, args @ ..] if action == "fixture" && separator == "--" => {
+            super::fixture::run(program, args).await
+        }
+        _ => execute(arguments).await.map(|()| ExitCode::SUCCESS),
+    };
+    match result {
+        Ok(code) => code,
         Err(error) => {
             eprintln!("{error}");
             ExitCode::from(2)
