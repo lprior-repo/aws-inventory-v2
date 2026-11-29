@@ -17,12 +17,6 @@ pub fn read_json_audit(path: &Path) -> Result<(Value, String), HarnessError> {
     Ok((serde_json::from_slice(&bytes)?, digest))
 }
 
-pub fn read_json_document(path: &Path) -> Result<(Value, String), HarnessError> {
-    let bytes = read_bytes(path, MAX_DOCUMENT_BYTES).map_err(budget_message)?;
-    let digest = sha256_hex(&bytes);
-    Ok((serde_json::from_slice(&bytes)?, digest))
-}
-
 pub fn read_toml_audit(path: &Path) -> Result<(Value, String), HarnessError> {
     crate::catalog::toml_doc::read(path, MAX_INPUT_BYTES)
 }

@@ -1,18 +1,19 @@
 use super::{
     TestResult,
     compare::{self, Expected},
-    native::NativeGraph,
+    native::{NativeGraph, collector_process},
     runtime::NativeRuntime,
 };
 use inventory_core::record::{Key, Record, Value};
-use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
+    time::Duration,
 };
+use tokio::process::Command;
 
 pub(super) async fn retain(
-    database: &Path,
+    database: &str,
     native: &NativeRuntime,
     expected: &Expected,
     graph: &NativeGraph,
@@ -25,16 +26,8 @@ pub(super) async fn retain(
     let owned = tempfile::Builder::new()
         .prefix("native-graph-")
         .tempdir_in(&root)?;
-    let output = owned.path().join("inventory.sqlite");
-    let pool = SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(SqliteConnectOptions::new().filename(database))
-        .await?;
-    sqlx::query("VACUUM INTO ?1")
-        .bind(output.to_str().ok_or("non-UTF8 artifact path")?)
-        .execute(&pool)
-        .await?;
-    pool.close().await;
+    let output = owned.path().join("inventory.pgdump");
+    retain_database(database, &output, owned.path()).await?;
     let resources = expected
         .resources
         .iter()
@@ -120,10 +113,34 @@ pub(super) async fn retain(
     }
     let retained = owned.keep();
     eprintln!(
-        "native graph evidence retained at {}; parent Makepad fixture database: {}",
+        "native graph evidence retained at {}; PostgreSQL fixture dump: {}",
         retained.display(),
         output.display()
     );
+    Ok(())
+}
+
+async fn retain_database(database: &str, output: &Path, directory: &Path) -> TestResult {
+    let mut command = Command::new("pg_dump");
+    command
+        .args(["--dbname", database, "--no-password", "--format=custom"])
+        .args(["--schema=inventory", "--no-owner", "--no-acl", "--file"])
+        .arg(output);
+    let result = collector_process::run(
+        &mut command,
+        &directory.join("pg_dump.stdout"),
+        &directory.join("pg_dump.stderr"),
+        Duration::from_secs(30),
+    )
+    .await?;
+    if !result.status.success() {
+        return Err(format!(
+            "pg_dump exited {}; stderr: {}",
+            result.status,
+            String::from_utf8_lossy(&result.stderr)
+        )
+        .into());
+    }
     Ok(())
 }
 

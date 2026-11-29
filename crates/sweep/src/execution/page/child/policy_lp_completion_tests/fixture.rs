@@ -22,8 +22,9 @@ use inventory_core::{
     record::Record,
 };
 use inventory_engine::inventory::{
-    BinaryStore, PageCommit, SchemaRegistry, SweepId, WorkLease, WorkSpec,
+    PgStore, PageCommit, SchemaRegistry, SweepId, WorkLease, WorkSpec,
 };
+use inventory_harness::postgres::TestDatabase;
 use serde_json::Value as Json;
 use std::{collections::BTreeSet, error::Error};
 
@@ -51,8 +52,8 @@ pub(super) fn plan<'a, 'catalog>(
 }
 
 pub(super) struct Scenario<'a, 'catalog> {
-    pub directory: tempfile::TempDir,
-    pub store: BinaryStore,
+    pub database: TestDatabase,
+    pub store: PgStore,
     pub sweep: SweepId,
     pub account: AccountId,
     pub home: RegionId,

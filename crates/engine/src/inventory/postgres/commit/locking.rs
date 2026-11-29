@@ -14,7 +14,6 @@ pub(super) const MAX_ATTEMPTS: u8 = 4;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Mode {
-    Legacy,
     Shared,
     Exclusive,
 }
@@ -26,7 +25,7 @@ pub(super) struct Plan {
 }
 
 impl Plan {
-    pub(super) fn new(prepared: &Prepared<'_>, reviewed: bool) -> Self {
+    pub(super) fn new(prepared: &Prepared<'_>) -> Self {
         let base: BTreeSet<_> = prepared
             .inputs
             .iter()
@@ -40,9 +39,7 @@ impl Plan {
             .map(Group::resource)
             .collect();
         let mut held = base.clone();
-        let mut mode = if !reviewed {
-            Mode::Legacy
-        } else if held.len() > MAX_GROUPS {
+        let mut mode = if held.len() > MAX_GROUPS {
             Mode::Exclusive
         } else {
             Mode::Shared
@@ -112,7 +109,6 @@ impl Plan {
                     .await?;
             }
             Mode::Exclusive => lease::references(tx, true).await?,
-            Mode::Legacy => {}
         }
         Ok(())
     }

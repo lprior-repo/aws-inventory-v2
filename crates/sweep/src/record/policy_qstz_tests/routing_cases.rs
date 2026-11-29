@@ -1,5 +1,6 @@
 use super::*;
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_two_outposts_when_bucket_pages_fan_out_then_wire_signing_headers_and_bucket_arns_are_correct()
 -> TestResult {
     use aws_wire::sign::{self, Body, Credentials, PathMode, PayloadHeader, Scope, SigningName};

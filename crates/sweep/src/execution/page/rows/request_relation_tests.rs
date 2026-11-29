@@ -20,7 +20,7 @@ use inventory_core::{
     record::Value,
 };
 use inventory_engine::inventory::{
-    BinaryStore, PageCommit, SchemaRegistry, SweepId, WorkLease, WorkSpec,
+    InventoryStore, PageCommit, PgStore, SchemaRegistry, SweepId, WorkLease, WorkSpec,
 };
 use serde_json::json;
 

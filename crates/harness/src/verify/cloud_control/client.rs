@@ -46,7 +46,7 @@ pub enum CloudControlError {
     AmbiguousIdentity {
         type_name: String,
         #[source]
-        source: crate::assertions::cloud_control::identities::AmbiguousIdentity,
+        source: super::AmbiguousIdentity,
     },
     #[error("Cloud Control seeded kinds have no mapped target: {kinds:?}")]
     UnmappedKinds { kinds: Vec<String> },

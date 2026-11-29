@@ -39,20 +39,13 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         Ok((self, seen))
     }
 
-    pub(super) async fn reader(&self) -> TestResult<sqlx::SqlitePool> {
-        Ok(sqlx::sqlite::SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(
-                sqlx::sqlite::SqliteConnectOptions::new()
-                    .filename(self.directory.path().join("inventory.db"))
-                    .read_only(true),
-            )
-            .await?)
+    pub(super) async fn reader(&self) -> TestResult<sqlx::PgPool> {
+        crate::test_store::reader(&self.database).await
     }
 
     pub(super) async fn reopen(self, catalog: &RuntimeCatalog<'_>) -> TestResult<Self> {
         let Self {
-            directory,
+            database,
             store,
             sweep,
             account,
@@ -60,13 +53,9 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             consumers,
         } = self;
         drop(store);
-        let store = BinaryStore::open_with_catalog(
-            &directory.path().join("inventory.db"),
-            catalog.raw_bytes(),
-        )
-        .await?;
+        let store = crate::test_store::open_with_catalog(&database, catalog.raw_bytes()).await?;
         Ok(Self {
-            directory,
+            database,
             store,
             sweep,
             account,
@@ -87,11 +76,10 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
     ) -> TestResult {
         let reader = self.reader().await?;
         let actual: Vec<(String, String, String, String)> =
-            sqlx::query_as("SELECT account,region,kind,id FROM resources WHERE kind=? ORDER BY id")
+            sqlx::query_as("SELECT account,region,kind,id FROM inventory.resources WHERE kind=$1 ORDER BY id")
                 .bind(kind)
                 .fetch_all(&reader)
                 .await?;
-        reader.close().await;
         let mut expected: Vec<_> = expected
             .into_iter()
             .map(|id| {
@@ -159,9 +147,8 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             String,
         );
         let mut actual: Vec<EdgeRow> =
-            sqlx::query_as("SELECT from_account,from_region,from_kind,from_id,to_account,to_region,to_kind,to_id,relation,source FROM edges WHERE from_kind=? AND relation=?")
+            sqlx::query_as("SELECT from_account,from_region,from_kind,from_id,to_account,to_region,to_kind,to_id,relation,source FROM inventory.edges WHERE from_kind=$1 AND relation=$2")
                 .bind(kind).bind(relation).fetch_all(&reader).await?;
-        reader.close().await;
         let mut expected: Vec<_> = expected
             .into_iter()
             .map(|(from, to_region, to_kind, to)| {

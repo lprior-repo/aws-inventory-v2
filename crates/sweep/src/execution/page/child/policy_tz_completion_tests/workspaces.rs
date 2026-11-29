@@ -1,7 +1,7 @@
 use super::*;
 
 #[tokio::test]
-async fn given_two_directory_pool_and_application_parents_when_untraited_pagers_and_typed_association_selectors_execute_then_every_owned_child_survives_sqlite()
+async fn given_two_directory_pool_and_application_parents_when_untraited_pagers_and_typed_association_selectors_execute_then_every_owned_child_survives_pg()
 -> TestResult {
     let catalog = RuntimeCatalog::from_bytes(catalog::bytes()?)?;
     let scenario = Scenario::new(&catalog, "tz-workspaces-completion").await?;

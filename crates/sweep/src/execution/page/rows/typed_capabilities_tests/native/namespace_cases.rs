@@ -46,6 +46,7 @@ fn namespaces(
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_modeled_namespace_components_when_persisted_then_lists_and_bucket_parents_stay_distinct()
 -> TestResult {
     let scenario = Scenario::new("s3tables", "ListTableBuckets").await?;
@@ -85,6 +86,7 @@ async fn given_modeled_namespace_components_when_persisted_then_lists_and_bucket
     Ok(())
 }
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_native_namespace_limits_when_discovered_children_run_then_exact_limits_commit_and_invalid_values_do_not()
 -> TestResult {
     for valid in [
@@ -131,6 +133,7 @@ async fn given_native_namespace_limits_when_discovered_children_run_then_exact_l
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_namespace_members_outside_the_pinned_pattern_when_a_mixed_native_page_is_assembled_then_no_children_commit()
 -> TestResult {
     for invalid in ["a:b", "a-b", "Upper", "a b", "é"] {

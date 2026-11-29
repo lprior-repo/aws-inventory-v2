@@ -5,6 +5,7 @@ use super::{
 };
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_two_stored_arn_candidates_when_command_runs_then_ambiguity_names_both() -> TestResult
 {
     let function = "arn:aws:sns:us-east-1:123456789012:function:topic";
@@ -46,6 +47,7 @@ async fn delimited_difference(identifier: &str, stored: &str) -> TestResult {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_colon_in_listed_identifier_when_only_suffix_matches_then_it_stays_a_difference()
 -> TestResult {
     delimited_difference(
@@ -56,6 +58,7 @@ async fn given_colon_in_listed_identifier_when_only_suffix_matches_then_it_stays
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_slash_in_listed_identifier_when_only_suffix_matches_then_it_stays_a_difference()
 -> TestResult {
     delimited_difference(
@@ -66,6 +69,7 @@ async fn given_slash_in_listed_identifier_when_only_suffix_matches_then_it_stays
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_role_path_when_only_basename_is_listed_then_cli_reports_unexplained_pair()
 -> TestResult {
     delimited_difference(

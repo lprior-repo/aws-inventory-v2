@@ -1,6 +1,7 @@
 use super::*;
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_typed_suppression_targets_when_pages_and_field_order_change_then_distinct_targets_keep_stable_durable_identity()
 -> TestResult {
     let catalog = fixture::catalog()?;
@@ -46,6 +47,7 @@ async fn given_typed_suppression_targets_when_pages_and_field_order_change_then_
             .await?
             .is_none()
     );
+    scenario.finish().await?;
     Ok(())
 }
 

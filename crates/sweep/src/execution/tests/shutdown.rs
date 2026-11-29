@@ -19,6 +19,7 @@ impl Drop for Dropped {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_admitted_sql_page_when_cancellation_arrives_then_supervisor_waits_for_commit_and_no_effects_follow_return()
 -> TestResult {
     let fixture = Fixture::new("cancel-admitted-commit").await?;
@@ -63,10 +64,11 @@ async fn given_admitted_sql_page_when_cancellation_arrives_then_supervisor_waits
     let before = fixture.store.sweep_summary(&fixture.sweep).await?;
     tokio::task::yield_now().await;
     assert_eq!(fixture.store.sweep_summary(&fixture.sweep).await?, before);
-    Ok(())
+    fixture.finish().await
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_stalled_admitted_page_when_cancel_drain_deadline_expires_then_owned_lease_is_released_before_return()
 -> TestResult {
     let fixture = Fixture::new("cancel-drain-deadline").await?;
@@ -134,5 +136,5 @@ async fn given_stalled_admitted_page_when_cancel_drain_deadline_expires_then_own
         .commit_page(page(resumed, now_ms()?, None))
         .await?;
     fixture.outcome(ScopeOutcome::Complete).await?;
-    Ok(())
+    fixture.finish().await
 }

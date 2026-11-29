@@ -4,16 +4,14 @@ use super::{
 };
 use inventory_core::inventory::{Edge, ResourceKey};
 use inventory_core::record::{Key, Record, Value};
-use inventory_harness::inventory_seed::{
-    ScenarioSeedOracle, SeedIdentityEvidence, SeedResourceIdentity,
+use inventory_harness::{
+    inventory_seed::{ScenarioSeedOracle, SeedIdentityEvidence, SeedResourceIdentity},
+    postgres::{TestDatabase, admin_url},
 };
-use sqlx::{
-    SqlitePool,
-    sqlite::{SqliteConnectOptions, SqlitePoolOptions},
-};
+use sqlx::{PgPool, postgres::PgPoolOptions};
 use std::{
     collections::BTreeMap,
-    path::{Path, PathBuf},
+    path::PathBuf,
     time::Duration,
 };
 use tokio::process::Command;
@@ -25,21 +23,27 @@ mod sweep_exit;
 
 pub(super) async fn compare(native: &NativeRuntime, oracles: &[ScenarioSeedOracle]) -> TestResult {
     oracle_evidence(oracles)?;
-    let database = native.work().join("inventory.sqlite");
-    let mut command = collector(native, &database)?;
+    let database = TestDatabase::create(&admin_url()?).await?;
+    let result = verify(native, &database, oracles).await;
+    database.finish().await?;
+    result
+}
+
+async fn verify(
+    native: &NativeRuntime,
+    database: &TestDatabase,
+    oracles: &[ScenarioSeedOracle],
+) -> TestResult {
+    let mut command = collector(native, database.url())?;
     let output = tokio::time::timeout(Duration::from_secs(300), command.output()).await??;
-    let pool = SqlitePoolOptions::new()
+    let pool = PgPoolOptions::new()
         .max_connections(1)
-        .connect_with(
-            SqliteConnectOptions::new()
-                .filename(&database)
-                .read_only(true),
-        )
+        .connect(database.url())
         .await?;
     let missing = missing(&pool, oracles).await?;
     let outcomes = outcomes::violations(&pool).await?;
+    store_evidence(&pool).await?;
     pool.close().await;
-    database_evidence(&database)?;
     let violation = sweep_exit::exit_violation(output.status.code(), &output.stdout)?;
     if violation.is_some() || !missing.is_empty() || !outcomes.is_empty() {
         return Err(format!(
@@ -53,7 +57,7 @@ pub(super) async fn compare(native: &NativeRuntime, oracles: &[ScenarioSeedOracl
     Ok(())
 }
 
-fn collector(native: &NativeRuntime, database: &Path) -> TestResult<Command> {
+fn collector(native: &NativeRuntime, database_url: &str) -> TestResult<Command> {
     let binary = match std::env::var_os("INVENTORY_COLLECTOR_BINARY") {
         Some(path) => PathBuf::from(path),
         None => runtime::workspace().join("target/debug/aws-inventory"),
@@ -65,10 +69,9 @@ fn collector(native: &NativeRuntime, database: &Path) -> TestResult<Command> {
     command
         .env_clear()
         .envs(native.emulator().environment())
+        .env("INVENTORY_SWEEP_DATABASE", database_url)
         .kill_on_drop(true)
         .arg("sweep")
-        .arg("--database")
-        .arg(database)
         .arg("--catalog")
         .arg(runtime::catalog_path())
         .args(["--region", REGION])
@@ -80,7 +83,7 @@ fn collector(native: &NativeRuntime, database: &Path) -> TestResult<Command> {
     Ok(command)
 }
 
-async fn missing(pool: &SqlitePool, oracles: &[ScenarioSeedOracle]) -> TestResult<Vec<String>> {
+async fn missing(pool: &PgPool, oracles: &[ScenarioSeedOracle]) -> TestResult<Vec<String>> {
     let mut missing = Vec::new();
     for oracle in oracles {
         for resource in &oracle.resources {
@@ -97,9 +100,9 @@ async fn missing(pool: &SqlitePool, oracles: &[ScenarioSeedOracle]) -> TestResul
     Ok(missing)
 }
 
-async fn resource_exists(pool: &SqlitePool, key: &ResourceKey) -> TestResult<bool> {
+async fn resource_exists(pool: &PgPool, key: &ResourceKey) -> TestResult<bool> {
     let count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM resources WHERE account=? AND region=? AND kind=? AND id=?",
+        "SELECT count(*) FROM inventory.resources WHERE account=$1 AND region=$2 AND kind=$3 AND id=$4",
     )
     .bind(key.account.as_str())
     .bind(key.region.as_str())
@@ -110,27 +113,68 @@ async fn resource_exists(pool: &SqlitePool, key: &ResourceKey) -> TestResult<boo
     Ok(count == 1)
 }
 
-async fn edge_exists(pool: &SqlitePool, edge: &Edge) -> TestResult<bool> {
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM edges WHERE from_account=? AND from_region=? AND from_kind=? AND from_id=? AND to_account=? AND to_region=? AND to_kind=? AND to_id=? AND relation=? AND source=?")
-        .bind(edge.from.account.as_str()).bind(edge.from.region.as_str())
-        .bind(edge.from.kind.as_str()).bind(edge.from.id.as_str())
-        .bind(edge.to.account.as_str()).bind(edge.to.region.as_str())
-        .bind(edge.to.kind.as_str()).bind(edge.to.id.as_str())
-        .bind(edge.relation.as_str()).bind(edge.source.as_str()).fetch_one(pool).await?;
+async fn edge_exists(pool: &PgPool, edge: &Edge) -> TestResult<bool> {
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM inventory.edges WHERE from_account=$1 AND from_region=$2 AND from_kind=$3 AND from_id=$4 AND to_account=$5 AND to_region=$6 AND to_kind=$7 AND to_id=$8 AND relation=$9 AND source=$10",
+    )
+    .bind(edge.from.account.as_str())
+    .bind(edge.from.region.as_str())
+    .bind(edge.from.kind.as_str())
+    .bind(edge.from.id.as_str())
+    .bind(edge.to.account.as_str())
+    .bind(edge.to.region.as_str())
+    .bind(edge.to.kind.as_str())
+    .bind(edge.to.id.as_str())
+    .bind(edge.relation.as_str())
+    .bind(edge.source.as_str())
+    .fetch_one(pool)
+    .await?;
     Ok(count == 1)
 }
 
-fn database_evidence(database: &Path) -> TestResult {
+async fn store_evidence(pool: &PgPool) -> TestResult {
     let Some(directory) = std::env::var_os("INVENTORY_SEED_ARTIFACT_DIR") else {
         return Ok(());
     };
     let directory = PathBuf::from(directory);
-    std::fs::copy(database, directory.join("inventory.sqlite"))?;
-    let wal = database.with_extension("sqlite-wal");
-    if wal.is_file() {
-        std::fs::copy(wal, directory.join("inventory.sqlite-wal"))?;
-    }
+    std::fs::create_dir_all(&directory)?;
+    let resources: Vec<(String, String, String, String)> = sqlx::query_as(
+        "SELECT account,region,kind,id FROM inventory.resources ORDER BY account,region,kind,id",
+    )
+    .fetch_all(pool)
+    .await?;
+    let edges: Vec<(String, String, String, String, String, String, String, String, String, String)> =
+        sqlx::query_as(
+            "SELECT from_account,from_region,from_kind,from_id,to_account,to_region,to_kind,to_id,relation,source FROM inventory.edges ORDER BY 1,2,3,4,5,6,7,8,9,10",
+        )
+        .fetch_all(pool)
+        .await?;
+    let resources = resources
+        .into_iter()
+        .map(|(account, region, kind, id)| text_list([account, region, kind, id]))
+        .collect();
+    let edges = edges
+        .into_iter()
+        .map(|(fa, fr, fk, fi, ta, tr, tk, ti, relation, source)| {
+            Value::List(vec![
+                text_list([fa, fr, fk, fi]),
+                text_list([ta, tr, tk, ti]),
+                Value::Text(relation),
+                Value::Text(source),
+            ])
+        })
+        .collect();
+    let record = Record::encode(&Value::Map(BTreeMap::from([
+        (Key::Name(String::from("format")), Value::Int(1)),
+        (Key::Name(String::from("resources")), Value::List(resources)),
+        (Key::Name(String::from("edges")), Value::List(edges)),
+    ])))?;
+    std::fs::write(directory.join("store.record"), record.as_bytes())?;
     Ok(())
+}
+
+fn text_list<const N: usize>(values: [String; N]) -> Value {
+    Value::List(values.into_iter().map(Value::Text).collect())
 }
 
 fn oracle_evidence(oracles: &[ScenarioSeedOracle]) -> TestResult {

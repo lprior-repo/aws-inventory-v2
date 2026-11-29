@@ -232,8 +232,7 @@ fn insert_existing(root: &Path, names: &[&str], files: &mut BTreeSet<PathBuf>) {
 
 const ROOT_FILES: [&str; 3] = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"];
 
-const EMBEDDED_FILES: [&str; 7] = [
-    ".cargo/config.toml",
+const EMBEDDED_FILES: [&str; 6] = [
     "catalog/aws-api.catalog",
     "catalog/cloudcontrol-capabilities.toml",
     "catalog/cloudcontrol-universal.json",
@@ -249,7 +248,6 @@ fn source_files(root: &Path) -> Result<Vec<PathBuf>, HarnessError> {
     for name in ROOT_FILES {
         files.insert(root.join(name));
     }
-    collect_extension(&root.join("crates/engine/sql"), "sql", &mut files)?;
     insert_existing(root, &EMBEDDED_FILES, &mut files);
     if files.is_empty() || files.len() > MAX_SOURCE_FILES {
         return Err(HarnessError::invalid(

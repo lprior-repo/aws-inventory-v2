@@ -2,7 +2,7 @@ mod graph_failures;
 pub(crate) mod isolation;
 mod postgres;
 pub(crate) mod real;
-mod shutdown;
+pub(crate) mod shutdown;
 pub(crate) mod support;
 
 use super::*;
@@ -343,7 +343,7 @@ fn given_full_queue_when_new_selection_rejected_then_accepted_graph_is_preserved
 }
 
 #[tokio::test]
-async fn given_unconfigured_graph_when_user_refreshes_then_sqlite_counts_stay_usable() -> TestResult
+async fn given_unconfigured_graph_when_user_refreshes_then_database_counts_stay_usable() -> TestResult
 {
     let (worker, mut commands, events, _cancellation) = harness(1);
     let mut access = GraphAccess::new(None, None, DEFAULT_GRAPH_LIMITS);
@@ -600,10 +600,10 @@ fn postgres_given_database_password_when_debugging_config_then_url_is_never_prin
         assert!(!debug.contains("secret-password"));
     }
     let config = WorkerConfig {
-        database: Some("inventory.sqlite".into()),
+        database: Some("postgres://user:pass@localhost/inventory".into()),
         ..WorkerConfig::default()
     };
-    assert!(format!("{config:?}").contains("database: Some(\"inventory.sqlite\")"));
+    assert!(format!("{config:?}").contains("database: Some(\"postgres://user:pass@localhost/inventory\")"));
     Ok(())
 }
 

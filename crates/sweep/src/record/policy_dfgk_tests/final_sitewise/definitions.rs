@@ -8,6 +8,7 @@ const IDS: [&str; 2] = [
 ];
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_both_dataset_sources_and_unattached_series_when_real_pages_resume_then_every_definition_is_queryable_without_execution_calls()
 -> TestResult {
     let catalog = catalog()?;
@@ -110,7 +111,7 @@ async fn given_both_dataset_sources_and_unattached_series_when_real_pages_resume
     );
     let reader = scenario.reader().await?;
     let counts: Vec<(String, i64)> =
-        sqlx::query_as("SELECT kind,COUNT(*) FROM resource_facets GROUP BY kind ORDER BY kind")
+        sqlx::query_as(r#"SELECT kind,COUNT(*) FROM resource_facets GROUP BY kind ORDER BY kind COLLATE "C""#)
             .fetch_all(&reader)
             .await?;
     assert_eq!(
@@ -125,7 +126,7 @@ async fn given_both_dataset_sources_and_unattached_series_when_real_pages_resume
         ]
     );
     let dataset_ids: Vec<String> = sqlx::query_scalar(
-        "SELECT id FROM resource_facets WHERE kind='AWS::IoTSiteWise::Dataset' ORDER BY id",
+        r#"SELECT id FROM resource_facets WHERE kind='AWS::IoTSiteWise::Dataset' ORDER BY id COLLATE "C""#,
     )
     .fetch_all(&reader)
     .await?;
@@ -152,6 +153,7 @@ async fn given_both_dataset_sources_and_unattached_series_when_real_pages_resume
     let nodes = scenario.store.projection_resources(None, 30).await?;
     assert_eq!(nodes.len(), 12);
     reader.close().await;
+    scenario.finish().await?;
     Ok(())
 }
 

@@ -83,7 +83,7 @@ fn identity_args(
     arguments.extend([
         "sweep".to_owned(),
         "--database".to_owned(),
-        database.argument()?,
+        database.url().to_owned(),
         "--catalog".to_owned(),
         text_path(&environment.catalog)?,
         "--profile".to_owned(),

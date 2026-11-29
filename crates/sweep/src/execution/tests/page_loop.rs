@@ -98,6 +98,7 @@ async fn reclaim(fixture: &Fixture) -> TestResult<WorkLease> {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_three_pages_when_one_claim_is_settled_then_all_three_are_fetched_and_the_scope_completes()
 -> TestResult {
     let fixture = Fixture::new("page-loop-three").await?;
@@ -108,10 +109,12 @@ async fn given_three_pages_when_one_claim_is_settled_then_all_three_are_fetched_
     assert_eq!(total.resource_writes, 3);
     assert_eq!(pager.wakes.take(), vec![false, false, false]);
     assert!(owned.take().is_empty());
-    fixture.outcome(ScopeOutcome::Complete).await
+    fixture.outcome(ScopeOutcome::Complete).await?;
+    fixture.finish().await
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_an_endless_scope_when_one_claim_is_settled_then_it_stops_at_the_page_bound_and_requeues()
 -> TestResult {
     let fixture = Fixture::new("page-loop-bound").await?;
@@ -129,10 +132,11 @@ async fn given_an_endless_scope_when_one_claim_is_settled_then_it_stops_at_the_p
     assert!(owned.take().is_empty());
     let resumed = reclaim(&fixture).await?;
     assert_eq!(resumed.token(), Some([64_u8].as_slice()));
-    Ok(())
+    fixture.finish().await
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_the_drain_may_not_claim_when_a_page_has_a_successor_then_the_lease_is_not_kept()
 -> TestResult {
     let fixture = Fixture::new("page-loop-refused").await?;
@@ -144,10 +148,11 @@ async fn given_the_drain_may_not_claim_when_a_page_has_a_successor_then_the_leas
     assert!(owned.take().is_empty());
     let resumed = reclaim(&fixture).await?;
     assert_eq!(resumed.token(), Some([1_u8].as_slice()));
-    Ok(())
+    fixture.finish().await
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_a_kept_lease_when_the_next_page_fails_then_the_kept_lease_is_the_one_still_owned()
 -> TestResult {
     let fixture = Fixture::new("page-loop-fault").await?;
@@ -162,5 +167,5 @@ async fn given_a_kept_lease_when_the_next_page_fails_then_the_kept_lease_is_the_
     fixture.store.release_lease(kept).await?;
     let resumed = reclaim(&fixture).await?;
     assert_eq!(resumed.token(), Some([1_u8].as_slice()));
-    Ok(())
+    fixture.finish().await
 }

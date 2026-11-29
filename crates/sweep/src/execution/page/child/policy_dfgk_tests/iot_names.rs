@@ -1,5 +1,6 @@
 use super::*;
 use inventory_core::inventory::{Kind, ResourceId};
+use inventory_engine::inventory::InventoryStore;
 
 type Node = (String, String, String, String);
 
@@ -116,31 +117,23 @@ fn response(case: &NameCase, second_page: bool) -> Json {
 }
 
 async fn assert_durable_nodes(scenario: Scenario<'_, '_>, expected: BTreeSet<Node>) -> TestResult {
-    let path = scenario.directory.path().join("inventory.db");
     drop(scenario.store);
-    let store = BinaryStore::open(&path).await?;
-    let reader = sqlx::sqlite::SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(
-            sqlx::sqlite::SqliteConnectOptions::new()
-                .filename(&path)
-                .read_only(true),
-        )
-        .await?;
+    let store = crate::test_store::open(&scenario.database).await?;
+    let reader = crate::test_store::reader(&scenario.database).await?;
     let nodes: Vec<Node> = sqlx::query_as(
-        "SELECT account,region,kind,id FROM resources ORDER BY account,region,kind,id",
+        "SELECT account,region,kind,id FROM inventory.resources ORDER BY account,region,kind,id",
     )
     .fetch_all(&reader)
     .await?;
     assert_eq!(nodes.len(), 24);
     assert_eq!(nodes.iter().cloned().collect::<BTreeSet<_>>(), expected);
     let scopes: Vec<Node> = sqlx::query_as(
-        "SELECT account,region,kind,id FROM resource_scopes ORDER BY account,region,kind,id",
+        "SELECT account,region,kind,id FROM inventory.resource_scopes ORDER BY account,region,kind,id",
     )
     .fetch_all(&reader)
     .await?;
     assert_eq!(scopes, nodes);
-    let facets: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM resource_facets")
+    let facets: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM inventory.resource_facets")
         .fetch_one(&reader)
         .await?;
     assert_eq!(facets, 24);

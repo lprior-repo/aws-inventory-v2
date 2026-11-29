@@ -1,6 +1,7 @@
 use super::*;
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_bound_package_when_native_duplicate_owner_is_equal_absent_or_hostile_then_page_commit_is_atomic_after_reopen()
 -> TestResult {
     let catalog = fixture::catalog()?;
@@ -85,6 +86,7 @@ async fn given_bound_package_when_native_duplicate_owner_is_equal_absent_or_host
                 "rejected page advanced its persisted cursor"
             );
         }
+        scenario.finish().await?;
     }
     Ok(())
 }

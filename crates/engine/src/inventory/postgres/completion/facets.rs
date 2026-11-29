@@ -12,8 +12,15 @@ pub(super) async fn retire(
     tx: &mut Transaction<'_, Postgres>,
     at: i64,
 ) -> Result<ChangeStats, StoreError> {
-    sqlx::query("DELETE FROM resource_facets f USING inventory_retire_sources r WHERE (f.account,f.region,f.kind,f.id,f.source_key)=(r.account,r.region,r.kind,r.id,r.scope_key)")
-        .execute(&mut **tx).await?;
+    sqlx::query(
+        "WITH detached AS (\
+         DELETE FROM resource_parents p USING inventory_retire_sources r \
+         WHERE (p.child_account,p.child_region,p.child_kind,p.child_id,p.scope_key)=(r.account,r.region,r.kind,r.id,r.scope_key)\
+         ) DELETE FROM resource_facets f USING inventory_retire_sources r \
+         WHERE (f.account,f.region,f.kind,f.id,f.source_key)=(r.account,r.region,r.kind,r.id,r.scope_key)",
+    )
+    .execute(&mut **tx)
+    .await?;
     let mut after = None;
     let mut stats = ChangeStats::default();
     loop {
@@ -56,7 +63,7 @@ async fn apply(
         .map(|key| (key, resources::initial(key, at)))
         .collect();
     resources::retained(tx, &mut states).await?;
-    let changed = prepare(&store.registry, &mut states, at)?;
+    let changed = prepare(&mut states, at)?;
     resource_write::retire(tx, &states).await?;
     kind_rows::persist(tx, &store.registry, &states, None).await?;
     references::persist(tx, &store.registry, &states).await?;
@@ -64,14 +71,13 @@ async fn apply(
 }
 
 fn prepare(
-    registry: &crate::inventory::SchemaRegistry,
     states: &mut BTreeMap<&ResourceKey, resources::State<'_>>,
     at: i64,
 ) -> Result<u64, StoreError> {
     let mut changed = 0_u64;
     for state in states.values_mut() {
         state.facet_changed = true;
-        resources::prepare(registry, state, at)?;
+        resources::prepare(state, at)?;
         if state
             .prepared
             .as_ref()

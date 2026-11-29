@@ -1,14 +1,15 @@
 use super::*;
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_live_list_when_detail_is_absent_twice_after_reopen_then_only_detail_authority_retires()
 -> TestResult {
     let bytes = compiled()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let (directory, store) = store(&catalog).await?;
+    let (database, store) = store(&catalog).await?;
     full(&store, &catalog, false).await?;
-    let before = state(&directory, &catalog).await?;
+    let before = state(&database, &catalog).await?;
     persist(&store, &catalog, "GetPortal", json!({}), 5).await?;
-    assert_eq!(state(&directory, &catalog).await?, before);
+    assert_eq!(state(&database, &catalog).await?, before);
     persist(
         &store,
         &catalog,
@@ -18,9 +19,9 @@ async fn given_live_list_when_detail_is_absent_twice_after_reopen_then_only_deta
     )
     .await?;
     drop(store);
-    let reopened = BinaryStore::open(&directory.path().join("inventory.sqlite")).await?;
+    let reopened = crate::test_store::open(&database).await?;
     persist(&reopened, &catalog, "GetPortal", json!({}), 7).await?;
-    let current = state(&directory, &catalog).await?;
+    let current = state(&database, &catalog).await?;
     assert_eq!(field(&current.0, 2)?, None);
     assert_eq!(
         field(&current.0, 3)?,
@@ -48,20 +49,16 @@ async fn given_live_list_when_detail_is_absent_twice_after_reopen_then_only_deta
             .edges,
         Vec::new()
     );
-    let pool = sqlx::SqlitePool::connect(&format!(
-        "sqlite://{}",
-        directory.path().join("inventory.sqlite").display()
-    ))
-    .await?;
+    let pool = crate::test_store::reader(&database).await?;
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM unresolved_refs WHERE from_id=?1")
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM unresolved_refs WHERE from_id=$1")
             .bind(PORTAL)
             .fetch_one(&pool)
             .await?,
         0
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_facets WHERE id=?1")
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_facets WHERE id=$1")
             .bind(PORTAL)
             .fetch_one(&pool)
             .await?,
@@ -72,6 +69,7 @@ async fn given_live_list_when_detail_is_absent_twice_after_reopen_then_only_deta
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_competing_reference_owners_when_detail_wins_then_exact_edges_follow_canonical_leaf_and_sibling_survives()
 -> TestResult {
     const DETAIL: &str = "arn:aws:workspaces-web:us-east-1:123456789012:browserSettings/b-2";
@@ -79,7 +77,7 @@ async fn given_competing_reference_owners_when_detail_wins_then_exact_edges_foll
     let bytes = fixture::compiled_competing()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     for reverse in [false, true] {
-        let (directory, store) = store(&catalog).await?;
+        let (database, store) = store(&catalog).await?;
         persist(&store, &catalog, "ListBrowserSettings", json!({"browserSettings":[{"browserSettingsArn":BROWSER},{"browserSettingsArn":DETAIL},{"browserSettingsArn":SIBLING}]}), 1).await?;
         let list = (
             "ListPortals",
@@ -110,7 +108,7 @@ async fn given_competing_reference_owners_when_detail_wins_then_exact_edges_foll
             )
             .await?;
         }
-        let current = state(&directory, &catalog).await?.0;
+        let current = state(&database, &catalog).await?.0;
         assert_eq!(field(&current, 2)?, Some(Value::Text(DETAIL.to_owned())));
         assert_eq!(field(&current, 10)?, Some(Value::Text(SIBLING.to_owned())));
         assert_eq!(
@@ -133,7 +131,7 @@ async fn given_competing_reference_owners_when_detail_wins_then_exact_edges_foll
             ]
         );
         drop(store);
-        let reopened = BinaryStore::open(&directory.path().join("inventory.sqlite")).await?;
+        let reopened = crate::test_store::open(&database).await?;
         persist(
             &reopened,
             &catalog,
@@ -142,7 +140,7 @@ async fn given_competing_reference_owners_when_detail_wins_then_exact_edges_foll
             8,
         )
         .await?;
-        let current = state(&directory, &catalog).await?.0;
+        let current = state(&database, &catalog).await?.0;
         assert_eq!(field(&current, 2)?, None);
         assert_eq!(field(&current, 10)?, Some(Value::Text(SIBLING.to_owned())));
         assert_eq!(

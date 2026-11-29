@@ -1,8 +1,6 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
-
 use aws_sdk_sts::config::http::HttpResponse;
+use aws_smithy_types::retry::ErrorKind;
 use aws_smithy_types::{body::SdkBody, error::ErrorMetadata};
-use inventory_engine::limiter::ExecutorConfig;
 use proptest::prelude::*;
 use proptest::test_runner::{Config, RngSeed, TestCaseError};
 
@@ -104,39 +102,6 @@ fn foreign_type_not_found_codes_are_not_unsupported_type_boundaries()
         );
     }
     Ok(())
-}
-
-#[test]
-fn continuation_history_rejects_growth_after_its_exact_byte_budget() {
-    let mut cursor = Cursor::default();
-    let count = MAX_TOKEN_TOTAL_BYTES / MAX_TOKEN_BYTES;
-    for index in 0..count {
-        let token = format!("{index:08x}{}", "x".repeat(MAX_TOKEN_BYTES - 8));
-        cursor.advance(
-            &PageBody {
-                next_token: Some(token),
-                ..PageBody::default()
-            },
-            MAX_SCAN_PAGES,
-        );
-        assert!(cursor.pending_failure.is_none());
-    }
-    assert_eq!(cursor.token_bytes, MAX_TOKEN_TOTAL_BYTES);
-    assert_eq!(cursor.seen.len(), count);
-    cursor.advance(
-        &PageBody {
-            next_token: Some("next".into()),
-            ..PageBody::default()
-        },
-        MAX_SCAN_PAGES,
-    );
-    assert!(matches!(
-        cursor.pending_failure,
-        Some(("token_memory_limit", _))
-    ));
-    assert_eq!(cursor.token_bytes, MAX_TOKEN_TOTAL_BYTES);
-    assert_eq!(cursor.seen.len(), count);
-    assert_eq!(cursor.token.as_deref(), Some("next"));
 }
 
 mod seconds_are_exact_with_bounded_optional_whitespace;

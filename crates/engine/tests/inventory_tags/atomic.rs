@@ -3,8 +3,9 @@ use inventory_core::inventory::{AccountId, Region};
 use inventory_engine::inventory::ChangeStats;
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn tags_invalid_member_rolls_back_entire_page_and_allows_same_lease_retry() -> TestResult {
-    let (directory, store, _) = support::fixture().await?;
+    let (directory, store) = support::fixture().await?;
     state::commit_resources(
         &store,
         "baseline",
@@ -19,7 +20,7 @@ async fn tags_invalid_member_rolls_back_entire_page_and_allows_same_lease_retry(
     .await?;
     acknowledge(&store).await?;
     store
-        .seed_work(support::work("invalid", "us-east-1")?)
+        .seed_works(&[support::work("invalid", "us-east-1")?])
         .await?;
     let lease = store
         .claim(&SweepId::new("invalid".to_owned())?, 199, 100)
@@ -132,13 +133,16 @@ async fn tags_invalid_member_rolls_back_entire_page_and_allows_same_lease_retry(
         Err(StoreError::StaleLease)
     ));
     pool.close().await;
+    store.close().await;
+    directory.finish().await?;
     Ok(())
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn tags_late_checkpoint_failure_rolls_back_children_cursor_coverage_and_outbox() -> TestResult
 {
-    let (directory, store, _) = support::fixture().await?;
+    let (directory, store) = support::fixture().await?;
     state::commit_resources(
         &store,
         "baseline",
@@ -153,15 +157,25 @@ async fn tags_late_checkpoint_failure_rolls_back_children_cursor_coverage_and_ou
     .await?;
     acknowledge(&store).await?;
     store
-        .seed_work(support::work("checkpoint", "us-east-1")?)
+        .seed_works(&[support::work("checkpoint", "us-east-1")?])
         .await?;
     let lease = store
         .claim(&SweepId::new("checkpoint".to_owned())?, 199, 100)
         .await?
         .ok_or("lease missing")?;
     let pool = state::pool(&directory).await?;
-    sqlx::query("CREATE TRIGGER reject_checkpoint AFTER UPDATE ON work_queue WHEN OLD.state=1 AND NEW.state=0 BEGIN SELECT RAISE(ABORT,'owned checkpoint fault'); END")
-        .execute(&pool).await?;
+    sqlx::query(
+        "CREATE FUNCTION reject_checkpoint() RETURNS trigger LANGUAGE plpgsql AS \
+         $$BEGIN RAISE EXCEPTION 'owned checkpoint fault'; RETURN NULL; END$$",
+    )
+    .execute(&pool)
+    .await?;
+    sqlx::query(
+        "CREATE TRIGGER reject_checkpoint AFTER UPDATE ON work_queue FOR EACH ROW \
+         WHEN (OLD.state = 1 AND NEW.state = 0) EXECUTE FUNCTION reject_checkpoint()",
+    )
+    .execute(&pool)
+    .await?;
     let before = state::database_state(&pool).await?;
     let page = || -> TestResult<_> {
         let mut page = support::page(
@@ -188,11 +202,14 @@ async fn tags_late_checkpoint_failure_rolls_back_children_cursor_coverage_and_ou
         .err()
         .ok_or("checkpoint fault was not returned")?;
     assert!(
-        matches!(&error, StoreError::Sqlite(sqlx::Error::Database(error))
+        matches!(&error, StoreError::Postgres(sqlx::Error::Database(error))
         if error.message() == "owned checkpoint fault")
     );
     assert_eq!(state::database_state(&pool).await?, before);
-    sqlx::query("DROP TRIGGER reject_checkpoint")
+    sqlx::query("DROP TRIGGER reject_checkpoint ON work_queue")
+        .execute(&pool)
+        .await?;
+    sqlx::query("DROP FUNCTION reject_checkpoint()")
         .execute(&pool)
         .await?;
     let result = store.commit_page(page()?).await?;
@@ -203,5 +220,7 @@ async fn tags_late_checkpoint_failure_rolls_back_children_cursor_coverage_and_ou
         vec![state::pair("new", "changed")]
     );
     pool.close().await;
+    store.close().await;
+    directory.finish().await?;
     Ok(())
 }

@@ -10,7 +10,7 @@ use inventory_core::{
     inventory::{AccountId, OperationId, ScopeKey, ServiceId},
     record::{FieldId, Value},
 };
-use inventory_engine::inventory::{BinaryStore, PageCommit, SchemaRegistry, SweepId, WorkSpec};
+use inventory_engine::inventory::{InventoryStore, PageCommit, SchemaRegistry, SweepId, WorkSpec};
 use serde_json::json;
 use sqlx::Row;
 use std::collections::BTreeMap;
@@ -18,11 +18,14 @@ use std::collections::BTreeMap;
 const PORTAL: &str = "arn:aws:workspaces-web:us-east-1:123456789012:portal/p-1";
 const BROWSER: &str = "arn:aws:workspaces-web:us-east-1:123456789012:browserSettings/b-1";
 
-async fn store(catalog: &RuntimeCatalog<'_>) -> TestResult<(tempfile::TempDir, BinaryStore)> {
-    let directory = tempfile::tempdir()?;
+async fn store(
+    catalog: &RuntimeCatalog<'_>,
+) -> TestResult<(
+    inventory_harness::postgres::TestDatabase,
+    inventory_engine::inventory::PgStore,
+)> {
     let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
-    let store = BinaryStore::create(&directory.path().join("inventory.sqlite"), registry).await?;
-    Ok((directory, store))
+    crate::test_store::create(registry).await
 }
 
 fn key() -> TestResult<ResourceKey> {
@@ -35,7 +38,7 @@ fn key() -> TestResult<ResourceKey> {
 }
 
 async fn persist(
-    store: &BinaryStore,
+    store: &inventory_engine::inventory::PgStore,
     catalog: &RuntimeCatalog<'_>,
     operation: &str,
     body: serde_json::Value,
@@ -54,7 +57,7 @@ async fn persist(
 }
 
 async fn persist_scoped(
-    store: &BinaryStore,
+    store: &inventory_engine::inventory::PgStore,
     catalog: &RuntimeCatalog<'_>,
     operation: &str,
     body: serde_json::Value,
@@ -109,12 +112,12 @@ async fn persist_scoped(
         None,
     )?;
     store
-        .seed_work(WorkSpec::new(
+        .seed_works(&[WorkSpec::new(
             sweep.clone(),
             scope,
             None,
             request.into_bytes(),
-        )?)
+        )?])
         .await?;
     let lease = store
         .claim(&sweep, at, 10_000)
@@ -138,21 +141,18 @@ async fn persist_scoped(
 }
 
 async fn state(
-    directory: &tempfile::TempDir,
+    database: &inventory_harness::postgres::TestDatabase,
     catalog: &RuntimeCatalog<'_>,
 ) -> TestResult<(Record, i64, Vec<u8>)> {
-    let pool = sqlx::SqlitePool::connect(&format!(
-        "sqlite://{}",
-        directory.path().join("inventory.sqlite").display()
-    ))
-    .await?;
+    let pool = crate::test_store::reader(database).await?;
     let schema = catalog
         .schemas()
         .iter()
         .find(|schema| schema.kind().as_str() == "AWS::WorkSpacesWeb::Portal")
         .ok_or("portal schema absent")?;
-    let mut query =
-        sqlx::QueryBuilder::<sqlx::Sqlite>::new("SELECT record,last_changed,content_hash FROM \"");
+    let mut query = sqlx::QueryBuilder::<sqlx::Postgres>::new(
+        "SELECT record,last_changed,content_hash FROM \"",
+    );
     query
         .push(schema.table().as_str())
         .push("\" WHERE id=")
@@ -167,7 +167,11 @@ async fn state(
     Ok(result)
 }
 
-async fn full(store: &BinaryStore, catalog: &RuntimeCatalog<'_>, reverse: bool) -> TestResult {
+async fn full(
+    store: &inventory_engine::inventory::PgStore,
+    catalog: &RuntimeCatalog<'_>,
+    reverse: bool,
+) -> TestResult {
     persist(
         store,
         catalog,
@@ -224,7 +228,9 @@ fn field(record: &Record, field: u32) -> TestResult<Option<Value>> {
         .transpose()?)
 }
 
-async fn edge_image(store: &BinaryStore) -> TestResult<Vec<(String, String, String)>> {
+async fn edge_image(
+    store: &inventory_engine::inventory::PgStore,
+) -> TestResult<Vec<(String, String, String)>> {
     let edges = store.projection_edges_for(&key()?, None, 100).await?.edges;
     let mut image = edges
         .into_iter()
@@ -246,6 +252,3 @@ async fn edge_image(store: &BinaryStore) -> TestResult<Vec<(String, String, Stri
 
 #[path = "authority_tests.rs"]
 mod authority;
-
-#[path = "legacy_tests.rs"]
-mod legacy;

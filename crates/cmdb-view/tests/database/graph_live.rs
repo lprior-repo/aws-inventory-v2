@@ -1,8 +1,8 @@
-use super::postgres_support as pg;
-use super::*;
-use cmdb_view::{GraphConnection, GraphEdge, GraphLimits, GraphNode};
+use super::postgres_support::{self as pg, TestResult};
+use cmdb_view::{Database, GraphConnection, GraphEdge, GraphLimits, GraphNode};
 use inventory_core::inventory::{AccountId, Kind, Region, Relation, ResourceId, ResourceKey};
 use inventory_graph::{EdgeRow, NodeRow, Provenance};
+use std::error::Error;
 
 fn nodes() -> [GraphNode; 4] {
     [

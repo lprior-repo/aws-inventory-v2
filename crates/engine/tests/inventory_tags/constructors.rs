@@ -1,6 +1,7 @@
 use super::{
     InventoryError, StoreError, Tag, TagCoverage, TagObservation, TestResult, state, support,
 };
+use inventory_engine::inventory::{InventoryStore, ProjectionSnapshotRead};
 
 #[test]
 fn tags_constructor_exact_cardinality_and_char_bounds_preserve_literal_text() -> TestResult {
@@ -86,9 +87,10 @@ fn tags_constructor_exact_cardinality_and_char_bounds_preserve_literal_text() ->
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn tag_pages_return_every_literal_pair_with_exact_cursor_and_limit_boundaries() -> TestResult
 {
-    let (_directory, store, _) = support::fixture().await?;
+    let (directory, store) = support::fixture().await?;
     let expected = (0..100)
         .map(|index| state::pair(&format!("key-{index:03}"), &format!("line-{index}\nnext")))
         .collect::<Vec<_>>();
@@ -130,5 +132,7 @@ async fn tag_pages_return_every_literal_pair_with_exact_cursor_and_limit_boundar
     assert_eq!(all.tags, expected);
     assert_eq!(all.next, None);
     view.finish().await?;
+    store.close().await;
+    directory.finish().await?;
     Ok(())
 }

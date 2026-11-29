@@ -8,7 +8,7 @@ mod snapshot;
 #[cfg(test)]
 mod tests;
 
-use super::sqlite::{
+use super::types::{
     next_edge_cursor, next_resource_cursor, next_row_cursor, resource_key, stored_hash,
     validate_page_limit,
 };

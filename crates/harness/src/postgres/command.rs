@@ -1,6 +1,6 @@
 use std::process::ExitCode;
 
-use super::{admin_url, database, prune, runtime};
+use super::{admin_url, prune, runtime};
 use crate::HarnessError;
 
 const USAGE: &str = "inventory-harness postgres up [--runtime docker|podman] | down [--runtime docker|podman] [--volumes] | url | prune | fixture -- COMMAND [ARG ...]";
@@ -80,11 +80,7 @@ fn local_url() -> Result<String, HarnessError> {
                     "local PostgreSQL password exceeds 1024 bytes",
                 ));
             }
-            use sqlx::ConnectOptions;
-            Ok(database::options(DEFAULT_URL)?
-                .password(&password)
-                .to_url_lossy()
-                .into())
+            super::url_with_credentials(DEFAULT_URL, "inventory", &password)
         }
         Err(std::env::VarError::NotPresent) => Ok(DEFAULT_URL.to_owned()),
         Err(_) => Err(HarnessError::invalid(

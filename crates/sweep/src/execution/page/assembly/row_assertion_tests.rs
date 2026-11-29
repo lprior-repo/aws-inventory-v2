@@ -6,12 +6,14 @@ use inventory_core::{
     record::{Key, Record, Value},
 };
 use inventory_engine::{
-    inventory::{BinaryStore, SchemaRegistry, SweepId, WorkSpec},
+    inventory::{DatabaseUrl, PgStore, PgWriteConfig, SchemaRegistry, SweepId, WorkSpec},
     limiter::{ApiExecutor, ExecutorConfig},
 };
+use inventory_harness::postgres::{TestDatabase, admin_url};
 use std::collections::BTreeMap;
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_an_owned_prefix_then_hostile_filtered_row_after_chunk_boundary_when_prepared_then_assertion_aborts_page_and_reopen_has_no_prefix_or_cursor()
 -> TestResult {
     let compiled = fixture::compile(
@@ -62,17 +64,14 @@ async fn given_an_owned_prefix_then_hostile_filtered_row_after_chunk_boundary_wh
     assert_eq!(summary.summary.resource_writes, 0);
     assert!(summary.next.is_none());
     drop(context);
-    assert_durable_failure(
-        page.store,
-        &page.directory.path().join("late-row-assertion.sqlite"),
-        &page.sweep,
-    )
-    .await
+    assert_durable_failure(&catalog, page.store, &page.database, &page.sweep).await?;
+    page.database.finish().await?;
+    Ok(())
 }
 
 struct PageFixture {
-    directory: tempfile::TempDir,
-    store: BinaryStore,
+    database: TestDatabase,
+    store: PgStore,
     sweep: SweepId,
     lease: inventory_engine::inventory::WorkLease,
     request: Record,
@@ -100,27 +99,29 @@ impl PageFixture {
                 id: ResourceId::parse("us-east-1_Parent")?,
             }),
         )?;
-        let directory = tempfile::tempdir()?;
-        let store = BinaryStore::create(
-            &directory.path().join("late-row-assertion.sqlite"),
+        let admin = admin_url()?;
+        let database = TestDatabase::create(&admin).await?;
+        let store = PgStore::create(
+            &DatabaseUrl::parse(database.url())?,
             SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?,
+            PgWriteConfig::default(),
         )
         .await?;
         let sweep = SweepId::new("late-hostile-row".to_owned())?;
         store
-            .seed_work(WorkSpec::new(
+            .seed_works(&[WorkSpec::new(
                 sweep.clone(),
                 scope,
                 None,
                 request.clone().into_bytes(),
-            )?)
+            )?])
             .await?;
         let lease = store
             .claim(&sweep, crate::execution::now_ms()?, 3_600_000)
             .await?
             .ok_or("lease absent")?;
         Ok(Self {
-            directory,
+            database,
             store,
             sweep,
             lease,
@@ -167,8 +168,9 @@ fn hostile_response(plan: &CallablePlan<'_>) -> TestResult<call::DecodedResponse
 }
 
 async fn assert_durable_failure(
-    store: BinaryStore,
-    path: &std::path::Path,
+    catalog: &RuntimeCatalog<'_>,
+    store: PgStore,
+    database: &TestDatabase,
     sweep: &SweepId,
 ) -> TestResult {
     let before = store.sweep_summary(sweep).await?;
@@ -176,8 +178,8 @@ async fn assert_durable_failure(
     assert_eq!(before.complete_scopes, 0);
     assert_eq!(before.failed_scopes, 1);
     assert_eq!(before.work_pending, 0);
-    drop(store);
-    let reopened = BinaryStore::open(path).await?;
+    store.close().await;
+    let reopened = crate::test_store::open_with_catalog(database, catalog.raw_bytes()).await?;
     assert_eq!(reopened.sweep_summary(sweep).await?, before);
     let later = crate::execution::now_ms()?
         .checked_add(3_600_001)
@@ -187,6 +189,7 @@ async fn assert_durable_failure(
         restored.is_none(),
         "failed page queued its continuation cursor"
     );
+    reopened.close().await;
     Ok(())
 }
 

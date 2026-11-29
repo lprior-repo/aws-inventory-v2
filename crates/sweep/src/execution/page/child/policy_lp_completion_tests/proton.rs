@@ -36,7 +36,10 @@ async fn given_proton_templates_when_major_discovery_and_minor_pages_resume_afte
     for family in FAMILIES {
         scenario.seed(plan(&catalog, "proton", family.0)?).await?;
     }
-    let scenario = consume_pages(scenario, &catalog).await?.reopen().await?;
+    let scenario = consume_pages(scenario, &catalog)
+        .await?
+        .reopen(&catalog)
+        .await?;
     for family in FAMILIES {
         let mut expected = BTreeSet::new();
         let mut edges = BTreeSet::new();
@@ -158,7 +161,7 @@ async fn consume_pages<'a, 'catalog>(
         scenario
             .apply(catalog, callable, lease, &request, body)
             .await?;
-        scenario = scenario.reopen().await?;
+        scenario = scenario.reopen(catalog).await?;
     }
     assert_eq!(
         seen.len(),

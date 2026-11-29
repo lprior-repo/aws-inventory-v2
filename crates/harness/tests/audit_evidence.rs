@@ -108,7 +108,6 @@ fn coverage_fixture() -> Result<(Json, Json, Json, Json), BoxError> {
     let names = [
         "coverage:all_catalog_types_listed",
         "coverage:every_registered_type_read",
-        "sqlite:integrity",
         "cloud_control:architecture_fixture_metadata",
         "provenance:embedded_catalog_matches",
         "provenance:source_unchanged",

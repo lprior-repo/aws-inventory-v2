@@ -36,13 +36,8 @@ pub(super) async fn filtered_roots(
     let account = AccountId::parse("123456789012")?;
     let home = RegionId::parse("us-east-1")?;
     let region = Region::Regional(home.clone());
-    let directory = tempfile::tempdir()?;
-    let path = directory.path().join("owned-enums.sqlite");
-    let mut store = BinaryStore::create(
-        &path,
-        SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?,
-    )
-    .await?;
+    let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
+    let (database, mut store) = crate::test_store::create(registry).await?;
     let sweep = SweepId::new(format!("{service}-owned-enums"))?;
     for (operation, _, _, _, _, _) in cases {
         let plan = catalog
@@ -57,12 +52,12 @@ pub(super) async fn filtered_roots(
         )?;
         let input = input::root_bindings(plan, Some(&account), Some(&region))?;
         store
-            .seed_work(WorkSpec::new(
+            .seed_works(&[WorkSpec::new(
                 sweep.clone(),
                 scope,
                 None,
                 input.into_bytes(),
-            )?)
+            )?])
             .await?;
     }
     let mut expected_keys = BTreeSet::new();
@@ -171,8 +166,8 @@ pub(super) async fn filtered_roots(
                 observed_at_ms: at,
             })
             .await?;
-        drop(store);
-        store = BinaryStore::open(&path).await?;
+        store.close().await;
+        store = crate::test_store::open(&database).await?;
     }
     assert!(store.claim(&sweep, 9, 10_000).await?.is_none());
     let resources = store.projection_resources(None, 100).await?;
@@ -191,5 +186,7 @@ pub(super) async fn filtered_roots(
             .collect::<BTreeSet<_>>(),
         expected_keys
     );
+    store.close().await;
+    database.finish().await?;
     Ok(())
 }

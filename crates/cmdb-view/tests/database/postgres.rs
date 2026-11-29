@@ -1,7 +1,18 @@
-use super::postgres_support as pg;
-use super::{PageRequest, ResourceFilter, TestResult};
-use cmdb_view::{DatabaseCounts, EdgePageRequest, ResourceTag, StoredTagObservation, TagFilter};
+use super::postgres_support::{self as pg, TestResult};
+use cmdb_view::{
+    DatabaseCounts, EdgePageRequest, LodSummary, PageRequest, ResourceFilter, ResourceTag,
+    StoredTagObservation, TagFilter,
+};
 use inventory_core::inventory::TagCoverage;
+
+fn pg_lod(connected_resources: u64, isolated_resources: u64) -> LodSummary {
+    LodSummary {
+        resources: 4,
+        edges: 2,
+        connected_resources,
+        isolated_resources,
+    }
+}
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
@@ -181,6 +192,275 @@ async fn postgres_given_equal_scope_times_when_limiting_freshness_then_text_orde
             .collect::<Vec<_>>(),
         vec![("111111111111", "ap-east-1", "ListThings0", 90, Some(90))]
     );
+    drop(db);
+    fixture.finish().await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_given_parallel_edges_and_self_loop_when_paging_then_every_identity_appears_once()
+-> TestResult {
+    let fixture = pg::Fixture::new().await?;
+    let root = pg::root();
+    let target = pg::node("111111111111", "us-east-1", 0, "shared");
+    fixture
+        .edge(&pg::edge(&root, &target, "replica", "reviewed"))
+        .await?;
+    fixture
+        .edge(&pg::edge(&root, &target, "references", "reviewed"))
+        .await?;
+    fixture
+        .edge(&pg::edge(&root, &root, "self", "inferred"))
+        .await?;
+    let db = fixture.reader().await?;
+    let first = db
+        .edges_page(
+            &root,
+            EdgePageRequest {
+                limit: 2,
+                after: None,
+            },
+        )
+        .await?;
+    let second = db
+        .edges_page(
+            &root,
+            EdgePageRequest {
+                limit: 2,
+                after: first.next,
+            },
+        )
+        .await?;
+    let third = db
+        .edges_page(
+            &root,
+            EdgePageRequest {
+                limit: 2,
+                after: second.next,
+            },
+        )
+        .await?;
+    assert_eq!(
+        (
+            first.total_matching,
+            second.total_matching,
+            third.total_matching
+        ),
+        (5, 5, 5)
+    );
+    assert!(third.next.is_none());
+    let identities = first
+        .edges
+        .iter()
+        .chain(&second.edges)
+        .chain(&third.edges)
+        .map(|edge| {
+            (
+                edge.to.region.as_str(),
+                edge.relation.as_str(),
+                edge.provenance.as_str(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        identities,
+        vec![
+            ("global", "self", "inferred"),
+            ("us-east-1", "references", "reviewed"),
+            ("us-east-1", "replica", "catalog"),
+            ("us-east-1", "replica", "reviewed"),
+            ("eu-west-1", "replica", "catalog")
+        ]
+    );
+    drop(db);
+    fixture.finish().await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_given_same_identity_in_two_kinds_when_reading_then_records_remain_exact()
+-> TestResult {
+    let fixture = pg::Fixture::new().await?;
+    fixture
+        .commit("same-id-kind-one", "111111111111", "global", 1, &["shared"], 50)
+        .await?;
+    use super::parity::record_with_padding;
+    let padded = record_with_padding("shared", 50, 40)?;
+    let hash = padded.content_hash(&inventory_core::record::Exclusions::none())?;
+    sqlx::query("UPDATE inventory.kind_1 SET record=$1,content_hash=$2 WHERE region='global'")
+        .bind(padded.as_bytes())
+        .bind(hash.as_bytes().as_slice())
+        .execute(&fixture.pool)
+        .await?;
+    sqlx::query("UPDATE inventory.resources SET content_hash=$1 WHERE region='global' AND kind='AWS::Example::Kind1'")
+        .bind(hash.as_bytes().as_slice())
+        .execute(&fixture.pool)
+        .await?;
+    let db = fixture.reader().await?;
+    let bucket = db.detail(&pg::root()).await?.ok_or("missing kind zero")?;
+    let other = db
+        .detail(&pg::node("111111111111", "global", 1, "shared"))
+        .await?
+        .ok_or("missing kind one")?;
+    assert_eq!(bucket.record, pg::record("shared", 10)?);
+    assert_eq!(other.record, padded);
+    assert_ne!(
+        bucket.record.as_bytes().len(),
+        other.record.as_bytes().len()
+    );
+    assert_eq!(
+        other.content_hash,
+        other
+            .record
+            .content_hash(&inventory_core::record::Exclusions::none())?
+    );
+    let page = db
+        .page_rows(
+            &ResourceFilter::default(),
+            PageRequest {
+                limit: 10,
+                after: None,
+            },
+        )
+        .await?;
+    assert_eq!(page.total_matching, 5);
+    let lengths = page
+        .rows
+        .iter()
+        .map(|row| (row.key.clone(), row.record_bytes))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    assert_eq!(
+        lengths.get(&bucket.key),
+        Some(&bucket.record.as_bytes().len())
+    );
+    assert_eq!(
+        lengths.get(&other.key),
+        Some(&other.record.as_bytes().len())
+    );
+    assert_eq!(page.next, None);
+    drop(db);
+    fixture.finish().await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_given_graph_disconnect_when_traversal_fails_then_sql_remains_available()
+-> TestResult {
+    let fixture = pg::Fixture::new().await?;
+    let db = fixture.reader().await?;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let graph = cmdb_view::GraphConnection::connect(
+        &format!("redis://{}/", listener.local_addr()?),
+        "inventory",
+    )?;
+    let server = tokio::spawn(async move {
+        let (socket, _) = listener.accept().await?;
+        drop(socket);
+        Ok::<_, std::io::Error>(())
+    });
+    let root = pg::root();
+    let bounds = cmdb_view::GraphLimits {
+        depth: 1,
+        nodes: 3,
+        edges: 2,
+    };
+    assert!(matches!(
+        graph.neighbors(&root, bounds).await,
+        Err(cmdb_view::ViewError::Backend(
+            inventory_graph::GraphError::Transport(_)
+        ))
+    ));
+    server.await??;
+    let page = db
+        .page(
+            &ResourceFilter::default(),
+            PageRequest {
+                limit: 4,
+                after: None,
+            },
+        )
+        .await?;
+    assert_eq!(page.total_matching, 4);
+    assert_eq!(
+        db.counts().await?,
+        DatabaseCounts {
+            accounts: 2,
+            regions: 4,
+            services: 1,
+            resources: 4
+        }
+    );
+    assert!(db.detail(&root).await?.is_some());
+    drop(db);
+    fixture.finish().await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_given_pinned_snapshot_when_writer_changes_edges_then_cursor_has_no_gaps()
+-> TestResult {
+    let fixture = pg::Fixture::new().await?;
+    let db = fixture.reader().await?;
+    let mut snapshot = db.snapshot().await?;
+    let root = pg::root();
+    let first = snapshot
+        .edges_page(
+            &root,
+            EdgePageRequest {
+                limit: 1,
+                after: None,
+            },
+        )
+        .await?;
+    sqlx::query("DELETE FROM inventory.edges WHERE to_account='222222222222'")
+        .execute(&fixture.pool)
+        .await?;
+    fixture
+        .edge(&pg::edge(&root, &root, "self", "inferred"))
+        .await?;
+    let second = snapshot
+        .edges_page(
+            &root,
+            EdgePageRequest {
+                limit: 1,
+                after: first.next,
+            },
+        )
+        .await?;
+    assert_eq!((first.total_matching, second.total_matching), (2, 2));
+    assert_eq!(
+        second
+            .edges
+            .iter()
+            .map(|edge| edge.to.account.as_str())
+            .collect::<Vec<_>>(),
+        vec!["222222222222"]
+    );
+    assert_eq!(second.next, None);
+    assert_eq!(snapshot.lod_summary().await?, pg_lod(3, 1));
+    snapshot.finish().await?;
+    assert_eq!(db.lod_summary().await?, pg_lod(2, 2));
+    drop(db);
+    fixture.finish().await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_given_untrusted_kind_table_when_reading_detail_then_identifier_is_rejected()
+-> TestResult {
+    let fixture = pg::Fixture::new().await?;
+    sqlx::query("UPDATE inventory.kinds SET table_name=$1 WHERE kind='AWS::Example::Kind0'")
+        .bind("kind_0\"; DELETE FROM resources; --")
+        .execute(&fixture.pool)
+        .await?;
+    let db = fixture.reader().await?;
+    let error = db
+        .detail(&pg::root())
+        .await
+        .err()
+        .ok_or("expected invalid identifier")?;
+    assert_eq!(error.to_string(), "stored SQL table name is invalid");
+    assert_eq!(db.counts().await?.resources, 4);
     drop(db);
     fixture.finish().await
 }

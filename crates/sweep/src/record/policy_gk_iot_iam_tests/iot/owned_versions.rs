@@ -1,5 +1,6 @@
 use super::*;
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_identically_named_versions_when_bound_under_two_iot_parents_then_rows_and_edges_never_collapse()
 -> TestResult {
     let catalog = fixture::catalog()?;
@@ -117,7 +118,7 @@ async fn given_identically_named_versions_when_bound_under_two_iot_parents_then_
             nodes.last().ok_or("second version absent")?.2
         );
         let reader = scenario.reader().await?;
-        let edges: Vec<(String, String)> = sqlx::query_as("SELECT to_kind,to_id FROM edges WHERE from_kind=? AND relation='VERSION_OF' ORDER BY to_id")
+        let edges: Vec<(String, String)> = sqlx::query_as("SELECT to_kind,to_id FROM edges WHERE from_kind=$1 AND relation='VERSION_OF' ORDER BY to_id")
             .bind(child_kind).fetch_all(&reader).await?;
         assert_eq!(edges.len(), 2);
         assert!(edges.iter().all(|(kind, _)| kind == parent_kind));
@@ -135,6 +136,7 @@ async fn given_identically_named_versions_when_bound_under_two_iot_parents_then_
                 .await?
                 .is_none()
         );
+        scenario.finish().await?;
     }
     Ok(())
 }

@@ -6,14 +6,17 @@ use crate::execution::page::{
     },
     consumer_index::ConsumerIndex,
 };
+use crate::test_store;
 use inventory_core::inventory::{DiscoveryContext, OperationId, ScopeKey, ServiceId};
 use inventory_engine::inventory::{
-    BinaryStore, PageCommit, SchemaRegistry, SweepId, WorkLease, WorkSpec,
+    InventoryStore, PageCommit, PgStore, SchemaRegistry, SweepId, WorkLease, WorkSpec,
 };
+use inventory_harness::postgres::TestDatabase;
+use sqlx::PgPool;
 
 pub(super) struct Scenario {
-    pub directory: tempfile::TempDir,
-    pub store: BinaryStore,
+    pub database: TestDatabase,
+    pub store: PgStore,
     pub sweep: SweepId,
     pub account: AccountId,
     pub home: RegionId,
@@ -21,11 +24,10 @@ pub(super) struct Scenario {
 
 impl Scenario {
     pub async fn new(catalog: &RuntimeCatalog<'_>, name: &str) -> TestResult<Self> {
-        let directory = tempfile::tempdir()?;
         let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
-        let store = BinaryStore::create(&directory.path().join("inventory.db"), registry).await?;
+        let (database, store) = test_store::create(registry).await?;
         Ok(Self {
-            directory,
+            database,
             store,
             sweep: SweepId::new(name.to_owned())?,
             account: AccountId::parse("123456789012")?,
@@ -35,21 +37,27 @@ impl Scenario {
 
     pub async fn reopen(self) -> TestResult<Self> {
         let Self {
-            directory,
+            database,
             store,
             sweep,
             account,
             home,
         } = self;
-        drop(store);
-        let store = BinaryStore::open(&directory.path().join("inventory.db")).await?;
+        store.close().await;
+        let store = test_store::open(&database).await?;
         Ok(Self {
-            directory,
+            database,
             store,
             sweep,
             account,
             home,
         })
+    }
+
+    pub async fn finish(self) -> TestResult {
+        self.store.close().await;
+        self.database.finish().await?;
+        Ok(())
     }
 
     pub async fn seed(&self, plan: &CallablePlan<'_>) -> TestResult {
@@ -67,12 +75,12 @@ impl Scenario {
         )?;
         let input = input::root_bindings(plan, Some(&self.account), Some(&region))?;
         self.store
-            .seed_work(WorkSpec::new(
+            .seed_works(&[WorkSpec::new(
                 self.sweep.clone(),
                 scope,
                 None,
                 input.into_bytes(),
-            )?)
+            )?])
             .await?;
         Ok(())
     }
@@ -180,15 +188,8 @@ impl Scenario {
         Ok(())
     }
 
-    pub async fn reader(&self) -> TestResult<sqlx::SqlitePool> {
-        Ok(sqlx::sqlite::SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(
-                sqlx::sqlite::SqliteConnectOptions::new()
-                    .filename(self.directory.path().join("inventory.db"))
-                    .read_only(true),
-            )
-            .await?)
+    pub async fn reader(&self) -> TestResult<PgPool> {
+        test_store::reader(&self.database).await
     }
 
     pub async fn assert_nodes(
@@ -198,7 +199,7 @@ impl Scenario {
     ) -> TestResult<Vec<(String, String, String)>> {
         let reader = self.reader().await?;
         let nodes: Vec<(String, String, String)> =
-            sqlx::query_as("SELECT account,region,id FROM resources WHERE kind=? ORDER BY id")
+            sqlx::query_as("SELECT account,region,id FROM resources WHERE kind=$1 ORDER BY id")
                 .bind(kind)
                 .fetch_all(&reader)
                 .await?;

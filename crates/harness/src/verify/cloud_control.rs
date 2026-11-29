@@ -1,17 +1,17 @@
 mod client;
 mod database;
+mod identities;
 mod inputs;
 mod output;
 
 pub use client::CloudControlError;
+pub use identities::AmbiguousIdentity;
 
-use crate::{
-    HarnessError,
-    assertions::cloud_control::identities::{self, Direction, Rule},
-};
+use crate::HarnessError;
 use client::Listed;
 use database::Reader;
 use futures_util::{TryStreamExt, stream};
+use identities::{Direction, Rule};
 use inputs::{Inputs, Target};
 use std::{fmt::Write, path::PathBuf};
 

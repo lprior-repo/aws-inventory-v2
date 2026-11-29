@@ -5,18 +5,21 @@ use inventory_core::{
     record::{Key, Record, Value},
 };
 use inventory_engine::{
-    inventory::{BinaryStore, SchemaRegistry, SweepId, WorkSpec},
+    inventory::{DatabaseUrl, PgStore, PgWriteConfig, SchemaRegistry, SweepId, WorkSpec},
     limiter::{ApiExecutor, ExecutorConfig},
 };
+use inventory_harness::postgres::{TestDatabase, admin_url};
 use std::collections::BTreeMap;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-async fn lease(catalog: &RuntimeCatalog<'_>) -> TestResult<WorkLease> {
-    let directory = tempfile::tempdir()?;
-    let store = BinaryStore::create(
-        &directory.path().join("selection.db"),
+async fn lease(catalog: &RuntimeCatalog<'_>) -> TestResult<(WorkLease, PgStore, TestDatabase)> {
+    let admin = admin_url()?;
+    let database = TestDatabase::create(&admin).await?;
+    let store = PgStore::create(
+        &DatabaseUrl::parse(database.url())?,
         SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?,
+        PgWriteConfig::default(),
     )
     .await?;
     let sweep = SweepId::new("selection-ownership".into())?;
@@ -28,12 +31,13 @@ async fn lease(catalog: &RuntimeCatalog<'_>) -> TestResult<WorkLease> {
         None,
     )?;
     store
-        .seed_work(WorkSpec::new(sweep.clone(), scope, None, Vec::new())?)
+        .seed_works(&[WorkSpec::new(sweep.clone(), scope, None, Vec::new())?])
         .await?;
-    Ok(store
+    let lease = store
         .claim(&sweep, 1000, 10_000)
         .await?
-        .ok_or("selection lease absent")?)
+        .ok_or("selection lease absent")?;
+    Ok((lease, store, database))
 }
 
 fn select_row(catalog: &RuntimeCatalog<'_>, lease: &WorkLease) -> TestResult<(Record, Record)> {
@@ -88,6 +92,7 @@ fn select_row(catalog: &RuntimeCatalog<'_>, lease: &WorkLease) -> TestResult<(Re
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_optional_projection_when_selecting_then_exact_bytes_or_original_buffer_survive()
 -> TestResult {
     use catalog_tool::overlay::{MemberPath, ResourceProjection};
@@ -109,7 +114,7 @@ async fn given_optional_projection_when_selecting_then_exact_bytes_or_original_b
             },
         )?;
         let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-        let lease = lease(&catalog).await?;
+        let (lease, store, database) = lease(&catalog).await?;
         let (baseline, selected) = select_row(&catalog, &lease)?;
         let mut expected = inventory_core::record::ValueRef::Map(baseline.root()).to_value()?;
         if projected {
@@ -132,6 +137,8 @@ async fn given_optional_projection_when_selecting_then_exact_bytes_or_original_b
             );
         }
         assert_eq!(selected.as_bytes(), Record::encode(&expected)?.as_bytes());
+        store.close().await;
+        database.finish().await?;
     }
     Ok(())
 }

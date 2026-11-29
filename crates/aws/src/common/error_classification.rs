@@ -1,4 +1,5 @@
 use super::*;
+use aws_smithy_types::retry::ErrorKind;
 
 pub(super) fn classify_sdk_error<E: ProvideErrorMetadata + ProvideErrorKind + Debug>(
     error: SdkError<E>,
@@ -101,10 +102,7 @@ pub(crate) fn error_category(error: &AwsScanError) -> &'static str {
         AwsScanError::Api(ApiError::Exhausted(_)) => "retry_budget_exhausted",
         AwsScanError::Api(ApiError::UnsupportedType(_)) => "unsupported_type",
         AwsScanError::Api(_) => "api_error",
-        AwsScanError::InvalidData(_) | AwsScanError::Validation(_) => "invalid_response",
-        AwsScanError::TrustSummary(_) => "invalid_response",
+        AwsScanError::InvalidData(_) => "invalid_response",
         AwsScanError::InvalidOptions(_) => "invalid_options",
-        AwsScanError::ChannelClosed => "consumer_closed",
-        AwsScanError::ChildLimit => "child_limit",
     }
 }

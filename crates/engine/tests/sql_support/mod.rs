@@ -4,9 +4,9 @@ use inventory_engine::{
     inventory::{DatabaseUrl, PgStore, PgWriteConfig},
     sql::ReaderUrl,
 };
-use inventory_harness::postgres::{TestDatabase, admin_url};
-use sqlx::{ConnectOptions, Connection, PgConnection, PgPool, postgres::PgConnectOptions};
-use std::{panic::AssertUnwindSafe, str::FromStr};
+use inventory_harness::postgres::{TestDatabase, admin_url, url_with_credentials};
+use sqlx::{Connection, PgConnection, PgPool};
+use std::panic::AssertUnwindSafe;
 
 pub struct Fixture {
     pub pool: PgPool,
@@ -93,11 +93,7 @@ async fn prepare_reader(
     setup: impl AsyncFn(&PgPool, &str) -> TestResult,
 ) -> TestResult<(ReaderUrl, String)> {
     setup(pool, role).await?;
-    let reader_url = PgConnectOptions::from_str(owner_url)?
-        .username(role)
-        .password("inventory-sql-test")
-        .to_url_lossy()
-        .to_string();
+    let reader_url = url_with_credentials(owner_url, role, "inventory-sql-test")?;
     let reader = ReaderUrl::establish(&reader_url).await?;
     Ok((reader, reader_url))
 }

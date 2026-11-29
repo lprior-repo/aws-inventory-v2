@@ -177,7 +177,7 @@ impl PgStore {
         if prepared.inputs.is_empty() {
             return C::collect(Vec::new());
         }
-        let mut plan = locking::Plan::new(prepared, self.registry.permissions.catalog().is_some());
+        let mut plan = locking::Plan::new(prepared);
         for attempt in 0..locking::MAX_ATTEMPTS {
             if attempt == locking::MAX_ATTEMPTS.saturating_sub(1) {
                 plan.fallback();
@@ -318,7 +318,7 @@ async fn persist(
     let grants = apply(&context, &mut states)?;
     resources::load_changed(tx, &mut states, &context).await?;
     for state in states.values_mut().filter(|state| state.facet_changed) {
-        resources::prepare(&store.registry, state, page.observed_at_ms)?;
+        resources::prepare(state, page.observed_at_ms)?;
     }
     if !plan.covers(&states) {
         return Ok(None);
@@ -461,7 +461,7 @@ async fn try_direct(
 fn unique_violation(error: &StoreError) -> bool {
     matches!(
         error,
-        StoreError::Sqlite(sqlx::Error::Database(database))
+        StoreError::Postgres(sqlx::Error::Database(database))
             if database.code().as_deref() == Some("23505")
     )
 }

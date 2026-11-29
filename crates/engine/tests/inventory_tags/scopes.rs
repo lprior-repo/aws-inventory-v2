@@ -1,12 +1,13 @@
-use super::{
-    BinaryStore, StoreError, SweepId, Tag, TagCoverage, TagObservation, TestResult, acknowledge,
-    state, support,
-};
+use super::{acknowledge, state, support};
 use inventory_core::inventory::{
-    AccountId, Observation, OperationId, Region, ResourceKey, ScopeKey, ServiceId,
+    AccountId, Observation, OperationId, Region, ResourceKey, ScopeKey, ServiceId, Tag,
+    TagCoverage, TagObservation,
 };
-use inventory_core::record::Exclusions;
-use inventory_engine::inventory::WorkSpec;
+use inventory_core::record::{Exclusions, Record, Value};
+use inventory_engine::inventory::{
+    InventoryStore, ProjectionSnapshotRead, StoreError, SweepId, WorkSpec,
+};
+use support::TestResult;
 
 fn key(account: &str, region: &str, id: &str) -> TestResult<ResourceKey> {
     let mut key = support::resource(id)?;
@@ -16,6 +17,7 @@ fn key(account: &str, region: &str, id: &str) -> TestResult<ResourceKey> {
 }
 
 fn work(sweep: &str, key: &ResourceKey) -> TestResult<WorkSpec> {
+    let bindings = Record::encode(&Value::Map(Default::default()))?.into_bytes();
     Ok(WorkSpec::new(
         SweepId::new(sweep.to_owned())?,
         ScopeKey::new(
@@ -26,14 +28,16 @@ fn work(sweep: &str, key: &ResourceKey) -> TestResult<WorkSpec> {
             None,
         )?,
         None,
-        vec![1, 2],
+        bindings,
     )?)
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn same_region_kind_id_across_accounts_and_global_scopes_never_leak_or_replace_tags()
 -> TestResult {
-    let (directory, store, _) = support::fixture().await?;
+    let (database, store) = support::fixture().await?;
+    let pool = state::pool(&database).await?;
     let fixtures = [
         (
             key("123456789012", "us-east-1", "one")?,
@@ -144,7 +148,6 @@ async fn same_region_kind_id_across_accounts_and_global_scopes_never_leak_or_rep
         300,
     )
     .await?;
-    let pool = state::pool(&directory).await?;
     let before = state::database_state(&pool).await?;
     let foreign = key("000000000000", "us-east-1", "one")?;
     let mut invalid = support::page(lease.clone(), vec![], true, None, 300);
@@ -159,9 +162,8 @@ async fn same_region_kind_id_across_accounts_and_global_scopes_never_leak_or_rep
     store
         .commit_page(support::page(lease, vec![], true, None, 300))
         .await?;
-    pool.close().await;
-    drop(store);
-    let store = BinaryStore::open(&directory.path().join("inventory.sqlite")).await?;
+    store.close().await;
+    let store = support::reopen(&database).await?;
     for (target, pairs) in &fixtures {
         let expected = if target == selected {
             vec![]
@@ -173,5 +175,8 @@ async fn same_region_kind_id_across_accounts_and_global_scopes_never_leak_or_rep
         };
         assert_eq!(state::read_tags(&store, target).await?, expected);
     }
+    store.close().await;
+    pool.close().await;
+    database.finish().await?;
     Ok(())
 }

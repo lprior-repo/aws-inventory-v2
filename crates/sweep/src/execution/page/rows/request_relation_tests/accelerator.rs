@@ -1,5 +1,6 @@
 use super::*;
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn ga_request_parent_relations_reject_hostile_scope_and_type_without_selected_parent_fields()
 -> TestResult {
     let catalog = fixture::catalog()?;
@@ -14,9 +15,8 @@ async fn ga_request_parent_relations_reject_hostile_scope_and_type_without_selec
             "ListCustomRoutingListeners",
         ),
     ] {
-        let directory = tempfile::tempdir()?;
         let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
-        let store = BinaryStore::create(&directory.path().join("inventory.db"), registry).await?;
+        let (database, store) = crate::test_store::create(registry).await?;
         let parent = fixture::plan(&catalog, "global-accelerator", root_operation)?;
         let child = fixture::plan(&catalog, "global-accelerator", child_operation)?;
         let parent_arn = "arn:aws:globalaccelerator::123456789012:accelerator/parent";
@@ -29,12 +29,12 @@ async fn ga_request_parent_relations_reject_hostile_scope_and_type_without_selec
         )?;
         let bindings = input::root_bindings(parent, Some(&account), Some(&Region::Global))?;
         store
-            .seed_work(WorkSpec::new(
+            .seed_works(&[WorkSpec::new(
                 sweep.clone(),
                 scope,
                 None,
                 bindings.into_bytes(),
-            )?)
+            )?])
             .await?;
         let root_lease = store
             .claim(&sweep, 1000, 100_000)
@@ -207,6 +207,8 @@ async fn ga_request_parent_relations_reject_hostile_scope_and_type_without_selec
         assert_eq!(edge.to.id.as_str(), parent_arn);
         assert_eq!(edge.to.account, account);
         assert_eq!(edge.to.region, Region::Global);
+        store.close().await;
+        database.finish().await?;
     }
     Ok(())
 }

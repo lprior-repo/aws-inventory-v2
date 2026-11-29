@@ -1,4 +1,5 @@
 use super::*;
+use inventory_engine::inventory::InventoryStore;
 
 fn profile(format: &str, version: i64) -> Json {
     let id = if format == "CCDA" {
@@ -10,6 +11,7 @@ fn profile(format: &str, version: i64) -> Json {
 }
 
 async fn seed_formats(scenario: &Scenario<'_, '_>, root: &CallablePlan<'_>) -> TestResult {
+    let mut works = Vec::new();
     for branch in root.branches() {
         let region = Region::Regional(scenario.home.clone());
         let scope = ScopeKey::new(
@@ -21,16 +23,14 @@ async fn seed_formats(scenario: &Scenario<'_, '_>, root: &CallablePlan<'_>) -> T
         )?
         .with_branch(branch.discriminator.clone())?;
         let bindings = routing::branch_bindings(root, branch, &scenario.account, &region)?;
-        scenario
-            .store
-            .seed_work(WorkSpec::new(
-                scenario.sweep.clone(),
-                scope,
-                None,
-                bindings.into_bytes(),
-            )?)
-            .await?;
+        works.push(WorkSpec::new(
+            scenario.sweep.clone(),
+            scope,
+            None,
+            bindings.into_bytes(),
+        )?);
     }
+    scenario.store.seed_works(&works).await?;
     Ok(())
 }
 

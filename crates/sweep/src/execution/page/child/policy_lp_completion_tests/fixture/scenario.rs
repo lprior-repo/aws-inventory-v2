@@ -1,11 +1,10 @@
 use super::*;
 impl<'a, 'catalog> Scenario<'a, 'catalog> {
     pub async fn new(catalog: &'a RuntimeCatalog<'catalog>, name: &str) -> TestResult<Self> {
-        let directory = tempfile::tempdir()?;
         let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
-        let store = BinaryStore::create(&directory.path().join("inventory.db"), registry).await?;
+        let (database, store) = crate::test_store::create(registry).await?;
         Ok(Self {
-            directory,
+            database,
             store,
             sweep: SweepId::new(name.to_owned())?,
             account: AccountId::parse("123456789012")?,
@@ -27,29 +26,27 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             OperationId::parse(plan.operation_name())?,
             None,
         )?;
+        let mut works = Vec::new();
         if plan.branches().is_empty() {
             let base = input::root_bindings(plan, Some(&self.account), Some(&region))?;
-            self.store
-                .seed_work(WorkSpec::new(
-                    self.sweep.clone(),
-                    scope,
-                    None,
-                    base.into_bytes(),
-                )?)
-                .await?;
+            works.push(WorkSpec::new(
+                self.sweep.clone(),
+                scope,
+                None,
+                base.into_bytes(),
+            )?);
         } else {
             for branch in plan.branches() {
                 let base = routing::branch_bindings(plan, branch, &self.account, &region)?;
-                self.store
-                    .seed_work(WorkSpec::new(
-                        self.sweep.clone(),
-                        scope.clone().with_branch(branch.discriminator.clone())?,
-                        None,
-                        base.into_bytes(),
-                    )?)
-                    .await?;
+                works.push(WorkSpec::new(
+                    self.sweep.clone(),
+                    scope.clone().with_branch(branch.discriminator.clone())?,
+                    None,
+                    base.into_bytes(),
+                )?);
             }
         }
+        self.store.seed_works(&works).await?;
         Ok(())
     }
 
@@ -173,28 +170,24 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             self.store.claim(&self.sweep, 1001, 10_000).await?.is_none(),
             "unexpected unconsumed work"
         );
-        let reader = sqlx::sqlite::SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(
-                sqlx::sqlite::SqliteConnectOptions::new()
-                    .filename(self.directory.path().join("inventory.db"))
-                    .read_only(true),
-            )
-            .await?;
+        let reader = crate::test_store::reader(&self.database).await?;
         let nodes: Vec<String> =
-            sqlx::query_scalar("SELECT id FROM resources WHERE kind=? ORDER BY id")
+            sqlx::query_scalar("SELECT id FROM inventory.resources WHERE kind=$1 ORDER BY id")
                 .bind(kind)
                 .fetch_all(&reader)
                 .await?;
-        let edges: Vec<Edge> = sqlx::query_as("SELECT from_id,to_id,relation FROM edges WHERE from_kind=? ORDER BY from_id,to_id,relation").bind(kind).fetch_all(&reader).await?;
+        let edges: Vec<Edge> = sqlx::query_as("SELECT from_id,to_id,relation FROM inventory.edges WHERE from_kind=$1 ORDER BY from_id,to_id,relation").bind(kind).fetch_all(&reader).await?;
         reader.close().await;
         Ok((nodes.into_iter().collect(), edges.into_iter().collect()))
     }
 }
 impl<'a, 'catalog> Scenario<'a, 'catalog> {
-    pub async fn reopen(self) -> TestResult<Self> {
+    pub async fn reopen(
+        self,
+        catalog: &RuntimeCatalog<'_>,
+    ) -> TestResult<Self> {
         let Self {
-            directory,
+            database,
             store,
             sweep,
             account,
@@ -202,9 +195,9 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             consumers,
         } = self;
         drop(store);
-        let store = BinaryStore::open(&directory.path().join("inventory.db")).await?;
+        let store = crate::test_store::open_with_catalog(&database, catalog.raw_bytes()).await?;
         Ok(Self {
-            directory,
+            database,
             store,
             sweep,
             account,

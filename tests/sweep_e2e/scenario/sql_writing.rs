@@ -12,13 +12,8 @@ pub(super) async fn run(
     oracle: &TypedSeedOracle,
     expected: &InventorySnapshot,
 ) -> Result<()> {
-    let directory = tempfile::tempdir()?;
-    let database =
-        Database::create(environment, directory.path().join("sql-writing.sqlite")).await?;
-    let Database::Postgres(postgres) = &database else {
-        anyhow::bail!("SQL writer concurrency requires PostgreSQL");
-    };
-    let mut owner = PgConnection::connect(postgres.url()).await?;
+    let database = create_database().await?;
+    let mut owner = PgConnection::connect(database.url()).await?;
     let role = format!("sql_reader_{}", uuid::Uuid::new_v4().simple());
     let created = sqlx::query(sqlx::AssertSqlSafe(format!(
         "CREATE ROLE \"{role}\" LOGIN PASSWORD 'inventory-sql-test' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
@@ -29,7 +24,7 @@ pub(super) async fn run(
                 environment,
                 &database,
                 &mut owner,
-                postgres.url(),
+                database.url(),
                 &role,
                 oracle,
             )
@@ -44,6 +39,7 @@ pub(super) async fn run(
         &database_snapshot(&database, oracle).await? == expected,
         "sweep with concurrent readers differs from uninterrupted inventory"
     );
+    database.finish().await?;
     Ok(())
 }
 

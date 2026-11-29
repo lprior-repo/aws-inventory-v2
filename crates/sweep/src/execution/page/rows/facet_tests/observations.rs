@@ -1,12 +1,13 @@
 use super::*;
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_native_list_detail_and_metadata_when_sparse_list_repeats_then_canonical_state_and_edges_survive()
 -> TestResult {
     let bytes = compiled()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let (directory, store) = store(&catalog).await?;
+    let (database, store) = store(&catalog).await?;
     full(&store, &catalog, false).await?;
-    let before = state(&directory, &catalog).await?;
+    let before = state(&database, &catalog).await?;
     persist(
         &store,
         &catalog,
@@ -15,7 +16,7 @@ async fn given_native_list_detail_and_metadata_when_sparse_list_repeats_then_can
         10,
     )
     .await?;
-    assert_eq!(state(&directory, &catalog).await?, before);
+    assert_eq!(state(&database, &catalog).await?, before);
     assert_eq!(
         store
             .projection_resource(&key()?)
@@ -46,16 +47,17 @@ async fn given_native_list_detail_and_metadata_when_sparse_list_repeats_then_can
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_identical_native_facets_when_completion_order_reverses_then_final_bytes_hash_name_and_edges_match()
 -> TestResult {
     let bytes = compiled()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let (left_dir, left) = store(&catalog).await?;
-    let (right_dir, right) = store(&catalog).await?;
+    let (left_database, left) = store(&catalog).await?;
+    let (right_database, right) = store(&catalog).await?;
     full(&left, &catalog, false).await?;
     full(&right, &catalog, true).await?;
-    let left_state = state(&left_dir, &catalog).await?;
-    let right_state = state(&right_dir, &catalog).await?;
+    let left_state = state(&left_database, &catalog).await?;
+    let right_state = state(&right_database, &catalog).await?;
     assert_eq!(left_state.0, right_state.0);
     assert_eq!(left_state.2, right_state.2);
     assert_eq!(
@@ -70,11 +72,12 @@ async fn given_identical_native_facets_when_completion_order_reverses_then_final
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_previous_detail_fields_when_that_source_omits_them_then_only_owned_values_and_edges_are_removed()
 -> TestResult {
     let bytes = compiled()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let (directory, store) = store(&catalog).await?;
+    let (database, store) = store(&catalog).await?;
     full(&store, &catalog, false).await?;
     persist(
         &store,
@@ -84,7 +87,7 @@ async fn given_previous_detail_fields_when_that_source_omits_them_then_only_owne
         10,
     )
     .await?;
-    let cleared = state(&directory, &catalog).await?;
+    let cleared = state(&database, &catalog).await?;
     assert_eq!(field(&cleared.0, 2)?, None);
     assert_eq!(field(&cleared.0, 3)?, None);
     assert_eq!(
@@ -111,7 +114,7 @@ async fn given_previous_detail_fields_when_that_source_omits_them_then_only_owne
         11,
     )
     .await?;
-    assert_eq!(field(&state(&directory, &catalog).await?.0, 7)?, None);
+    assert_eq!(field(&state(&database, &catalog).await?.0, 7)?, None);
     Ok(())
 }
 

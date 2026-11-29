@@ -3,7 +3,7 @@ use cmdb_view::{ResourceTag, StoredTagObservation, TagFilter};
 use inventory_core::inventory::{Tag, TagCoverage, TagObservation};
 
 async fn commit_tags(
-    store: &BinaryStore,
+    store: &PgStore,
     sweep: &str,
     coverage: TagCoverage,
     tags: Vec<Tag>,
@@ -18,7 +18,7 @@ async fn commit_tags(
     )?;
     let sweep = SweepId::new(sweep.into())?;
     store
-        .seed_work(WorkSpec::new(sweep.clone(), scope, None, vec![1])?)
+        .seed_works(&[WorkSpec::new(sweep.clone(), scope, None, vec![1])?])
         .await?;
     let lease = store
         .claim(&sweep, at, 100)
@@ -66,10 +66,11 @@ fn expected(value: &str) -> Vec<ResourceTag> {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_real_tag_only_commits_when_retained_reader_queries_then_opening_tags_survive_replacement_and_removal()
 -> TestResult {
     tokio::time::timeout(Duration::from_secs(15), async {
-        let (_directory, store, db) = fixture().await?;
+        let (fixture, store, db) = fixture().await?;
         commit_tags(
             &store,
             "tag-initial",
@@ -144,16 +145,20 @@ async fn given_real_tag_only_commits_when_retained_reader_queries_then_opening_t
         assert_eq!(db.page(&tagged("old"), page(10)).await?.total_matching, 0);
         assert_eq!(db.page(&tagged("new"), page(10)).await?.total_matching, 0);
         retained.finish().await?;
+        drop(db);
+        store.close().await;
+        fixture.finish().await?;
         Ok(())
     })
     .await?
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_real_known_tags_when_failed_or_partial_snapshots_arrive_then_public_reader_keeps_known_membership()
 -> TestResult {
     tokio::time::timeout(Duration::from_secs(15), async {
-        let (_directory, store, db) = fixture().await?;
+        let (fixture, store, db) = fixture().await?;
         commit_tags(
             &store,
             "known",
@@ -215,6 +220,9 @@ async fn given_real_known_tags_when_failed_or_partial_snapshots_arrive_then_publ
             0
         );
         assert_eq!(db.counts().await?.resources, 1);
+        drop(db);
+        store.close().await;
+        fixture.finish().await?;
         Ok(())
     })
     .await?

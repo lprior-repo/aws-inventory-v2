@@ -1,7 +1,8 @@
 use super::*;
 
 #[tokio::test(flavor = "current_thread")]
-async fn given_list_and_singular_structure_when_compiled_then_one_canonical_identity_and_sqlite_schema_are_consumable()
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_list_and_singular_structure_when_compiled_then_one_canonical_identity_and_postgres_schema_are_consumable()
 -> TestResult {
     for root_detail in [false, true] {
         let detail_items = if root_detail { "$" } else { "Configuration" };
@@ -85,7 +86,7 @@ async fn given_list_and_singular_structure_when_compiled_then_one_canonical_iden
             vec![(std::slice::from_ref(&name), ScalarType::Text)]
         );
 
-        assert_canonical_sqlite(&root.path().join("canonical.sqlite"), &bytes, &catalog).await?;
+        assert_canonical_postgres(&bytes, &catalog).await?;
         root.close()?;
     }
     Ok(())

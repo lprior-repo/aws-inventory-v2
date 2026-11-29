@@ -47,8 +47,8 @@ async fn prepare_page(
     record: Record,
     scope: Region,
 ) -> TestResult<(PageParts, RegionId)> {
-    let directory = tempfile::tempdir()?;
-    let (store, lease) = lease(catalog, plan, directory.path(), scope).await?;
+    let (database, store, lease) = lease(catalog, plan, scope).await?;
+    let _database = database;
     let resources = Resources::new("us-east-1")?;
     let progress = crate::control::Progress::new(None);
     let runtime = resources.runtime(catalog, &store, &progress)?;

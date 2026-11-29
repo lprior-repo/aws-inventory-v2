@@ -16,15 +16,14 @@ use state::{
 
 use anyhow::{Context, Result, ensure};
 use catalog_tool::{endpoints, kind_map, names, overlay, runtime_catalog, smithy};
-use cmdb_view::{Database, PageRequest, ResourceFilter};
 use inventory_core::{
     catalog::runtime::{PlanPurpose, RuntimeCatalog},
     record::{FieldId, ValueRef, scalar_item},
 };
+use inventory_harness::postgres::{TestDatabase, admin_url};
 use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair};
 use rustls_pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 use serde_json::json;
-use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -47,14 +46,15 @@ const REGION: &str = "us-east-1";
 const KIND: &str = "AWS::ApiOnly::PaginationScalar";
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB; signed local TLS endpoint"]
 async fn sweep_persists_every_scalar_when_full_tuple_advances_and_optional_token_disappears()
 -> Result<()> {
-    let fixture = Fixture::create()?;
+    let fixture = Fixture::create().await?;
     let peer = Peer::start(fixture.root.path(), Pages::Advancing, None).await?;
     let output = fixture.collect(&peer, false).await?;
     assert_summary(
         &output,
-        Summary {
+        &Summary {
             code: 0,
             writes: 6,
             rows: 6,
@@ -73,12 +73,14 @@ async fn sweep_persists_every_scalar_when_full_tuple_advances_and_optional_token
     )
     .await?;
     assert_queue(&fixture.database, 0, &[("complete", 1)], 3).await?;
-    peer.stop().await
+    peer.stop().await?;
+    fixture.database.finish().await.map_err(Into::into)
 }
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB; signed local TLS endpoint"]
 async fn sweep_flattens_ec2_reservations_keeps_owner_tags_and_continues() -> Result<()> {
     // Given: DescribeInstances returns multiple reservations, a foreign owner, and an empty reservation.
-    let fixture = Fixture::create_ec2()?;
+    let fixture = Fixture::create_ec2().await?;
     let peer = Peer::start(fixture.root.path(), Pages::Ec2, None).await?;
 
     // When: the public sweep CLI traverses both DescribeInstances pages.
@@ -87,7 +89,7 @@ async fn sweep_flattens_ec2_reservations_keeps_owner_tags_and_continues() -> Res
     // Then: only owned instances are stored, each with its reservation owner and tags.
     assert_summary(
         &output,
-        Summary {
+        &Summary {
             code: 0,
             writes: 3,
             rows: 3,
@@ -101,18 +103,20 @@ async fn sweep_flattens_ec2_reservations_keeps_owner_tags_and_continues() -> Res
         },
     )?;
     assert_nested_resources(&fixture.database, fixture.owner_field()?).await?;
-    peer.stop().await
+    peer.stop().await?;
+    fixture.database.finish().await.map_err(Into::into)
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB; signed local TLS endpoint"]
 async fn sweep_reports_partial_and_stops_when_the_entire_continuation_tuple_repeats() -> Result<()>
 {
-    let fixture = Fixture::create()?;
+    let fixture = Fixture::create().await?;
     let peer = Peer::start(fixture.root.path(), Pages::Repeated, None).await?;
     let output = fixture.collect(&peer, false).await?;
     assert_summary(
         &output,
-        Summary {
+        &Summary {
             code: 2,
             writes: 3,
             rows: 3,
@@ -127,18 +131,20 @@ async fn sweep_reports_partial_and_stops_when_the_entire_continuation_tuple_repe
     )?;
     assert_resources(&fixture.database, &["one", "two", "zero"]).await?;
     assert_queue(&fixture.database, 0, &[("partial", 1)], 1).await?;
-    peer.stop().await
+    peer.stop().await?;
+    fixture.database.finish().await.map_err(Into::into)
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB; signed local TLS endpoint"]
 async fn sweep_rejects_a_truncated_page_missing_a_required_tuple_component_atomically() -> Result<()>
 {
-    let fixture = Fixture::create()?;
+    let fixture = Fixture::create().await?;
     let peer = Peer::start(fixture.root.path(), Pages::MissingRequired, None).await?;
     let output = fixture.collect(&peer, false).await?;
     assert_summary(
         &output,
-        Summary {
+        &Summary {
             code: 2,
             writes: 0,
             rows: 0,
@@ -153,13 +159,15 @@ async fn sweep_rejects_a_truncated_page_missing_a_required_tuple_component_atomi
     )?;
     assert_resources(&fixture.database, &[]).await?;
     assert_queue(&fixture.database, 0, &[("failed", 1)], 0).await?;
-    peer.stop().await
+    peer.stop().await?;
+    fixture.database.finish().await.map_err(Into::into)
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB; signed local TLS endpoint"]
 async fn sweep_resumes_the_durable_full_tuple_without_replaying_already_committed_scalar_pages()
 -> Result<()> {
-    let fixture = Fixture::create()?;
+    let fixture = Fixture::create().await?;
     let (arrived_tx, arrived_rx) = oneshot::channel();
     let (release_tx, release_rx) = oneshot::channel();
     let gate = Gate {
@@ -186,7 +194,7 @@ async fn sweep_resumes_the_durable_full_tuple_without_replaying_already_committe
     let output = fixture.collect(&peer, true).await?;
     assert_summary(
         &output,
-        Summary {
+        &Summary {
             code: 0,
             writes: 3,
             rows: 6,
@@ -205,5 +213,6 @@ async fn sweep_resumes_the_durable_full_tuple_without_replaying_already_committe
     )
     .await?;
     assert_queue(&fixture.database, 0, &[("complete", 1)], 3).await?;
-    peer.stop().await
+    peer.stop().await?;
+    fixture.database.finish().await.map_err(Into::into)
 }

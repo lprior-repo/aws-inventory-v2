@@ -216,14 +216,10 @@ async fn postgres_given_four_reader_leases_when_acquiring_a_fifth_then_it_waits_
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_given_missing_database_when_opening_then_database_diagnostic_is_redacted()
 -> TestResult {
-    use sqlx::ConnectOptions;
     let database = TestDatabase::create(&admin_url()?).await?;
-    let target = database
-        .url()
-        .parse::<sqlx::postgres::PgConnectOptions>()?
-        .database(&format!("{}_absent", database.name()))
-        .to_url_lossy();
-    let direct_error = PgPool::connect(target.as_str())
+    let target = database.url().to_owned();
+    database.finish().await?;
+    let direct_error = PgPool::connect(&target)
         .await
         .err()
         .ok_or("expected absent database")?;
@@ -234,11 +230,10 @@ async fn postgres_given_missing_database_when_opening_then_database_diagnostic_i
             .as_deref(),
         Some("3D000")
     );
-    let error = crate::Database::open(target.as_str())
+    let error = crate::Database::open(&target)
         .await
         .err()
         .ok_or("expected database error")?;
-    database.finish().await?;
     assert_eq!(error.to_string(), "PostgreSQL database does not exist");
     assert_eq!(format!("{error:?}"), "PostgresDatabase");
     Ok(())
@@ -248,24 +243,22 @@ async fn postgres_given_missing_database_when_opening_then_database_diagnostic_i
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_given_non_login_role_when_opening_then_authentication_diagnostic_is_redacted()
 -> TestResult {
-    use sqlx::ConnectOptions;
     let database = TestDatabase::create(&admin_url()?).await?;
     let administrator = PgPool::connect(database.url()).await?;
     let role = SqlName::parse(&format!("{}_role", database.name()))?;
     sqlx::query(sqlx::AssertSqlSafe(format!(
-        "CREATE ROLE {} NOLOGIN",
+        "CREATE ROLE {} NOLOGIN PASSWORD 'never-display-this-password'",
         role.as_str()
     )))
     .execute(&administrator)
     .await?;
-    let target = database
-        .url()
-        .parse::<sqlx::postgres::PgConnectOptions>()?
-        .username(role.as_str())
-        .password("never-display-this-password")
-        .to_url_lossy();
-    let direct_result = PgPool::connect(target.as_str()).await;
-    let result = crate::Database::open(target.as_str()).await;
+    let target = inventory_harness::postgres::url_with_credentials(
+        database.url(),
+        role.as_str(),
+        "never-display-this-password",
+    )?;
+    let direct_result = PgPool::connect(&target).await;
+    let result = crate::Database::open(&target).await;
     sqlx::query(sqlx::AssertSqlSafe(format!("DROP ROLE {}", role.as_str())))
         .execute(&administrator)
         .await?;

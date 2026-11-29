@@ -37,7 +37,7 @@ fn given_changed_optional_identifier_when_digesting_then_entire_tuple_matters() 
     assert_eq!(fields.len(), 3);
     let repeated = restored(&first)?
         .next(&plan, &present, &http::HeaderMap::new(), 10)?
-        .ok_or("expected duplicate continuation for SQLite rejection")?;
+        .ok_or("expected duplicate continuation for store rejection")?;
     assert_eq!(first.continuation_digest, repeated.continuation_digest);
     Ok(())
 }

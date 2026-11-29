@@ -8,8 +8,11 @@ use inventory_core::{
     },
     record::{Exclusions, FieldId, Key, Record, Value},
 };
-use inventory_engine::inventory::{BinaryStore, PageCommit, SchemaRegistry, SweepId, WorkSpec};
-use std::{collections::BTreeMap, error::Error, fmt::Write, path::PathBuf, time::SystemTime};
+use inventory_engine::inventory::{
+    DatabaseUrl, PageCommit, PgStore, PgWriteConfig, SchemaRegistry, SweepId, WorkSpec,
+};
+use inventory_harness::postgres::{TestDatabase, admin_url};
+use std::{collections::BTreeMap, error::Error, fmt::Write, time::SystemTime};
 
 pub(crate) type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 pub(crate) const KIND: &str = "AWS::Example::Thing";
@@ -85,24 +88,40 @@ pub(crate) fn ui_edge(edge: &cmdb_view::GraphEdge) -> TestResult<crate::data::Ed
 }
 
 pub(crate) struct Fixture {
-    _directory: tempfile::TempDir,
-    pub path: PathBuf,
-    pub store: BinaryStore,
+    database: TestDatabase,
+    store: PgStore,
 }
 
 impl Fixture {
     pub async fn new() -> TestResult<Self> {
-        let directory = super::super::isolation::temporary_directory()?;
-        let path = directory.path().join("inventory.sqlite");
         let bytes = super::catalog::catalog()?;
         let runtime = RuntimeCatalog::from_bytes(&bytes)?;
         let registry = SchemaRegistry::new(&bytes, runtime.schemas().to_vec())?;
-        let store = BinaryStore::create(&path, registry).await?;
-        Ok(Self {
-            _directory: directory,
-            path,
-            store,
-        })
+        let database = TestDatabase::create(&admin_url()?).await?;
+        let store = PgStore::create(
+            &DatabaseUrl::parse(database.url())?,
+            registry,
+            PgWriteConfig::default(),
+        )
+        .await?;
+        Ok(Self { database, store })
+    }
+
+    pub fn url(&self) -> &str {
+        self.database.url()
+    }
+
+    pub fn worker(&self, graph: Option<&NativeGraph>) -> DataWorker {
+        DataWorker::start(
+            WorkerConfig {
+                database: Some(self.url().to_owned()),
+                graph_url: graph.map(|value| value.endpoint.clone()),
+                graph_name: graph.map(|value| value.name.clone()),
+                graph_limits: DEFAULT_GRAPH_LIMITS,
+                ..WorkerConfig::default()
+            },
+            SignalToUI::default(),
+        )
     }
 
     pub async fn commit(
@@ -134,13 +153,13 @@ impl Fixture {
             OperationId::parse("ListThings")?,
             None,
         )?;
-        let sweep = SweepId::new(sweep.into())?;
+        let sweep_id = SweepId::new(sweep.to_owned())?;
         self.store
-            .seed_work(WorkSpec::new(sweep.clone(), scope, None, vec![1])?)
+            .seed_works(&[WorkSpec::new(sweep_id.clone(), scope, None, Vec::new())?])
             .await?;
         let lease = self
             .store
-            .claim(&sweep, at, 100)
+            .claim(&sweep_id, at, 10_000)
             .await?
             .ok_or("fixture lease missing")?;
         let observations = rows
@@ -260,17 +279,9 @@ impl Fixture {
         Ok(expected)
     }
 
-    pub fn worker(&self, graph: Option<&NativeGraph>) -> DataWorker {
-        DataWorker::start(
-            WorkerConfig {
-                database: Some(self.path.to_string_lossy().into_owned()),
-                graph_url: graph.map(|value| value.endpoint.clone()),
-                graph_name: graph.map(|value| value.name.clone()),
-                graph_limits: DEFAULT_GRAPH_LIMITS,
-                ..WorkerConfig::default()
-            },
-            SignalToUI::default(),
-        )
+    pub async fn finish(self) -> TestResult {
+        self.store.close().await;
+        Ok(self.database.finish().await?)
     }
 }
 

@@ -1,5 +1,6 @@
 use super::*;
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_security_lake_regional_roots_when_encoded_and_committed_then_exact_routed_region_is_the_only_query_selector()
 -> TestResult {
     use crate::input;

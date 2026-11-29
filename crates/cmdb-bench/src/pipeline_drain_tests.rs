@@ -3,6 +3,7 @@ use inventory_harness::postgres::{TestDatabase, admin_url};
 use sqlx::PgPool;
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_one_rejected_commit_when_round_fails_then_other_inflight_commit_is_drained()
 -> BenchResult {
     let directory = tempfile::tempdir()?;

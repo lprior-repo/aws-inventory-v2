@@ -5,7 +5,8 @@ use crate::{
     input, request,
 };
 use inventory_core::{inventory::Region, record::Record};
-use inventory_engine::inventory::{BinaryStore, PageCommit, SchemaRegistry, SweepId, WorkSpec};
+use inventory_engine::inventory::{DatabaseUrl, InventoryStore, PageCommit, PgWriteConfig, SchemaRegistry, SweepId, WorkSpec};
+use inventory_harness::postgres::admin_url;
 use serde_json::{Value as Json, json};
 use std::collections::BTreeSet;
 
@@ -136,8 +137,8 @@ fn native_page(plan: &CallablePlan<'_>, lease: &WorkLease, wire: &Json) -> TestR
     Ok(body)
 }
 
-async fn apply_page(
-    store: &BinaryStore,
+async fn apply_page<S: InventoryStore>(
+    store: &S,
     context: &Context<'_, '_>,
     plan: &CallablePlan<'_>,
     lease: WorkLease,

@@ -1,5 +1,9 @@
 use super::SqlError;
-use crate::store::{MAX_QUERY_BYTES, MAX_QUERY_CELLS, MAX_QUERY_COLUMNS, MAX_QUERY_ROWS};
+
+pub(crate) const MAX_QUERY_ROWS: usize = 10_000;
+pub(crate) const MAX_QUERY_BYTES: usize = 8_388_608;
+pub(crate) const MAX_QUERY_COLUMNS: usize = 256;
+pub(crate) const MAX_QUERY_CELLS: usize = 100_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bounds {

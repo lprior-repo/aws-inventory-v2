@@ -185,17 +185,17 @@ async fn assert_shared_facets(
     assert_eq!(actual, expected);
     if retired {
         let table: String = sqlx::query_scalar(
-            "SELECT table_name FROM kinds WHERE kind='AWS::ApiOnly::WorkMailMailboxPermission'",
+            "SELECT table_name FROM inventory.kinds WHERE kind='AWS::ApiOnly::WorkMailMailboxPermission'",
         )
         .fetch_one(&reader)
         .await?;
-        let mut statement =
-            sqlx::QueryBuilder::<sqlx::Sqlite>::new("SELECT account,region,id,record FROM \"");
-        statement
-            .push(table.replace('"', "\"\""))
-            .push("\" ORDER BY account,region,id");
+        let query = format!(
+            "SELECT account,region,id,record FROM inventory.\"{table}\" ORDER BY account,region,id"
+        );
         let canonical: Vec<(String, String, String, Vec<u8>)> =
-            statement.build_query_as().fetch_all(&reader).await?;
+            sqlx::query_as(sqlx::AssertSqlSafe(query.as_str()))
+                .fetch_all(&reader)
+                .await?;
         let mut keys = Vec::new();
         for (account, region, id, bytes) in canonical {
             let record = Record::from_bytes(bytes)?;

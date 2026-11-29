@@ -8,6 +8,7 @@ fn graph_status(app: &App, cx: &mut Cx) -> String {
 }
 
 #[test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 fn given_successful_empty_database_when_startup_page_commits_then_graph_access_diagnostic_survives()
 -> TestResult {
     supervised(|| {
@@ -30,7 +31,7 @@ fn given_successful_empty_database_when_startup_page_commits_then_graph_access_d
             app.start_worker_with_config(
                 &mut cx,
                 WorkerConfig {
-                    database: Some(fixture.path.to_string_lossy().into_owned()),
+                    database: Some(fixture.url().to_owned()),
                     graph_url: url.map(str::to_owned),
                     graph_name: name.map(str::to_owned),
                     graph_limits: DEFAULT_GRAPH_LIMITS,
@@ -53,68 +54,7 @@ fn given_successful_empty_database_when_startup_page_commits_then_graph_access_d
 }
 
 #[test]
-fn given_failed_real_database_when_repaired_and_filter_action_retries_then_closed_worker_is_replaced_at_same_path()
--> TestResult {
-    supervised(|| {
-        let runtime = runtime()?;
-        let fixture = runtime.block_on(Fixture::new())?;
-        let expected = runtime.block_on(fixture.commit(
-            "seed",
-            ACCOUNT,
-            REGION,
-            &[("shared", "recovered")],
-            &[],
-            1,
-        ))?;
-        let pool = runtime.block_on(
-            sqlx::sqlite::SqlitePoolOptions::new()
-                .max_connections(1)
-                .connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&fixture.path)),
-        )?;
-        runtime.block_on(sqlx::query("PRAGMA user_version=0").execute(&pool))?;
-        let (mut cx, mut app) = app()?;
-        app.start_worker_with_config(
-            &mut cx,
-            WorkerConfig {
-                database: Some(fixture.path.to_string_lossy().into_owned()),
-                graph_limits: DEFAULT_GRAPH_LIMITS,
-                ..WorkerConfig::default()
-            },
-        );
-        let failure = "Database error · unsupported schema version 0; expected 15, 16, or 17 (open with the writer to migrate schema 14/15/16)";
-        wait_for(&mut app, &mut cx, |app, cx| {
-            status(app, cx) == failure && app.worker.as_ref().is_some_and(DataWorker::is_closed)
-        })?;
-        assert!(app.retry_worker);
-        assert_eq!(selected(&app, &mut cx), None);
-        runtime.block_on(sqlx::query("PRAGMA user_version=17").execute(&pool))?;
-        text_action(&mut app, &mut cx, ids!(search_input), "recovered");
-        assert_eq!(status(&app, &mut cx), "Loading inventory…");
-        wait_for(&mut app, &mut cx, |app, cx| {
-            status(app, cx) == "1 matching · 1 loaded"
-        })?;
-        assert_eq!(selected(&app, &mut cx), expected.first().cloned());
-        assert_eq!(app.filter(&mut cx).query, "recovered");
-        assert!(!app.retry_worker);
-        assert!(
-            app.worker
-                .as_ref()
-                .is_some_and(|worker| !worker.is_closed())
-        );
-        assert_eq!(
-            app.worker_config
-                .as_ref()
-                .and_then(|config| config.database.as_deref()),
-            Some(fixture.path.to_string_lossy().as_ref())
-        );
-        assert!(!graph_status(&app, &mut cx).contains("database unavailable"));
-        shutdown(&mut app, &mut cx);
-        runtime.block_on(pool.close());
-        Ok(())
-    })
-}
-
-#[test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 fn given_failed_resource_query_when_filter_removes_selection_then_new_empty_page_does_not_restore_query_failure()
 -> TestResult {
     supervised(|| {
@@ -138,7 +78,7 @@ fn given_failed_resource_query_when_filter_removes_selection_then_new_empty_page
         app.start_worker_with_config(
             &mut cx,
             WorkerConfig {
-                database: Some(fixture.path.to_string_lossy().into_owned()),
+                database: Some(fixture.url().to_owned()),
                 graph_url: Some(native.endpoint.clone()),
                 graph_name: Some(native.name.clone()),
                 graph_limits: DEFAULT_GRAPH_LIMITS,
@@ -178,6 +118,7 @@ fn given_failed_resource_query_when_filter_removes_selection_then_new_empty_page
 }
 
 #[test]
+#[ignore = "requires INVENTORY_POSTGRES_URL and FalkorDB"]
 fn given_cached_access_failure_and_current_selection_when_stale_success_arrives_then_rejected_graph_cannot_clear_access_status()
 -> TestResult {
     supervised(|| {
@@ -195,7 +136,7 @@ fn given_cached_access_failure_and_current_selection_when_stale_success_arrives_
         app.start_worker_with_config(
             &mut cx,
             WorkerConfig {
-                database: Some(fixture.path.to_string_lossy().into_owned()),
+                database: Some(fixture.url().to_owned()),
                 graph_limits: DEFAULT_GRAPH_LIMITS,
                 ..WorkerConfig::default()
             },
@@ -247,7 +188,7 @@ fn online_app(fixture: &Fixture, native: &NativeGraph, endpoint: &str) -> TestRe
     app.start_worker_with_config(
         &mut cx,
         WorkerConfig {
-            database: Some(fixture.path.to_string_lossy().into_owned()),
+            database: Some(fixture.url().to_owned()),
             graph_url: Some(endpoint.to_owned()),
             graph_name: Some(native.name.clone()),
             graph_limits: DEFAULT_GRAPH_LIMITS,
@@ -260,6 +201,7 @@ fn online_app(fixture: &Fixture, native: &NativeGraph, endpoint: &str) -> TestRe
 }
 
 #[test]
+#[ignore = "requires INVENTORY_POSTGRES_URL and FalkorDB"]
 fn given_lost_graph_endpoint_when_snapshot_follows_failure_then_offline_survives_until_restored_refresh()
 -> TestResult {
     supervised(|| {
@@ -320,6 +262,7 @@ fn given_lost_graph_endpoint_when_snapshot_follows_failure_then_offline_survives
 }
 
 #[test]
+#[ignore = "requires INVENTORY_POSTGRES_URL and FalkorDB"]
 fn given_restored_graph_when_refresh_snapshot_removes_selection_then_success_is_not_fenced()
 -> TestResult {
     supervised(|| {
@@ -370,6 +313,7 @@ fn given_restored_graph_when_refresh_snapshot_removes_selection_then_success_is_
 }
 
 #[test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 fn given_invalid_native_resource_when_refresh_removes_selection_then_query_failure_stays_scoped()
 -> TestResult {
     supervised(|| {

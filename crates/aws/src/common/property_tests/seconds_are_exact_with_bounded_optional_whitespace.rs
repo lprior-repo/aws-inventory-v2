@@ -1,4 +1,5 @@
 use super::*;
+use std::time::UNIX_EPOCH;
 
 proptest! {
     #![proptest_config(configuration())]

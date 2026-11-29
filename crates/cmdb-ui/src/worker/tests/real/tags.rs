@@ -11,6 +11,7 @@ fn observed(node: &GraphNode, key_name: &str, value: &str) -> TestResult<TagObse
 }
 
 #[test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 fn given_committed_scoped_tags_when_real_worker_filters_then_exact_empty_value_and_identity_are_preserved()
 -> TestResult {
     supervised_async(|| async {
@@ -93,11 +94,13 @@ fn given_committed_scoped_tags_when_real_worker_filters_then_exact_empty_value_a
                 .map(|tag| tag.value.as_str()),
             Some("different")
         );
-        Ok(())
+        drop(worker);
+        fixture.finish().await
     })
 }
 
 #[test]
+#[ignore = "requires INVENTORY_POSTGRES_URL and FalkorDB"]
 fn given_live_native_tags_and_committed_sql_tags_when_expanding_then_affiliations_keep_root_scope_and_authority()
 -> TestResult {
     supervised_async(|| async {
@@ -173,12 +176,15 @@ fn given_live_native_tags_and_committed_sql_tags_when_expanding_then_affiliation
         .await;
         drop(worker);
         let cleanup = native.delete().await;
+        let finish = fixture.finish().await;
         result?;
-        cleanup
+        cleanup?;
+        finish
     })
 }
 
 #[test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 fn given_complete_tags_when_later_observation_fails_then_real_worker_exposes_retained_values_and_coverage()
 -> TestResult {
     supervised_async(|| async {
@@ -232,6 +238,7 @@ fn given_complete_tags_when_later_observation_fails_then_real_worker_exposes_ret
             })
         );
         assert!(!retained.tags_truncated);
-        Ok(())
+        drop(worker);
+        fixture.finish().await
     })
 }

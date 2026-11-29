@@ -31,20 +31,15 @@ async fn exercise(mode: Mode) -> TestResult {
         None,
     )?;
     let bindings = input::root_bindings(root, Some(&account), Some(&region))?;
-    let directory = tempfile::tempdir()?;
-    let path = directory.path().join("resource-servers.sqlite");
-    let mut store = BinaryStore::create(
-        &path,
-        SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?,
-    )
-    .await?;
+    let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
+    let (database, mut store) = crate::test_store::create(registry).await?;
     store
-        .seed_work(WorkSpec::new(
+        .seed_works(&[WorkSpec::new(
             sweep.clone(),
             scope,
             None,
             bindings.into_bytes(),
-        )?)
+        )?])
         .await?;
     let mut filtered_pages = 0_u8;
     let mut owned_pages = 0_u8;
@@ -214,11 +209,11 @@ async fn exercise(mode: Mode) -> TestResult {
                 observed_at_ms: at,
             })
             .await?;
-        drop(store);
-        store = BinaryStore::open(&path).await?;
+        store.close().await;
+        store = crate::test_store::open(&database).await?;
     }
-    drop(store);
-    let store = BinaryStore::open(&path).await?;
+    store.close().await;
+    let store = crate::test_store::open(&database).await?;
     let resources = store.projection_resources(None, 100).await?;
     let servers = resources
         .iter()
@@ -268,16 +263,20 @@ async fn exercise(mode: Mode) -> TestResult {
         );
         assert!(store.projection_edges(None, 100).await?.edges.is_empty());
     }
+    store.close().await;
+    database.finish().await?;
     Ok(())
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_provider_only_first_pages_in_two_pools_when_cursors_resume_then_only_owned_servers_and_exact_pool_edges_are_committed()
 -> TestResult {
     exercise(Mode::ProviderOnlyFirst).await
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_a_good_row_followed_by_null_non_string_or_unrelated_pool_ownership_when_a_page_is_consumed_then_no_partial_resource_or_edge_is_committed()
 -> TestResult {
     for mode in [Mode::NullOwner, Mode::NonStringOwner, Mode::UnrelatedPool] {

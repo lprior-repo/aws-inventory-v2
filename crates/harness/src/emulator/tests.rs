@@ -152,7 +152,7 @@ fn bounded_readiness(
 fn given_oversized_log_when_readiness_is_polled_then_child_is_reaped() -> TestResult {
     let directory = tempfile::tempdir()?;
     let log = directory.path().join("large.jsonl");
-    let length = u64::try_from(crate::snapshot::MAX_DOCUMENT_BYTES)?
+    let length = u64::try_from(crate::files::LOG_BYTE_BUDGET)?
         .checked_add(1)
         .ok_or("log length overflow")?;
     std::fs::File::create(&log)?.set_len(length)?;

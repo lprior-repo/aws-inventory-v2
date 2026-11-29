@@ -58,6 +58,7 @@ async fn target_lease(
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_portal_and_project_bound_policies_when_native_resource_contradicts_branch_then_no_partial_rows_or_foreign_edges_commit()
 -> TestResult {
     let catalog = catalog()?;
@@ -177,6 +178,7 @@ async fn given_portal_and_project_bound_policies_when_native_resource_contradict
             .await?;
             assert_eq!(parents, 1, "rejected policy page erased its durable parent");
             reader.close().await;
+            scenario.finish().await?;
         }
     }
     Ok(())

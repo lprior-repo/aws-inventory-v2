@@ -30,15 +30,16 @@ async fn given_wafv2_scope_branches_when_sweeping_then_only_matching_child_reque
 }
 
 async fn seed_roots(scenario: &Scenario<'_, '_>, catalog: &RuntimeCatalog<'_>) -> TestResult {
+    let mut works = Vec::new();
     for (operation, _) in ROOTS {
         let root = catalog
             .lookup("wafv2", operation)
             .ok_or("missing WAFv2 root")?;
         for branch in root.branches() {
-            let work = root_work(scenario, root, branch)?;
-            scenario.store.seed_work(work).await?;
+            works.push(root_work(scenario, root, branch)?);
         }
     }
+    scenario.store.seed_works(&works).await?;
     Ok(())
 }
 

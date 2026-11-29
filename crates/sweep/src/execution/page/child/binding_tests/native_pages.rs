@@ -1,13 +1,14 @@
 use super::persistence::{Edge, Resource, apply, assert_state, wire};
 use super::*;
 use crate::execution::draining;
-use inventory_engine::inventory::{BinaryStore, SchemaRegistry};
+use inventory_engine::inventory::{PgStore, SchemaRegistry};
+use inventory_harness::postgres::TestDatabase;
 use std::{collections::BTreeSet, path::Path};
 mod lattice;
 mod mail;
 
 async fn seed(
-    store: &BinaryStore,
+    store: &PgStore,
     catalog: &RuntimeCatalog<'_>,
     sweep: &SweepId,
     reverse: bool,
@@ -47,7 +48,7 @@ async fn seed(
 }
 
 async fn pages(
-    path: &Path,
+    database: &TestDatabase,
     catalog: &RuntimeCatalog<'_>,
     sweep: &SweepId,
     reverse: bool,
@@ -55,7 +56,7 @@ async fn pages(
     let is_mail = catalog.lookup("workmail", "ListOrganizations").is_some();
     let mut seen = BTreeSet::new();
     for _ in 0..if is_mail { 42 } else { 8 } {
-        let store = BinaryStore::open_with_catalog(path, catalog.raw_bytes()).await?;
+        let store = crate::test_store::open_with_catalog(database, catalog.raw_bytes()).await?;
         let lease = store
             .claim(sweep, 1001, 10000)
             .await?
@@ -84,7 +85,7 @@ async fn pages(
         };
         apply(&store, catalog, plan, lease, &request, body).await?;
     }
-    let store = BinaryStore::open_with_catalog(path, catalog.raw_bytes()).await?;
+    let store = crate::test_store::open_with_catalog(database, catalog.raw_bytes()).await?;
     assert!(
         store.claim(sweep, 1001, 10000).await?.is_none(),
         "extra native Cartesian or detail work remained"
@@ -93,55 +94,42 @@ async fn pages(
 }
 
 async fn snapshot(
-    path: &Path,
+    database: &TestDatabase,
     catalog: &RuntimeCatalog<'_>,
 ) -> TestResult<Vec<(String, String, String, String, Vec<u8>)>> {
-    let reader = sqlx::sqlite::SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(
-            sqlx::sqlite::SqliteConnectOptions::new()
-                .filename(path)
-                .read_only(true),
-        )
-        .await?;
+    let reader = crate::test_store::reader(database).await?;
     let mut records = Vec::new();
     for schema in catalog.schemas() {
         let table = schema.table().as_str().replace('"', "\"\"");
-        let mut query = sqlx::QueryBuilder::<sqlx::Sqlite>::new("SELECT ");
+        let mut query = sqlx::QueryBuilder::new("SELECT ");
         query
             .push_bind(schema.kind().as_str())
-            .push(",account,region,id,record FROM \"")
+            .push(",account,region,id,record FROM inventory.")
             .push(table)
-            .push("\" ORDER BY account,region,id");
+            .push(" ORDER BY account,region,id");
         let rows: Vec<(String, String, String, String, Vec<u8>)> =
             query.build_query_as().fetch_all(&reader).await?;
         records.extend(rows);
     }
     records.sort_unstable();
-    reader.close().await;
     Ok(records)
 }
 
 pub(super) async fn run(catalog: &RuntimeCatalog<'_>) -> TestResult {
-    let directory = tempfile::tempdir()?;
-    let path = directory.path().join("native-assembly.db");
-    let store = BinaryStore::create(
-        &path,
-        SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?,
-    )
-    .await?;
+    let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
+    let (database, store) = crate::test_store::create(registry).await?;
     let first = SweepId::new("native-first".to_owned())?;
     seed(&store, catalog, &first, false).await?;
     drop(store);
-    let seen = pages(&path, catalog, &first, false).await?;
+    let seen = pages(&database, catalog, &first, false).await?;
     let (resources, edges): (BTreeSet<Resource>, BTreeSet<Edge>) =
         if catalog.lookup("workmail", "ListOrganizations").is_some() {
             mail::expected()
         } else {
             lattice::expected()
         };
-    assert_state(&path, catalog, &resources, &edges).await?;
-    let original = snapshot(&path, catalog).await?;
+    assert_state(&database, catalog, &resources, &edges).await?;
+    let original = snapshot(&database, catalog).await?;
     assert_eq!(
         original
             .iter()
@@ -153,17 +141,17 @@ pub(super) async fn run(catalog: &RuntimeCatalog<'_>) -> TestResult {
         "canonical tables must contain every expected native resource"
     );
     let second = SweepId::new("native-reordered".to_owned())?;
-    let store = BinaryStore::open_with_catalog(&path, catalog.raw_bytes()).await?;
+    let store = crate::test_store::open(&database).await?;
     seed(&store, catalog, &second, true).await?;
     drop(store);
     assert_eq!(
-        pages(&path, catalog, &second, true).await?,
+        pages(&database, catalog, &second, true).await?,
         seen,
         "wire request identities changed with producer order"
     );
-    assert_state(&path, catalog, &resources, &edges).await?;
+    assert_state(&database, catalog, &resources, &edges).await?;
     assert_eq!(
-        snapshot(&path, catalog).await?,
+        snapshot(&database, catalog).await?,
         original,
         "canonical native keys or records changed with producer order"
     );

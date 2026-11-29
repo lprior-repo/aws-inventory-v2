@@ -129,7 +129,7 @@ impl Controlled {
             .map_err(|_| StoreError::Invalid("fixture lock poisoned"))?
             .extend(items.iter().map(sequence));
         if matches!(self.mode, Mode::Ambiguous) {
-            return Err(StoreError::Sqlite(sqlx::Error::Io(std::io::Error::other(
+            return Err(StoreError::Postgres(sqlx::Error::Io(std::io::Error::other(
                 "fixture COMMIT acknowledgement lost",
             ))));
         }

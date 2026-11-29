@@ -1,5 +1,6 @@
 use super::*;
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_parent_keys_receive_tags()
 -> TestResult {
     let sources = [
@@ -53,11 +54,10 @@ async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_par
             .lookup(source.service, source.operation)
             .ok_or("tag endpoint missing")?;
         assert!(matches!(tag_plan.purpose(), PlanPurpose::TagEndpoint(_)));
-        let directory = tempfile::tempdir()?;
-        let mut store = BinaryStore::create(
-            &directory.path().join("tags.sqlite"),
-            SchemaRegistry::new(&compiled.bytes, catalog.schemas().to_vec())?,
-        )
+        let (database, mut store) = crate::test_store::create(SchemaRegistry::new(
+            &compiled.bytes,
+            catalog.schemas().to_vec(),
+        )?)
         .await?;
         for (index, operation) in source.parents.iter().enumerate() {
             let sweep = SweepId::new(format!("{}-{index}", source.service))?;
@@ -138,12 +138,12 @@ async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_par
                 None,
             )?;
             store
-                .seed_work(WorkSpec::new(
+                .seed_works(&[WorkSpec::new(
                     sweep.clone(),
                     scope,
                     None,
                     request.as_bytes().to_vec(),
-                )?)
+                )?])
                 .await?;
             let parent_lease = claim(&store, &sweep, 0).await?;
             store
@@ -262,15 +262,15 @@ async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_par
                     Some(key.clone()),
                 )?;
                 store
-                    .seed_work(WorkSpec::new(
+                    .seed_works(&[WorkSpec::new(
                         attempt.clone(),
                         scope,
                         None,
                         bindings.as_bytes().to_vec(),
-                    )?)
+                    )?])
                     .await?;
-                drop(store);
-                store = BinaryStore::open(&directory.path().join("tags.sqlite")).await?;
+                store.close().await;
+                store = crate::test_store::open(&database).await?;
                 let lease = claim(&store, &attempt, 4).await?;
                 let parts = prepare_page(
                     &catalog,
@@ -282,8 +282,8 @@ async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_par
                     decode(tag_plan, &body)?,
                 )?;
                 commit(&store, lease, parts, 5).await?;
-                drop(store);
-                store = BinaryStore::open(&directory.path().join("tags.sqlite")).await?;
+                store.close().await;
+                store = crate::test_store::open(&database).await?;
                 assert_eq!(tags(&store, &key).await?, expected);
                 assert_eq!(
                     tags(&store, &sentinel).await?,
@@ -291,8 +291,8 @@ async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_par
                 );
             }
         }
-        drop(store);
-        directory.close()?;
+        store.close().await;
+        database.finish().await?;
     }
     Ok(())
 }

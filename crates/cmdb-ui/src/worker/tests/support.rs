@@ -4,7 +4,6 @@ use super::super::*;
 use super::real::fixtures::TestResult;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
 
 pub(crate) struct QueuedWorker {
     pub worker: DataWorker,
@@ -103,9 +102,9 @@ impl BlockedGraph {
         })
     }
 
-    pub fn config(&self, database: PathBuf) -> WorkerConfig {
+    pub fn config(&self, database: &str) -> WorkerConfig {
         WorkerConfig {
-            database: Some(database.to_string_lossy().into_owned()),
+            database: Some(database.to_owned()),
             graph_url: Some(self.endpoint.clone()),
             graph_name: Some("blocked_shutdown_query".into()),
             graph_limits: DEFAULT_GRAPH_LIMITS,

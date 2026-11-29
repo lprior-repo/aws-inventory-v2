@@ -9,6 +9,7 @@ fn scoped(parent: &str, child: &str) -> String {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_two_workspaces_when_empty_first_child_pages_resume_then_both_amp_child_kinds_persist()
 -> TestResult {
     let workspaces = ["a", "b"].map(|name| {
@@ -88,6 +89,7 @@ fn mesh_ref(mesh: &str, field: Option<&str>, suffix: &str) -> Value {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_equal_router_and_gateway_names_in_two_meshes_when_routes_resume_then_parent_pairs_never_cross()
 -> TestResult {
     let mut pages = vec![
@@ -186,6 +188,7 @@ async fn given_equal_router_and_gateway_names_in_two_meshes_when_routes_resume_t
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_two_backup_and_restore_plans_when_equal_selection_names_resume_then_selected_parent_keys_prevent_overwrites()
 -> TestResult {
     let mut pages = vec![

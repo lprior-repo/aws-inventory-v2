@@ -95,6 +95,7 @@ pub(super) fn bounded_hint_text(bytes: &[u8]) -> Option<&str> {
         .filter(|value| !value.is_empty())
 }
 
+#[cfg(test)]
 pub(crate) fn parse_retry_after_seconds(value: &str) -> RetryAfter {
     match bounded_hint_text(value.as_bytes()) {
         Some(value) => parse_delay_integer(value, 1_000),

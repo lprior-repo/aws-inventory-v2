@@ -19,7 +19,7 @@ use inventory_core::{
     inventory::{AccountId, DiscoveryContext, OperationId, Region, RegionId, ScopeKey, ServiceId},
     record::{Record, ValueRef},
 };
-use inventory_engine::inventory::{BinaryStore, PageCommit, SchemaRegistry, SweepId, WorkSpec};
+use inventory_engine::inventory::{InventoryStore, PageCommit, SchemaRegistry, SweepId, WorkSpec};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -60,6 +60,7 @@ fn parent_id(family: &Family, suffix: &str) -> String {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_overlapping_rest_api_children_when_later_pages_resume_then_parent_qualified_resources_and_joins_survive()
 -> TestResult {
     consume_family(&Family {
@@ -95,6 +96,7 @@ async fn given_overlapping_rest_api_children_when_later_pages_resume_then_parent
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_overlapping_v2_api_children_when_later_pages_resume_then_routes_and_authorizers_keep_their_api()
 -> TestResult {
     consume_family(&Family {
@@ -124,6 +126,7 @@ async fn given_overlapping_v2_api_children_when_later_pages_resume_then_routes_a
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_two_queues_when_structured_all_name_filter_runs_then_every_status_and_later_quota_share_is_durable()
 -> TestResult {
     consume_family(&Family {
@@ -153,6 +156,7 @@ async fn given_two_queues_when_structured_all_name_filter_runs_then_every_status
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_custom_audit_resources_when_paginated_then_exact_custom_enums_and_canonical_rows_are_persisted()
 -> TestResult {
     filtered_roots(
@@ -181,6 +185,7 @@ async fn given_custom_audit_resources_when_paginated_then_exact_custom_enums_and
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_account_owned_automation_resources_when_paginated_then_serialized_account_enum_is_compiled_and_sent()
 -> TestResult {
     filtered_roots(

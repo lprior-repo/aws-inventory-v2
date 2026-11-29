@@ -2,9 +2,7 @@
 pub mod catalog;
 
 use inventory_core::inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId};
-use inventory_engine::inventory::{
-    BatchCommit, BinaryStore, PageCommit, SweepId, WorkLease, WorkSpec,
-};
+use inventory_engine::inventory::{BatchCommit, PageCommit, SweepId, WorkLease, WorkSpec};
 
 pub type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -23,25 +21,32 @@ pub fn work(account: &str, index: usize) -> TestResult<WorkSpec> {
     )?)
 }
 
+#[allow(dead_code, reason = "the writer actor tests use detached lease values")]
 pub async fn leases(account: &str, count: usize) -> TestResult<Vec<WorkLease>> {
-    let directory = tempfile::tempdir()?;
+    use inventory_engine::inventory::{DatabaseUrl, PgStore, PgWriteConfig};
+    use inventory_harness::postgres::{TestDatabase, admin_url};
+
+    let database = TestDatabase::create(&admin_url()?).await?;
     let (registry, _) = catalog::registry(1, None)?;
-    let store = BinaryStore::create(&directory.path().join("leases.db"), registry).await?;
+    let store = PgStore::create(
+        &DatabaseUrl::parse(database.url())?,
+        registry,
+        PgWriteConfig::default(),
+    )
+    .await?;
     let works = (0..count)
         .map(|index| work(account, index))
         .collect::<TestResult<Vec<_>>>()?;
     store.seed_works(&works).await?;
     let sweep = SweepId::new(format!("writer-{account}"))?;
-    let mut leases = Vec::with_capacity(count);
-    for _ in 0..count {
-        leases.push(
-            store
-                .claim(&sweep, 100, 60_000)
-                .await?
-                .ok_or("fixture lease missing")?,
-        );
+    let leases = store
+        .claim_batch(&sweep, 100, 60_000, u16::try_from(count)?)
+        .await?;
+    store.close().await;
+    database.finish().await?;
+    if leases.len() != count {
+        return Err("missing writer actor fixture leases".into());
     }
-    drop(store);
     Ok(leases)
 }
 

@@ -107,17 +107,15 @@ pub(super) async fn run(
             .collect::<BTreeSet<_>>(),
         owners.values().cloned().collect::<BTreeSet<_>>()
     );
-    let directory = tempfile::tempdir()?;
-    let path = directory.path().join("owned-metadata.sqlite");
     let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
-    let mut store = BinaryStore::create(&path, registry).await?;
+    let (database, mut store) = crate::test_store::create(registry).await?;
     store
-        .seed_work(WorkSpec::new(
+        .seed_works(&[WorkSpec::new(
             sweep.clone(),
             scope,
             None,
             root_request.as_bytes().to_vec(),
-        )?)
+        )?])
         .await?;
     let lease = store
         .claim(&sweep, 0, 10_000)
@@ -193,7 +191,7 @@ pub(super) async fn run(
         owners: &owners,
         parent_relation,
         cases: &cases,
-        path: &path,
+        database: &database,
         sweep: &sweep,
     }
     .consume(store, &expected)
@@ -229,7 +227,7 @@ pub(super) async fn run(
         })
         .collect::<BTreeSet<_>>();
     assert_eq!(persisted_edges, expected_edges);
-    drop(store);
-    directory.close()?;
+    store.close().await;
+    database.finish().await?;
     Ok(())
 }

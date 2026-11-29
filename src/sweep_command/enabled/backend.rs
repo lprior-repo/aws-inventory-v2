@@ -7,11 +7,8 @@ use crate::postgres_store_config::{open_current, write_config_from_env};
 use anyhow::{Result, ensure};
 use inventory_aws::model_credentials::ProfileCredentials;
 use inventory_core::catalog::runtime::RuntimeCatalog;
-use inventory_engine::inventory::{
-    BinaryStore, DatabaseUrl, InventoryStore, PgStore, SchemaRegistry, StoreState,
-};
+use inventory_engine::inventory::{DatabaseUrl, PgStore, SchemaRegistry};
 use inventory_sweep::SweepConfig;
-use std::path::Path;
 
 pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
     let bytes = read_catalog(&options.catalog)?;
@@ -22,41 +19,22 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
             return Ok(std::process::ExitCode::from(2));
         }
     };
-    if options.database.starts_with("postgres://") || options.database.starts_with("postgresql://")
-    {
-        postgres(options, &catalog).await
-    } else {
-        file(options, &catalog).await
-    }
-}
-
-async fn postgres(
-    options: &SweepArgs,
-    catalog: &RuntimeCatalog<'_>,
-) -> Result<std::process::ExitCode> {
-    let store = open_postgres(options, catalog).await?;
-    let result = collect(&store, options, catalog, 0).await;
+    let store = open_postgres(options, &catalog).await?;
+    let result = collect(&store, options, &catalog).await;
     store.close().await;
     result
 }
 
-async fn file(options: &SweepArgs, catalog: &RuntimeCatalog<'_>) -> Result<std::process::ExitCode> {
-    let store = open_file(options, catalog).await?;
-    let unattributed = store.unattributed_authority_count().await?;
-    collect(&store, options, catalog, unattributed).await
-}
-
-async fn collect<S: InventoryStore>(
-    store: &S,
+async fn collect(
+    store: &PgStore,
     options: &SweepArgs,
     catalog: &RuntimeCatalog<'_>,
-    unattributed: u64,
 ) -> Result<std::process::ExitCode> {
     let credentials =
         ProfileCredentials::load(options.profile.as_deref(), options.region.as_deref()).await?;
     let summary =
         crate::sweep_command::control::run(catalog, store, config(options), &credentials).await?;
-    finish(store, options, summary, unattributed).await
+    finish(store, options, summary).await
 }
 
 async fn open_postgres(options: &SweepArgs, catalog: &RuntimeCatalog<'_>) -> Result<PgStore> {
@@ -68,16 +46,6 @@ async fn open_postgres(options: &SweepArgs, catalog: &RuntimeCatalog<'_>) -> Res
     ensure!(!options.resume, "cannot resume a missing inventory schema");
     let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
     Ok(PgStore::create(&url, registry, config).await?)
-}
-
-async fn open_file(options: &SweepArgs, catalog: &RuntimeCatalog<'_>) -> Result<BinaryStore> {
-    let path = Path::new(&options.database);
-    if BinaryStore::probe(path).await? == StoreState::Initialized {
-        return Ok(BinaryStore::open_with_catalog(path, catalog.raw_bytes()).await?);
-    }
-    ensure!(!options.resume, "cannot resume a missing database");
-    let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
-    Ok(BinaryStore::create(path, registry).await?)
 }
 
 fn config(options: &SweepArgs) -> SweepConfig {

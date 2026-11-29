@@ -175,7 +175,7 @@ async fn initialize(
         .map_err(|error| HarnessError::invalid(format!("fixture TLS: {error}")))?;
     std::fs::write(
         data.join("pg_hba.conf"),
-        "hostssl all inventory 127.0.0.1/32 scram-sha-256\n",
+        "hostssl all all 127.0.0.1/32 scram-sha-256\n",
     )?;
     let preload = if statements {
         "shared_preload_libraries = 'pg_stat_statements'\n"

@@ -9,10 +9,11 @@ use super::*;
 use catalog_tool as fixture_catalog;
 use fixture::TestResult;
 use inventory_core::inventory::{Region, ScopeOutcome, TagCoverage};
-use inventory_engine::inventory::BinaryStore;
+use inventory_engine::inventory::InventoryStore;
 use support::*;
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_paged_role_tags_when_process_reopens_then_pending_pairs_finish_as_one_owner_snapshot()
 -> TestResult {
     let compiled = iam()?;
@@ -20,7 +21,7 @@ async fn given_paged_role_tags_when_process_reopens_then_pending_pairs_finish_as
     let plan = catalog
         .lookup("iam", "ListRoleTags")
         .ok_or("tag plan missing")?;
-    let (directory, store, owner, sweep) = seeded(&compiled, "tag-restart").await?;
+    let (database, store, owner, sweep) = seeded(&compiled, "tag-restart").await?;
     let lease = claim(&store, &sweep, 2).await?;
     assert_eq!(lease.scope().parent(), Some(&owner));
     let input = Record::from_bytes(lease.bindings().to_vec())?;
@@ -42,8 +43,8 @@ async fn given_paged_role_tags_when_process_reopens_then_pending_pairs_finish_as
         tags(&store, &owner).await?,
         vec![("known".into(), "old".into())]
     );
-    drop(store);
-    let store = BinaryStore::open(&directory.path().join("inventory.sqlite")).await?;
+    store.close().await;
+    let store = crate::test_store::open(&database).await?;
     assert_eq!(store.discover_active_sweep().await?.as_ref(), Some(&sweep));
     let lease = claim(&store, &sweep, 4).await?;
     let cursor = decode_cursor(lease.token())?;
@@ -67,12 +68,13 @@ async fn given_paged_role_tags_when_process_reopens_then_pending_pairs_finish_as
         1,
         "tag endpoint must not invent a TagResource"
     );
-    drop(store);
-    directory.close()?;
+    store.close().await;
+    database.finish().await?;
     Ok(())
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_missing_or_explicit_empty_tags_when_terminal_then_only_explicit_empty_removes_known_pairs()
 -> TestResult {
     let compiled = iam()?;
@@ -84,7 +86,7 @@ async fn given_missing_or_explicit_empty_tags_when_terminal_then_only_explicit_e
         ("tag-missing", None, TagCoverage::Unobserved),
         ("tag-empty", Some(&[][..]), TagCoverage::Complete),
     ] {
-        let (directory, store, owner, sweep) = seeded(&compiled, sweep_id).await?;
+        let (database, store, owner, sweep) = seeded(&compiled, sweep_id).await?;
         let lease = claim(&store, &sweep, 2).await?;
         let parts = consume(&catalog, &lease, xml(plan, page, None)?, 10)?;
         assert_eq!(pair(&parts.tags)?.coverage(), expected);
@@ -95,13 +97,14 @@ async fn given_missing_or_explicit_empty_tags_when_terminal_then_only_explicit_e
         } else {
             assert!(observed.is_empty());
         }
-        drop(store);
-        directory.close()?;
+        store.close().await;
+        database.finish().await?;
     }
     Ok(())
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_partial_tag_pages_when_denied_repeated_or_capped_then_known_pairs_survive()
 -> TestResult {
     let compiled = iam()?;
@@ -110,7 +113,7 @@ async fn given_partial_tag_pages_when_denied_repeated_or_capped_then_known_pairs
         .lookup("iam", "ListRoleTags")
         .ok_or("tag plan missing")?;
     for failure in ["denied", "repeat", "page-cap"] {
-        let (directory, store, owner, sweep) = seeded(&compiled, &format!("tag-{failure}")).await?;
+        let (database, store, owner, sweep) = seeded(&compiled, &format!("tag-{failure}")).await?;
         let lease = claim(&store, &sweep, 2).await?;
         let parts = consume(
             &catalog,
@@ -156,8 +159,8 @@ async fn given_partial_tag_pages_when_denied_repeated_or_capped_then_known_pairs
             vec![("known".into(), "old".into())],
             "{failure}"
         );
-        drop(store);
-        directory.close()?;
+        store.close().await;
+        database.finish().await?;
     }
     Ok(())
 }

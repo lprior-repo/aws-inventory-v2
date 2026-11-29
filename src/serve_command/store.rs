@@ -36,9 +36,7 @@ mod tests {
     #[tokio::test]
     async fn given_a_non_postgres_scheme_when_opening_then_the_url_is_rejected_before_any_store_access()
      {
-        let error = open_store("sqlite:///var/lib/inventory.db", &[])
-            .await
-            .err();
+        let error = open_store("mysql://db.example/inventory", &[]).await.err();
         assert!(is_invalid_url(error.as_ref()));
     }
 

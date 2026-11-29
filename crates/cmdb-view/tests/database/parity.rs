@@ -1,5 +1,7 @@
-use super::{Database, PageRequest, ResourceFilter, TestResult, postgres_support as pg};
-use cmdb_view::{DatabaseCounts, LodSummary, ResourceRow, TagFilter};
+use super::postgres_support::{self as pg, TestResult};
+use cmdb_view::{
+    Database, DatabaseCounts, LodSummary, PageRequest, ResourceFilter, ResourceRow, TagFilter,
+};
 use inventory_core::record::{Exclusions, FieldId, Key, Record, Value};
 use std::collections::BTreeMap;
 
@@ -67,6 +69,7 @@ async fn budget_pages(reader: &Database, bytes: usize) -> TestResult {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_given_budget_truncation_when_paging_then_every_row_remains_reachable()
 -> TestResult {
     let fixture = pg::Fixture::new().await?;
@@ -87,6 +90,7 @@ async fn postgres_given_budget_truncation_when_paging_then_every_row_remains_rea
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_given_oversized_first_row_when_paging_then_budget_failure_is_explicit()
 -> TestResult {
     let fixture = pg::Fixture::new().await?;
@@ -148,6 +152,7 @@ async fn missing_record(reader: &Database) -> TestResult {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_given_missing_record_or_mapping_when_reading_then_failure_is_typed() -> TestResult
 {
     let fixture = pg::Fixture::new().await?;
@@ -164,6 +169,7 @@ async fn postgres_given_missing_record_or_mapping_when_reading_then_failure_is_t
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_given_empty_store_when_reading_then_counts_pages_details_and_lod_are_empty()
 -> TestResult {
     let fixture = pg::Fixture::new().await?;
@@ -205,6 +211,7 @@ async fn postgres_given_empty_store_when_reading_then_counts_pages_details_and_l
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_given_independent_filters_when_reading_then_each_filter_constrains_rows()
 -> TestResult {
     let fixture = pg::Fixture::new().await?;
@@ -264,6 +271,7 @@ async fn postgres_given_independent_filters_when_reading_then_each_filter_constr
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_given_one_row_pages_when_following_keysets_then_order_and_totals_are_exact()
 -> TestResult {
     let fixture = pg::Fixture::new().await?;
@@ -295,6 +303,7 @@ async fn postgres_given_one_row_pages_when_following_keysets_then_order_and_tota
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_given_tag_decoys_when_filtering_then_key_value_and_empty_value_are_exact()
 -> TestResult {
     let fixture = pg::Fixture::new().await?;
@@ -328,6 +337,7 @@ async fn postgres_given_tag_decoys_when_filtering_then_key_value_and_empty_value
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_given_excess_tags_when_reading_then_caps_are_explicit_without_false_cursor()
 -> TestResult {
     let fixture = pg::Fixture::new().await?;
@@ -362,6 +372,7 @@ async fn postgres_given_excess_tags_when_reading_then_caps_are_explicit_without_
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_given_case_variants_when_searching_then_only_ascii_case_folds() -> TestResult {
     let fixture = pg::Fixture::new().await?;
     let reader = fixture.reader().await?;
@@ -389,6 +400,7 @@ async fn postgres_given_case_variants_when_searching_then_only_ascii_case_folds(
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_given_wildcard_decoys_when_searching_then_escape_characters_are_literal()
 -> TestResult {
     let fixture = pg::Fixture::new().await?;
@@ -423,6 +435,7 @@ async fn postgres_given_wildcard_decoys_when_searching_then_escape_characters_ar
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_given_exact_tag_limit_when_reading_then_no_truncation_is_reported() -> TestResult
 {
     let fixture = pg::Fixture::new().await?;
@@ -467,6 +480,7 @@ async fn postgres_given_exact_tag_limit_when_reading_then_no_truncation_is_repor
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_given_out_of_order_tags_when_reading_then_sorted_pairs_stay_associated()
 -> TestResult {
     let fixture = pg::Fixture::new().await?;

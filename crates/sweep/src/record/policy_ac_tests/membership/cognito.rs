@@ -81,6 +81,7 @@ fn case(operation: &'static str, kind: &'static str, items: &'static str) -> Cas
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_equal_owned_configuration_ids_and_provider_resource_servers_in_two_pools_when_later_pages_resume_then_only_owned_pool_qualified_rows_survive()
 -> TestResult {
     let cases = vec![

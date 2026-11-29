@@ -54,6 +54,7 @@ const CASES: &[PolicyCase] = &[
 ];
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_shared_policy_names_under_two_owners_when_native_wire_pages_resume_then_all_children_keep_real_owner_edges()
 -> TestResult {
     let catalog = fixture::catalog()?;
@@ -118,7 +119,7 @@ async fn given_shared_policy_names_under_two_owners_when_native_wire_pages_resum
         );
         let reader = scenario.reader().await?;
         let edges: Vec<(String, String)> = sqlx::query_as(
-            "SELECT to_kind,to_id FROM edges WHERE from_kind=? AND relation=? ORDER BY to_id",
+            "SELECT to_kind,to_id FROM edges WHERE from_kind=$1 AND relation=$2 ORDER BY to_id",
         )
         .bind(case.kind)
         .bind(case.relation)
@@ -141,6 +142,7 @@ async fn given_shared_policy_names_under_two_owners_when_native_wire_pages_resum
                 .is_none(),
             "unexpected policy-body or credential work"
         );
+        scenario.finish().await?;
     }
     Ok(())
 }

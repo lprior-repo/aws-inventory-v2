@@ -12,9 +12,10 @@ use super::*;
 use crate::execution::routing;
 use inventory_core::catalog::runtime::{BindingSource, PlanScope, RuntimeCatalog};
 use inventory_engine::{
-    inventory::{BinaryStore, PageCommit, SchemaRegistry, WorkLease},
+    inventory::{PgStore, PageCommit, SchemaRegistry, WorkLease},
     limiter::{ApiExecutor, ExecutorConfig},
 };
+use inventory_harness::postgres::TestDatabase;
 use serde_json::{Value as Json, json};
 use std::collections::BTreeSet;
 
@@ -22,8 +23,8 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 type Wire = http::Request<bytes::Bytes>;
 
 struct Scenario<'a, 'c> {
-    directory: tempfile::TempDir,
-    store: BinaryStore,
+    database: TestDatabase,
+    store: PgStore,
     sweep: SweepId,
     account: AccountId,
     home: RegionId,

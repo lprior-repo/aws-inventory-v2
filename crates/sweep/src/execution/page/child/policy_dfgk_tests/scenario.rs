@@ -1,11 +1,10 @@
 use super::*;
 impl<'a, 'catalog> Scenario<'a, 'catalog> {
     pub(super) async fn new(catalog: &'a RuntimeCatalog<'catalog>, name: &str) -> TestResult<Self> {
-        let directory = tempfile::tempdir()?;
         let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
-        let store = BinaryStore::create(&directory.path().join("inventory.db"), registry).await?;
+        let (database, store) = crate::test_store::create(registry).await?;
         Ok(Self {
-            directory,
+            database,
             store,
             sweep: SweepId::new(name.to_owned())?,
             account: AccountId::parse("123456789012")?,
@@ -28,14 +27,13 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             None,
         )?;
         let bindings = input::root_bindings(plan, Some(&self.account), Some(&region))?;
-        self.store
-            .seed_work(WorkSpec::new(
-                self.sweep.clone(),
-                scope,
-                None,
-                bindings.into_bytes(),
-            )?)
-            .await?;
+        let work = WorkSpec::new(
+            self.sweep.clone(),
+            scope,
+            None,
+            bindings.into_bytes(),
+        )?;
+        self.store.seed_works(&[work]).await?;
         Ok(())
     }
 
@@ -163,14 +161,7 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         Ok(())
     }
 
-    pub(super) async fn reader(&self) -> TestResult<sqlx::SqlitePool> {
-        Ok(sqlx::sqlite::SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(
-                sqlx::sqlite::SqliteConnectOptions::new()
-                    .filename(self.directory.path().join("inventory.db"))
-                    .read_only(true),
-            )
-            .await?)
+    pub(super) async fn reader(&self) -> TestResult<sqlx::PgPool> {
+        crate::test_store::reader(&self.database).await
     }
 }

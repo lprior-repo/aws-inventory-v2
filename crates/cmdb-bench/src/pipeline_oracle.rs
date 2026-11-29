@@ -83,7 +83,7 @@ async fn validate_projection(
 pub(super) async fn check(
     workload: &Workload,
     store: &PgStore,
-    sweep: &SweepId,
+    sweeps: &[SweepId],
     phase: Phase,
     revision_before: i64,
 ) -> BenchResult {
@@ -114,7 +114,7 @@ pub(super) async fn check(
     }
     check_tags(&pool, phase).await?;
     check_coverage(&pool, workload, phase).await?;
-    check_work(&pool, workload, sweep).await?;
+    check_work(&pool, workload, sweeps).await?;
     let proj = validate_projection(&pool, store, phase, revision_before).await?;
     println!(
         "pipeline_state={} resources={resources} resource_scopes={scopes} tags={tags} complete_scopes={} pending_outbox={outbox} rebuild_markers={rebuilds} projection_revision={revision_after} exact_postgres_state=true",
@@ -236,11 +236,12 @@ async fn check_tags(pool: &PgPool, phase: Phase) -> BenchResult {
     Ok(())
 }
 
-async fn check_work(pool: &PgPool, workload: &Workload, sweep: &SweepId) -> BenchResult {
+async fn check_work(pool: &PgPool, workload: &Workload, sweeps: &[SweepId]) -> BenchResult {
+    let sweep_ids: Vec<_> = sweeps.iter().map(SweepId::as_str).collect();
     let row: (i64, i64, i64) = sqlx::query_as(
-        "SELECT COUNT(*),COUNT(*) FILTER (WHERE state<>2 OR token IS NOT NULL OR lease_until<>0),COUNT(*) FILTER (WHERE generation<>$2) FROM inventory.work_queue WHERE sweep_id=$1",
+        "SELECT COUNT(*),COUNT(*) FILTER (WHERE state<>2 OR token IS NOT NULL OR lease_until<>0),COUNT(*) FILTER (WHERE generation<>$2) FROM inventory.work_queue WHERE sweep_id=ANY($1)",
     )
-    .bind(sweep.as_str())
+    .bind(&sweep_ids)
     .bind(i64::try_from(workload.pages)?)
     .fetch_one(pool)
     .await?;
@@ -248,8 +249,8 @@ async fn check_work(pool: &PgPool, workload: &Workload, sweep: &SweepId) -> Benc
         return Err("work completion or generation checkpoint mismatch".into());
     }
     let tokens: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM inventory.work_tokens WHERE sweep_id=$1")
-            .bind(sweep.as_str())
+        sqlx::query_scalar("SELECT COUNT(*) FROM inventory.work_tokens WHERE sweep_id=ANY($1)")
+            .bind(&sweep_ids)
             .fetch_one(pool)
             .await?;
     let expected = workload
@@ -261,18 +262,18 @@ async fn check_work(pool: &PgPool, workload: &Workload, sweep: &SweepId) -> Benc
         return Err("durable page continuation count mismatch".into());
     }
     let outcomes: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM inventory.scope_outcomes WHERE sweep_id=$1 AND outcome='complete'",
+        "SELECT COUNT(*) FROM inventory.scope_outcomes WHERE sweep_id=ANY($1) AND outcome='complete'",
     )
-    .bind(sweep.as_str())
+    .bind(&sweep_ids)
     .fetch_one(pool)
     .await?;
     if outcomes != i64::try_from(workload.concurrency)? {
         return Err("complete scope count mismatch".into());
     }
     let observed: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM inventory.resource_scopes WHERE observed_sweep=$1",
+        "SELECT COUNT(*) FROM inventory.resource_scopes WHERE observed_sweep=ANY($1)",
     )
-    .bind(sweep.as_str())
+    .bind(&sweep_ids)
     .fetch_one(pool)
     .await?;
     if observed != i64::try_from(workload.resources()?)? {

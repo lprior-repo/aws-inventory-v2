@@ -3,7 +3,7 @@ use super::{
     pipeline::{self, BenchDatabase, BenchResult, Workload},
     pipeline_fixture, pipeline_oracle,
 };
-use inventory_engine::inventory::{DatabaseUrl, InventoryStore, PgStore, PgWriteConfig, SweepId};
+use inventory_engine::inventory::{DatabaseUrl, InventoryStore, PgStore, PgWriteConfig};
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use sqlx::{AssertSqlSafe, PgPool};
 
@@ -49,6 +49,7 @@ fn given_nonzero_elapsed_clock_when_rating_then_fixed_three_decimal_rate() -> Be
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_real_wire_model_when_committing_tags_and_replay_then_exact_durable_state()
 -> BenchResult {
     let directory = tempfile::tempdir()?;
@@ -61,6 +62,7 @@ async fn given_real_wire_model_when_committing_tags_and_replay_then_exact_durabl
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_empty_pages_when_committed_then_checkpoints_complete_without_fake_resources()
 -> BenchResult {
     let directory = tempfile::tempdir()?;
@@ -73,6 +75,7 @@ async fn given_empty_pages_when_committed_then_checkpoints_complete_without_fake
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_corrupted_record_when_oracle_runs_then_counts_alone_cannot_claim_success()
 -> BenchResult {
     let directory = tempfile::tempdir()?;
@@ -88,12 +91,14 @@ async fn wire_model_state(directory: &std::path::Path, url: &str) -> BenchResult
     pipeline::run(workload(directory, url, 3)?).await?;
     assert_eq!(resource_count(url).await?, 12);
     let store = open_store(url).await?;
-    let summary = store
-        .sweep_summary(&SweepId::new("cmdb-bench-duplicate_replay".into())?)
-        .await?;
-    assert_eq!(summary.resources_observed, 12);
-    assert_eq!(summary.complete_scopes, 2);
-    assert_eq!(summary.work_pending, 0);
+    for shard in 0..2 {
+        let summary = store
+            .sweep_summary(&pipeline::Phase::Replay.sweep(shard)?)
+            .await?;
+        assert_eq!(summary.resources_observed, 6);
+        assert_eq!(summary.complete_scopes, 1);
+        assert_eq!(summary.work_pending, 0);
+    }
     assert!(!store.projection_state().await?.rebuild_required);
     store.close().await;
     Ok(())
@@ -102,11 +107,13 @@ async fn wire_model_state(directory: &std::path::Path, url: &str) -> BenchResult
 async fn empty_page_state(directory: &std::path::Path, url: &str) -> BenchResult {
     pipeline::run(workload(directory, url, 0)?).await?;
     let store = open_store(url).await?;
-    let summary = store
-        .sweep_summary(&SweepId::new("cmdb-bench-duplicate_replay".into())?)
-        .await?;
-    assert_eq!(summary.complete_scopes, 2);
-    assert_eq!(summary.resources_observed, 0);
+    for shard in 0..2 {
+        let summary = store
+            .sweep_summary(&pipeline::Phase::Replay.sweep(shard)?)
+            .await?;
+        assert_eq!(summary.complete_scopes, 1);
+        assert_eq!(summary.resources_observed, 0);
+    }
     assert_eq!(store.projection_state().await?.pending, 0);
     store.close().await;
     Ok(())
@@ -133,7 +140,10 @@ async fn corrupted_record_state(directory: &std::path::Path, url: &str) -> Bench
     let error = pipeline_oracle::check(
         &workload,
         &store,
-        &SweepId::new("cmdb-bench-duplicate_replay".into())?,
+        &[
+            pipeline::Phase::Replay.sweep(0)?,
+            pipeline::Phase::Replay.sweep(1)?,
+        ],
         pipeline::Phase::Replay,
         revision,
     )
@@ -260,6 +270,7 @@ fn given_database_url_with_password_when_debugged_then_dsn_is_redacted() -> Benc
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_occupied_target_when_rerun_then_rejected_without_changing_state() -> BenchResult {
     let directory = tempfile::tempdir()?;
     let database = TestDatabase::create(&admin_url()?).await?;
@@ -282,6 +293,7 @@ async fn occupied_rerun_state(directory: &std::path::Path, url: &str) -> BenchRe
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_concurrent_fresh_initialization_when_both_join_then_exactly_one_admitted()
 -> BenchResult {
     let directory = tempfile::tempdir()?;

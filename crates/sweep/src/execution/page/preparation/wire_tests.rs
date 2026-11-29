@@ -11,6 +11,7 @@ use std::time::Duration;
 use tokio::net::TcpListener;
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_scope_region_differs_from_home_when_page_prepared_then_wire_url_and_signature_use_scope()
 -> TestResult {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
@@ -29,11 +30,9 @@ async fn given_scope_region_differs_from_home_when_page_prepared_then_wire_url_a
     let plan = catalog
         .lookup("cognito-identity-provider", "ListUserPools")
         .ok_or("user pool plan absent")?;
-    let directory = tempfile::tempdir()?;
-    let (store, lease) = lease(
+    let (database, store, lease) = lease(
         &catalog,
         plan,
-        directory.path(),
         Region::Regional(RegionId::parse("us-west-2")?),
     )
     .await?;
@@ -63,10 +62,12 @@ async fn given_scope_region_differs_from_home_when_page_prepared_then_wire_url_a
     captured.assert_operation("AWSCognitoIdentityProviderService", "ListUserPools")?;
     assert_eq!(prepared.region, RegionId::parse("us-west-2")?);
     assert_regional_observation(&context, &lease, plan, prepared, response).await?;
-    Ok(())
+    store.close().await;
+    Ok(database.finish().await?)
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_discovered_scope_differs_from_home_when_prepared_then_discovery_wire_request_uses_scope()
 -> TestResult {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
@@ -90,9 +91,8 @@ async fn given_discovered_scope_differs_from_home_when_prepared_then_discovery_w
     let plan = catalog
         .lookup("timestream-write", "ListDatabases")
         .ok_or("database plan absent")?;
-    let directory = tempfile::tempdir()?;
     let scope = Region::Regional(RegionId::parse("us-west-2")?);
-    let (store, lease) = lease(&catalog, plan, directory.path(), scope).await?;
+    let (database, store, lease) = lease(&catalog, plan, scope).await?;
     let resources = Resources::new("us-east-1")?;
     let progress = crate::control::Progress::new(None);
     let context = resources.runtime(&catalog, &store, &progress)?;
@@ -118,7 +118,8 @@ async fn given_discovered_scope_differs_from_home_when_prepared_then_discovery_w
         prepared.endpoint.url(),
         "https://ingest-cell.timestream.us-west-2.amazonaws.com"
     );
-    Ok(())
+    store.close().await;
+    Ok(database.finish().await?)
 }
 
 #[tokio::test]
@@ -175,7 +176,7 @@ async fn assert_regional_observation(
         '_,
         '_,
         crate::credentials::TestCredentials,
-        inventory_engine::inventory::BinaryStore,
+        inventory_engine::inventory::PgStore,
     >,
     lease: &inventory_engine::inventory::WorkLease,
     plan: &CallablePlan<'_>,

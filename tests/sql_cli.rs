@@ -171,13 +171,11 @@ async fn cli_advisory_columns(fixture: &Fixture) -> TestResult {
 #[tokio::test]
 async fn given_non_postgres_path_when_invoking_sql_then_no_database_file_is_created() -> TestResult
 {
-    let path = std::env::temp_dir().join(format!(
-        "aws-inventory-sql-cli-{}.sqlite",
-        std::process::id()
-    ));
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("inventory.db");
     assert!(!path.exists());
-    let database = format!("sqlite://{}", path.display());
-    let output = command(&database, "SELECT 1", "1").await?;
+    let database = path.to_str().ok_or("non-UTF-8 fixture path")?;
+    let output = command(database, "SELECT 1", "1").await?;
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(String::from_utf8(output.stdout)?, "");
     assert_eq!(

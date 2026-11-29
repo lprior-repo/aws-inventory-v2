@@ -5,7 +5,7 @@ use super::real::fixtures::{self, Fixture, TestResult, root, snapshot};
 fn configured_worker(fixture: &Fixture, endpoint: String, name: &str) -> DataWorker {
     DataWorker::start(
         WorkerConfig {
-            database: Some(fixture.path.to_string_lossy().into_owned()),
+            database: Some(fixture.url().to_owned()),
             graph_url: Some(endpoint),
             graph_name: Some(name.to_owned()),
             ..WorkerConfig::default()
@@ -47,6 +47,7 @@ async fn assert_terminal_failure(worker: &DataWorker, diagnostic: &str) -> TestR
 }
 
 #[test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 fn given_invalid_graph_configuration_when_expanding_then_reconnection_failure_is_terminal()
 -> TestResult {
     supervised_async(|| async {
@@ -62,6 +63,7 @@ fn given_invalid_graph_configuration_when_expanding_then_reconnection_failure_is
 }
 
 #[test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 fn given_unreachable_graph_when_expanding_then_terminal_failure_reaches_graph_helper() -> TestResult
 {
     supervised_async(|| async {
@@ -89,6 +91,7 @@ fn given_unreachable_graph_when_expanding_then_terminal_failure_reaches_graph_he
 }
 
 #[test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 fn given_worker_without_graph_when_starting_then_first_snapshot_is_not_a_graph_failure()
 -> TestResult {
     supervised_async(|| async {
@@ -122,6 +125,7 @@ fn given_worker_without_graph_when_starting_then_first_snapshot_is_not_a_graph_f
 }
 
 #[test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 fn given_unconsumed_refresh_output_when_enqueuing_next_command_then_leftover_is_named() -> TestResult
 {
     supervised_async(|| async {

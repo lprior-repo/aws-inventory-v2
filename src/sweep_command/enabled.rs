@@ -4,18 +4,17 @@ mod summary;
 use crate::cli::SweepArgs;
 use crate::graph_rebuild::drain_projection;
 use anyhow::Result;
-use inventory_engine::inventory::InventoryStore;
+use inventory_engine::inventory::{InventoryStore, PgStore};
 use inventory_sweep::SweepSummary;
 
 pub(super) async fn run(options: SweepArgs) -> Result<std::process::ExitCode> {
     backend::run(&options).await
 }
 
-async fn finish<S: InventoryStore>(
-    store: &S,
+async fn finish(
+    store: &PgStore,
     options: &SweepArgs,
     mut summary: SweepSummary,
-    unattributed_resources: u64,
 ) -> Result<std::process::ExitCode> {
     if options.rebuild {
         store.request_graph_rebuild().await?;
@@ -26,38 +25,29 @@ async fn finish<S: InventoryStore>(
     }
     let state = store.projection_state().await?;
     summary.graph_pending = state.pending;
-    report(
-        options,
-        summary,
-        unattributed_resources,
-        projection_attempted,
-        &state,
-    )
+    report(options, summary, projection_attempted, &state)
 }
 
 fn report(
     options: &SweepArgs,
     summary: SweepSummary,
-    unattributed: u64,
     attempted: bool,
     state: &inventory_engine::inventory::ProjectionState,
 ) -> Result<std::process::ExitCode> {
     let code = exit_code(
         &summary.outcomes,
         summary.work_remaining,
-        unattributed,
         options.drain,
         attempted,
         state,
     );
-    summary::print_summary(summary, unattributed)?;
+    summary::print_summary(summary)?;
     Ok(code)
 }
 
 fn exit_code(
     outcomes: &inventory_sweep::ScopeOutcomes,
     work_remaining: u64,
-    unattributed_resources: u64,
     drain: bool,
     projection_attempted: bool,
     state: &inventory_engine::inventory::ProjectionState,
@@ -68,8 +58,7 @@ fn exit_code(
     if drain && (state.pending > 0 || state.rebuild_required) {
         return std::process::ExitCode::from(3);
     }
-    if unattributed_resources > 0
-        || outcomes.partial > 0
+    if outcomes.partial > 0
         || outcomes.inaccessible > 0
         || outcomes.unsupported > 0
         || outcomes.failed > 0
@@ -101,13 +90,13 @@ mod tests {
             rebuild_required: false,
         };
         assert_eq!(
-            exit_code(&outcomes, 0, 0, true, false, &state),
+            exit_code(&outcomes, 0, true, false, &state),
             ExitCode::from(2)
         );
     }
 
     #[test]
-    fn given_complete_fresh_scopes_when_legacy_authority_is_unresolved_then_exit_is_incomplete() {
+    fn given_partial_scope_with_otherwise_complete_scopes_then_exit_is_incomplete() {
         let outcomes = ScopeOutcomes {
             complete: 7,
             ..ScopeOutcomes::default()
@@ -117,11 +106,7 @@ mod tests {
             rebuild_required: false,
         };
         assert_eq!(
-            exit_code(&outcomes, 0, 1, false, false, &state),
-            ExitCode::from(2)
-        );
-        assert_eq!(
-            exit_code(&outcomes, 0, 0, false, false, &state),
+            exit_code(&outcomes, 0, false, false, &state),
             ExitCode::SUCCESS
         );
         let partial = ScopeOutcomes {
@@ -129,7 +114,7 @@ mod tests {
             ..outcomes
         };
         assert_eq!(
-            exit_code(&partial, 0, 0, false, false, &state),
+            exit_code(&partial, 0, false, false, &state),
             ExitCode::from(2)
         );
     }
@@ -145,11 +130,11 @@ mod tests {
             rebuild_required: false,
         };
         assert_eq!(
-            exit_code(&outcomes, 0, 0, true, true, &state),
+            exit_code(&outcomes, 0, true, true, &state),
             ExitCode::from(3)
         );
         assert_eq!(
-            exit_code(&outcomes, 0, 0, false, false, &state),
+            exit_code(&outcomes, 0, false, false, &state),
             ExitCode::SUCCESS
         );
     }
@@ -165,7 +150,7 @@ mod tests {
             rebuild_required: false,
         };
         assert_eq!(
-            exit_code(&outcomes, 0, 0, false, true, &state),
+            exit_code(&outcomes, 0, false, true, &state),
             ExitCode::from(5)
         );
     }
@@ -181,11 +166,11 @@ mod tests {
             rebuild_required: true,
         };
         assert_eq!(
-            exit_code(&outcomes, 0, 0, true, true, &state),
+            exit_code(&outcomes, 0, true, true, &state),
             ExitCode::from(3)
         );
         assert_eq!(
-            exit_code(&outcomes, 0, 0, false, false, &state),
+            exit_code(&outcomes, 0, false, false, &state),
             ExitCode::SUCCESS
         );
     }
@@ -201,7 +186,7 @@ mod tests {
             rebuild_required: true,
         };
         assert_eq!(
-            exit_code(&outcomes, 0, 0, false, true, &state),
+            exit_code(&outcomes, 0, false, true, &state),
             ExitCode::from(5)
         );
     }
@@ -217,7 +202,7 @@ mod tests {
             rebuild_required: false,
         };
         assert_eq!(
-            exit_code(&outcomes, 0, 0, true, false, &state),
+            exit_code(&outcomes, 0, true, false, &state),
             ExitCode::SUCCESS
         );
     }
@@ -235,11 +220,11 @@ mod tests {
             rebuild_required: true,
         };
         assert_eq!(
-            exit_code(&failed, 5, 1, true, true, &pending),
+            exit_code(&failed, 5, true, true, &pending),
             ExitCode::from(4)
         );
         assert_eq!(
-            exit_code(&failed, 0, 1, true, true, &pending),
+            exit_code(&failed, 0, true, true, &pending),
             ExitCode::from(3)
         );
     }
@@ -255,7 +240,7 @@ mod tests {
             rebuild_required: false,
         };
         assert_eq!(
-            exit_code(&outcomes, 0, 0, false, true, &state),
+            exit_code(&outcomes, 0, false, true, &state),
             ExitCode::SUCCESS
         );
     }

@@ -107,12 +107,3 @@ pub(super) async fn caller_identity(
     validate_partition(partition)?;
     Ok((account, partition.to_owned()))
 }
-
-#[tracing::instrument(skip_all)]
-pub(crate) async fn supplemental_sources(
-    ctx: &Context,
-    config: bool,
-    explorer: bool,
-) -> SupplementalDiscovery {
-    sources::collect(&DiscoveryClient::from(ctx), config, explorer).await
-}

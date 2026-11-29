@@ -1,26 +1,28 @@
 use super::isolation::{supervised, supervised_async};
-use super::real::fixtures::{ACCOUNT, Fixture, REGION, TestResult, root, snapshot};
-use super::support::{BlockedGraph, close_worker, queued};
+use super::real::fixtures::{ACCOUNT, Fixture, REGION, TestResult, await_event, root, snapshot};
+use super::support::{BlockedGraph, close_worker, queued, receive_startup_graph};
 use super::*;
+use inventory_harness::postgres::{TestDatabase, admin_url};
+use sqlx::{Connection, PgConnection};
 
-async fn writer(fixture: &Fixture) -> TestResult<sqlx::SqlitePool> {
-    Ok(sqlx::sqlite::SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(
-            sqlx::sqlite::SqliteConnectOptions::new()
-                .filename(&fixture.path)
-                .busy_timeout(Duration::from_millis(100)),
-        )
-        .await?)
-}
-
-async fn checkpoint(pool: &sqlx::SqlitePool) -> TestResult<(i64, i64, i64)> {
-    Ok(sqlx::query_as("PRAGMA wal_checkpoint(TRUNCATE)")
-        .fetch_one(pool)
-        .await?)
+async fn no_open_reader(fixture: &Fixture) -> TestResult {
+    let mut observer = PgConnection::connect(fixture.url()).await?;
+    let no_open_reader: bool = sqlx::query_scalar(
+        "SELECT NOT EXISTS(SELECT 1 FROM pg_catalog.pg_stat_activity \
+         WHERE datname=current_database() AND pid<>pg_backend_pid() AND xact_start IS NOT NULL)",
+    )
+    .fetch_one(&mut observer)
+    .await?;
+    observer.close().await?;
+    assert!(
+        no_open_reader,
+        "worker must not retain an open PostgreSQL snapshot"
+    );
+    Ok(())
 }
 
 #[test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 fn given_real_blocked_graph_query_when_worker_closes_then_query_socket_and_thread_are_released()
 -> TestResult {
     supervised_async(|| async {
@@ -29,7 +31,7 @@ fn given_real_blocked_graph_query_when_worker_closes_then_query_socket_and_threa
             .commit("seed", ACCOUNT, REGION, &[("shared", "retained")], &[], 1)
             .await?;
         let peer = BlockedGraph::start()?;
-        let worker = DataWorker::start(peer.config(fixture.path.clone()), SignalToUI::default());
+        let worker = DataWorker::start(peer.config(fixture.url()), SignalToUI::default());
         let (_, rows, _) = snapshot(&worker).await?;
         assert_eq!(rows.first().map(|row| row.name.as_str()), Some("retained"));
         worker.expand(root())?;
@@ -38,11 +40,12 @@ fn given_real_blocked_graph_query_when_worker_closes_then_query_socket_and_threa
         assert!(request.get(2).is_some_and(|query| query.contains("MATCH")));
         close_worker(worker)?;
         peer.finish()?;
-        Ok(())
+        fixture.finish().await
     })
 }
 
 #[test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 fn given_idle_real_worker_with_short_lived_snapshot_when_closed_then_no_reader_survives()
 -> TestResult {
     supervised_async(|| async {
@@ -51,27 +54,23 @@ fn given_idle_real_worker_with_short_lived_snapshot_when_closed_then_no_reader_s
             .commit("seed", ACCOUNT, REGION, &[("shared", "before")], &[], 1)
             .await?;
         let worker = fixture.worker(None);
-        snapshot(&worker).await?;
+        let (_, rows, _) = snapshot(&worker).await?;
+        assert_eq!(rows.first().map(|row| row.name.as_str()), Some("before"));
         let expected = fixture
             .commit("later", ACCOUNT, REGION, &[("shared", "after")], &[], 2)
             .await?;
-        let writer = writer(&fixture).await?;
-        assert_eq!(
-            checkpoint(&writer).await?,
-            (0, 0, 0),
-            "no retained snapshot should block truncation"
-        );
+        no_open_reader(&fixture).await?;
         close_worker(worker)?;
-        assert_eq!(checkpoint(&writer).await?, (0, 0, 0));
+        no_open_reader(&fixture).await?;
         let fresh = fixture.worker(None);
         assert_eq!(snapshot(&fresh).await?.1, expected);
         close_worker(fresh)?;
-        writer.close().await;
-        Ok(())
+        fixture.finish().await
     })
 }
 
 #[test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 fn given_real_runner_blocked_on_output_when_closed_then_join_and_no_retained_reader_complete()
 -> TestResult {
     supervised_async(|| async {
@@ -79,38 +78,29 @@ fn given_real_runner_blocked_on_output_when_closed_then_join_and_no_retained_rea
         fixture
             .commit("seed", ACCOUNT, REGION, &[("shared", "before")], &[], 1)
             .await?;
-        let queued = queued(
+        let worker = queued(
             WorkerConfig {
-                database: Some(fixture.path.to_string_lossy().into_owned()),
+                database: Some(fixture.url().to_owned()),
                 graph_limits: DEFAULT_GRAPH_LIMITS,
                 ..WorkerConfig::default()
             },
             1,
             0,
-        );
-        let worker = queued.release()?;
-        let first = worker
-            .events
-            .as_ref()
-            .ok_or("missing output")?
-            .recv_timeout(Duration::from_secs(2))?;
-        assert!(matches!(first.event, WorkerEvent::GraphStatus { .. }));
-        fixture
-            .commit("later", ACCOUNT, REGION, &[("shared", "after")], &[], 2)
-            .await?;
-        let writer = writer(&fixture).await?;
-        assert_eq!(checkpoint(&writer).await?, (0, 0, 0));
+        )
+        .release()?;
+        receive_startup_graph(&worker)?;
+        no_open_reader(&fixture).await?;
         assert!(
             !worker
                 .thread
                 .as_ref()
                 .ok_or("missing worker thread")?
-                .is_finished()
+                .is_finished(),
+            "worker must remain alive with no receiver for the startup snapshot"
         );
         close_worker(worker)?;
-        assert_eq!(checkpoint(&writer).await?, (0, 0, 0));
-        writer.close().await;
-        Ok(())
+        no_open_reader(&fixture).await?;
+        fixture.finish().await
     })
 }
 
@@ -128,92 +118,55 @@ fn given_advanced_revision_when_real_startup_fails_then_both_terminal_events_are
         let graph = receiver.recv_timeout(Duration::from_secs(2))?;
         let page = receiver.recv_timeout(Duration::from_secs(2))?;
         assert_eq!((graph.revision, page.revision), (None, None));
-        match graph.event {
-            WorkerEvent::Graph { graph, error } => {
-                assert_eq!(graph, Graph::default());
-                assert_eq!(
-                    error.as_deref(),
-                    Some("database unavailable · missing --database PATH")
-                );
-            }
-            other => return Err(format!("expected startup graph, got {other:?}").into()),
-        }
-        match page.event {
-            WorkerEvent::Snapshot {
-                counts,
-                rows,
-                total,
-                error,
-            } => {
-                assert_eq!((counts, rows, total), (Counts::default(), Vec::new(), 0));
-                assert_eq!(error.as_deref(), Some("missing --database PATH"));
-            }
-            other => return Err(format!("expected startup snapshot, got {other:?}").into()),
-        }
+        let WorkerEvent::Graph { graph, error } = graph.event else {
+            return Err("expected startup graph failure".into());
+        };
+        assert_eq!(graph, Graph::default());
+        assert_eq!(
+            error.as_deref(),
+            Some("database unavailable · missing --database URL")
+        );
+        assert_startup_page(page.event, "missing --database URL")?;
         let intake = worker.commands.clone();
         close_worker(worker)?;
         assert!(
             intake.is_closed(),
-            "startup failure must close actual command intake"
+            "startup failure must close command intake"
         );
         Ok(())
     })
 }
 
 #[test]
-fn given_missing_path_or_invalid_schema_when_real_worker_starts_then_database_diagnostic_survives()
--> TestResult {
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+fn given_missing_schema_when_real_worker_starts_then_database_diagnostic_survives() -> TestResult {
     supervised_async(|| async {
-        let directory = super::isolation::temporary_directory()?;
-        let invalid = directory.path().join("invalid.sqlite");
-        let pool = sqlx::sqlite::SqlitePoolOptions::new()
-            .connect_with(
-                sqlx::sqlite::SqliteConnectOptions::new()
-                    .filename(&invalid)
-                    .create_if_missing(true),
-            )
-            .await?;
-        sqlx::query("CREATE TABLE unrelated(value TEXT)")
-            .execute(&pool)
-            .await?;
-        pool.close().await;
-        for (path, diagnostic) in [
-            (
-                directory.path().join("missing.sqlite"),
-                "unable to open database file",
-            ),
-            (
-                invalid,
-                "unsupported schema version 0; expected 15, 16, or 17 (open with the writer to migrate schema 14/15/16)",
-            ),
-        ] {
-            let worker = DataWorker::start(
-                WorkerConfig {
-                    database: Some(path.to_string_lossy().into_owned()),
-                    graph_limits: DEFAULT_GRAPH_LIMITS,
-                    ..WorkerConfig::default()
-                },
-                SignalToUI::default(),
-            );
-            let event = super::real::fixtures::await_event(&worker, true).await?;
-            match event {
-                WorkerEvent::Snapshot {
-                    counts,
-                    rows,
-                    total,
-                    error,
-                } => {
-                    assert_eq!((counts, rows, total), (Counts::default(), Vec::new(), 0));
-                    let error = error.ok_or("real startup failure omitted its diagnostic")?;
-                    assert!(
-                        error.contains(diagnostic),
-                        "expected {diagnostic:?}, got {error:?}"
-                    );
-                }
-                other => return Err(format!("expected actual startup failure: {other:?}").into()),
-            }
-            close_worker(worker)?;
-        }
-        Ok(())
+        let database = TestDatabase::create(&admin_url()?).await?;
+        let worker = DataWorker::start(
+            WorkerConfig {
+                database: Some(database.url().to_owned()),
+                ..WorkerConfig::default()
+            },
+            SignalToUI::default(),
+        );
+        let event = await_event(&worker, true).await;
+        close_worker(worker)?;
+        database.finish().await?;
+        assert_startup_page(event?, "PostgreSQL inventory schema is missing")
     })
+}
+
+fn assert_startup_page(event: WorkerEvent, diagnostic: &str) -> TestResult {
+    let WorkerEvent::Snapshot {
+        counts,
+        rows,
+        total,
+        error,
+    } = event
+    else {
+        return Err(format!("expected startup snapshot failure: {event:?}").into());
+    };
+    assert_eq!((counts, rows, total), (Counts::default(), Vec::new(), 0));
+    assert_eq!(error.as_deref(), Some(diagnostic));
+    Ok(())
 }

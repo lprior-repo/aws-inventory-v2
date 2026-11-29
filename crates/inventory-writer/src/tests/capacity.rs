@@ -1,6 +1,7 @@
 use super::*;
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn cancelled_ack_receiver_does_not_release_inflight_payload() -> TestResult {
     let mut pages = items(2).await?.into_iter();
     let mut first = pages.next().ok_or("missing page")?;
@@ -40,6 +41,7 @@ async fn cancelled_ack_receiver_does_not_release_inflight_payload() -> TestResul
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn a_full_queue_waiter_never_reserves_global_payload_bytes() -> TestResult {
     let mut pages = items(3).await?.into_iter();
     let first = pages.next().ok_or("missing page")?;
@@ -79,6 +81,7 @@ async fn a_full_queue_waiter_never_reserves_global_payload_bytes() -> TestResult
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn payload_limit_flushes_before_oversized_combination() -> TestResult {
     let pages = items(3).await?;
     let configured = WriterOptions {
@@ -106,6 +109,7 @@ async fn payload_limit_flushes_before_oversized_combination() -> TestResult {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn shared_child_row_bound_splits_batches_without_rejecting_valid_pages() -> TestResult {
     let pages = items(2).await?;
     let child = support::work("123456789012", 99)?;
@@ -123,6 +127,7 @@ async fn shared_child_row_bound_splits_batches_without_rejecting_valid_pages() -
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn duplicate_scope_is_not_placed_twice_in_one_atomic_batch() -> TestResult {
     let lease = support::leases("123456789012", 1)
         .await?
@@ -142,6 +147,7 @@ async fn duplicate_scope_is_not_placed_twice_in_one_atomic_batch() -> TestResult
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn oversized_or_invalid_keep_page_is_rejected_before_admission() -> TestResult {
     let mut pages = items(2).await?;
     let (owner, backend) = actor(

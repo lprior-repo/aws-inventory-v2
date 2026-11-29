@@ -1,9 +1,6 @@
 use super::{Args, Report};
 use crate::HarnessError;
-use std::{
-    path::{Path, PathBuf},
-    str::FromStr,
-};
+use std::path::{Path, PathBuf};
 
 pub(super) fn validate(args: &Args) -> Result<(), HarnessError> {
     let protected = [
@@ -16,15 +13,6 @@ pub(super) fn validate(args: &Args) -> Result<(), HarnessError> {
     .chain(args.oracle.iter())
     .map(|path| destination(path))
     .collect::<Result<Vec<_>, _>>()?;
-    let database = if args.database.starts_with("sqlite:") {
-        Some(
-            sqlx::sqlite::SqliteConnectOptions::from_str(&args.database)?
-                .get_filename()
-                .canonicalize()?,
-        )
-    } else {
-        None
-    };
     let report = destination(&args.report)?;
     let seeds = destination(&args.seeds)?;
     if report.starts_with(&seeds) {
@@ -38,9 +26,9 @@ pub(super) fn validate(args: &Args) -> Result<(), HarnessError> {
             args.report.display()
         )));
     }
-    if protected.contains(&report) || database.as_ref() == Some(&report) {
+    if protected.contains(&report) {
         return Err(HarnessError::invalid(
-            "Cloud Control outputs must not replace inventory or input files",
+            "Cloud Control outputs must not replace input files",
         ));
     }
     Ok(())

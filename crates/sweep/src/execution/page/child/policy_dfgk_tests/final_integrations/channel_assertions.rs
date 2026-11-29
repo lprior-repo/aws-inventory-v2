@@ -1,4 +1,5 @@
 use super::*;
+use inventory_engine::inventory::InventoryStore;
 
 #[tokio::test]
 async fn given_bound_channel_when_summary_parent_is_equal_absent_or_hostile_then_stream_key_pages_commit_atomically()

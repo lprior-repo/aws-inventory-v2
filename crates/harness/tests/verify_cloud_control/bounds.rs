@@ -35,6 +35,7 @@ async fn reject_bound(body: &str, message: &str) -> TestResult {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_response_at_byte_bound_when_command_runs_then_json_is_compared() -> TestResult {
     let fixture = Fixture::new(&["topic"], "list", SEEDED).await?;
     let body = padded_response(RESPONSE_BYTES)?;
@@ -52,6 +53,7 @@ async fn given_response_at_byte_bound_when_command_runs_then_json_is_compared() 
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_response_one_byte_over_bound_when_command_runs_then_typed_bound_error() -> TestResult
 {
     let body = padded_response(RESPONSE_BYTES.saturating_add(1))?;
@@ -63,6 +65,7 @@ async fn given_response_one_byte_over_bound_when_command_runs_then_typed_bound_e
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_oversized_invalid_json_when_command_runs_then_byte_bound_precedes_json_parsing()
 -> TestResult {
     reject_bound(
@@ -73,6 +76,7 @@ async fn given_oversized_invalid_json_when_command_runs_then_byte_bound_precedes
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_multibyte_identifier_at_byte_bound_when_command_runs_then_difference_is_reported()
 -> TestResult {
     let identifier = "é".repeat(IDENTIFIER_BYTES / 2);
@@ -94,6 +98,7 @@ async fn given_multibyte_identifier_at_byte_bound_when_command_runs_then_differe
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_multibyte_identifier_one_byte_over_bound_when_command_runs_then_typed_bound_error()
 -> TestResult {
     let identifier = format!("{}x", "é".repeat(IDENTIFIER_BYTES / 2));

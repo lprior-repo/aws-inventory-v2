@@ -17,7 +17,9 @@ use inventory_core::{
     inventory::{AccountId, DiscoveryContext, OperationId, Region, RegionId, ScopeKey, ServiceId},
     record::Record,
 };
-use inventory_engine::inventory::{BinaryStore, PageCommit, SchemaRegistry, SweepId, WorkSpec};
+use crate::test_store;
+use inventory_engine::inventory::{InventoryStore, PageCommit, PgStore, SchemaRegistry, SweepId, WorkSpec};
+use inventory_harness::postgres::TestDatabase;
 use serde_json::{Value as Json, json};
 use std::collections::BTreeSet;
 
@@ -111,7 +113,7 @@ fn response(case: &cases::Case, page: usize) -> TestResult<Json> {
 }
 
 async fn seed(
-    store: &BinaryStore,
+    store: &PgStore,
     catalog: &RuntimeCatalog<'_>,
     cases: &[cases::Case],
     sweep: &SweepId,
@@ -137,19 +139,19 @@ async fn seed(
         )?;
         let base = input::root_bindings(plan, Some(account), Some(&region))?;
         store
-            .seed_work(WorkSpec::new(
+            .seed_works(&[WorkSpec::new(
                 sweep.clone(),
                 scope,
                 None,
                 base.into_bytes(),
-            )?)
+            )?])
             .await?;
     }
     Ok(())
 }
 
 async fn consume(
-    store: &BinaryStore,
+    store: &PgStore,
     catalog: &RuntimeCatalog<'_>,
     consumers: &ConsumerIndex<'_, '_>,
     case: &cases::Case,

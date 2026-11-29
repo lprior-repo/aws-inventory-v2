@@ -37,10 +37,8 @@ async fn given_large_valid_ancestry_and_many_small_rows_when_prepared_then_aggre
     let scope = root_scope.with_context(ancestry.discriminator()?);
     scenario
         .store
-        .seed_work(
-            WorkSpec::new(scenario.sweep.clone(), scope, None, Vec::new())?
-                .with_context(ancestry.encode()?)?,
-        )
+        .seed_works(&[WorkSpec::new(scenario.sweep.clone(), scope, None, Vec::new())?
+            .with_context(ancestry.encode()?)?])
         .await?;
     let lease = scenario.lease().await?;
     let generation = lease.generation();

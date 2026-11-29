@@ -15,6 +15,7 @@ use serde_json::json;
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_mixed_search_engines_when_real_requests_are_encoded_then_domains_have_disjoint_canonical_nodes()
 -> TestResult {
     let catalog = catalog()?;
@@ -56,6 +57,7 @@ async fn given_mixed_search_engines_when_real_requests_are_encoded_then_domains_
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_databrew_rows_without_optional_arns_when_collected_then_required_names_preserve_every_sibling()
 -> TestResult {
     let catalog = catalog()?;
@@ -116,6 +118,7 @@ fn given_datazone_environment_without_id_when_identity_is_extracted_then_failure
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_iot_security_profile_pages_when_wire_cursor_is_replayed_then_every_real_arn_is_stored()
 -> TestResult {
     let catalog = catalog()?;

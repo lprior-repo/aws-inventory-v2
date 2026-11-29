@@ -28,7 +28,7 @@ fn write_summary(golden: &mut String, expected: &Summary) -> Result<()> {
     } = expected;
     writeln!(
         golden,
-        "resource_writes_scope=invocation resource_writes={writes} rows={rows} scopes=1 complete={complete} partial={partial} inaccessible=0 unsupported=0 failed={failed} unobserved=0 graph_pending={pending} work_remaining=0 unattributed_resources=0"
+        "resource_writes_scope=invocation resource_writes={writes} rows={rows} scopes=1 complete={complete} partial={partial} inaccessible=0 unsupported=0 failed={failed} unobserved=0 graph_pending={pending} work_remaining=0"
     )?;
     Ok(())
 }

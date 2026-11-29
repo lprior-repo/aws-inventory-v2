@@ -1,5 +1,6 @@
 use super::*;
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_two_analyzers_with_identical_rule_names_when_later_pages_and_details_resume_then_keys_and_edges_keep_their_analyzer()
 -> TestResult {
     let compiled = compile(
@@ -58,17 +59,15 @@ async fn given_two_analyzers_with_identical_rule_names_when_later_pages_and_deta
                 .any(|analyzer| Some(analyzer.key()) == work.scope().parent())
         );
     }
-    let directory = tempfile::tempdir()?;
-    let path = directory.path().join("archive-rules.sqlite");
     let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
-    let mut store = BinaryStore::create(&path, registry).await?;
+    let (database, mut store) = crate::test_store::create(registry).await?;
     store
-        .seed_work(WorkSpec::new(
+        .seed_works(&[WorkSpec::new(
             sweep.clone(),
             scope,
             None,
             root_request.as_bytes().to_vec(),
-        )?)
+        )?])
         .await?;
     let lease = store
         .claim(&sweep, 0, 10_000)
@@ -236,8 +235,8 @@ async fn given_two_analyzers_with_identical_rule_names_when_later_pages_and_deta
                 observed_at_ms: at,
             })
             .await?;
-        drop(store);
-        store = BinaryStore::open(&path).await?;
+        store.close().await;
+        store = crate::test_store::open(&database).await?;
     }
     assert!(store.claim(&sweep, 17, 10_000).await?.is_none());
     resumed_analyzers.sort();
@@ -274,5 +273,7 @@ async fn given_two_analyzers_with_identical_rule_names_when_later_pages_and_deta
                 .starts_with(&format!("{}:{analyzer}|", analyzer.len()))
         );
     }
+    store.close().await;
+    database.finish().await?;
     Ok(())
 }

@@ -17,14 +17,14 @@ mod stack;
 mod state;
 
 #[tokio::test]
-#[ignore = "spawns the pinned aws-emulator and redis-server+FalkorDB from .local/runtime"]
+#[ignore = "requires PostgreSQL and the pinned aws-emulator and Redis/FalkorDB runtimes"]
 async fn production_sweep_persists_and_projects_real_seeded_inventory() -> anyhow::Result<()> {
     let _guard = E2E_LOCK.lock().await;
     scenario::run_live().await
 }
 
 #[tokio::test]
-#[ignore = "spawns the pinned aws-emulator and redis-server+FalkorDB from .local/runtime"]
+#[ignore = "requires PostgreSQL and the pinned aws-emulator and Redis/FalkorDB runtimes"]
 async fn controlled_tls_403_preserves_existing_inventory() -> anyhow::Result<()> {
     let _guard = E2E_LOCK.lock().await;
     scenario::run_denied().await

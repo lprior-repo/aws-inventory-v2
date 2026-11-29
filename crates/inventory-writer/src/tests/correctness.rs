@@ -2,6 +2,7 @@ use super::*;
 use inventory_engine::inventory::StoreError;
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn acknowledgements_and_fifo_barrier_wait_for_durable_batch() -> TestResult {
     let pages = items(3).await?;
     let (owner, backend) = actor(Mode::Success, 0, options(4))?;
@@ -31,6 +32,7 @@ async fn acknowledgements_and_fifo_barrier_wait_for_durable_batch() -> TestResul
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn full_batches_preserve_page_and_acknowledgement_order() -> TestResult {
     let pages = items(5).await?;
     let (owner, backend) = actor(Mode::Success, 3, options(2))?;
@@ -55,6 +57,7 @@ async fn full_batches_preserve_page_and_acknowledgement_order() -> TestResult {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn individual_keep_intervals_survive_grouping() -> TestResult {
     let pages = items(3).await?;
     let (owner, backend) = actor(Mode::Success, 1, options(3))?;
@@ -78,6 +81,7 @@ async fn individual_keep_intervals_survive_grouping() -> TestResult {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn definitely_rolled_back_stale_or_validation_failure_isolates_valid_siblings() -> TestResult
 {
     for mode in [Mode::Stale(2), Mode::Invalid(2)] {
@@ -109,6 +113,7 @@ async fn definitely_rolled_back_stale_or_validation_failure_isolates_valid_sibli
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn lost_commit_acknowledgement_never_triggers_replay() -> TestResult {
     let pages = items(3).await?;
     let (owner, backend) = actor(Mode::Ambiguous, 4, options(3))?;
@@ -117,7 +122,7 @@ async fn lost_commit_acknowledgement_never_triggers_replay() -> TestResult {
         tickets.push(owner.producer.enqueue(page).await?);
     }
     for ticket in tickets {
-        assert!(matches!(ticket.wait().await, Err(StoreError::Sqlite(_))));
+        assert!(matches!(ticket.wait().await, Err(StoreError::Postgres(_))));
     }
     assert_eq!(backend.calls()?.len(), 1);
     assert_eq!(backend.durable()?, vec![1, 2, 3]);
@@ -130,6 +135,7 @@ async fn lost_commit_acknowledgement_never_triggers_replay() -> TestResult {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn invalid_backend_ack_count_closes_admission_and_reports_join_error() -> TestResult {
     let mut pages = items(2).await?;
     let rejected = pages.pop().ok_or("missing page")?;
@@ -137,7 +143,7 @@ async fn invalid_backend_ack_count_closes_admission_and_reports_join_error() -> 
     let (owner, backend) = actor(Mode::WrongCount, 1, options(1))?;
     assert!(matches!(
         owner.producer.enqueue(first).await?.wait().await,
-        Err(StoreError::Sqlite(_))
+        Err(StoreError::Postgres(_))
     ));
     assert!(owner.producer.enqueue(rejected).await.is_err());
     assert_eq!(backend.calls()?.len(), 1);

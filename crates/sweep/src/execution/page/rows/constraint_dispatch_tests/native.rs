@@ -1,12 +1,14 @@
 use super::*;
+
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_five_native_constraint_types_in_one_page_when_dispatched_then_each_exact_canonical_row_and_portfolio_edge_persists()
 -> TestResult {
     let catalog = catalog()?;
     let plan = catalog
         .lookup(SERVICE, OPERATION)
         .ok_or("constraint plan absent")?;
-    let (root, store, lease) = flow::rooted(&catalog).await?;
+    let (database, store, lease) = flow::rooted(&catalog).await?;
     let sweep = lease.sweep().clone();
     let details = MAPPINGS.iter().enumerate().map(|(index, (value, _))| json!({
         "ConstraintId": format!("cons-{index}"), "Type": value, "Description": format!("metadata-{index}"),
@@ -19,8 +21,8 @@ async fn given_five_native_constraint_types_in_one_page_when_dispatched_then_eac
     assert_eq!(parts.references.len(), 5);
     assert!(parts.children.is_empty());
     flow::commit(&store, lease, parts).await?;
-    let store = flow::reopen(store, &root, &catalog).await?;
-    let reader = flow::reader(&root).await?;
+    let store = flow::reopen(store, &database, &catalog).await?;
+    let reader = flow::reader(&database).await?;
     assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_facets WHERE kind LIKE 'AWS::ServiceCatalog::%Constraint'").fetch_one(&reader).await?, 5);
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_facets")
@@ -35,7 +37,7 @@ async fn given_five_native_constraint_types_in_one_page_when_dispatched_then_eac
             .iter()
             .find(|schema| schema.kind().as_str() == *kind)
             .ok_or("schema absent")?;
-        let mut query = sqlx::QueryBuilder::<sqlx::Sqlite>::new("SELECT id,record FROM \"");
+        let mut query = sqlx::QueryBuilder::<sqlx::Postgres>::new("SELECT id,record FROM \"");
         query.push(schema.table().as_str()).push("\"");
         let saved: Vec<(String, Vec<u8>)> = query.build_query_as().fetch_all(&reader).await?;
         assert_eq!(saved, [(id.clone(), row.as_bytes().to_vec())], "{kind}");
@@ -63,10 +65,11 @@ async fn given_five_native_constraint_types_in_one_page_when_dispatched_then_eac
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_unknown_constraint_after_known_row_when_dispatched_then_incomplete_coverage_is_explicit_and_no_generic_resource_persists()
 -> TestResult {
     let catalog = catalog()?;
-    let (root, store, lease) = flow::rooted(&catalog).await?;
+    let (database, store, lease) = flow::rooted(&catalog).await?;
     let error = flow::prepare(&catalog, &lease, json!({"ConstraintDetails":[
         {"ConstraintId":"known","Type":"LAUNCH"}, {"ConstraintId":"future","Type":"FUTURE_CONSTRAINT"}
     ]})).await.err().ok_or("unknown discriminator unexpectedly assembled")?;
@@ -76,8 +79,8 @@ async fn given_unknown_constraint_after_known_row_when_dispatched_then_incomplet
     );
     assert!(matches!(error.downcast_ref::<SweepError>(),
         Some(SweepError::Catalog(RuntimeCatalogError::UnclassifiedKind { discriminator })) if discriminator == "FUTURE_CONSTRAINT"));
-    let _store = flow::reopen(store, &root, &catalog).await?;
-    let reader = flow::reader(&root).await?;
+    let _store = flow::reopen(store, &database, &catalog).await?;
+    let reader = flow::reader(&database).await?;
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_facets")
             .fetch_one(&reader)
@@ -126,11 +129,12 @@ fn given_missing_null_or_nontext_typed_discriminator_when_dispatched_then_malfor
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_each_classified_kind_with_wrong_request_evidence_when_committed_then_checked_authorization_rejects_atomically()
 -> TestResult {
     let catalog = catalog()?;
     for (value, _) in MAPPINGS {
-        let (root, store, lease) = flow::rooted(&catalog).await?;
+        let (database, store, lease) = flow::rooted(&catalog).await?;
         let mut parts = flow::prepare(
             &catalog,
             &lease,
@@ -163,8 +167,8 @@ async fn given_each_classified_kind_with_wrong_request_evidence_when_committed_t
             ),
             "{value}"
         );
-        let _store = flow::reopen(store, &root, &catalog).await?;
-        let reader = flow::reader(&root).await?;
+        let _store = flow::reopen(store, &database, &catalog).await?;
+        let reader = flow::reader(&database).await?;
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_facets")
                 .fetch_one(&reader)

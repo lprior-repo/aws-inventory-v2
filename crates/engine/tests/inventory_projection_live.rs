@@ -1,10 +1,7 @@
-#[path = "inventory_projection_live/degree.rs"]
-mod degree;
 use inventory_engine::inventory::{
-    BinaryStore, DatabaseUrl, InventoryStore, PgStore, PgWriteConfig, run_projection,
+    DatabaseUrl, InventoryStore, PgStore, PgWriteConfig, run_projection,
 };
 use std::env;
-use std::path::Path;
 
 static LIVE_DATABASE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -16,20 +13,10 @@ async fn live_falkor_delivery_acknowledges_only_sent_revisions()
     let database = env::var("AWS_INVENTORY_PROJECTION_DATABASE")?;
     let endpoint = env::var("AWS_INVENTORY_PROJECTION_URL")?;
     let graph = env::var("AWS_INVENTORY_PROJECTION_GRAPH")?;
-    if database.starts_with("postgres://") || database.starts_with("postgresql://") {
-        let store =
-            PgStore::open(&DatabaseUrl::parse(&database)?, PgWriteConfig::default()).await?;
-        let result = connected(&store, &endpoint, &graph).await;
-        store.close().await;
-        result
-    } else {
-        connected(
-            &BinaryStore::open(Path::new(&database)).await?,
-            &endpoint,
-            &graph,
-        )
-        .await
-    }
+    let store = PgStore::open(&DatabaseUrl::parse(&database)?, PgWriteConfig::default()).await?;
+    let result = connected(&store, &endpoint, &graph).await;
+    store.close().await;
+    result
 }
 
 async fn connected<S: InventoryStore>(
@@ -54,15 +41,10 @@ async fn connected<S: InventoryStore>(
 async fn offline_falkor_keeps_every_pending_revision() -> Result<(), Box<dyn std::error::Error>> {
     let _database_owner = LIVE_DATABASE.lock().await;
     let database = env::var("AWS_INVENTORY_PROJECTION_DATABASE")?;
-    if database.starts_with("postgres://") || database.starts_with("postgresql://") {
-        let store =
-            PgStore::open(&DatabaseUrl::parse(&database)?, PgWriteConfig::default()).await?;
-        let result = offline(&store).await;
-        store.close().await;
-        result
-    } else {
-        offline(&BinaryStore::open(Path::new(&database)).await?).await
-    }
+    let store = PgStore::open(&DatabaseUrl::parse(&database)?, PgWriteConfig::default()).await?;
+    let result = offline(&store).await;
+    store.close().await;
+    result
 }
 
 async fn offline<S: InventoryStore>(store: &S) -> Result<(), Box<dyn std::error::Error>> {

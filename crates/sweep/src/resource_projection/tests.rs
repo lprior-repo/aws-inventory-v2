@@ -1,13 +1,15 @@
 use super::*;
-#[path = "../../../engine/tests/inventory_store/support.rs"]
-#[allow(
-    dead_code,
-    reason = "shared via #[path]; each includer uses a subset of the helpers"
-)]
-mod support;
-use inventory_core::record::Exclusions;
-use inventory_engine::inventory::SweepId;
-use sqlx::{Connection, Row, SqliteConnection};
+use inventory_core::{
+    catalog::runtime::RuntimeCatalog,
+    inventory::{OperationId, ResourceId, ResourceKey, ScopeKey, ServiceId},
+    record::Exclusions,
+};
+use inventory_engine::inventory::{
+    DatabaseUrl, InventoryStore, PageCommit, PgStore, PgWriteConfig, SchemaRegistry, SweepId,
+    WorkSpec,
+};
+use inventory_harness::postgres::{TestDatabase, admin_url};
+use sqlx::{Connection, PgConnection};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 fn raw(document: &str) -> Result<Record, SweepError> {
@@ -25,39 +27,84 @@ fn raw(document: &str) -> Result<Record, SweepError> {
 }
 
 #[tokio::test]
-async fn given_encoded_trust_when_projected_and_committed_then_only_summary_reaches_sqlite()
+#[ignore = "requires INVENTORY_POSTGRES_URL and pinned AWS models"]
+async fn given_encoded_trust_when_projected_and_committed_then_only_summary_reaches_postgres()
 -> TestResult {
     let document = r#"%7B%22Statement%22%3A%7B%22Effect%22%3A%22Allow%22%2C%22Action%22%3A%22sts%3AAssumeRole%22%2C%22Principal%22%3A%7B%22AWS%22%3A%22arn%3Aaws%3Aiam%3A%3A222222222222%3Arole%2Ftarget%22%7D%2C%22Condition%22%3A%7B%22StringEquals%22%3A%7B%22sts%3AExternalId%22%3A%22private-secret-value%22%7D%7D%7D%7D"#;
+    let compiled = crate::consumer_fixture::compile("iam", "2010-05-08", &["ListRoles"])?;
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    let account = AccountId::parse("123456789012")?;
+    let kind = Kind::parse("AWS::IAM::Role")?;
+    let id = "arn:aws:iam::123456789012:role/role-one";
+    let field = |name| compiled.fields.id(name).ok_or("missing IAM field");
+    let trust = field("AssumeRolePolicyDocument")?;
     let projection = ResourceProjectionPlan::IamTrustSummary {
-        path: vec![FieldId::new(2)?].into_boxed_slice(),
+        path: vec![trust].into_boxed_slice(),
     };
-    let (directory, store, _) = support::fixture().await?;
-    let projected = project_with(&projection, &raw(document)?)?;
+    let row = Record::encode(&Value::Map(
+        [
+            (Key::Field(field("Arn")?), Value::Text(id.into())),
+            (
+                Key::Field(field("RoleName")?),
+                Value::Text("role-one".into()),
+            ),
+            (Key::Field(trust), Value::Text(document.into())),
+        ]
+        .into_iter()
+        .collect(),
+    ))?;
+    let projected = project_with(&projection, &row)?;
     let observation = Observation::new(
-        support::resource("role-one")?,
+        ResourceKey {
+            account: account.clone(),
+            region: Region::Global,
+            kind,
+            id: ResourceId::parse(id)?,
+        },
         projected,
         &Exclusions::none(),
         None,
     )?;
-    store
-        .seed_work(support::work("trust-projection", "us-east-1")?)
-        .await?;
-    let lease = store
-        .claim(&SweepId::new("trust-projection".into())?, 1, 100)
-        .await?
-        .ok_or("missing lease")?;
-    store
-        .commit_page(support::page(lease, vec![observation], true, None, 2))
-        .await?;
-    let mut connection = SqliteConnection::connect(&format!(
-        "sqlite://{}",
-        directory.path().join("inventory.sqlite").display()
-    ))
+    let database = TestDatabase::create(&admin_url()?).await?;
+    let registry = SchemaRegistry::new(&compiled.bytes, catalog.schemas().to_vec())?;
+    let store = PgStore::create(
+        &DatabaseUrl::parse(database.url())?,
+        registry,
+        PgWriteConfig::default(),
+    )
     .await?;
-    let stored: Vec<u8> = sqlx::query("SELECT record FROM resource_facets WHERE id='role-one'")
-        .fetch_one(&mut connection)
-        .await?
-        .try_get(0)?;
+    let sweep = SweepId::new("trust-projection".into())?;
+    let scope = ScopeKey::new(
+        account,
+        Region::Global,
+        ServiceId::parse("iam")?,
+        OperationId::parse("ListRoles")?,
+        None,
+    )?;
+    store
+        .seed_works(&[WorkSpec::new(sweep.clone(), scope, None, Vec::new())?])
+        .await?;
+    let lease = store.claim(&sweep, 1, 100).await?.ok_or("missing lease")?;
+    store
+        .commit_page(PageCommit {
+            lease,
+            observations: vec![observation],
+            edges: Vec::new(),
+            unresolved: Vec::new(),
+            tags: Vec::new(),
+            next_token: None,
+            continuation_digest: None,
+            children: Vec::new(),
+            done: true,
+            observed_at_ms: 2,
+        })
+        .await?;
+    let mut connection = PgConnection::connect(database.url()).await?;
+    let stored: Vec<u8> =
+        sqlx::query_scalar("SELECT record FROM inventory.resource_facets WHERE id=$1")
+            .bind(id)
+            .fetch_one(&mut connection)
+            .await?;
     assert!(
         !stored
             .windows(document.len())
@@ -69,7 +116,7 @@ async fn given_encoded_trust_when_projected_and_committed_then_only_summary_reac
             .any(|window| window == b"private-secret-value")
     );
     let record = Record::from_bytes(stored)?;
-    let Some(ValueRef::Map(summary)) = record.root().get_field(FieldId::new(2)?)? else {
+    let Some(ValueRef::Map(summary)) = record.root().get_field(trust)? else {
         return Err("summary missing".into());
     };
     assert!(matches!(
@@ -81,7 +128,8 @@ async fn given_encoded_trust_when_projected_and_committed_then_only_summary_reac
     };
     assert_eq!(statements.count()?, 1);
     connection.close().await?;
-    Ok(())
+    store.close().await;
+    Ok(database.finish().await?)
 }
 
 #[test]

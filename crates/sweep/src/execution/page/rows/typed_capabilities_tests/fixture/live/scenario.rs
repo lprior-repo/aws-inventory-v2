@@ -6,12 +6,8 @@ impl Scenario {
 
     pub async fn new_region(service: &str, operation: &str, region: &str) -> TestResult<Self> {
         let catalog = RuntimeCatalog::from_bytes(bytes()?)?;
-        let directory = tempfile::tempdir()?;
-        let store = BinaryStore::create(
-            &directory.path().join("leased.db"),
-            SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?,
-        )
-        .await?;
+        let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
+        let (database, store) = crate::test_store::create(registry).await?;
         let sweep = SweepId::new("typed-native-pages".into())?;
         let account = AccountId::parse("123456789012")?;
         let home = RegionId::parse(region)?;
@@ -42,9 +38,9 @@ impl Scenario {
             operation
         );
         store.seed_works(&work).await?;
-        drop(store);
+        store.close().await;
         Ok(Self {
-            directory,
+            database,
             catalog,
             sweep,
             service: service.into(),
@@ -59,8 +55,10 @@ impl Scenario {
     ) -> TestResult {
         for _ in 0..32 {
             let store =
-                BinaryStore::open_with_catalog(&self.path(), self.catalog.raw_bytes()).await?;
+                crate::test_store::open_with_catalog(&self.database, self.catalog.raw_bytes())
+                    .await?;
             let Some(lease) = store.claim(&self.sweep, now_ms()?, 60_000).await? else {
+                store.close().await;
                 return Ok(());
             };
             let plan = self
@@ -104,14 +102,14 @@ impl Scenario {
                 },
             )
             .await?;
-            drop(store);
+            store.close().await;
         }
         Err("native page queue exceeded its finite scenario bound".into())
     }
 
     async fn apply(
         &self,
-        store: &BinaryStore,
+        store: &PgStore,
         lease: WorkLease,
         plan: &CallablePlan<'_>,
         cursor: cursor::Cursor,
@@ -160,17 +158,14 @@ impl Scenario {
         Ok(())
     }
 
-    fn path(&self) -> std::path::PathBuf {
-        self.directory.path().join("leased.db")
-    }
-
     pub async fn keys(&self, kind: &str) -> TestResult<Vec<(String, String, String, String)>> {
-        let reader = self.reader().await?;
-        let keys =
-            sqlx::query_as("SELECT account,region,kind,id FROM resources WHERE kind=? ORDER BY id")
-                .bind(kind)
-                .fetch_all(&reader)
-                .await?;
+        let reader = crate::test_store::reader(&self.database).await?;
+        let keys = sqlx::query_as(
+            r#"SELECT account,region,kind,id FROM inventory.resources WHERE kind=$1 ORDER BY id COLLATE "C""#,
+        )
+        .bind(kind)
+        .fetch_all(&reader)
+        .await?;
         reader.close().await;
         Ok(keys)
     }
@@ -191,21 +186,14 @@ impl Scenario {
             String,
         )>,
     > {
-        let reader = self.reader().await?;
-        let edges = sqlx::query_as("SELECT from_account,from_region,from_kind,from_id,to_account,to_region,to_kind,to_id,relation FROM edges WHERE from_kind=? ORDER BY from_id,to_id,relation")
-            .bind(kind).fetch_all(&reader).await?;
+        let reader = crate::test_store::reader(&self.database).await?;
+        let edges = sqlx::query_as(
+            r#"SELECT from_account,from_region,from_kind,from_id,to_account,to_region,to_kind,to_id,relation FROM inventory.edges WHERE from_kind=$1 ORDER BY from_id COLLATE "C",to_id COLLATE "C",relation COLLATE "C""#,
+        )
+        .bind(kind)
+        .fetch_all(&reader)
+        .await?;
         reader.close().await;
         Ok(edges)
-    }
-
-    async fn reader(&self) -> TestResult<sqlx::SqlitePool> {
-        Ok(sqlx::sqlite::SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(
-                sqlx::sqlite::SqliteConnectOptions::new()
-                    .filename(self.path())
-                    .read_only(true),
-            )
-            .await?)
     }
 }

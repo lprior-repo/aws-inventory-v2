@@ -4,11 +4,11 @@ use inventory_core::{
     inventory::{OperationId, ResourceKey, ScopeKey, ServiceId, Tag, TagCoverage, TagObservation},
     record::{Key, Record, Value},
 };
-use inventory_engine::inventory::{BinaryStore, PageCommit, SweepId, WorkSpec};
+use inventory_engine::inventory::{PageCommit, PgStore, SweepId, WorkSpec};
 use std::collections::BTreeMap;
 
 pub(crate) async fn replace(
-    store: &BinaryStore,
+    store: &PgStore,
     resource: &ResourceKey,
     tags: Vec<(&str, &str)>,
     sweep: &str,
@@ -26,7 +26,7 @@ pub(crate) async fn replace(
 }
 
 pub(crate) async fn observe(
-    store: &BinaryStore,
+    store: &PgStore,
     resource: &ResourceKey,
     coverage: Option<TagCoverage>,
     tags: Vec<(&str, &str)>,
@@ -35,14 +35,8 @@ pub(crate) async fn observe(
 ) -> TestResult {
     let (scope, bindings) = fixture_work(resource, Some(resource.clone()))?;
     let sweep = SweepId::new(sweep.into())?;
-    store
-        .seed_work(WorkSpec::new(
-            sweep.clone(),
-            scope,
-            None,
-            bindings.as_bytes().to_vec(),
-        )?)
-        .await?;
+    let work = WorkSpec::new(sweep.clone(), scope, None, bindings.as_bytes().to_vec())?;
+    store.seed_works(std::slice::from_ref(&work)).await?;
     let lease = store
         .claim(&sweep, at, 10_000)
         .await?

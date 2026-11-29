@@ -20,7 +20,7 @@ use inventory_core::{
 };
 use inventory_engine::{
     inventory::{
-        BinaryStore, DatabaseUrl, InventoryStore, PgStore, PgWriteConfig, SchemaRegistry, SweepId,
+        DatabaseUrl, InventoryStore, PgStore, PgWriteConfig, SchemaRegistry, SweepId,
         WorkLease, WorkSpec,
     },
     limiter::{ApiExecutor, ExecutorConfig},
@@ -34,41 +34,21 @@ const ROLE_ARN: &str = "arn:aws:iam::123456789012:role/collector";
 const IAM_DATE: &str = "2010-05-08";
 
 #[tokio::test]
-async fn given_role_when_two_complete_misses_then_sqlite_expires() -> TestResult {
-    let directory = tempfile::tempdir()?;
-    let (_models, bytes) = fixture_catalog()?;
-    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let registry = SchemaRegistry::new(&bytes, catalog.schemas().to_vec())?;
-    let store =
-        BinaryStore::create(&directory.path().join("scope-members.sqlite"), registry).await?;
-    verify_scope_member_lifecycle(&store, &catalog).await
-}
-
-#[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn given_role_when_two_complete_misses_then_postgres_expires() -> TestResult {
+async fn given_role_when_two_complete_misses_then_expires() -> TestResult {
     let (_models, bytes) = fixture_catalog()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let registry = SchemaRegistry::new(&bytes, catalog.schemas().to_vec())?;
     let database = TestDatabase::create(&admin_url()?).await?;
-    let result = verify_on_postgres(&database, registry, &catalog).await;
-    database.finish().await?;
-    result
-}
-
-async fn verify_on_postgres(
-    database: &TestDatabase,
-    registry: SchemaRegistry,
-    catalog: &RuntimeCatalog<'_>,
-) -> TestResult {
     let store = PgStore::create(
         &DatabaseUrl::parse(database.url())?,
         registry,
         PgWriteConfig::default(),
     )
     .await?;
-    let result = verify_scope_member_lifecycle(&store, catalog).await;
+    let result = verify_scope_member_lifecycle(&store, &catalog).await;
     store.close().await;
+    database.finish().await?;
     result
 }
 

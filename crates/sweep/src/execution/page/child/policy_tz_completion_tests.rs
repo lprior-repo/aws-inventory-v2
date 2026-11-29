@@ -18,7 +18,8 @@ use super::super::{PageRequest, assembly, consumer_index::ConsumerIndex, cursor,
 use super::*;
 use crate::{execution::routing, record};
 use inventory_core::catalog::runtime::{PlanScope, RuntimeCatalog};
-use inventory_engine::inventory::{BinaryStore, PageCommit, SchemaRegistry, WorkLease};
+use inventory_engine::inventory::{PgStore, PageCommit, SchemaRegistry, WorkLease};
+use inventory_harness::postgres::TestDatabase;
 use serde_json::{Value as Json, json};
 use std::{collections::BTreeMap, error::Error, sync::LazyLock};
 use wire::{decode_rpc_body, json_to_cbor};
@@ -33,8 +34,8 @@ static FIELDS: LazyLock<Result<catalog_tool::smithy::Registry, String>> = LazyLo
 });
 
 struct Scenario<'a, 'catalog> {
-    directory: tempfile::TempDir,
-    store: BinaryStore,
+    database: TestDatabase,
+    store: PgStore,
     sweep: SweepId,
     account: AccountId,
     home: RegionId,

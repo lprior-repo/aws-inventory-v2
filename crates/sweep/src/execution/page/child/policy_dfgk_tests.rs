@@ -12,7 +12,8 @@ use inventory_core::{
     catalog::runtime::{Emission, PlanScope, RuntimeCatalog},
     inventory::UnresolvedReference,
 };
-use inventory_engine::inventory::{BinaryStore, PageCommit, SchemaRegistry, WorkLease};
+use inventory_engine::inventory::{PgStore, PageCommit, SchemaRegistry, WorkLease};
+use inventory_harness::postgres::TestDatabase;
 use serde_json::{Value as Json, json};
 use std::collections::BTreeSet;
 
@@ -127,8 +128,8 @@ fn projected_items(plan: &CallablePlan<'_>, response: &Record) -> TestResult<Vec
 }
 
 struct Scenario<'a, 'catalog> {
-    directory: tempfile::TempDir,
-    store: BinaryStore,
+    database: TestDatabase,
+    store: PgStore,
     sweep: SweepId,
     account: AccountId,
     home: RegionId,

@@ -1,5 +1,6 @@
 use super::{StoreError, SweepId, Tag, TagCoverage, TagObservation, TestResult, state, support};
 use inventory_engine::inventory::ChangeStats;
+use inventory_engine::inventory::InventoryStore;
 
 fn numbered_snapshot(index: usize, pairs: usize) -> TestResult<TagObservation> {
     let tags = (0..pairs)
@@ -13,9 +14,10 @@ fn numbered_snapshot(index: usize, pairs: usize) -> TestResult<TagObservation> {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn tags_page_snapshot_count_accepts_50000_and_rejects_50001_valid_empty_targets() -> TestResult
 {
-    let (directory, store, _) = support::fixture().await?;
+    let (directory, store) = support::fixture().await?;
     let observations = (0..50_001)
         .map(|index| support::observation(&format!("target-{index:05}"), "same"))
         .collect::<TestResult<Vec<_>>>()?;
@@ -87,13 +89,16 @@ async fn tags_page_snapshot_count_accepts_50000_and_rejects_50001_valid_empty_ta
     ).fetch_one(&pool).await?;
     assert_eq!(last, ("complete".into(), 300, Some(300)));
     pool.close().await;
+    store.close().await;
+    directory.finish().await?;
     Ok(())
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn tags_page_pair_count_accepts_50000_and_rejects_50001_without_snapshot_count_mask()
 -> TestResult {
-    let (directory, store, _) = support::fixture().await?;
+    let (directory, store) = support::fixture().await?;
     let observations = (0..501)
         .map(|index| support::observation(&format!("target-{index:05}"), "same"))
         .collect::<TestResult<Vec<_>>>()?;
@@ -139,7 +144,7 @@ async fn tags_page_pair_count_accepts_50000_and_rejects_50001_without_snapshot_c
         .collect::<TestResult<Vec<_>>>()?;
     assert!(matches!(
         store.commit_page(excessive).await,
-        Err(StoreError::Invalid("page exceeds tag pair storage bound"))
+        Err(StoreError::Invalid("page exceeds storage bounds"))
     ));
     assert_eq!(state::database_state(&pool).await?, before);
     let mut corrected = support::page(lease, vec![], true, None, 300);
@@ -153,14 +158,17 @@ async fn tags_page_pair_count_accepts_50000_and_rejects_50001_without_snapshot_c
         vec![state::pair("key-000", "value")]
     );
     pool.close().await;
+    store.close().await;
+    directory.finish().await?;
     Ok(())
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn resource_observation_count_still_rejects_100001_independently_of_tags() -> TestResult {
-    let (directory, store, _) = support::fixture().await?;
+    let (directory, store) = support::fixture().await?;
     store
-        .seed_work(support::work("too-many-resources", "us-east-1")?)
+        .seed_works(&[support::work("too-many-resources", "us-east-1")?])
         .await?;
     let lease = store
         .claim(&SweepId::new("too-many-resources".into())?, 99, 100)
@@ -193,5 +201,7 @@ async fn resource_observation_count_still_rejects_100001_independently_of_tags()
         1
     );
     pool.close().await;
+    store.close().await;
+    directory.finish().await?;
     Ok(())
 }

@@ -4,7 +4,7 @@ use serde_json::Value;
 use std::{io::Write, process::ExitCode};
 
 pub(super) enum CommandOutput {
-    Legacy(Value),
+    Json(Value),
     Native(ExitCode),
     Text(String),
 }
@@ -25,7 +25,7 @@ pub(super) fn execute(command: Command) -> Result<CommandOutput> {
 
 pub(super) fn output(result: CommandOutput) -> ExitCode {
     let value = match result {
-        CommandOutput::Legacy(value) => value,
+        CommandOutput::Json(value) => value,
         CommandOutput::Native(code) => return code,
         CommandOutput::Text(text) => return output_text(&text),
     };
@@ -39,7 +39,7 @@ pub(super) fn output(result: CommandOutput) -> ExitCode {
     }
     match value.get("status").and_then(Value::as_str) {
         Some(status @ ("partial" | "cancelled")) => {
-            eprintln!("scan status is {status}: the report on standard output lists what failed");
+            eprintln!("status is {status}: the report on standard output lists what failed");
             ExitCode::from(2)
         }
         _ => ExitCode::SUCCESS,

@@ -1,6 +1,10 @@
 use super::*;
 use inventory_core::{catalog::runtime::RuntimeCatalog, inventory::*};
-use inventory_engine::inventory::{BinaryStore, SchemaRegistry, SweepId, WorkSpec};
+use inventory_engine::inventory::{
+    DatabaseUrl, PgStore, PgWriteConfig, SchemaRegistry, SweepId, WorkSpec,
+};
+use inventory_harness::postgres::{TestDatabase, admin_url};
+use sqlx::{Connection, PgConnection};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -14,9 +18,9 @@ fn scope(service: &str, operation: &str) -> TestResult<ScopeKey> {
     )?)
 }
 
-async fn seed(store: &BinaryStore, sweep: &SweepId, scope: ScopeKey) -> TestResult<WorkLease> {
+async fn seed(store: &PgStore, sweep: &SweepId, scope: ScopeKey) -> TestResult<WorkLease> {
     store
-        .seed_work(WorkSpec::new(sweep.clone(), scope, None, Vec::new())?)
+        .seed_works(&[WorkSpec::new(sweep.clone(), scope, None, Vec::new())?])
         .await?;
     Ok(store
         .claim(sweep, now_ms()?, 60_000)
@@ -24,7 +28,7 @@ async fn seed(store: &BinaryStore, sweep: &SweepId, scope: ScopeKey) -> TestResu
         .ok_or("work absent")?)
 }
 
-async fn fixture() -> TestResult<(tempfile::TempDir, BinaryStore, SweepId, WorkLease)> {
+async fn fixture() -> TestResult<(TestDatabase, PgStore, SweepId, WorkLease)> {
     fixture_for(
         "organizations",
         "2016-11-28",
@@ -39,21 +43,27 @@ async fn fixture_for(
     date: &str,
     operations: &[&str],
     operation: &str,
-) -> TestResult<(tempfile::TempDir, BinaryStore, SweepId, WorkLease)> {
+) -> TestResult<(TestDatabase, PgStore, SweepId, WorkLease)> {
     let compiled = crate::consumer_fixture::compile(service, date, operations)?;
     let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
-    let directory = tempfile::tempdir()?;
     let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
-    let store = BinaryStore::create(&directory.path().join("absence.sqlite"), registry).await?;
+    let database = TestDatabase::create(&admin_url()?).await?;
+    let store = PgStore::create(
+        &DatabaseUrl::parse(database.url())?,
+        registry,
+        PgWriteConfig::default(),
+    )
+    .await?;
     let sweep = SweepId::new("absence-settlement".to_owned())?;
     let lease = seed(&store, &sweep, scope(service, operation)?).await?;
-    Ok((directory, store, sweep, lease))
+    Ok((database, store, sweep, lease))
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL and pinned AWS models"]
 async fn given_absent_feature_when_settled_then_durable_scope_completes_without_resources()
 -> TestResult {
-    let (_directory, store, sweep, lease) = fixture().await?;
+    let (database, store, sweep, lease) = fixture().await?;
     let result = finish_error(
         &store,
         lease,
@@ -67,12 +77,14 @@ async fn given_absent_feature_when_settled_then_durable_scope_completes_without_
     let stored = store.sweep_summary(&sweep).await?;
     assert_eq!(stored.complete_scopes, 1);
     assert_eq!(stored.work_pending, 0);
-    Ok(())
+    store.close().await;
+    Ok(database.finish().await?)
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL and pinned AWS models"]
 async fn given_access_denied_when_settled_then_scope_is_not_reported_as_empty() -> TestResult {
-    let (directory, store, sweep, lease) = fixture_for(
+    let (database, store, sweep, lease) = fixture_for(
         "iam",
         "2010-05-08",
         &["ListUsers", "GetLoginProfile"],
@@ -89,17 +101,19 @@ async fn given_access_denied_when_settled_then_scope_is_not_reported_as_empty() 
     assert_eq!(stored.complete_scopes, 0);
     assert_eq!(stored.work_pending, 0);
     assert_eq!(
-        stored_reasons(&directory).await?,
+        stored_reasons(database.url()).await?,
         [Some(
             "denied: API executor error: access denied: AccessDeniedException".to_owned()
         )]
     );
-    Ok(())
+    store.close().await;
+    Ok(database.finish().await?)
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL and pinned AWS models"]
 async fn given_missing_login_profile_when_settled_then_only_its_scope_completes() -> TestResult {
-    let (directory, store, sweep, lease) = fixture_for(
+    let (database, store, sweep, lease) = fixture_for(
         "iam",
         "2010-05-08",
         &["ListUsers", "GetLoginProfile"],
@@ -119,33 +133,32 @@ async fn given_missing_login_profile_when_settled_then_only_its_scope_completes(
     let stored = store.sweep_summary(&sweep).await?;
     assert_eq!(stored.complete_scopes, 1);
     assert_eq!(stored.work_pending, 0);
-    assert_eq!(stored_reasons(&directory).await?, [None]);
-    Ok(())
+    assert_eq!(stored_reasons(database.url()).await?, [None]);
+    store.close().await;
+    Ok(database.finish().await?)
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL and pinned AWS models"]
 async fn given_an_undecodable_page_when_settled_then_the_reason_names_the_response_shape()
 -> TestResult {
-    let (directory, store, _sweep, lease) = fixture().await?;
+    let (database, store, _sweep, lease) = fixture().await?;
     let error = SweepError::Decode(aws_wire::response::DecodeError::Invalid("bad member"));
     let expected = format!("decode: ListAccountsResponse: {error}");
 
     let result = finish_error(&store, lease, error, Some("ListAccountsResponse")).await?;
 
     assert_eq!(result.outcomes.failed, 1);
-    assert_eq!(stored_reasons(&directory).await?, [Some(expected)]);
-    Ok(())
+    assert_eq!(stored_reasons(database.url()).await?, [Some(expected)]);
+    store.close().await;
+    Ok(database.finish().await?)
 }
 
-async fn stored_reasons(directory: &tempfile::TempDir) -> TestResult<Vec<Option<String>>> {
-    let pool = sqlx::SqlitePool::connect(&format!(
-        "sqlite://{}",
-        directory.path().join("absence.sqlite").display()
-    ))
-    .await?;
-    let reasons = sqlx::query_scalar("SELECT detail FROM scope_outcomes")
-        .fetch_all(&pool)
+async fn stored_reasons(url: &str) -> TestResult<Vec<Option<String>>> {
+    let mut connection = PgConnection::connect(url).await?;
+    let reasons = sqlx::query_scalar("SELECT detail FROM inventory.scope_outcomes")
+        .fetch_all(&mut connection)
         .await?;
-    pool.close().await;
+    connection.close().await?;
     Ok(reasons)
 }

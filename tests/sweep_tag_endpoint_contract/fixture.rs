@@ -157,13 +157,13 @@ fn policy(map: bool) -> Result<overlay::ServiceOverlay> {
 
 pub(super) struct Fixture {
     pub root: tempfile::TempDir,
-    pub database: PathBuf,
+    pub database: TestDatabase,
     catalog: PathBuf,
     credentials: PathBuf,
     config: PathBuf,
 }
 impl Fixture {
-    pub fn create(map: bool) -> Result<Self> {
+    pub async fn create(map: bool) -> Result<Self> {
         let root = tempfile::tempdir()?;
         let source = root.path().join("source");
         let models = source.join("models/taginventory/service/2026-01-01");
@@ -198,7 +198,7 @@ impl Fixture {
             "[tags]\naws_access_key_id=AKIATAGCONTRACT\naws_secret_access_key=local-only-tag-secret\n",
         )?;
         std::fs::write(&config, "[profile tags]\nregion=us-east-1\n")?;
-        let database = root.path().join("inventory.sqlite");
+        let database = TestDatabase::create(&admin_url()?).await?;
         Ok(Self {
             root,
             database,
@@ -215,8 +215,8 @@ impl Fixture {
             .env("AWS_CONFIG_FILE", &self.config)
             .env("AWS_SHARED_CREDENTIALS_FILE", &self.credentials)
             .env("AWS_EC2_METADATA_DISABLED", "true")
-            .args(["sweep", "--database"])
-            .arg(&self.database)
+            .env("INVENTORY_SWEEP_DATABASE", self.database.url())
+            .arg("sweep")
             .arg("--catalog")
             .arg(&self.catalog)
             .args(["--profile", "tags", "--region", REGION, "--endpoint"])

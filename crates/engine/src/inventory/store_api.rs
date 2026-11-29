@@ -1,6 +1,3 @@
-#[path = "store_api/binary.rs"]
-mod binary;
-
 use super::{
     ChangeStats, CommitResult, PageCommit, PendingProjection, ProjectionAck, ProjectionEdgeCursor,
     ProjectionEdgePage, ProjectionIdentity, ProjectionResource, ProjectionState,

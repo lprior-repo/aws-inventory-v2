@@ -6,30 +6,32 @@ async fn seed_pair(fixture: &Fixture) -> TestResult {
     for ordinal in 0..2 {
         fixture
             .store
-            .seed_work(WorkSpec::new(
+            .seed_works(&[WorkSpec::new(
                 fixture.sweep.clone(),
                 fixture.scope_for(ordinal)?,
                 None,
                 Vec::new(),
-            )?)
+            )?])
             .await?;
     }
     Ok(())
 }
 
-async fn reject_second_claim(fixture: &Fixture) -> TestResult<sqlx::SqlitePool> {
-    let pool = sqlx::sqlite::SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(
-            sqlx::sqlite::SqliteConnectOptions::new()
-                .filename(fixture.directory.path().join("scheduler.sqlite")),
-        )
-        .await?;
-    sqlx::query(
-        "CREATE TRIGGER reject_second_claim BEFORE UPDATE ON work_queue
-        WHEN NEW.state=1 AND OLD.state=0 AND EXISTS(
-            SELECT 1 FROM work_queue WHERE sweep_id=NEW.sweep_id AND state=1)
-        BEGIN SELECT RAISE(ABORT,'second-claim fault'); END",
+async fn reject_second_claim(fixture: &Fixture) -> TestResult<sqlx::PgPool> {
+    let pool = crate::test_store::reader(&fixture.database).await?;
+    sqlx::raw_sql(
+        "CREATE FUNCTION inventory.reject_second_claim() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN
+             IF NEW.state=1 AND OLD.state=0 AND EXISTS (
+                 SELECT 1 FROM inventory.work_queue WHERE sweep_id=NEW.sweep_id AND state=1
+             ) THEN
+                 RAISE EXCEPTION 'second-claim fault';
+             END IF;
+             RETURN NEW;
+         END;
+         $$;
+         CREATE TRIGGER reject_second_claim BEFORE UPDATE ON inventory.work_queue
+           FOR EACH ROW EXECUTE FUNCTION inventory.reject_second_claim();",
     )
     .execute(&pool)
     .await?;
@@ -51,6 +53,7 @@ async fn recover_complete(fixture: &Fixture) -> TestResult<i64> {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_first_claim_committed_when_the_batch_claim_fails_then_the_first_lease_is_released_before_the_error_returns()
 -> TestResult {
     let fixture = Fixture::new("fail-batch-claim").await?;
@@ -88,10 +91,11 @@ async fn given_first_claim_committed_when_the_batch_claim_fails_then_the_first_l
         0
     );
     pool.close().await;
-    Ok(())
+    fixture.finish().await
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_two_pending_scopes_when_claimed_with_and_without_depth_then_the_limit_holds_and_depth_is_reported()
 -> TestResult {
     let fixture = Fixture::new("claim-some-limits").await?;
@@ -116,7 +120,7 @@ async fn given_two_pending_scopes_when_claimed_with_and_without_depth_then_the_l
         rest.first().map(|lease| lease.scope())
     );
     assert!(empty.is_empty());
-    Ok(())
+    fixture.finish().await
 }
 
 #[test]

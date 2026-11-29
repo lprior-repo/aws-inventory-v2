@@ -1,7 +1,7 @@
 use super::Facet;
+use crate::inventory::StoreError;
 use crate::inventory::facets::{Aggregate, exclusions, merge, relations};
 use crate::inventory::relation_permissions::ReferenceProvenance;
-use crate::inventory::{SchemaRegistry, StoreError};
 use inventory_core::inventory::{Observation, ResourceId, ResourceKey, UnresolvedReference};
 use inventory_core::record::{Exclusions, FieldId, MapKeyExclusion};
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,7 +19,6 @@ struct Overlay {
 }
 
 pub(in crate::inventory::postgres) fn build(
-    registry: &SchemaRegistry,
     key: &ResourceKey,
     facets: &mut [Facet<'_>],
 ) -> Result<Aggregate, StoreError> {
@@ -30,13 +29,10 @@ pub(in crate::inventory::postgres) fn build(
     for (index, facet) in facets.iter().enumerate() {
         overlay.append(facet, index)?;
     }
-    let references = references(registry, key, facets, &overlay.owners)?;
+    let references = references(key, facets, &overlay.owners)?;
     Ok(Aggregate {
         observation: overlay.observation(key)?,
         references,
-        relations_changed: false,
-        record_changed: false,
-        bound_context_changed: false,
     })
 }
 
@@ -73,7 +69,6 @@ impl Overlay {
 }
 
 fn references(
-    registry: &SchemaRegistry,
     key: &ResourceKey,
     facets: &[Facet<'_>],
     owners: &BTreeMap<merge::Path, usize>,
@@ -81,7 +76,6 @@ fn references(
     let mut references = Vec::new();
     for (index, facet) in facets.iter().enumerate() {
         references.extend(relations::decode(
-            registry,
             &facet.relations,
             key,
             index,

@@ -14,16 +14,16 @@ pub(super) struct PageContext<'a, 'catalog> {
     pub(super) owners: &'a BTreeMap<String, ResourceKey>,
     pub(super) parent_relation: &'a str,
     pub(super) cases: &'a [Case],
-    pub(super) path: &'a std::path::Path,
+    pub(super) database: &'a inventory_harness::postgres::TestDatabase,
     pub(super) sweep: &'a SweepId,
 }
 
 impl PageContext<'_, '_> {
     pub(super) async fn consume(
         self,
-        mut store: BinaryStore,
+        mut store: inventory_engine::inventory::PgStore,
         expected: &BTreeSet<(String, String)>,
-    ) -> TestResult<(BinaryStore, BTreeSet<(String, String)>)> {
+    ) -> TestResult<(inventory_engine::inventory::PgStore, BTreeSet<(String, String)>)> {
         let Self {
             service,
             catalog,
@@ -37,7 +37,7 @@ impl PageContext<'_, '_> {
             owners,
             parent_relation,
             cases,
-            path,
+            database,
             sweep,
         } = self;
         let mut seen = BTreeSet::new();
@@ -208,8 +208,8 @@ impl PageContext<'_, '_> {
                     observed_at_ms: at,
                 })
                 .await?;
-            drop(store);
-            store = BinaryStore::open(path).await?;
+            store.close().await;
+            store = crate::test_store::open(database).await?;
         }
         Ok((store, seen))
     }

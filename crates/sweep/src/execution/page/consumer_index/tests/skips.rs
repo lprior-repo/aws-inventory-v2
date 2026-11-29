@@ -5,7 +5,7 @@ use inventory_core::inventory::{
     AccountId, DiscoveryContext, OperationId, Region, RegionId, ScopeKey, ServiceId,
 };
 use inventory_core::record::{Record, Value};
-use inventory_engine::inventory::{BinaryStore, SchemaRegistry, SweepId};
+use inventory_engine::inventory::{SchemaRegistry, SweepId};
 
 fn compile(skip: bool) -> TestResult<fixture::Compiled> {
     let sources = [(
@@ -94,7 +94,8 @@ fn hand_skip_compiles_and_produces_no_child_work() -> TestResult {
 }
 
 #[tokio::test]
-async fn skipped_child_kind_keeps_its_sqlite_table() -> TestResult {
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn skipped_child_kind_keeps_its_postgres_table() -> TestResult {
     let compiled = compile(true)?;
     let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
     let child = catalog
@@ -109,26 +110,20 @@ async fn skipped_child_kind_keeps_its_sqlite_table() -> TestResult {
         .iter()
         .find(|schema| schema.kind() == child.kind())
         .ok_or("schema missing")?;
-    let directory = tempfile::tempdir()?;
-    let path = directory.path().join("inventory.sqlite");
     let registry = SchemaRegistry::new(&compiled.bytes, catalog.schemas().to_vec())?;
-    let store = BinaryStore::create(&path, registry).await?;
-    let pool = sqlx::SqlitePool::connect_with(
-        sqlx::sqlite::SqliteConnectOptions::new()
-            .filename(&path)
-            .read_only(true),
+    let (database, store) = crate::test_store::create(registry).await?;
+    let pool = crate::test_store::reader(&database).await?;
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM information_schema.tables
+         WHERE table_schema = 'inventory' AND table_name = $1 AND table_type = 'BASE TABLE'",
     )
+    .bind(schema.table().as_str())
+    .fetch_one(&pool)
     .await?;
-    let count: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?")
-            .bind(schema.table().as_str())
-            .fetch_one(&pool)
-            .await?;
     assert_eq!(count, 1);
     pool.close().await;
-    drop(store);
-    directory.close()?;
-    Ok(())
+    store.close().await;
+    Ok(database.finish().await?)
 }
 
 fn compile_pair(child: &str, operations: &[&str]) -> TestResult<fixture::Compiled> {

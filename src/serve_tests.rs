@@ -8,7 +8,7 @@ fn serve_args(extra: &[&str]) -> anyhow::Result<crate::cli::ServeArgs> {
     let cli = crate::cli::Cli::try_parse_from(argv)?;
     match cli.command {
         crate::cli::Command::Serve(args) => Ok(args),
-        other => anyhow::bail!("expected Serve command, got {other:?}"),
+        _ => anyhow::bail!("expected Serve command"),
     }
 }
 
@@ -22,7 +22,7 @@ fn serve_cli_parses_required_args() {
         "--profile",
         "audit",
     ]);
-    assert!(cli.is_ok(), "parse failed: {:?}", cli);
+    assert!(cli.is_ok(), "parse failed: {:?}", cli.err());
 }
 
 #[test]

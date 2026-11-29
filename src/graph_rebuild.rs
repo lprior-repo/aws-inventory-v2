@@ -1,31 +1,34 @@
 use crate::catalog::read_catalog;
-use anyhow::{Context, Result, ensure};
-use inventory_core::catalog::runtime::RuntimeCatalog;
-use inventory_engine::inventory::{BinaryStore, InventoryStore, ProjectionReport, run_projection};
+use crate::postgres_store_config::{open_current, write_config_from_env};
+use anyhow::{Result, ensure};
+use inventory_engine::inventory::{
+    DatabaseUrl, InventoryStore, PgStore, ProjectionReport, run_projection,
+};
 use serde_json::{Value, json};
-use std::path::PathBuf;
+use std::path::Path;
 
 const PROJECTION_BATCH: u16 = 1000;
 
 pub async fn run(
-    database: PathBuf,
-    catalog: PathBuf,
-    graph_url: String,
-    graph_name: String,
+    database: &str,
+    catalog: &Path,
+    graph_url: &str,
+    graph_name: &str,
 ) -> Result<Value> {
-    ensure!(
-        database.is_file(),
-        "database does not exist: {}",
-        database.display()
-    );
-    let bytes = read_catalog(&catalog)?;
-    RuntimeCatalog::from_bytes(&bytes).context("validating runtime catalog")?;
-    let store = BinaryStore::open_with_catalog(&database, &bytes).await?;
+    let url = DatabaseUrl::parse(database)?;
+    let bytes = read_catalog(catalog)?;
+    let store = open_current(&url, write_config_from_env()?, &bytes).await?;
+    let result = rebuild(&store, graph_url, graph_name).await;
+    store.close().await;
+    result
+}
+
+async fn rebuild(store: &PgStore, graph_url: &str, graph_name: &str) -> Result<Value> {
     store.request_graph_rebuild().await?;
-    let last = drain_projection(&store, &graph_url, &graph_name, None).await?;
+    let last = drain_projection(store, graph_url, graph_name, None).await?;
     ensure!(
         !last.offline,
-        "FalkorDB at {graph_url} is offline; graph {graph_name} was not rebuilt"
+        "FalkorDB is offline; graph {graph_name} was not rebuilt"
     );
     let state = store.projection_state().await?;
     ensure!(

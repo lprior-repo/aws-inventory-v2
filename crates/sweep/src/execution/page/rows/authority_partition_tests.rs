@@ -58,13 +58,13 @@ fn projected_work(
 }
 
 async fn projected_page(
-    store: &BinaryStore,
+    store: &inventory_engine::inventory::PgStore,
     work: WorkSpec,
     observations: Vec<Observation>,
     at: i64,
 ) -> TestResult<Vec<u8>> {
     let sweep = work.sweep().clone();
-    store.seed_work(work).await?;
+    store.seed_works(&[work]).await?;
     let lease = store
         .claim(&sweep, at, 100)
         .await?
@@ -75,11 +75,12 @@ async fn projected_page(
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_equal_bindings_with_different_unbound_selected_response_and_request_values_when_completed_then_they_share_one_authority_and_two_misses_retire_it()
 -> TestResult {
     let bytes = compiled()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let (directory, store) = store(&catalog).await?;
+    let (database, store) = store(&catalog).await?;
     let first = projected_work(&SweepId::new("projection-one".to_owned())?, 1, None, "old")?;
     let first_scope = first.scope().clone();
     let bindings = projected_page(
@@ -101,8 +102,8 @@ async fn given_equal_bindings_with_different_unbound_selected_response_and_reque
         .await?,
         bindings
     );
-    assert_eq!(ownership(&directory).await?, (1, 0));
-    let seen = first_seen(&directory).await?;
+    assert_eq!(ownership(&database).await?, (1, 0));
+    let seen = first_seen(&database).await?;
     let third = projected_work(
         &SweepId::new("projection-miss-one".to_owned())?,
         18,
@@ -113,10 +114,10 @@ async fn given_equal_bindings_with_different_unbound_selected_response_and_reque
         projected_page(&store, third, Vec::new(), 5).await?,
         bindings
     );
-    assert_eq!(ownership(&directory).await?, (1, 1));
-    assert_eq!(first_seen(&directory).await?, seen);
+    assert_eq!(ownership(&database).await?, (1, 1));
+    assert_eq!(first_seen(&database).await?, seen);
     drop(store);
-    let reopened = BinaryStore::open(&directory.path().join("inventory.sqlite")).await?;
+    let reopened = crate::test_store::open(&database).await?;
     let fourth = projected_work(
         &SweepId::new("projection-miss-two".to_owned())?,
         27,
@@ -160,12 +161,13 @@ fn branch_observation(
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_two_branches_owning_the_same_resource_when_one_retires_then_only_its_facet_disappears_in_either_completion_order()
 -> TestResult {
     for reverse in [false, true] {
         let bytes = fixture::compiled_branched()?;
         let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-        let (directory, store) = store(&catalog).await?;
+        let (database, store) = store(&catalog).await?;
         let mut owners = [
             ("alpha", "branch-A", Some("alpha-metadata")),
             ("omega", "branch-B", None),
@@ -190,11 +192,11 @@ async fn given_two_branches_owning_the_same_resource_when_one_retires_then_only_
         }
         assert_eq!(reopened_name(&store).await?, "branch-B");
         assert_eq!(
-            field(&state(&directory, &catalog).await?.0, 7)?,
+            field(&state(&database, &catalog).await?.0, 7)?,
             Some(Value::Text("alpha-metadata".to_owned()))
         );
-        assert_eq!(ownership(&directory).await?, (2, 0));
-        let seen = first_seen(&directory).await?;
+        assert_eq!(ownership(&database).await?, (2, 0));
+        let seen = first_seen(&database).await?;
         projected_page(
             &store,
             projected_work(
@@ -208,11 +210,11 @@ async fn given_two_branches_owning_the_same_resource_when_one_retires_then_only_
         )
         .await?;
         assert_eq!(
-            field(&state(&directory, &catalog).await?.0, 7)?,
+            field(&state(&database, &catalog).await?.0, 7)?,
             Some(Value::Text("alpha-metadata".to_owned()))
         );
         drop(store);
-        let reopened = BinaryStore::open(&directory.path().join("inventory.sqlite")).await?;
+        let reopened = crate::test_store::open(&database).await?;
         projected_page(
             &reopened,
             projected_work(
@@ -227,18 +229,14 @@ async fn given_two_branches_owning_the_same_resource_when_one_retires_then_only_
         .await?;
         assert_eq!(reopened_name(&reopened).await?, "branch-B");
         assert_eq!(
-            field(&state(&directory, &catalog).await?.0, 3)?,
+            field(&state(&database, &catalog).await?.0, 3)?,
             Some(Value::Text("branch-B".to_owned()))
         );
-        assert_eq!(field(&state(&directory, &catalog).await?.0, 7)?, None);
-        assert_eq!(first_seen(&directory).await?, seen);
-        let db = sqlx::SqlitePool::connect(&format!(
-            "sqlite://{}",
-            directory.path().join("inventory.sqlite").display()
-        ))
-        .await?;
+        assert_eq!(field(&state(&database, &catalog).await?.0, 7)?, None);
+        assert_eq!(first_seen(&database).await?, seen);
+        let db = crate::test_store::reader(&database).await?;
         assert_eq!(
-            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_facets WHERE id=?1")
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_facets WHERE id=$1")
                 .bind(PORTAL)
                 .fetch_one(&db)
                 .await?,
@@ -246,7 +244,7 @@ async fn given_two_branches_owning_the_same_resource_when_one_retires_then_only_
         );
         assert_eq!(
             sqlx::query_scalar::<_, i64>(
-                "SELECT count(*) FROM resource_scopes WHERE id=?1 AND missing_complete=0"
+                "SELECT count(*) FROM resource_scopes WHERE id=$1 AND missing_complete=0"
             )
             .bind(PORTAL)
             .fetch_one(&db)
@@ -258,7 +256,7 @@ async fn given_two_branches_owning_the_same_resource_when_one_retires_then_only_
     Ok(())
 }
 
-async fn reopened_name(store: &BinaryStore) -> TestResult<String> {
+async fn reopened_name(store: &inventory_engine::inventory::PgStore) -> TestResult<String> {
     Ok(store
         .projection_resource(&key()?)
         .await?

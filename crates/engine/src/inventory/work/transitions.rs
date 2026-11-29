@@ -1,184 +1,5 @@
-use super::*;
-use inventory_core::inventory::AccountId;
-
-pub(super) async fn validate_lease(
-    tx: &mut Transaction<'_, Sqlite>,
-    lease: &WorkLease,
-    now_ms: i64,
-) -> Result<(), StoreError> {
-    let row = sqlx::query(
-        "SELECT state,generation,authority_generation,lease_until FROM work_queue WHERE sweep_id=?1 AND scope_key=?2",
-    )
-    .bind(lease.sweep.as_str())
-    .bind(encode_scope(&lease.scope)?)
-    .fetch_optional(&mut **tx)
-    .await?;
-    let Some(row) = row else {
-        return Err(StoreError::StaleLease);
-    };
-    let state: i64 = row.try_get("state")?;
-    let generation: i64 = row.try_get("generation")?;
-    let authority_generation: i64 = row.try_get("authority_generation")?;
-    let deadline: i64 = row.try_get("lease_until")?;
-    if (state != 1 && state != 2)
-        || generation != lease.generation
-        || authority_generation != generation
-        || deadline <= now_ms
-        || deadline != lease.lease_until_ms
-    {
-        return Err(StoreError::StaleLease);
-    }
-    Ok(())
-}
-
-pub(super) async fn record_continuation(
-    tx: &mut Transaction<'_, Sqlite>,
-    page: &PageCommit,
-) -> Result<bool, StoreError> {
-    let Some(digest) = page.continuation_digest else {
-        return Ok(false);
-    };
-    let result = sqlx::query(
-        "INSERT OR IGNORE INTO work_tokens(sweep_id,scope_key,digest) VALUES(?1,?2,?3)",
-    )
-    .bind(page.lease.sweep.as_str())
-    .bind(encode_scope(&page.lease.scope)?)
-    .bind(digest.as_slice())
-    .execute(&mut **tx)
-    .await?;
-    Ok(result.rows_affected() == 0)
-}
-
-pub(super) async fn persist_children(
-    store: &BinaryStore,
-    tx: &mut Transaction<'_, Sqlite>,
-    page: &PageCommit,
-) -> Result<(), StoreError> {
-    for child in &page.children {
-        validate_work(store, child)?;
-        let key = encode_scope(&child.scope)?;
-        sqlx::query("INSERT OR IGNORE INTO work_queue(sweep_id,scope_key,token,bindings,state,generation,lease_until,context) VALUES(?1,?2,?3,?4,0,0,0,?5)")
-            .bind(child.sweep.as_str()).bind(key).bind(&child.token).bind(&child.bindings).bind(&child.context).execute(&mut **tx).await?;
-    }
-    Ok(())
-}
-
-pub(super) async fn persist_page_state(
-    store: &BinaryStore,
-    tx: &mut Transaction<'_, Sqlite>,
-    page: &PageCommit,
-    repeated: bool,
-    keep_until: Option<i64>,
-) -> Result<ChangeStats, StoreError> {
-    let scope = encode_scope(&page.lease.scope)?;
-    if repeated {
-        sqlx::query("INSERT INTO scope_outcomes(sweep_id,scope_key,outcome,observed_at) VALUES(?1,?2,'partial',?3) ON CONFLICT(sweep_id,scope_key) DO UPDATE SET outcome='partial',observed_at=excluded.observed_at,detail=NULL")
-            .bind(page.lease.sweep.as_str()).bind(&scope).bind(page.observed_at_ms).execute(&mut **tx).await?;
-        sqlx::query("UPDATE work_queue SET state=2,token=NULL,lease_until=0 WHERE sweep_id=?1 AND scope_key=?2 AND generation=?3")
-            .bind(page.lease.sweep.as_str()).bind(&scope).bind(page.lease.generation).execute(&mut **tx).await?;
-        return super::super::completion::drain_sweep(
-            store,
-            tx,
-            page.lease.sweep(),
-            page.observed_at_ms,
-        )
-        .await;
-    }
-    if page.done {
-        return finalize_page(store, tx, page, &scope).await;
-    }
-    let (state, until) = keep_until.map_or((0_i64, 0_i64), |until| (1, until));
-    sqlx::query("UPDATE work_queue SET state=?5,token=?4,lease_until=?6 WHERE sweep_id=?1 AND scope_key=?2 AND generation=?3")
-        .bind(page.lease.sweep.as_str()).bind(&scope).bind(page.lease.generation).bind(&page.next_token).bind(state).bind(until).execute(&mut **tx).await?;
-    Ok(ChangeStats::default())
-}
-
-pub(super) async fn finalize_page(
-    store: &BinaryStore,
-    tx: &mut Transaction<'_, Sqlite>,
-    page: &PageCommit,
-    scope: &[u8],
-) -> Result<ChangeStats, StoreError> {
-    sqlx::query("INSERT INTO scope_outcomes(sweep_id,scope_key,outcome,observed_at) VALUES(?1,?2,'complete',?3) ON CONFLICT(sweep_id,scope_key) DO UPDATE SET outcome='complete',observed_at=excluded.observed_at,detail=NULL")
-        .bind(page.lease.sweep.as_str()).bind(scope).bind(page.observed_at_ms).execute(&mut **tx).await?;
-    sqlx::query("UPDATE work_queue SET state=2,token=NULL,lease_until=0 WHERE sweep_id=?1 AND scope_key=?2 AND generation=?3")
-        .bind(page.lease.sweep.as_str()).bind(scope).bind(page.lease.generation).execute(&mut **tx).await?;
-    super::super::completion::drain_sweep(store, tx, page.lease.sweep(), page.observed_at_ms).await
-}
-
-pub(in super::super) async fn resume_sweep(
-    store: &BinaryStore,
-    sweep: &SweepId,
-    expected_account: &AccountId,
-) -> Result<(), StoreError> {
-    let (_turn, mut tx) = store.begin_write().await?;
-
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS sweeps(sweep_id TEXT NOT NULL PRIMARY KEY,account TEXT,started_at INTEGER NOT NULL DEFAULT 0)",
-    )
-    .execute(&mut *tx)
-    .await?;
-
-    let count: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM work_queue WHERE sweep_id=?1 AND state IN(0,1)")
-            .bind(sweep.as_str())
-            .fetch_one(&mut *tx)
-            .await?;
-    if count == 0 {
-        tx.commit().await?;
-        return Ok(());
-    }
-
-    let other: i64 = sqlx::query_scalar(
-        "SELECT COUNT(DISTINCT sweep_id) FROM work_queue WHERE sweep_id != ?1 AND state IN(0,1)",
-    )
-    .bind(sweep.as_str())
-    .fetch_one(&mut *tx)
-    .await?;
-    if other != 0 {
-        return Err(StoreError::MultipleActiveSweeps);
-    }
-
-    let manifest: Option<String> =
-        sqlx::query_scalar("SELECT account FROM sweeps WHERE sweep_id=?1")
-            .bind(sweep.as_str())
-            .fetch_optional(&mut *tx)
-            .await?;
-
-    let manifest_account = manifest.as_ref().map(|s| AccountId::parse(s)).transpose()?;
-    if manifest_account != Some(expected_account.to_owned()) {
-        return Err(StoreError::AccountMismatch(
-            expected_account.to_owned(),
-            manifest_account,
-        ));
-    }
-
-    let exhausted: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM work_queue WHERE sweep_id=?1 AND state=1 AND generation=9223372036854775807").bind(sweep.as_str()).fetch_one(&mut *tx).await?;
-    if exhausted != 0 {
-        return Err(StoreError::LeaseGenerationOverflow);
-    }
-
-    let now_ms = std::time::UNIX_EPOCH
-        .elapsed()
-        .map_err(|_| StoreError::Invalid("system clock before epoch"))?
-        .as_millis();
-    let now_ms =
-        i64::try_from(now_ms).map_err(|_| StoreError::Invalid("timestamp exceeds i64 range"))?;
-    let live: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM work_queue WHERE sweep_id=?1 AND state=1 AND lease_until>?2",
-    )
-    .bind(sweep.as_str())
-    .bind(now_ms)
-    .fetch_one(&mut *tx)
-    .await?;
-    if live != 0 {
-        return Err(StoreError::LiveLease);
-    }
-
-    sqlx::query("UPDATE work_queue SET state=0,generation=generation+1,lease_until=0 WHERE sweep_id=?1 AND state=1").bind(sweep.as_str()).execute(&mut *tx).await?;
-    tx.commit().await?;
-    Ok(())
-}
+use super::{MAX_SCOPE_BYTES, StoreError};
+use inventory_core::inventory::{ResourceKey, ScopeKey};
 
 pub(in crate::inventory) fn encode_scope(scope: &ScopeKey) -> Result<Vec<u8>, StoreError> {
     encode_scope_context(scope, scope.context())
@@ -283,12 +104,12 @@ pub(in crate::inventory) fn decode_scope(bytes: &[u8]) -> Result<ScopeKey, Store
     Ok(scope)
 }
 
-pub(in super::super) fn encode_resource(key: &ResourceKey) -> Result<Vec<u8>, StoreError> {
+pub(in super::super) fn resource_bytes(key: &ResourceKey) -> Result<Vec<u8>, StoreError> {
     let mut out = Vec::new();
     put_resource(&mut out, key)?;
     Ok(out)
 }
-pub(super) fn put_resource(out: &mut Vec<u8>, key: &ResourceKey) -> Result<(), StoreError> {
+fn put_resource(out: &mut Vec<u8>, key: &ResourceKey) -> Result<(), StoreError> {
     put_text(out, key.account.as_str())?;
     put_text(out, key.region.as_str())?;
     put_text(out, key.kind.as_str())?;
@@ -303,7 +124,7 @@ pub(in super::super) fn decode_resource(bytes: &[u8]) -> Result<ResourceKey, Sto
     }
     Ok(key)
 }
-pub(super) fn decode_resource_from(cursor: &mut Cursor<'_>) -> Result<ResourceKey, StoreError> {
+fn decode_resource_from(cursor: &mut Cursor<'_>) -> Result<ResourceKey, StoreError> {
     Ok(ResourceKey {
         account: inventory_core::inventory::AccountId::parse(cursor.text()?)?,
         region: inventory_core::inventory::Region::parse(cursor.text()?)?,
@@ -359,61 +180,4 @@ impl<'a> Cursor<'a> {
     pub(in crate::inventory) fn finished(&self) -> bool {
         self.offset == self.bytes.len()
     }
-}
-
-pub(in super::super) fn resource_bytes(key: &ResourceKey) -> Result<Vec<u8>, StoreError> {
-    encode_resource(key)
-}
-
-pub(in super::super) async fn create_sweep_manifest(
-    store: &BinaryStore,
-    sweep: &SweepId,
-    account: &str,
-) -> Result<(), StoreError> {
-    let account = AccountId::parse(account)?;
-    let now_ms = std::time::UNIX_EPOCH
-        .elapsed()
-        .map_err(|_| StoreError::Invalid("system clock before epoch"))?
-        .as_millis();
-    let now_ms =
-        i64::try_from(now_ms).map_err(|_| StoreError::Invalid("timestamp exceeds i64 range"))?;
-    let (_turn, mut tx) = store.begin_write().await?;
-    super::identity::validate(&mut tx, sweep, &account).await?;
-    sqlx::query(
-        "INSERT INTO sweeps(sweep_id,account,started_at) VALUES(?1,?2,?3) ON CONFLICT(sweep_id) DO NOTHING",
-    )
-    .bind(sweep.as_str())
-    .bind(account.as_str())
-    .bind(now_ms)
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    Ok(())
-}
-
-pub(in super::super) async fn sweep_manifest_account(
-    store: &BinaryStore,
-    sweep: &SweepId,
-) -> Result<Option<String>, StoreError> {
-    let _turn = store.read_turn().await;
-    let row = sqlx::query_scalar("SELECT account FROM sweeps WHERE sweep_id=?1")
-        .bind(sweep.as_str())
-        .fetch_optional(&store.reader)
-        .await?;
-    Ok(row)
-}
-
-pub(in super::super) async fn discover_active_sweep(
-    store: &BinaryStore,
-) -> Result<Option<SweepId>, StoreError> {
-    let _turn = store.read_turn().await;
-    let row = sqlx::query_scalar(
-        "SELECT DISTINCT sweep_id FROM work_queue WHERE state IN(0,1) ORDER BY sweep_id LIMIT 1",
-    )
-    .fetch_optional(&store.reader)
-    .await?;
-    if let Some(sweep_str) = row {
-        return SweepId::new(sweep_str).map(Some);
-    }
-    Ok(None)
 }

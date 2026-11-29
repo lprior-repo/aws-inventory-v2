@@ -2,6 +2,7 @@ use super::*;
 mod queue_boundaries;
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_queue_urls_when_attributes_are_collected_then_only_canonical_arn_rows_persist()
 -> TestResult {
     let catalog = RuntimeCatalog::from_bytes(bytes()?)?;
@@ -142,6 +143,7 @@ fn subscriptions_xml(arn: &str, endpoint: &str) -> String {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_confirmed_pending_and_deleted_subscriptions_when_collected_then_no_sentinels_or_raw_endpoints_become_ids()
 -> TestResult {
     let catalog = RuntimeCatalog::from_bytes(bytes()?)?;
@@ -270,6 +272,7 @@ fn subscription_attributes_xml(arn: &str, owner: &str) -> String {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_cross_account_topic_subscription_owned_by_scanned_account_when_collected_then_list_and_detail_persist()
 -> TestResult {
     let catalog = RuntimeCatalog::from_bytes(bytes()?)?;

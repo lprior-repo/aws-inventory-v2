@@ -12,7 +12,6 @@ pub(super) struct Environment {
     pub(super) region: String,
     pub(super) profile: String,
     pub(super) catalog: PathBuf,
-    pub(super) database_url: Option<String>,
     pub(super) aws_config: PathBuf,
     pub(super) aws_credentials: PathBuf,
 }
@@ -84,17 +83,22 @@ fn loopback_https(endpoint: &str) -> bool {
 }
 
 fn loopback_redis(endpoint: &str) -> bool {
-    [
-        "redis://127.0.0.1:",
-        "redis://localhost:",
-        "rediss://127.0.0.1:",
-        "rediss://localhost:",
-    ]
-    .iter()
-    .any(|prefix| {
-        endpoint
-            .strip_prefix(prefix)
-            .is_some_and(valid_port_and_suffix)
+    let Some(authority) = endpoint
+        .strip_prefix("redis://")
+        .or_else(|| endpoint.strip_prefix("rediss://"))
+    else {
+        return false;
+    };
+    let address = match authority.split_once('@') {
+        Some((credentials, address))
+            if credentials.strip_prefix(':').is_some_and(|password| {
+                password.len() == 64 && password.bytes().all(|byte| byte.is_ascii_hexdigit())
+            }) => address,
+        Some(_) => return false,
+        None => authority,
+    };
+    ["127.0.0.1:", "localhost:"].iter().any(|prefix| {
+        address.strip_prefix(prefix).is_some_and(valid_port_and_suffix)
     })
 }
 

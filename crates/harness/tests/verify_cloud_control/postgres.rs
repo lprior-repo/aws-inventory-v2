@@ -2,20 +2,20 @@ use super::{
     SEEDED, TOPIC,
     fixture::{Fixture, execute, topic_report},
     server::TestResult,
-    store,
 };
-use inventory_harness::postgres::{TestDatabase, admin_url};
+use inventory_harness::postgres::admin_url;
 use sqlx::{Connection, PgConnection};
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_select_only_postgres_role_when_command_runs_then_report_matches_without_inventory_writes()
 -> TestResult {
-    let run = with_role(async |url, role| {
+    let run = with_role(async |fixture, role| {
+        let url = fixture.database.url();
         let mut connection = PgConnection::connect(url).await?;
         grant(&mut connection, role).await?;
         connection.close().await?;
-        check(&role_url(url, role)).await
+        check(fixture, &role_url(url, role)).await
     })
     .await?;
     run.result
@@ -25,8 +25,8 @@ async fn given_select_only_postgres_role_when_command_runs_then_report_matches_w
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_early_postgres_setup_error_when_returning_then_database_and_role_are_removed()
 -> TestResult {
-    let run = with_role(async |url, role| {
-        let mut connection = PgConnection::connect(url).await?;
+    let run = with_role(async |fixture, role| {
+        let mut connection = PgConnection::connect(fixture.database.url()).await?;
         let result = sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
             "GRANT SELECT ON inventory.missing TO {role}"
         )))
@@ -67,26 +67,24 @@ struct RoleRun {
     result: TestResult,
 }
 
-async fn with_role(check: impl AsyncFn(&str, &str) -> TestResult) -> TestResult<RoleRun> {
+async fn with_role(check: impl AsyncFn(&Fixture, &str) -> TestResult) -> TestResult<RoleRun> {
     let admin = admin_url()?;
     let mut cluster = PgConnection::connect(&admin).await?;
-    let database = TestDatabase::create(&admin).await?;
-    let name = database.name().to_owned();
+    let fixture = Fixture::new(&["topic"], "list", SEEDED).await?;
+    let name = fixture.database.name().to_owned();
     let role = format!("cc_verify_{}", uuid::Uuid::new_v4().simple());
     let result = async {
-        let row = store::resource("123456789012", "us-east-1", "AWS::SNS::Topic", "topic")?;
-        store::postgres(database.url(), &[row]).await?;
-        let mut connection = PgConnection::connect(database.url()).await?;
+        let mut connection = PgConnection::connect(fixture.database.url()).await?;
         let created = sqlx::raw_sql(sqlx::AssertSqlSafe(format!("CREATE ROLE {role} NOLOGIN")))
             .execute(&mut connection)
             .await;
         let closed = connection.close().await;
         created?;
         closed?;
-        check(database.url(), &role).await
+        check(&fixture, &role).await
     }
     .await;
-    let database_cleanup = database.finish().await;
+    let database_cleanup = fixture.database.finish().await;
     let role_cleanup = sqlx::raw_sql(sqlx::AssertSqlSafe(format!("DROP ROLE IF EXISTS {role}")))
         .execute(&mut cluster)
         .await;
@@ -115,14 +113,13 @@ async fn grant(connection: &mut PgConnection, role: &str) -> TestResult {
     Ok(())
 }
 
-async fn check(url: &str) -> TestResult {
+async fn check(fixture: &Fixture, url: &str) -> TestResult {
     let mut connection = PgConnection::connect(url).await?;
     let privileges: (bool, bool, bool, bool) = sqlx::query_as("SELECT has_table_privilege(current_user,'inventory.resources','SELECT'),has_table_privilege(current_user,'inventory.resources','INSERT'),has_table_privilege(current_user,'inventory.resources','UPDATE'),has_table_privilege(current_user,'inventory.resources','DELETE')")
         .fetch_one(&mut connection).await?;
     assert_eq!(privileges, (true, false, false, false));
     connection.close().await?;
-    let fixture = Fixture::new(&[], "list", SEEDED).await?;
-    let (output, requests) = execute(&fixture, &[(200, TOPIC)], Some(url)).await?;
+    let (output, requests) = execute(fixture, &[(200, TOPIC)], Some(url)).await?;
     assert_eq!(
         output.status.code(),
         Some(0),

@@ -160,6 +160,7 @@ fn assert_report(report: &ScopeFreshnessReport, rows: &[Expected], now: i64) {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_given_scripted_engine_writes_when_reading_latest_rows_then_they_match_the_script()
 -> TestResult {
     let database = TestDatabase::create(&admin_url()?).await?;
@@ -178,6 +179,7 @@ async fn postgres_given_scripted_engine_writes_when_reading_latest_rows_then_the
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_given_scripted_engine_writes_when_reading_ui_report_then_it_agrees_with_latest_rows()
 -> TestResult {
     let database = TestDatabase::create(&admin_url()?).await?;
@@ -202,6 +204,7 @@ async fn postgres_given_scripted_engine_writes_when_reading_ui_report_then_it_ag
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_given_scripted_engine_writes_when_paging_then_rows_bound_but_totals_do_not()
 -> TestResult {
     let database = TestDatabase::create(&admin_url()?).await?;
@@ -244,6 +247,7 @@ async fn postgres_given_scripted_engine_writes_when_paging_then_rows_bound_but_t
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_given_reopened_writer_when_reading_then_the_freshness_report_is_identical()
 -> TestResult {
     let database = TestDatabase::create(&admin_url()?).await?;

@@ -68,7 +68,7 @@ async fn given_omics_reference_integrity_metadata_when_native_pages_resume_then_
             .apply(&catalog, callable, lease, &request, body)
             .await?;
     }
-    let scenario = scenario.reopen().await?;
+    let scenario = scenario.reopen(&catalog).await?;
     let ids: BTreeSet<_> = ["1234567891", "1234567892"]
         .into_iter()
         .map(|id| format!("{STORE}/reference/{id}"))
@@ -89,20 +89,12 @@ async fn given_omics_reference_integrity_metadata_when_native_pages_resume_then_
 }
 
 async fn assert_reference_digests(scenario: &Scenario<'_, '_>) -> TestResult {
-    let reader = sqlx::sqlite::SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(
-            sqlx::sqlite::SqliteConnectOptions::new()
-                .filename(scenario.directory.path().join("inventory.db"))
-                .read_only(true),
-        )
-        .await?;
+    let reader = crate::test_store::reader(&scenario.database).await?;
     let rows: Vec<(String, Vec<u8>)> =
-        sqlx::query_as("SELECT id,record FROM resource_facets WHERE kind=? ORDER BY id")
+        sqlx::query_as("SELECT id,record FROM inventory.resource_facets WHERE kind=$1 ORDER BY id")
             .bind(REFERENCE_KIND)
             .fetch_all(&reader)
             .await?;
-    reader.close().await;
     let registry = catalog_tool::smithy::Registry::parse(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../catalog/field-ids.txt"
@@ -175,7 +167,7 @@ async fn given_organization_transfers_without_a_smithy_page_size_trait_when_nati
         scenario
             .apply(&catalog, callable, lease, &request, response)
             .await?;
-        scenario = scenario.reopen().await?;
+        scenario = scenario.reopen(&catalog).await?;
     }
     assert_eq!(seen.len(), 4);
     let expected = ["inbound", "outbound"].into_iter().flat_map(|direction| ["rt-11111111", "rt-22222222"].into_iter().map(move |id| format!("arn:aws:organizations::123456789012:transfer/o-1234567890/billing/{direction}/{id}"))).collect();

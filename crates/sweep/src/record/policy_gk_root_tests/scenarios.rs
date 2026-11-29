@@ -1,16 +1,15 @@
 use super::*;
 #[tokio::test]
-async fn given_unattached_safe_roots_when_empty_pages_resume_after_sqlite_reopen_then_exact_resources_and_connector_edges_survive_without_forbidden_calls()
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_unattached_safe_roots_when_empty_pages_resume_after_store_reopen_then_exact_resources_and_connector_edges_survive_without_forbidden_calls()
 -> TestResult {
     let catalog = fixture::catalog()?;
     let consumers = ConsumerIndex::build(&catalog)?;
     let cases = cases::all();
     let account = AccountId::parse("123456789012")?;
     let home = RegionId::parse("us-east-1")?;
-    let directory = tempfile::tempdir()?;
-    let path = directory.path().join("gk-roots.sqlite");
     let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
-    let mut store = BinaryStore::create(&path, registry).await?;
+    let (database, mut store) = test_store::create(registry).await?;
     for case in &cases {
         let sweep = SweepId::new(format!("roots-{}-{}", case.service, case.operation))?;
         seed(
@@ -34,8 +33,8 @@ async fn given_unattached_safe_roots_when_empty_pages_resume_after_sqlite_reopen
                 )
                 .await?
             );
-            drop(store);
-            store = BinaryStore::open(&path).await?;
+            store.close().await;
+            store = test_store::open(&database).await?;
         }
         assert!(
             store.claim(&sweep, 4, 10_000).await?.is_none(),
@@ -75,6 +74,8 @@ async fn given_unattached_safe_roots_when_empty_pages_resume_after_sqlite_reopen
         };
         assert!(edge.to.id.as_str().ends_with(ordinal));
     }
+    store.close().await;
+    database.finish().await?;
     Ok(())
 }
 

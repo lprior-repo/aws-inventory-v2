@@ -34,13 +34,13 @@ fn given_model_rule_when_sweep_extracts_reference_then_model_provenance_is_prese
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_declared_catalog_when_sweep_commits_to_engine_then_late_target_resolves_model_edge()
 -> ResultOf {
     let (bytes, _) = declared_fixture::compile(TargetState::Callable, &[])?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let directory = tempfile::tempdir()?;
     let registry = SchemaRegistry::new(&bytes, catalog.schemas().to_vec())?;
-    let store = BinaryStore::create(&directory.path().join("declared.sqlite"), registry).await?;
+    let (database, store) = crate::test_store::create(registry).await?;
     let row = typed_record([
         (3, Value::Text("source".into())),
         (4, Value::Text(TARGET_ARN.into())),
@@ -84,10 +84,13 @@ async fn given_declared_catalog_when_sweep_commits_to_engine_then_late_target_re
     assert_eq!(edge.to, target_key);
     assert_eq!(edge.source, "model");
     assert_eq!(edge.relation.as_str(), "REFERENCES");
+    store.close().await;
+    database.finish().await?;
     Ok(())
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_declared_self_reference_when_two_sweeps_commit_then_exactly_one_self_edge_persists()
 -> ResultOf {
     let (bytes, _) = declared_fixture::compile(TargetState::SelfReference, &[])?;
@@ -95,9 +98,8 @@ async fn given_declared_self_reference_when_two_sweeps_commit_then_exactly_one_s
     let plan = catalog
         .lookup("refs", "ListSources")
         .ok_or("source plan missing")?;
-    let directory = tempfile::tempdir()?;
     let registry = SchemaRegistry::new(&bytes, catalog.schemas().to_vec())?;
-    let store = BinaryStore::create(&directory.path().join("self.sqlite"), registry).await?;
+    let (database, store) = crate::test_store::create(registry).await?;
     for time in [1000, 1002] {
         let row = typed_record([
             (3, Value::Text(SOURCE_ARN.into())),
@@ -124,10 +126,13 @@ async fn given_declared_self_reference_when_two_sweeps_commit_then_exactly_one_s
         assert_eq!(edge.source, "model");
         assert_eq!(edge.relation.as_str(), "REFERENCES");
     }
+    store.close().await;
+    database.finish().await?;
     Ok(())
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_identity_and_separate_reference_fields_when_swept_then_only_the_separate_reference_is_an_edge()
 -> ResultOf {
     let (bytes, _) = declared_fixture::compile(TargetState::IdentityAndSeparateReference, &[])?;
@@ -135,9 +140,8 @@ async fn given_identity_and_separate_reference_fields_when_swept_then_only_the_s
     let plan = catalog
         .lookup("refs", "ListSources")
         .ok_or("source plan missing")?;
-    let directory = tempfile::tempdir()?;
     let registry = SchemaRegistry::new(&bytes, catalog.schemas().to_vec())?;
-    let store = BinaryStore::create(&directory.path().join("identity.sqlite"), registry).await?;
+    let (database, store) = crate::test_store::create(registry).await?;
     let request = typed_record([])?;
     let region = RegionId::parse("us-east-1")?;
     for (at, separate_reference) in [(1000, false), (1002, true)] {
@@ -172,6 +176,8 @@ async fn given_identity_and_separate_reference_fields_when_swept_then_only_the_s
             assert!(actual.edges.is_empty());
         }
     }
+    store.close().await;
+    database.finish().await?;
     Ok(())
 }
 
@@ -200,7 +206,7 @@ fn observation(
 }
 
 async fn commit(
-    store: &BinaryStore,
+    store: &PgStore,
     operation: &str,
     observations: Vec<Observation>,
     unresolved: Vec<UnresolvedReference>,
@@ -215,12 +221,12 @@ async fn commit(
         None,
     )?;
     store
-        .seed_work(WorkSpec::new(
+        .seed_works(&[WorkSpec::new(
             sweep.clone(),
             scope,
             None,
             typed_record([])?.into_bytes(),
-        )?)
+        )?])
         .await?;
     let lease = store
         .claim(&sweep, time, 1000)

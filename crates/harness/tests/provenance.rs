@@ -43,16 +43,11 @@ fn given_workspace_root_when_fingerprinted_then_sources_and_manifests_are_covere
         .filter_map(|row| row.get("file").and_then(Value::as_str))
         .collect();
     assert!(names.contains(&"Cargo.lock"));
-    assert!(names.contains(&".cargo/config.toml"));
     assert!(names.contains(&"catalog/aws-api.catalog"));
     assert!(names.contains(&"catalog/cloudcontrol-capabilities.toml"));
     assert!(names.contains(&"catalog/cloudcontrol-universal.json"));
     assert!(names.iter().any(|name| name.starts_with("src/")));
-    assert!(
-        names
-            .iter()
-            .any(|name| name.starts_with("crates/engine/sql/"))
-    );
+    assert!(names.contains(&"crates/engine/src/inventory/postgres/schema/shared.rs"));
     assert!(
         names
             .iter()

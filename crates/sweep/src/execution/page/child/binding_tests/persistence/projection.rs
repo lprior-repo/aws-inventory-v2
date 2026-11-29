@@ -1,4 +1,5 @@
 use super::*;
+use inventory_engine::inventory::InventoryStore;
 pub(in crate::execution::page::child::binding_tests) type Resource =
     (String, String, String, String);
 pub(in crate::execution::page::child::binding_tests) type Edge = (Resource, String, Resource);
@@ -23,21 +24,14 @@ fn edge_key(value: &ResourceKey) -> Resource {
     )
 }
 pub(in crate::execution::page::child::binding_tests) async fn assert_state(
-    path: &Path,
+    database: &TestDatabase,
     catalog: &RuntimeCatalog<'_>,
     resources: &BTreeSet<Resource>,
     edges: &BTreeSet<Edge>,
 ) -> TestResult {
-    let reader = sqlx::sqlite::SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(
-            sqlx::sqlite::SqliteConnectOptions::new()
-                .filename(path)
-                .read_only(true),
-        )
-        .await?;
+    let reader = crate::test_store::reader(database).await?;
     let saved: Vec<Resource> = sqlx::query_as(
-        "SELECT account,region,kind,id FROM resources ORDER BY account,region,kind,id",
+        "SELECT account,region,kind,id FROM inventory.resources ORDER BY account,region,kind,id",
     )
     .fetch_all(&reader)
     .await?;
@@ -47,7 +41,7 @@ pub(in crate::execution::page::child::binding_tests) async fn assert_state(
         "canonical ResourceKeys differ"
     );
     reader.close().await;
-    let store = BinaryStore::open_with_catalog(path, catalog.raw_bytes()).await?;
+    let store = crate::test_store::open_with_catalog(database, catalog.raw_bytes()).await?;
     let saved = store
         .projection_edges(None, 1000)
         .await?
@@ -68,13 +62,8 @@ pub(in crate::execution::page::child::binding_tests) async fn assert_state(
 pub(in crate::execution::page::child::binding_tests) async fn unbranched_source(
     catalog: &RuntimeCatalog<'_>,
 ) -> TestResult {
-    let directory = tempfile::tempdir()?;
-    let path = directory.path().join("source-stage.db");
-    let store = BinaryStore::create(
-        &path,
-        SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?,
-    )
-    .await?;
+    let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
+    let (database, store) = crate::test_store::create(registry).await?;
     let sweep = SweepId::new("unbranched-source-stage".to_owned())?;
     seed(&store, catalog, &sweep, false).await?;
     let lease = store
@@ -96,7 +85,7 @@ pub(in crate::execution::page::child::binding_tests) async fn unbranched_source(
     )
     .await?;
     drop(store);
-    let store = BinaryStore::open_with_catalog(&path, catalog.raw_bytes()).await?;
+    let store = crate::test_store::open(&database).await?;
     let lease = store
         .claim(&sweep, 1001, 10000)
         .await?
@@ -143,7 +132,7 @@ pub(in crate::execution::page::child::binding_tests) async fn unbranched_source(
     let parent = key("us-west-2", "AWS::ApiOnly::BindingParent", "owner");
     let child = key("us-west-2", "AWS::ApiOnly::BindingChild", "descendant");
     assert_state(
-        &path,
+        &database,
         catalog,
         &BTreeSet::from([parent.clone(), child.clone()]),
         &BTreeSet::from([(child, "IN_PARENT".to_owned(), parent)]),

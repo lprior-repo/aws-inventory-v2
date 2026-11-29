@@ -35,6 +35,8 @@ mod test_bindings;
 #[cfg(test)]
 #[path = "tests/cbor.rs"]
 mod test_cbor;
+#[cfg(test)]
+mod test_store;
 
 pub use control::{ProgressEvent, SweepControl};
 pub use credentials::{CredentialFailure, CredentialSource};

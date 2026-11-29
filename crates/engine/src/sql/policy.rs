@@ -1,19 +1,11 @@
 use super::{MAX_SQL_BYTES, SqlError};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Dialect {
-    Legacy,
-    Postgres,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
 enum SqlLexState<'a> {
     Normal,
     Single,
     Escape,
     Double(usize),
-    Backtick,
-    Bracket,
     Dollar(&'a [u8]),
     LineComment,
     BlockComment(usize),
@@ -23,25 +15,19 @@ struct Lexer<'a> {
     state: SqlLexState<'a>,
     skip: usize,
     ended: bool,
-    dialect: Dialect,
 }
 
 pub fn validate(sql: &str) -> Result<(), SqlError> {
-    validate_with(sql, Dialect::Postgres)
-}
-
-pub(crate) fn validate_with(sql: &str, dialect: Dialect) -> Result<(), SqlError> {
     if sql.is_empty() || sql.len() > MAX_SQL_BYTES || sql.contains('\0') {
         return Err(SqlError::QueryDenied(
             "empty, oversized, or NUL-containing SQL",
         ));
     }
-    validate_query_prefix(sql, dialect)?;
+    validate_query_prefix(sql)?;
     let lexer = Lexer {
         state: SqlLexState::Normal,
         skip: 0,
         ended: false,
-        dialect,
     };
     let lexer = sql
         .bytes()
@@ -69,15 +55,13 @@ impl<'a> Lexer<'a> {
                 self.state = SqlLexState::Normal;
             }
             SqlLexState::BlockComment(depth) => self.comment(byte, next, depth),
-            SqlLexState::Bracket if byte == b']' => self.state = SqlLexState::Normal,
             SqlLexState::Single | SqlLexState::Escape if byte == b'\'' => {
-                self.close_quote(next, byte);
+                self.close_quote(next);
             }
             SqlLexState::Escape if byte == b'\\' => self.skip = 1,
             SqlLexState::Double(start) if byte == b'"' => {
                 self.close_identifier(sql, start, index, next)?;
             }
-            SqlLexState::Backtick if byte == b'`' => self.close_quote(next, byte),
             SqlLexState::Dollar(delimiter)
                 if byte == b'$'
                     && sql
@@ -100,14 +84,14 @@ impl<'a> Lexer<'a> {
                 SqlLexState::BlockComment(depth.saturating_sub(1))
             };
             self.skip = 1;
-        } else if self.dialect == Dialect::Postgres && byte == b'/' && next == Some(b'*') {
+        } else if byte == b'/' && next == Some(b'*') {
             self.state = SqlLexState::BlockComment(depth.saturating_add(1));
             self.skip = 1;
         }
     }
 
-    fn close_quote(&mut self, next: Option<u8>, quote: u8) {
-        if next == Some(quote) {
+    fn close_quote(&mut self, next: Option<u8>) {
+        if next == Some(b'\'') {
             self.skip = 1;
         } else {
             self.state = SqlLexState::Normal;
@@ -125,12 +109,10 @@ impl<'a> Lexer<'a> {
             self.skip = 1;
             return Ok(());
         }
-        if self.dialect == Dialect::Postgres {
-            let identifier = sql
-                .get(start..end)
-                .ok_or(SqlError::QueryDenied("invalid quoted identifier"))?;
-            reject_control_name(quoted_bytes(identifier))?;
-        }
+        let identifier = sql
+            .get(start..end)
+            .ok_or(SqlError::QueryDenied("invalid quoted identifier"))?;
+        reject_control_name(quoted_bytes(identifier))?;
         self.state = SqlLexState::Normal;
         Ok(())
     }
@@ -164,24 +146,17 @@ impl<'a> Lexer<'a> {
             b';' => self.ended = true,
             b'\'' => self.state = SqlLexState::Single,
             b'"' => self.state = SqlLexState::Double(index.saturating_add(1)),
-            b'`' if self.dialect == Dialect::Legacy => self.state = SqlLexState::Backtick,
-            b'[' if self.dialect == Dialect::Legacy => self.state = SqlLexState::Bracket,
-            b'e' | b'E'
-                if self.dialect == Dialect::Postgres
-                    && next == Some(b'\'')
-                    && token_start(sql, index) =>
-            {
+            b'e' | b'E' if next == Some(b'\'') && token_start(sql, index) => {
                 self.state = SqlLexState::Escape;
                 self.skip = 1;
             }
-            b'$' if self.dialect == Dialect::Postgres && token_start(sql, index) => {
+            b'$' if token_start(sql, index) => {
                 if let Some(delimiter) = dollar_delimiter(sql, index) {
                     self.state = SqlLexState::Dollar(delimiter);
                     self.skip = delimiter.len().saturating_sub(1);
                 }
             }
-            _ if self.dialect == Dialect::Postgres => reject_control_identifier(sql, index)?,
-            _ => {}
+            _ => reject_control_identifier(sql, index)?,
         }
         Ok(())
     }
@@ -326,12 +301,11 @@ fn dollar_delimiter(sql: &[u8], index: usize) -> Option<&[u8]> {
     sql.get(index..index.checked_add(end)?.checked_add(2)?)
 }
 
-fn validate_query_prefix(sql: &str, dialect: Dialect) -> Result<(), SqlError> {
+fn validate_query_prefix(sql: &str) -> Result<(), SqlError> {
     let mut lexer = Lexer {
         state: SqlLexState::Normal,
         skip: 0,
         ended: false,
-        dialect,
     };
     let first = sql.bytes().enumerate().find_map(|(index, byte)| {
         if lexer.skip == 0
@@ -348,10 +322,7 @@ fn validate_query_prefix(sql: &str, dialect: Dialect) -> Result<(), SqlError> {
         }
     });
     let Some(index) = first else {
-        return Err(SqlError::QueryDenied(match dialect {
-            Dialect::Legacy => "missing SELECT or WITH query",
-            Dialect::Postgres => "missing SQL query",
-        }));
+        return Err(SqlError::QueryDenied("missing SQL query"));
     };
     let keyword = sql
         .get(index..)
@@ -359,20 +330,14 @@ fn validate_query_prefix(sql: &str, dialect: Dialect) -> Result<(), SqlError> {
         .split(|ch: char| !ch.is_ascii_alphabetic())
         .next()
         .ok_or(SqlError::QueryDenied("missing SQL keyword"))?;
-    let allowed: &[&str] = match dialect {
-        Dialect::Legacy => &["SELECT", "WITH"],
-        Dialect::Postgres => &["SELECT", "WITH", "VALUES", "EXPLAIN", "TABLE", "SHOW"],
-    };
+    let allowed = ["SELECT", "WITH", "VALUES", "EXPLAIN", "TABLE", "SHOW"];
     if allowed
         .iter()
         .any(|allowed| keyword.eq_ignore_ascii_case(allowed))
     {
         return Ok(());
     }
-    Err(SqlError::QueryDenied(match dialect {
-        Dialect::Legacy => "only SELECT or WITH queries are permitted",
-        Dialect::Postgres => {
-            "only SELECT, WITH, VALUES, EXPLAIN, TABLE or SHOW queries are permitted"
-        }
-    }))
+    Err(SqlError::QueryDenied(
+        "only SELECT, WITH, VALUES, EXPLAIN, TABLE or SHOW queries are permitted",
+    ))
 }

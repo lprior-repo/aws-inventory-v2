@@ -1,5 +1,6 @@
 use super::*;
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_mixed_msk_cluster_types_when_persisted_then_both_canonical_cfn_kinds_survive()
 -> TestResult {
     let catalog = catalog()?;
@@ -36,7 +37,8 @@ async fn given_mixed_msk_cluster_types_when_persisted_then_both_canonical_cfn_ki
 }
 
 #[tokio::test]
-async fn given_iam_list_and_detail_when_projected_and_stored_then_trust_values_never_reach_sqlite()
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_iam_list_and_detail_when_projected_and_stored_then_trust_values_never_reach_postgres()
 -> TestResult {
     let catalog = catalog()?;
     let document = r#"{"Statement":{"Effect":"Allow","Action":"sts:AssumeRole","Principal":{"Service":"ec2.amazonaws.com"},"Condition":{"StringEquals":{"sts:ExternalId":"must-not-persist"}}}}"#;
@@ -65,7 +67,7 @@ async fn given_iam_list_and_detail_when_projected_and_stored_then_trust_values_n
             observations(plan, rows(plan, response.as_bytes())?)?,
         )
         .await?;
-        let (kind, id, record) = saved.first().ok_or("IAM role absent from SQLite")?;
+        let (kind, id, record) = saved.first().ok_or("IAM role absent from Postgres")?;
         assert_eq!(kind, "AWS::IAM::Role");
         identities.push(id.clone());
         let stored = Record::from_bytes(record.clone())?;
@@ -112,6 +114,7 @@ pub(super) fn listed_role(document: &str) -> Vec<u8> {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_allow_and_deny_trust_principals_when_projected_then_only_registered_allow_arn_targets_keep_foreign_owner()
 -> TestResult {
     let catalog = catalog()?;
@@ -167,6 +170,7 @@ fn given_malformed_or_overbound_iam_documents_when_projected_then_the_page_fails
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_dms_recursive_file_body_when_catalog_is_compiled_then_that_call_is_absent_and_safe_metadata_remains_collectable()
 -> TestResult {
     let catalog = catalog()?;

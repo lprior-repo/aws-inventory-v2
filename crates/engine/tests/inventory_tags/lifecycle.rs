@@ -1,13 +1,25 @@
-use super::{
-    BinaryStore, ProjectionAck, TagCoverage, TestResult, acknowledge, coverage, snapshot, state,
-    support,
+use super::{acknowledge, snapshot, state, support};
+use inventory_core::inventory::TagCoverage;
+use inventory_engine::inventory::{
+    ChangeStats, InventoryStore, PendingProjection, ProjectionAck, ProjectionSnapshotRead,
 };
-use inventory_engine::inventory::{ChangeStats, PendingProjection};
+use sqlx::PgPool;
+use support::TestResult;
+
+async fn coverage(pool: &PgPool) -> TestResult<Vec<(String, String, i64, Option<i64>)>> {
+    Ok(sqlx::query_as(
+        "SELECT id,coverage,observed_at,last_complete_at FROM inventory.tag_observations ORDER BY id",
+    )
+    .fetch_all(pool)
+    .await?)
+}
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn tags_only_changes_survive_reopen_and_stale_ack_while_newer_revision_is_pending()
 -> TestResult {
-    let (directory, store, _) = support::fixture().await?;
+    let (database, store) = support::fixture().await?;
+    let pool = state::pool(&database).await?;
     state::commit_resources(
         &store,
         "baseline",
@@ -21,7 +33,6 @@ async fn tags_only_changes_survive_reopen_and_stale_ack_while_newer_revision_is_
     )
     .await?;
     acknowledge(&store).await?;
-    let pool = state::pool(&directory).await?;
     let image = state::resource_image(&pool).await?;
     assert_eq!(
         state::commit_tags(
@@ -85,16 +96,15 @@ async fn tags_only_changes_survive_reopen_and_stale_ack_while_newer_revision_is_
     );
     retained.finish().await?;
     assert_eq!(state::resource_image(&pool).await?, image);
-    pool.close().await;
-    drop(store);
+    store.close().await;
 
-    let store = BinaryStore::open(&directory.path().join("inventory.sqlite")).await?;
+    let store = support::reopen(&database).await?;
     let stale = ProjectionAck::new(key.clone(), r.revision)?;
     store.ack_projection(stale.clone()).await?;
     assert_eq!(store.drain_projection(100).await?, vec![s.clone()]);
     assert_eq!(state::read_tags(&store, &key).await?, vec![]);
     assert_eq!(
-        coverage(&directory).await?,
+        coverage(&pool).await?,
         vec![("one".into(), "complete".into(), 300, Some(300))]
     );
     store
@@ -116,7 +126,6 @@ async fn tags_only_changes_survive_reopen_and_stale_ack_while_newer_revision_is_
     )
     .await?;
     assert_eq!(result.stats, ChangeStats::default());
-    let pool = state::pool(&directory).await?;
     assert_eq!(state::resource_image(&pool).await?, image);
     assert_eq!(
         state::read_tags(&store, &key).await?,
@@ -131,14 +140,18 @@ async fn tags_only_changes_survive_reopen_and_stale_ack_while_newer_revision_is_
             .revision
             > s.revision
     );
+    store.close().await;
     pool.close().await;
+    database.finish().await?;
     Ok(())
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn absent_and_every_degraded_observation_retain_last_complete_and_known_pairs() -> TestResult
 {
-    let (directory, store, _) = support::fixture().await?;
+    let (database, store) = support::fixture().await?;
+    let pool = state::pool(&database).await?;
     state::commit_resources(
         &store,
         "complete",
@@ -167,7 +180,7 @@ async fn absent_and_every_degraded_observation_retain_last_complete_and_known_pa
         )
         .await?;
         assert_eq!(
-            coverage(&directory).await?,
+            coverage(&pool).await?,
             vec![("one".into(), name.into(), at, Some(100))]
         );
         assert_eq!(state::read_tags(&store, &key).await?, expected);
@@ -183,27 +196,26 @@ async fn absent_and_every_degraded_observation_retain_last_complete_and_known_pa
     )
     .await?;
     assert_eq!(
-        coverage(&directory).await?,
+        coverage(&pool).await?,
         vec![("one".into(), "unobserved".into(), 400, Some(100))]
     );
     assert_eq!(state::read_tags(&store, &key).await?, expected);
     assert_eq!(retained.tags_for(&key, None, 1000).await?.tags, expected);
     retained.finish().await?;
-    let pool = state::pool(&directory).await?;
-    let record: Vec<u8> = sqlx::query_scalar("SELECT record FROM thing_table WHERE id='one'")
-        .fetch_one(&pool)
-        .await?;
+    let record: Vec<u8> =
+        sqlx::query_scalar("SELECT record FROM inventory.thing_table WHERE id='one'")
+            .fetch_one(&pool)
+            .await?;
     assert_eq!(
         record.as_slice(),
         support::observation("one", "metadata-only")?
             .record()
             .as_bytes()
     );
-    pool.close().await;
-    drop(store);
-    let store = BinaryStore::open(&directory.path().join("inventory.sqlite")).await?;
+    store.close().await;
+    let store = support::reopen(&database).await?;
     assert_eq!(
-        coverage(&directory).await?,
+        coverage(&pool).await?,
         vec![("one".into(), "unobserved".into(), 400, Some(100))]
     );
     assert_eq!(state::read_tags(&store, &key).await?, expected);
@@ -215,9 +227,12 @@ async fn absent_and_every_degraded_observation_retain_last_complete_and_known_pa
     )
     .await?;
     assert_eq!(
-        coverage(&directory).await?,
+        coverage(&pool).await?,
         vec![("one".into(), "complete".into(), 600, Some(600))]
     );
     assert_eq!(state::read_tags(&store, &key).await?, vec![]);
+    store.close().await;
+    pool.close().await;
+    database.finish().await?;
     Ok(())
 }

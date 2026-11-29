@@ -17,7 +17,7 @@ Parameters:
   ExternalId:
     Type: String
     NoEcho: true
-    Description: Shared secret required in the trust policy. Export the same value to the tool's external ID variable.
+    Description: Shared secret required in the trust policy. Export it in the variable named by fleet plan --external-id-env.
     MinLength: 2
     MaxLength: 1224
     AllowedPattern: '^[A-Za-z0-9_+=,.@:/-]+$'
@@ -26,7 +26,7 @@ Parameters:
   RoleName:
     Type: String
     Default: aws-inventory-read-only
-    Description: Role name in every scanned account. Must match --organization-role when scanning an Organization.
+    Description: Role name in every target account. Pass it to aws-inventory fleet plan --role-name.
     MinLength: 1
     MaxLength: 64
     AllowedPattern: '^[A-Za-z0-9_+=,.@-]+$'
@@ -56,5 +56,5 @@ Resources:
 
 Outputs:
   RoleArn:
-    Description: Pass to aws-inventory scan --role-arn for a single account.
+    Description: ARN of the role assumed by the fleet runner.
     Value: !GetAtt InventoryReadOnlyRole.Arn

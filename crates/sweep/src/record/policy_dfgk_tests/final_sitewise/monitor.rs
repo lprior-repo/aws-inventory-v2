@@ -13,7 +13,8 @@ const DASHBOARD: &str = "55555555-5555-4555-8555-555555555555";
 const POLICY: &str = "66666666-6666-4666-8666-666666666666";
 
 #[tokio::test]
-async fn given_two_portals_when_empty_child_pages_resume_then_monitor_resources_and_guarded_access_policies_survive_sqlite_reopen()
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_two_portals_when_empty_child_pages_resume_then_monitor_resources_and_guarded_access_policies_survive_postgres_reopen()
 -> TestResult {
     let catalog = catalog()?;
     let mut scenario = Scenario::new(&catalog, "sitewise-monitor-lineage").await?;
@@ -120,7 +121,7 @@ async fn given_two_portals_when_empty_child_pages_resume_then_monitor_resources_
     );
     let reader = scenario.reader().await?;
     let counts: Vec<(String, i64)> =
-        sqlx::query_as("SELECT kind,COUNT(*) FROM resource_facets GROUP BY kind ORDER BY kind")
+        sqlx::query_as(r#"SELECT kind,COUNT(*) FROM resource_facets GROUP BY kind ORDER BY kind COLLATE "C""#)
             .fetch_all(&reader)
             .await?;
     assert_eq!(
@@ -133,7 +134,7 @@ async fn given_two_portals_when_empty_child_pages_resume_then_monitor_resources_
         ]
     );
     let ids: Vec<String> = sqlx::query_scalar(
-        "SELECT id FROM resource_facets WHERE kind='AWS::IoTSiteWise::Dashboard' ORDER BY id",
+        r#"SELECT id FROM resource_facets WHERE kind='AWS::IoTSiteWise::Dashboard' ORDER BY id COLLATE "C""#,
     )
     .fetch_all(&reader)
     .await?;
@@ -149,7 +150,7 @@ async fn given_two_portals_when_empty_child_pages_resume_then_monitor_resources_
             .collect::<Vec<_>>()
     );
     let policy_ids: Vec<String> = sqlx::query_scalar(
-        "SELECT id FROM resource_facets WHERE kind='AWS::IoTSiteWise::AccessPolicy' ORDER BY id",
+        r#"SELECT id FROM resource_facets WHERE kind='AWS::IoTSiteWise::AccessPolicy' ORDER BY id COLLATE "C""#,
     )
     .fetch_all(&reader)
     .await?;
@@ -212,6 +213,7 @@ async fn given_two_portals_when_empty_child_pages_resume_then_monitor_resources_
         }
     }
     reader.close().await;
+    scenario.finish().await?;
     Ok(())
 }
 

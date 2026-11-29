@@ -7,11 +7,12 @@ use super::{
 use std::path::Path;
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_other_account_only_in_another_region_when_account_omitted_then_cli_succeeds()
 -> TestResult {
     let fixture = Fixture::new(&["topic"], "list", SEEDED).await?;
     let foreign = store::resource("111111111111", "eu-west-1", KIND, "foreign")?;
-    store::append(&fixture.database, &[foreign]).await?;
+    store::append(fixture.database.url(), &[foreign]).await?;
     let (output, requests) = execute(&fixture, &[(200, TOPIC)], None).await?;
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(output.stderr, Vec::<u8>::new());
@@ -25,6 +26,7 @@ async fn given_other_account_only_in_another_region_when_account_omitted_then_cl
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_foreign_global_role_when_account_selected_then_cli_excludes_foreign_identity()
 -> TestResult {
     let kind = "AWS::IAM::Role";
@@ -39,7 +41,7 @@ async fn given_foreign_global_role_when_account_selected_then_cli_excludes_forei
         store::resource("123456789012", "global", kind, "worker")?,
         store::resource("111111111111", "global", kind, "foreign-global")?,
     ];
-    store::append(&fixture.database, &rows).await?;
+    store::append(fixture.database.url(), &rows).await?;
     listable(&fixture, kind)?;
     let (output, requests) = execute(
         &fixture,
@@ -131,6 +133,7 @@ async fn default_output(
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_default_inputs_under_root_when_run_from_another_cwd_then_comparison_succeeds()
 -> TestResult {
     let fixture = Fixture::new(&["topic"], "list", SEEDED).await?;
@@ -155,8 +158,8 @@ async fn given_default_inputs_under_root_when_run_from_another_cwd_then_comparis
         seeds.join("sns.toml"),
         "format = 1\nservice = \"sns\"\n[[step]]\nid = \"topic\"\noperation = \"CreateTopic\"\nkind = \"AWS::SNS::Topic\"\nidentity = \"TopicArn\"\n[step.input]\nName = \"topic\"\n",
     )?;
-    let database = format!("sqlite://{}", fixture.database.display());
-    let (output, report) = default_output(Some(root), None, &database, &[(200, TOPIC)]).await?;
+    let (output, report) =
+        default_output(Some(root), None, fixture.database.url(), &[(200, TOPIC)]).await?;
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(output.stderr, Vec::<u8>::new());
     assert_eq!(
@@ -179,7 +182,7 @@ async fn given_default_differences_when_run_from_another_cwd_then_database_valid
     assert_eq!(output.stdout, Vec::<u8>::new());
     assert_eq!(
         String::from_utf8(output.stderr)?,
-        "Cloud Control database must be a PostgreSQL or SQLite URL\n"
+        "Cloud Control database must be a PostgreSQL URL\n"
     );
     Ok(())
 }

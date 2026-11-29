@@ -8,8 +8,11 @@ use aws_wire::{
     transport::{Client, Config},
 };
 use inventory_core::{catalog::runtime::RuntimeCatalog, inventory::RegionId};
-use inventory_engine::inventory::{BinaryStore, SchemaRegistry};
+use inventory_engine::inventory::{
+    DatabaseUrl, InventoryStore, PgStore, PgWriteConfig, SchemaRegistry,
+};
 use inventory_engine::limiter::{ApiExecutor, ExecutorConfig};
+use inventory_harness::postgres::{TestDatabase, admin_url};
 use inventory_sweep::{CredentialFailure, CredentialSource, SweepConfig, SweepControl};
 use std::time::Duration;
 struct TestCredentials;
@@ -25,13 +28,26 @@ impl CredentialSource for TestCredentials {
     }
 }
 
-async fn run(case: Case) -> TestResult<(inventory_sweep::SweepSummary, Vec<String>, Vec<String>)> {
+type SweepRead = (inventory_sweep::SweepSummary, Vec<String>, Vec<String>);
+
+async fn run(case: Case) -> TestResult<SweepRead> {
     let bytes = skip_runtime::catalog(case)?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let work = tempfile::tempdir()?;
-    let path = work.path().join("inventory.sqlite");
     let registry = SchemaRegistry::new(&bytes, catalog.schemas().to_vec())?;
-    let store = BinaryStore::create(&path, registry).await?;
+    let database = TestDatabase::create(&admin_url()?).await?;
+    let store = PgStore::create(
+        &DatabaseUrl::parse(database.url())?,
+        registry,
+        PgWriteConfig::default(),
+    )
+    .await?;
+    let result = sweep_and_read(&catalog, &store).await;
+    store.close().await;
+    database.finish().await?;
+    result
+}
+
+async fn sweep_and_read(catalog: &RuntimeCatalog<'_>, store: &PgStore) -> TestResult<SweepRead> {
     let server = Server::new().await?;
     let config = SweepConfig {
         region: Some("us-east-1".into()),
@@ -61,8 +77,8 @@ async fn run(case: Case) -> TestResult<(inventory_sweep::SweepSummary, Vec<Strin
         tokio::try_join!(
             async {
                 let result = inventory_sweep::run(
-                    &catalog,
-                    &store,
+                    catalog,
+                    store,
                     config,
                     &TestCredentials,
                     SweepControl::default(),
@@ -84,6 +100,7 @@ async fn run(case: Case) -> TestResult<(inventory_sweep::SweepSummary, Vec<Strin
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_reviewed_skip_when_full_sweep_runs_then_no_child_call_and_kind_rows_survive()
 -> TestResult {
     let (ordinary, ordinary_requests, _) = run(Case::Ordinary).await?;
@@ -170,6 +187,7 @@ async fn given_reviewed_skip_when_probing_then_child_is_called_with_the_listed_i
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_parent_additional_emission_when_different_kind_child_is_skipped_then_both_kinds_are_stored()
 -> TestResult {
     let (summary, requests, mut kinds) = run(Case::AdditionalEmission).await?;
@@ -191,6 +209,7 @@ async fn given_parent_additional_emission_when_different_kind_child_is_skipped_t
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_same_named_child_in_another_service_when_parent_skips_local_child_then_remote_child_still_runs()
 -> TestResult {
     let (summary, requests, mut kinds) = run(Case::CrossService).await?;

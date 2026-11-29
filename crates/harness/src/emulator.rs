@@ -311,7 +311,7 @@ fn poll_endpoint(log: &Path, child: &mut ChildOwner) -> Result<Option<String>, H
             "emulator exited before readiness: {status:?}"
         )));
     }
-    let bytes = crate::files::read_bytes(log, crate::snapshot::MAX_DOCUMENT_BYTES)?;
+    let bytes = crate::files::read_bytes(log, crate::files::LOG_BYTE_BUDGET)?;
     Ok(bytes
         .split_inclusive(|byte| *byte == b'\n')
         .filter(|line| line.last() == Some(&b'\n'))

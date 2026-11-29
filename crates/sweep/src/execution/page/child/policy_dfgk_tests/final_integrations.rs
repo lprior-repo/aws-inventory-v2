@@ -14,7 +14,7 @@ async fn reopen<'a, 'catalog>(
     scenario: Scenario<'a, 'catalog>,
 ) -> TestResult<Scenario<'a, 'catalog>> {
     let Scenario {
-        directory,
+        database,
         store,
         sweep,
         account,
@@ -22,9 +22,9 @@ async fn reopen<'a, 'catalog>(
         consumers,
     } = scenario;
     drop(store);
-    let store = BinaryStore::open(&directory.path().join("inventory.db")).await?;
+    let store = crate::test_store::open_with_catalog(&database, catalog()?.raw_bytes()).await?;
     Ok(Scenario {
-        directory,
+        database,
         store,
         sweep,
         account,
@@ -70,7 +70,7 @@ fn assert_wire_token(
 
 async fn saved(scenario: &Scenario<'_, '_>, kind: &str) -> TestResult<Vec<(String, Vec<u8>)>> {
     let reader = scenario.reader().await?;
-    let rows = sqlx::query_as("SELECT id,record FROM resource_facets WHERE kind=? ORDER BY id")
+    let rows = sqlx::query_as("SELECT id,record FROM inventory.resource_facets WHERE kind=$1 ORDER BY id")
         .bind(kind)
         .fetch_all(&reader)
         .await?;

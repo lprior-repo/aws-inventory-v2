@@ -1,5 +1,6 @@
 use super::*;
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_all_source_access_points_on_two_pages_when_wire_decoded_then_every_canonical_arn_persists()
 -> TestResult {
     let catalog = RuntimeCatalog::from_bytes(bytes()?)?;
@@ -76,6 +77,7 @@ async fn given_all_source_access_points_on_two_pages_when_wire_decoded_then_ever
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_agreements_on_two_servers_when_details_bind_then_exact_pairs_safe_fields_and_tags_persist()
 -> TestResult {
     let catalog = RuntimeCatalog::from_bytes(bytes()?)?;

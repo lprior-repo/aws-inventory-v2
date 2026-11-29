@@ -7,6 +7,7 @@ use super::{
 use futures_util::TryStreamExt;
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_throttling_on_second_page_when_command_runs_then_typed_service_error_fails_closed()
 -> TestResult {
     let fixture = Fixture::new(&["topic"], "list", SEEDED).await?;
@@ -45,6 +46,7 @@ async fn given_throttling_on_second_page_when_command_runs_then_typed_service_er
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_missing_differences_input_when_command_runs_then_error_names_path_without_requests()
 -> TestResult {
     let fixture = Fixture::new(&[], "list", SEEDED).await?;
@@ -66,6 +68,7 @@ async fn given_missing_differences_input_when_command_runs_then_error_names_path
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_unknown_seed_kinds_when_command_runs_then_sorted_error_precedes_requests()
 -> TestResult {
     let fixture = Fixture::new(
@@ -94,6 +97,7 @@ async fn given_unknown_seed_kinds_when_command_runs_then_sorted_error_precedes_r
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_mapped_and_unmapped_cfn_kinds_when_command_runs_then_only_unmapped_kinds_block_network()
 -> TestResult {
     let fixture = Fixture::new(
@@ -123,6 +127,7 @@ async fn given_mapped_and_unmapped_cfn_kinds_when_command_runs_then_only_unmappe
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_type_not_found_when_command_runs_then_type_is_not_listable() -> TestResult {
     let fixture = Fixture::new(&["topic"], "list", SEEDED).await?;
     let (output, requests) = execute(
@@ -164,21 +169,25 @@ async fn reject_service_error(code: &str) -> TestResult {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_access_denied_when_command_runs_then_no_false_not_listable_report() -> TestResult {
     reject_service_error("AccessDeniedException").await
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_generic_not_implemented_when_command_runs_then_fails_closed() -> TestResult {
     reject_service_error("NotImplemented").await
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_generic_not_supported_when_command_runs_then_fails_closed() -> TestResult {
     reject_service_error("NotSupported").await
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_seeded_kind_without_cfn_type_when_command_runs_then_reports_exclusion() -> TestResult
 {
     let fixture = Fixture::new(
@@ -197,6 +206,7 @@ async fn given_seeded_kind_without_cfn_type_when_command_runs_then_reports_exclu
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_seed_directory_without_oracle_when_difference_found_then_gate_fails() -> TestResult {
     let mut fixture = Fixture::new(&[], "list", "").await?;
     fixture.oracle = None;
@@ -217,6 +227,7 @@ async fn given_seed_directory_without_oracle_when_difference_found_then_gate_fai
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_empty_next_token_when_command_runs_then_pagination_finishes() -> TestResult {
     let fixture = Fixture::new(&[], "list", SEEDED).await?;
     let (output, requests) = execute(
@@ -235,6 +246,7 @@ async fn given_empty_next_token_when_command_runs_then_pagination_finishes() -> 
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_empty_successful_list_when_seeded_type_is_checked_then_report_is_not_comparable()
 -> TestResult {
     let fixture = Fixture::new(&["topic"], "list", SEEDED).await?;
@@ -250,6 +262,7 @@ async fn given_empty_successful_list_when_seeded_type_is_checked_then_report_is_
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_empty_successful_list_when_unseeded_type_has_stored_identity_then_report_is_not_comparable()
 -> TestResult {
     let fixture = Fixture::new(&["topic"], "list", "").await?;
@@ -265,6 +278,7 @@ async fn given_empty_successful_list_when_unseeded_type_has_stored_identity_then
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_full_page_when_command_runs_then_all_descriptions_are_accepted() -> TestResult {
     let fixture = Fixture::new(&["topic"], "list", SEEDED).await?;
     let descriptions = vec![serde_json::json!({"Identifier":"topic"}); 100];
@@ -280,6 +294,7 @@ async fn given_full_page_when_command_runs_then_all_descriptions_are_accepted() 
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_oversized_page_when_command_runs_then_partial_comparison_is_rejected() -> TestResult
 {
     let fixture = Fixture::new(&["topic"], "list", SEEDED).await?;
@@ -297,6 +312,7 @@ async fn given_oversized_page_when_command_runs_then_partial_comparison_is_rejec
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_report_directory_when_command_runs_then_rejected_without_requests_or_input_changes()
 -> TestResult {
     let mut fixture = Fixture::new(&[], "list", SEEDED).await?;
@@ -325,6 +341,7 @@ async fn given_report_directory_when_command_runs_then_rejected_without_requests
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_unsupported_after_first_page_when_listing_then_fails_instead_of_dropping_identities()
 -> TestResult {
     let fixture = Fixture::new(&["topic"], "list", SEEDED).await?;
@@ -358,6 +375,7 @@ async fn given_unsupported_after_first_page_when_listing_then_fails_instead_of_d
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_empty_primary_identifier_when_command_runs_then_invalid_evidence_is_rejected()
 -> TestResult {
     let fixture = Fixture::new(&[], "list", SEEDED).await?;
@@ -377,6 +395,7 @@ async fn given_empty_primary_identifier_when_command_runs_then_invalid_evidence_
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_comment_after_rule_when_command_runs_then_line_number_is_reported_without_rewriting()
 -> TestResult {
     let fixture = Fixture::new(&[], "list", SEEDED).await?;
@@ -395,6 +414,7 @@ async fn given_comment_after_rule_when_command_runs_then_line_number_is_reported
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_differences_file_over_one_mib_when_command_runs_then_byte_bound_error() -> TestResult
 {
     let fixture = Fixture::new(&[], "list", SEEDED).await?;
@@ -415,6 +435,7 @@ async fn given_differences_file_over_one_mib_when_command_runs_then_byte_bound_e
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_directory_as_differences_path_when_command_runs_then_rejected() -> TestResult {
     let mut fixture = Fixture::new(&[], "list", SEEDED).await?;
     fixture.differences = fixture.work.path().join("differences-directory");
@@ -435,6 +456,7 @@ async fn given_directory_as_differences_path_when_command_runs_then_rejected() -
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_unexpected_request_when_command_runs_then_fixture_rejects_it() -> TestResult {
     let fixture = Fixture::new(&[], "list", SEEDED).await?;
     let result = execute(&fixture, &[], None).await;
@@ -444,6 +466,7 @@ async fn given_unexpected_request_when_command_runs_then_fixture_rejects_it() ->
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_unexpected_second_page_when_command_runs_then_fixture_rejects_it() -> TestResult {
     let fixture = Fixture::new(&[], "list", SEEDED).await?;
     let replies = [(
@@ -477,6 +500,7 @@ async fn given_unexpected_connection_when_server_accepts_then_failure_is_immedia
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_mapped_type_absent_from_universal_when_command_runs_then_error_names_type()
 -> TestResult {
     let fixture = Fixture::new(&[], "list", SEEDED).await?;
@@ -504,7 +528,7 @@ async fn given_mapped_type_absent_from_universal_when_command_runs_then_error_na
 async fn regional_fixture() -> TestResult<Fixture> {
     let fixture = Fixture::new(&["topic"], "list", SEEDED).await?;
     store::append(
-        &fixture.database,
+        fixture.database.url(),
         &[
             store::resource("123456789012", "us-west-2", "AWS::SNS::Topic", "topic")?,
             store::resource("123456789012", "us-west-2", "AWS::SNS::Topic", "west-only")?,
@@ -515,6 +539,7 @@ async fn regional_fixture() -> TestResult<Fixture> {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_same_identifier_in_two_regions_when_command_runs_then_other_region_is_excluded()
 -> TestResult {
     let fixture = regional_fixture().await?;
@@ -530,11 +555,12 @@ async fn given_same_identifier_in_two_regions_when_command_runs_then_other_regio
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_multiple_accounts_when_command_runs_then_explicit_account_resolves_ambiguity()
 -> TestResult {
     let mut fixture = regional_fixture().await?;
     store::append(
-        &fixture.database,
+        fixture.database.url(),
         &[store::resource(
             "111111111111",
             "us-east-1",

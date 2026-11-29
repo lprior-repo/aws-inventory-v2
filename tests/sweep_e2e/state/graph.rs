@@ -13,7 +13,7 @@ pub(crate) async fn assert_graph(
         oracle.pairs.len() == 6,
         "live seed must return all six typed resource pairs"
     );
-    let edges = database.edges().await?;
+    let edges = postgres::edges(database.url()).await?;
     let connection = GraphConnection::connect(endpoint, graph)?;
     for pair in &oracle.pairs {
         verify_pair(&connection, pair, &edges).await?;

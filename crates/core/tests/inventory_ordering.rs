@@ -1,7 +1,7 @@
 use inventory_core::inventory::Region;
 
 #[test]
-fn rust_region_cursors_follow_sqlite_binary_text_order() -> Result<(), Box<dyn std::error::Error>> {
+fn region_cursors_follow_bytewise_text_order() -> Result<(), Box<dyn std::error::Error>> {
     let mut regions = [
         Region::parse("us-east-1")?,
         Region::Global,

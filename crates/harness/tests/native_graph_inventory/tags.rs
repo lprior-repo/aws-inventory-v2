@@ -11,14 +11,11 @@ use inventory_core::{
     inventory::ResourceKey,
     record::{Key, Value},
 };
-use inventory_engine::inventory::{BinaryStore, run_projection};
+use inventory_engine::inventory::{InventoryStore, PgStore, run_projection};
 use inventory_harness::inventory_seed::{
     FieldPath, SeedInput, SeedInputValue, SeedScenario, SeedStep, StepId,
 };
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    path::Path,
-};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) const TAG_KEY: &str = "inventory-native-'\\-key";
 const ORIGINAL: &str = "shared-'\\-value\nretained-line";
@@ -134,7 +131,7 @@ fn expected_tags(targets: &[ResourceKey], initial: bool) -> TestResult<TagSets> 
 }
 
 pub(super) async fn assert_all(
-    database: &Path,
+    database: &str,
     graph: &NativeGraph,
     expected: &Expected,
     targets: &[ResourceKey],
@@ -148,7 +145,7 @@ pub(super) async fn assert_all(
 }
 
 pub(super) async fn assert_sets(
-    database: &Path,
+    database: &str,
     graph: &NativeGraph,
     expected: &Expected,
     tags: &TagSets,
@@ -248,12 +245,12 @@ async fn assert_total_topology(
 }
 
 async fn assert_view_tags(
-    database: &Path,
+    database: &str,
     graph: &NativeGraph,
     expected: &Expected,
     tags: &TagSets,
 ) -> TestResult {
-    let database = Database::open(database.to_str().ok_or("non-UTF-8 database path")?).await?;
+    let database = Database::open(database).await?;
     let graph_reader = GraphConnection::connect(graph.endpoint(), graph.name())?;
     for resource in &expected.resources {
         let node = compare::node(resource);
@@ -353,9 +350,9 @@ async fn assert_tag_filters(database: &Database, tags: &TagSets) -> TestResult {
 }
 
 pub(super) async fn replay(
-    store: &BinaryStore,
+    store: &PgStore,
     graph: &NativeGraph,
-    database: &Path,
+    database: &str,
     expected: &Expected,
     targets: &[ResourceKey],
     initial: bool,
@@ -372,9 +369,9 @@ pub(super) async fn replay(
 }
 
 pub(super) async fn assert_tag_only_refresh(
-    store: &BinaryStore,
+    store: &PgStore,
     graph: &NativeGraph,
-    database: &Path,
+    database: &str,
     expected: &Expected,
     targets: &[ResourceKey],
 ) -> TestResult<TagSets> {
@@ -383,7 +380,7 @@ pub(super) async fn assert_tag_only_refresh(
         .projection_resource(target)
         .await?
         .ok_or("tag-only target missing")?;
-    let view = Database::open(database.to_str().ok_or("non-UTF-8 database path")?).await?;
+    let view = Database::open(database).await?;
     let detail_before = view
         .detail(&compare::node(target))
         .await?
@@ -442,7 +439,7 @@ pub(super) async fn assert_tag_only_refresh(
         after.content_hash, before.content_hash,
         "tag-only update must not rewrite record identity"
     );
-    let detail_after = Database::open(database.to_str().ok_or("non-UTF-8 database path")?)
+    let detail_after = Database::open(database)
         .await?
         .detail(&compare::node(target))
         .await?
@@ -481,9 +478,9 @@ pub(super) async fn assert_tag_only_refresh(
 }
 
 async fn assert_non_authoritative_observations(
-    store: &BinaryStore,
+    store: &PgStore,
     graph: &NativeGraph,
-    database: &Path,
+    database: &str,
     expected: &Expected,
     tags: &TagSets,
     resource: &ResourceKey,
@@ -522,11 +519,11 @@ async fn assert_non_authoritative_observations(
 }
 
 pub(super) async fn assert_observation(
-    database: &Path,
+    database: &str,
     resource: &ResourceKey,
     expected: Option<(inventory_core::inventory::TagCoverage, i64, Option<i64>)>,
 ) -> TestResult {
-    let detail = Database::open(database.to_str().ok_or("non-UTF-8 database path")?)
+    let detail = Database::open(database)
         .await?
         .detail(&compare::node(resource))
         .await?
@@ -552,12 +549,12 @@ pub(super) fn now_ms() -> TestResult<i64> {
 }
 
 pub(super) async fn assert_collector_coverage(
-    database: &Path,
+    database: &str,
     targets: &[ResourceKey],
     started: i64,
 ) -> TestResult {
     let finished = now_ms()?;
-    let view = Database::open(database.to_str().ok_or("non-UTF-8 database path")?).await?;
+    let view = Database::open(database).await?;
     for target in targets {
         let detail = view
             .detail(&compare::node(target))

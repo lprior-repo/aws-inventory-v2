@@ -1,6 +1,4 @@
-use super::{
-    Authority, Permissions, StoreError, matches_reference, source_matches, stages, unreviewed,
-};
+use super::{Authority, StoreError, matches_reference, source_matches, stages, unreviewed};
 use crate::inventory::{SchemaRegistry, WorkLease};
 use inventory_core::{
     catalog::runtime::{
@@ -15,7 +13,6 @@ pub(in crate::inventory) struct PageAuthority<'a> {
     registry: &'a SchemaRegistry,
     lease: &'a WorkLease,
     rules: &'a Authority,
-    source_facet: Vec<u8>,
     base: [u8; 32],
 }
 
@@ -29,9 +26,6 @@ pub(in crate::inventory) fn page_authority<'a>(
     registry: &'a SchemaRegistry,
     lease: &'a WorkLease,
 ) -> Result<Option<PageAuthority<'a>>, StoreError> {
-    if matches!(registry.permissions, Permissions::Unavailable) {
-        return Ok(None);
-    }
     let (rules, output) = registry.permissions.checked_stage(lease)?;
     if output != stages::Output::Metadata {
         return Ok(None);
@@ -47,7 +41,6 @@ pub(in crate::inventory) fn page_authority<'a>(
         registry,
         lease,
         rules,
-        source_facet,
         base: hash.finalize().into(),
     }))
 }
@@ -93,14 +86,8 @@ impl<'lease> PageAuthority<'lease> {
 }
 
 impl SourceAuthority<'_, '_> {
-    pub(in crate::inventory) fn source_facet(&self) -> &[u8] {
-        &self.page.source_facet
-    }
     pub(in crate::inventory) fn source_authority(&self) -> &[u8; 32] {
         &self.authority
-    }
-    pub(in crate::inventory) fn registry(&self) -> &SchemaRegistry {
-        self.page.registry
     }
 
     pub(in crate::inventory) fn reference_authority(

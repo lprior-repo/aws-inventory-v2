@@ -1,5 +1,6 @@
 use super::*;
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_account_alias_observed_from_two_home_regions_when_collected_then_one_global_node_survives()
 -> TestResult {
     let catalog = fixture::catalog()?;
@@ -48,10 +49,11 @@ async fn given_account_alias_observed_from_two_home_regions_when_collected_then_
             "example-corporation".to_owned()
         )]
     );
-    Ok(())
+    scenario.finish().await
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_credential_only_for_another_user_when_all_users_pages_resume_then_only_metadata_and_user_edge_are_durable()
 -> TestResult {
     let catalog = fixture::catalog()?;
@@ -98,5 +100,5 @@ async fn given_credential_only_for_another_user_when_all_users_pages_resume_then
             .await?
             .is_none()
     );
-    Ok(())
+    scenario.finish().await
 }

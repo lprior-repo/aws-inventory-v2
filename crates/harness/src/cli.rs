@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use inventory_harness::{HarnessError, install};
 
-use super::{Command, USAGE, workspace_root};
+use super::{Command, cli_command::USAGE, workspace_root};
 
 pub(super) type SeedDraftOptions = (String, PathBuf, Option<PathBuf>);
 
@@ -24,9 +24,6 @@ pub(super) fn parse(arguments: &[String]) -> Result<Command, HarnessError> {
             arguments.get(1..).map_or(&[], |arguments| arguments),
         )
         .map(Command::HeadToHead),
-        Some("snapshot") if arguments.get(1).map(String::as_str) == Some("freeze") => {
-            parse_freeze(arguments.get(2..).unwrap_or_default())
-        }
         Some("install") => parse_install(arguments.get(1..).unwrap_or_default()),
         Some("install-graph") => parse_install_graph(arguments.get(1..).unwrap_or_default()),
         Some("catalog") if arguments.get(1).map(String::as_str) == Some("bootstrap") => {
@@ -38,15 +35,6 @@ pub(super) fn parse(arguments: &[String]) -> Result<Command, HarnessError> {
         Some("catalog") if arguments.get(1).map(String::as_str) == Some("universal") => {
             parse_universal(arguments.get(2..).unwrap_or_default())
         }
-        Some("catalog") if arguments.get(1).map(String::as_str) == Some("operations") => {
-            parse_catalog_operations(arguments.get(2..).unwrap_or_default())
-        }
-        Some("assert") if arguments.get(1).map(String::as_str) == Some("cloud-control") => {
-            parse_cloud_control(arguments.get(2..).unwrap_or_default())
-        }
-        Some("assert-global") => parse_global(arguments.get(1..).unwrap_or_default()),
-        Some("assert-parents") => parse_parents(arguments.get(1..).unwrap_or_default()),
-        Some("assert-regional") => parse_regional(arguments.get(1..).unwrap_or_default()),
         Some("seed") if arguments.get(1).map(String::as_str) == Some("s3") => {
             parse_seed_s3(arguments.get(2..).unwrap_or_default())
         }
@@ -54,23 +42,8 @@ pub(super) fn parse(arguments: &[String]) -> Result<Command, HarnessError> {
             parse_seed_cloud_control(arguments.get(2..).unwrap_or_default())
         }
         Some("mutate") => parse_mutate(arguments.get(1..).unwrap_or_default()),
-        Some("verify-delivery") => parse_verify_delivery(arguments.get(1..).unwrap_or_default()),
         _ => Err(HarnessError::invalid(USAGE)),
     }
-}
-
-fn parse_freeze(arguments: &[String]) -> Result<Command, HarnessError> {
-    let options = options(
-        arguments,
-        &["--evidence", "--output", "--binary", "--root"],
-        &[],
-    )?;
-    Ok(Command::Freeze {
-        evidence: options.value("--evidence")?,
-        output: options.value("--output")?,
-        binary: options.value("--binary")?,
-        root: options.get("--root").unwrap_or_else(workspace_root),
-    })
 }
 
 fn parse_install(arguments: &[String]) -> Result<Command, HarnessError> {
@@ -127,123 +100,6 @@ fn parse_universal(arguments: &[String]) -> Result<Command, HarnessError> {
     Ok(Command::CatalogUniversal {
         root: root.unwrap_or_else(workspace_root),
         check,
-    })
-}
-
-fn parse_catalog_operations(arguments: &[String]) -> Result<Command, HarnessError> {
-    let mut root = None;
-    let mut emulator_summary = None;
-    let mut check_additions = false;
-    let mut output = None;
-    let mut remaining = arguments.iter();
-    while let Some(flag) = remaining.next() {
-        match flag.as_str() {
-            "--root" => {
-                let value = remaining.next().ok_or_else(|| {
-                    HarnessError::invalid(format!("--root requires a value; {USAGE}"))
-                })?;
-                root = Some(PathBuf::from(value));
-            }
-            "--emulator-summary" => {
-                let value = remaining.next().ok_or_else(|| {
-                    HarnessError::invalid(format!("--emulator-summary requires a value; {USAGE}"))
-                })?;
-                emulator_summary = Some(PathBuf::from(value));
-            }
-            "--check-additions" => {
-                check_additions = true;
-            }
-            "--output" => {
-                let value = remaining.next().ok_or_else(|| {
-                    HarnessError::invalid(format!("--output requires a value; {USAGE}"))
-                })?;
-                output = Some(PathBuf::from(value));
-            }
-            other => {
-                return Err(HarnessError::invalid(format!(
-                    "catalog-operations: unknown option {other}; {USAGE}"
-                )));
-            }
-        }
-    }
-    let root_path = root.unwrap_or_else(workspace_root);
-    let output_path = output.unwrap_or_else(|| {
-        root_path.join("artifacts/aws-operation-source-reconciliation-v06.json")
-    });
-    Ok(Command::CatalogOperations {
-        root: root_path,
-        emulator_summary,
-        check_additions,
-        output: output_path,
-    })
-}
-
-fn parse_cloud_control(arguments: &[String]) -> Result<Command, HarnessError> {
-    let options = options(
-        arguments,
-        &["--db", "--scan-id", "--seed-results", "--root"],
-        &[],
-    )?;
-    let scan_id = options
-        .text("--scan-id")
-        .ok_or_else(|| HarnessError::invalid(USAGE))?;
-    Ok(Command::AssertCloudControl {
-        database: options.value("--db")?,
-        scan_id,
-        seed_results: options.get("--seed-results"),
-        root: options.get("--root").unwrap_or_else(workspace_root),
-    })
-}
-
-fn parse_global(arguments: &[String]) -> Result<Command, HarnessError> {
-    let options = options(
-        arguments,
-        &["--db", "--scan-id", "--seed-results", "--root"],
-        &[],
-    )?;
-    let scan_id = options
-        .text("--scan-id")
-        .ok_or_else(|| HarnessError::invalid(USAGE))?;
-    Ok(Command::AssertGlobal {
-        database: options.value("--db")?,
-        scan_id,
-        seed_results: options.get("--seed-results"),
-        root: options.get("--root").unwrap_or_else(workspace_root),
-    })
-}
-
-fn parse_parents(arguments: &[String]) -> Result<Command, HarnessError> {
-    let options = options(
-        arguments,
-        &["--db", "--scan-id", "--seed-results", "--root"],
-        &[],
-    )?;
-    let scan_id = options
-        .text("--scan-id")
-        .ok_or_else(|| HarnessError::invalid(USAGE))?;
-    Ok(Command::AssertParents {
-        database: options.value("--db")?,
-        scan_id,
-        seed_results: options.get("--seed-results"),
-        root: options.get("--root").unwrap_or_else(workspace_root),
-    })
-}
-
-fn parse_regional(arguments: &[String]) -> Result<Command, HarnessError> {
-    let options = options(
-        arguments,
-        &["--db", "--scan-id", "--seed-results", "--root", "--region"],
-        &[],
-    )?;
-    let scan_id = options
-        .text("--scan-id")
-        .ok_or_else(|| HarnessError::invalid(USAGE))?;
-    Ok(Command::AssertRegional {
-        database: options.value("--db")?,
-        scan_id,
-        seed_results: options.get("--seed-results"),
-        root: options.get("--root").unwrap_or_else(workspace_root),
-        region: options.text("--region"),
     })
 }
 
@@ -305,30 +161,6 @@ fn parse_mutate(arguments: &[String]) -> Result<Command, HarnessError> {
         falkor_module,
         command_deadline,
         command: Vec::new(),
-    })
-}
-
-fn parse_verify_delivery(arguments: &[String]) -> Result<Command, HarnessError> {
-    let options = options(
-        arguments,
-        &[
-            "--binary",
-            "--redis-cli",
-            "--database",
-            "--output",
-            "--run-workspace-tests",
-        ],
-        &["--run-workspace-tests"],
-    )?;
-    let binary = options.value("--binary")?;
-    let redis_cli = options.value("--redis-cli")?;
-    let database = options.value("--database")?;
-    let output = options.value("--output")?;
-    Ok(Command::VerifyDelivery {
-        binary,
-        redis_cli,
-        database,
-        output,
     })
 }
 

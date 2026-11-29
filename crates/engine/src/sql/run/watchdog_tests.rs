@@ -1,7 +1,7 @@
 use crate::sql::{Bounds, ReaderUrl, SqlError, SqlValue, run};
-use inventory_harness::postgres::{TestDatabase, admin_url};
-use sqlx::{ConnectOptions, Connection, PgConnection, PgPool, postgres::PgConnectOptions};
-use std::{str::FromStr, time::Duration};
+use inventory_harness::postgres::{TestDatabase, admin_url, url_with_credentials};
+use sqlx::{Connection, PgConnection, PgPool};
+use std::time::Duration;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -38,11 +38,7 @@ async fn watchdog_case(pool: &PgPool, owner_url: &str, role: &str) -> TestResult
     )))
     .execute(pool)
     .await?;
-    let reader_url = PgConnectOptions::from_str(owner_url)?
-        .username(role)
-        .password("watchdog-reader")
-        .to_url_lossy()
-        .to_string();
+    let reader_url = url_with_credentials(owner_url, role, "watchdog-reader")?;
     let mut reader = ReaderUrl::establish(&reader_url).await?;
     reader.server_millis = Some(0);
     let bounds = Bounds {
@@ -126,11 +122,7 @@ async fn dropped_query_case(pool: &PgPool, owner_url: &str, role: &str) -> TestR
     )))
     .execute(pool)
     .await?;
-    let reader_url = PgConnectOptions::from_str(owner_url)?
-        .username(role)
-        .password("cancel-reader")
-        .to_url_lossy()
-        .to_string();
+    let reader_url = url_with_credentials(owner_url, role, "cancel-reader")?;
     let reader = ReaderUrl::establish(&reader_url).await?;
     let task =
         tokio::spawn(

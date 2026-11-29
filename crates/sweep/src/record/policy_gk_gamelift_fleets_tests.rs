@@ -15,7 +15,7 @@ use inventory_core::{
     inventory::{AccountId, DiscoveryContext, OperationId, Region, RegionId, ScopeKey, ServiceId},
     record::{KeyRef, Record, ValueRef},
 };
-use inventory_engine::inventory::{BinaryStore, PageCommit, SchemaRegistry, SweepId, WorkSpec};
+use inventory_engine::inventory::{InventoryStore, PageCommit, PgStore, SchemaRegistry, SweepId, WorkSpec};
 use serde_json::{Value as Json, json};
 use std::collections::BTreeSet;
 
@@ -23,6 +23,7 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 const KIND: &str = "AWS::GameLift::ContainerFleet";
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_owned_container_fleets_when_empty_continuation_reopens_then_distinct_native_rows_and_graph_nodes_survive_without_detail_calls()
 -> TestResult {
     let catalog = fixture::catalog()?;
@@ -32,14 +33,11 @@ async fn given_owned_container_fleets_when_empty_continuation_reopens_then_disti
         scenario.store.projection_resources(None, 10).await?.len(),
         0
     );
-    drop(scenario.store);
-    scenario.store = BinaryStore::open(&scenario.path).await?;
+    scenario = scenario.reopen().await?;
     scenario.page(&catalog, 1, 1, fixture::response(1)?).await?;
-    drop(scenario.store);
-    scenario.store = BinaryStore::open(&scenario.path).await?;
+    scenario = scenario.reopen().await?;
     scenario.page(&catalog, 2, 2, fixture::response(2)?).await?;
-    drop(scenario.store);
-    scenario.store = BinaryStore::open(&scenario.path).await?;
+    scenario = scenario.reopen().await?;
     assert!(
         scenario
             .store
@@ -92,7 +90,7 @@ async fn given_owned_container_fleets_when_empty_continuation_reopens_then_disti
         scenario.store.projection_edges(None, 10).await?.edges.len(),
         0
     );
-    Ok(())
+    scenario.finish().await
 }
 
 #[test]
@@ -110,7 +108,8 @@ fn given_reviewed_container_metadata_when_embedded_plan_compiles_then_detail_con
 }
 
 #[tokio::test]
-async fn given_actual_request_scope_when_a_fleet_arn_is_hostile_then_the_whole_page_has_no_sqlite_or_graph_observation()
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_actual_request_scope_when_a_fleet_arn_is_hostile_then_the_whole_page_has_no_postgres_or_graph_observation()
 -> TestResult {
     let catalog = fixture::catalog()?;
     for (ordinal, arn, message) in [
@@ -172,6 +171,7 @@ async fn given_actual_request_scope_when_a_fleet_arn_is_hostile_then_the_whole_p
             0,
             "{ordinal}"
         );
+        scenario.finish().await?;
     }
     Ok(())
 }

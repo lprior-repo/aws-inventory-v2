@@ -5,7 +5,8 @@ use inventory_core::{
     catalog::runtime::RuntimeCatalog,
     inventory::{AccountId, OperationId, Region, RegionId, ScopeKey, ServiceId},
 };
-use inventory_engine::inventory::{BinaryStore, SchemaRegistry, SweepId, WorkSpec};
+use inventory_engine::inventory::{PgStore, SchemaRegistry, SweepId, WorkSpec};
+use inventory_harness::postgres::TestDatabase;
 use sqlx::Row;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -29,6 +30,7 @@ const CALLS: [(&str, &str); 6] = [
 const SECRET_MARKER: &str = "fixture-rds-secret-marker-7f3a";
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_database_catalogs_when_swept_then_rows_are_owned_and_excluded_values_are_not_persisted()
 -> TestResult {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
@@ -36,9 +38,8 @@ async fn given_database_catalogs_when_swept_then_rows_are_owned_and_excluded_val
     let bytes = compile_catalog(address)?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let namespaces = namespaces(&catalog)?;
-    let directory = tempfile::tempdir()?;
     let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
-    let store = BinaryStore::create(&directory.path().join("inventory.db"), registry).await?;
+    let (database, store) = crate::test_store::create(registry).await?;
     let sweep = SweepId::new("rds-family-row-policy-consumer".to_owned())?;
     seed_calls(&catalog, &store, &sweep).await?;
     let resources = Resources::new("us-east-1")?;
@@ -64,7 +65,9 @@ async fn given_database_catalogs_when_swept_then_rows_are_owned_and_excluded_val
             .map(|(s, o)| (s.to_owned(), o.to_owned()))
             .collect()
     );
-    assert_persisted_rows(directory.path()).await?;
+    assert_persisted_rows(&database).await?;
+    store.close().await;
+    database.finish().await?;
     Ok(())
 }
 
@@ -149,11 +152,12 @@ fn namespaces(catalog: &RuntimeCatalog<'_>) -> TestResult<BTreeMap<String, Strin
 
 async fn seed_calls(
     catalog: &RuntimeCatalog<'_>,
-    store: &BinaryStore,
+    store: &PgStore,
     sweep: &SweepId,
 ) -> TestResult {
     let account = AccountId::parse("123456789012")?;
     let region_id = RegionId::parse("us-east-1")?;
+    let mut work = Vec::new();
     for (service, operation) in CALLS {
         let plan = catalog
             .lookup(service, operation)
@@ -166,15 +170,14 @@ async fn seed_calls(
             None,
         )?;
         let bindings = input::root_bindings(plan, Some(&account), Some(scope.region()))?;
-        store
-            .seed_work(WorkSpec::new(
-                sweep.clone(),
-                scope,
-                None,
-                bindings.into_bytes(),
-            )?)
-            .await?;
+        work.push(WorkSpec::new(
+            sweep.clone(),
+            scope,
+            None,
+            bindings.into_bytes(),
+        )?);
     }
+    store.seed_works(&work).await?;
     Ok(())
 }
 
@@ -351,63 +354,39 @@ fn row_supplement() -> String {
     )
 }
 
-async fn assert_persisted_rows(directory: &Path) -> TestResult {
-    let reader = sqlx::sqlite::SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(
-            sqlx::sqlite::SqliteConnectOptions::new()
-                .filename(directory.join("inventory.db"))
-                .read_only(true),
-        )
-        .await?;
-    let rows = sqlx::query("SELECT kind,id,name FROM resources ORDER BY kind,id")
-        .fetch_all(&reader)
-        .await?;
-    let actual = rows
+async fn assert_persisted_rows(database: &TestDatabase) -> TestResult {
+    let pool = crate::test_store::reader(database).await?;
+    let rows: Vec<(String, String, Option<String>)> =
+        sqlx::query_as("SELECT kind,id,name FROM resources")
+            .fetch_all(&pool)
+            .await?;
+    let actual: BTreeSet<_> = rows
         .iter()
-        .map(|row| {
-            let kind: String = row.try_get("kind")?;
-            let id: String = row.try_get("id")?;
-            let name: Option<String> = row.try_get("name")?;
-            assert!(
-                !name
-                    .as_deref()
-                    .is_some_and(|value| contains_marker(value.as_bytes()))
-            );
-            Ok((kind, id))
+        .map(|(kind, id, name)| {
+            assert!(!name.as_deref().is_some_and(|value| contains_marker(value.as_bytes())));
+            (kind.as_str(), id.as_str())
         })
-        .collect::<Result<BTreeSet<_>, sqlx::Error>>()?;
+        .collect();
     let expected = BTreeSet::from([
-        ("AWS::RDS::DBCluster".to_owned(), "rds-cluster-1".to_owned()),
-        ("AWS::RDS::DBInstance".to_owned(), "dbi-rds-1".to_owned()),
-        (
-            "AWS::DocDB::DBCluster".to_owned(),
-            "arn:aws:rds:us-east-1:123456789012:cluster:docdb-1".to_owned(),
-        ),
-        (
-            "AWS::ApiOnly::DocDBDBInstance".to_owned(),
-            "dbi-docdb-1".to_owned(),
-        ),
-        (
-            "AWS::Neptune::DBCluster".to_owned(),
-            "arn:aws:rds:us-east-1:123456789012:cluster:neptune-1".to_owned(),
-        ),
-        (
-            "AWS::Neptune::DBInstance".to_owned(),
-            "dbi-neptune-1".to_owned(),
-        ),
+        ("AWS::RDS::DBCluster", "rds-cluster-1"),
+        ("AWS::RDS::DBInstance", "dbi-rds-1"),
+        ("AWS::DocDB::DBCluster", "arn:aws:rds:us-east-1:123456789012:cluster:docdb-1"),
+        ("AWS::ApiOnly::DocDBDBInstance", "dbi-docdb-1"),
+        ("AWS::Neptune::DBCluster", "arn:aws:rds:us-east-1:123456789012:cluster:neptune-1"),
+        ("AWS::Neptune::DBInstance", "dbi-neptune-1"),
     ]);
     assert_eq!(actual, expected);
-    assert_marker_absent_from_facets(&reader).await?;
-    assert_marker_absent_from_tags(&reader).await?;
-    assert_marker_absent_from_edges(&reader).await?;
-    reader.close().await;
+
+    assert_marker_absent_from_facets(&pool).await?;
+    assert_marker_absent_from_tags(&pool).await?;
+    assert_marker_absent_from_edges(&pool).await?;
+    pool.close().await;
     Ok(())
 }
 
-async fn assert_marker_absent_from_facets(reader: &sqlx::SqlitePool) -> TestResult {
+async fn assert_marker_absent_from_facets(pool: &sqlx::PgPool) -> TestResult {
     let rows = sqlx::query("SELECT record,owned,exclusions,relations,name FROM resource_facets")
-        .fetch_all(reader)
+        .fetch_all(pool)
         .await?;
     assert_eq!(rows.len(), 6);
     for row in rows {
@@ -416,20 +395,16 @@ async fn assert_marker_absent_from_facets(reader: &sqlx::SqlitePool) -> TestResu
             assert!(!contains_marker(&value));
         }
         let name: Option<String> = row.try_get("name")?;
-        assert!(
-            !name
-                .as_deref()
-                .is_some_and(|value| contains_marker(value.as_bytes()))
-        );
+        assert!(!name.as_deref().is_some_and(|value| contains_marker(value.as_bytes())));
     }
     Ok(())
 }
 
-async fn assert_marker_absent_from_tags(reader: &sqlx::SqlitePool) -> TestResult {
-    let rows = sqlx::query_as::<_, (String, String, String, String)>(
-        "SELECT kind,id,tag_key,tag_value FROM tags ORDER BY kind,id,tag_key",
+async fn assert_marker_absent_from_tags(pool: &sqlx::PgPool) -> TestResult {
+    let rows: Vec<(String, String, String, String)> = sqlx::query_as(
+        r#"SELECT kind,id,tag_key,tag_value FROM tags ORDER BY kind COLLATE "C",id COLLATE "C",tag_key COLLATE "C""#,
     )
-    .fetch_all(reader)
+    .fetch_all(pool)
     .await?;
     // Of the six pinned response shapes, only the two RDS shapes include TagList.
     let actual: Vec<_> = rows
@@ -439,34 +414,21 @@ async fn assert_marker_absent_from_tags(reader: &sqlx::SqlitePool) -> TestResult
     assert_eq!(
         actual,
         [
-            (
-                "AWS::RDS::DBCluster",
-                "rds-cluster-1",
-                "fixture",
-                "synthetic"
-            ),
+            ("AWS::RDS::DBCluster", "rds-cluster-1", "fixture", "synthetic"),
             ("AWS::RDS::DBInstance", "dbi-rds-1", "fixture", "synthetic"),
         ]
     );
     Ok(())
 }
 
-async fn assert_marker_absent_from_edges(reader: &sqlx::SqlitePool) -> TestResult {
+async fn assert_marker_absent_from_edges(pool: &sqlx::PgPool) -> TestResult {
     let rows = sqlx::query("SELECT from_account,from_region,from_kind,from_id,to_account,to_region,to_kind,to_id,relation,source FROM edges")
-        .fetch_all(reader)
+        .fetch_all(pool)
         .await?;
     for row in rows {
         for column in [
-            "from_account",
-            "from_region",
-            "from_kind",
-            "from_id",
-            "to_account",
-            "to_region",
-            "to_kind",
-            "to_id",
-            "relation",
-            "source",
+            "from_account", "from_region", "from_kind", "from_id",
+            "to_account", "to_region", "to_kind", "to_id", "relation", "source",
         ] {
             let value: String = row.try_get(column)?;
             assert!(!contains_marker(value.as_bytes()));

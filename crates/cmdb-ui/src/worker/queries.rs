@@ -36,29 +36,36 @@ pub(super) async fn refresh_page(database: &Database, filter: Filter) -> WorkerE
             .snapshot()
             .await
             .map_err(|error| error.to_string())?;
-        let page = snapshot
-            .page_rows(
-                &resource_filter,
-                PageRequest {
-                    limit: PAGE_LIMIT,
-                    after: None,
-                },
-            )
-            .await
-            .map_err(|error| error.to_string())?;
-        let snapshot_counts = snapshot.counts().await.map_err(|error| error.to_string())?;
-        let rows = page
-            .rows
-            .iter()
-            .map(row_from_row)
-            .collect::<Result<Vec<_>, _>>()?;
-        let event = WorkerEvent::Snapshot {
-            counts: snapshot_counts.into(),
-            rows,
-            total: page.total_matching,
-            error: None,
-        };
-        Ok::<_, String>(event)
+        let result = async {
+            let page = snapshot
+                .page_rows(
+                    &resource_filter,
+                    PageRequest {
+                        limit: PAGE_LIMIT,
+                        after: None,
+                    },
+                )
+                .await
+                .map_err(|error| error.to_string())?;
+            let counts = snapshot.counts().await.map_err(|error| error.to_string())?;
+            let rows = page
+                .rows
+                .iter()
+                .map(row_from_row)
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok::<_, String>(WorkerEvent::Snapshot {
+                counts: counts.into(),
+                rows,
+                total: page.total_matching,
+                error: None,
+            })
+        }
+        .await;
+        // Publishing can block the worker thread; dropping the snapshot only queues a rollback.
+        let finished = snapshot.finish().await;
+        let event = result?;
+        finished.map_err(|error| error.to_string())?;
+        Ok(event)
     })
     .await;
     match result {

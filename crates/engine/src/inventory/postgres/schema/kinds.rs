@@ -1,4 +1,5 @@
-use crate::inventory::{StoreError, schema::encode_schema};
+use super::codec::encode_schema;
+use crate::inventory::StoreError;
 use futures_util::{TryStreamExt, stream};
 use inventory_core::inventory::{KindSchema, ScalarType};
 use sqlx::{PgPool, Postgres, Transaction};

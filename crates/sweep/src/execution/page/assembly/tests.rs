@@ -6,9 +6,10 @@ use inventory_core::{
     record::{Record, Value},
 };
 use inventory_engine::{
-    inventory::{BinaryStore, SchemaRegistry, SweepId, WorkSpec},
+    inventory::{DatabaseUrl, PgStore, PgWriteConfig, SchemaRegistry, SweepId, WorkSpec},
     limiter::{ApiError, ApiExecutor, ExecutorConfig},
 };
+use inventory_harness::postgres::{TestDatabase, admin_url};
 use std::{
     collections::BTreeMap,
     sync::atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -17,8 +18,8 @@ use std::{
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 struct Scenario {
-    directory: tempfile::TempDir,
-    store: BinaryStore,
+    database: TestDatabase,
+    store: PgStore,
     catalog: RuntimeCatalog<'static>,
     sweep: SweepId,
     account: AccountId,
@@ -28,10 +29,12 @@ struct Scenario {
 impl Scenario {
     async fn new(name: &str) -> TestResult<Self> {
         let catalog = fixture::catalog()?;
-        let directory = tempfile::tempdir()?;
-        let store = BinaryStore::create(
-            &directory.path().join("assembly.sqlite"),
+        let admin = admin_url()?;
+        let database = TestDatabase::create(&admin).await?;
+        let store = PgStore::create(
+            &DatabaseUrl::parse(database.url())?,
             SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?,
+            PgWriteConfig::default(),
         )
         .await?;
         let sweep = SweepId::new(name.to_owned())?;
@@ -45,10 +48,10 @@ impl Scenario {
             None,
         )?;
         store
-            .seed_work(WorkSpec::new(sweep.clone(), scope, None, Vec::new())?)
+            .seed_works(&[WorkSpec::new(sweep.clone(), scope, None, Vec::new())?])
             .await?;
         Ok(Self {
-            directory,
+            database,
             store,
             catalog,
             sweep,
@@ -94,12 +97,12 @@ impl Scenario {
         assert_eq!(before.complete_scopes, 0);
         tokio::task::yield_now().await;
         assert_eq!(self.store.sweep_summary(&self.sweep).await?, before);
-        assert!(self.directory.path().join("assembly.sqlite").exists());
         Ok(())
     }
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_large_real_workspace_page_when_projected_then_heartbeat_runs_between_bounded_chunks_and_ordinals_remain_absolute()
 -> TestResult {
     let scenario = Scenario::new("large-page-heartbeat").await?;
@@ -189,10 +192,13 @@ async fn given_large_real_workspace_page_when_projected_then_heartbeat_runs_betw
     );
     assert!(parts.next.is_none());
     scenario.assert_atomic().await?;
+    scenario.store.close().await;
+    scenario.database.finish().await?;
     Ok(())
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_large_page_when_heartbeat_requests_cancellation_then_projection_stops_without_partial_resource_or_cursor_commit()
 -> TestResult {
     let scenario = Scenario::new("large-page-cancel").await?;
@@ -231,5 +237,7 @@ async fn given_large_page_when_heartbeat_requests_cancellation_then_projection_s
     );
     assert!(matches!(result, Err(SweepError::Api(ApiError::Cancelled))));
     scenario.assert_atomic().await?;
+    scenario.store.close().await;
+    scenario.database.finish().await?;
     Ok(())
 }

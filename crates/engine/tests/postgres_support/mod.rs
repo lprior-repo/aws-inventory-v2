@@ -1,8 +1,8 @@
 mod model;
 
 use inventory_core::catalog::{
-    CATALOG_VERSION, CatalogKey,
-    runtime::{RuntimeCatalog, compiled_inputs_sha256},
+    runtime::{compiled_inputs_sha256, RuntimeCatalog},
+    CatalogKey, CATALOG_VERSION,
 };
 use inventory_core::record::{FieldId, Key, Record, Value};
 use inventory_engine::inventory::SchemaRegistry;
@@ -12,9 +12,45 @@ use std::collections::BTreeMap;
 pub type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 pub fn registry(count: u32, first_table: Option<&str>) -> TestResult<(SchemaRegistry, Vec<u8>)> {
+    seal(count, extension(count, first_table, model::plan)?)
+}
+
+#[allow(
+    dead_code,
+    reason = "shared fixture module compiled into separate test targets"
+)]
+pub fn branch_registry() -> TestResult<SchemaRegistry> {
+    let extension = extension(1, None, |index| {
+        let mut plan = model::plan(index)?;
+        let branches = ["ACCOUNT", "RESOURCE"]
+            .into_iter()
+            .map(|name| {
+                wire([
+                    (1, Value::Text(name.to_owned())),
+                    (2, Value::List(Vec::new())),
+                    (3, Value::Int(0)),
+                    (5, Value::Int(0)),
+                ])
+            })
+            .collect::<TestResult<Vec<_>>>()?;
+        let fields = map_mut(&mut plan)?;
+        fields.insert(key(16)?, Value::List(branches));
+        fields.insert(
+            key(20)?,
+            wire([
+                (1, Value::List(vec![Value::List(vec![Value::Int(4)])])),
+                (2, Value::List(Vec::new())),
+                (3, Value::List(Vec::new())),
+            ])?,
+        );
+        Ok(plan)
+    })?;
+    seal(1, extension).map(|(registry, _)| registry)
+}
+
+fn seal(count: u32, mut extension: Value) -> TestResult<(SchemaRegistry, Vec<u8>)> {
     let mut root = base(count)?;
     let models = Sha256::digest(Record::encode(&root)?.as_bytes());
-    let mut extension = extension(count, first_table)?;
     let encoded = Record::encode(&extension)?;
     let reviewed = compiled_inputs_sha256(encoded.root())?;
     let source = Sha256::digest(include_bytes!("mod.rs"));
@@ -58,10 +94,14 @@ fn field_offsets() -> Value {
     )
 }
 
-fn extension(count: u32, first_table: Option<&str>) -> TestResult<Value> {
+fn extension(
+    count: u32,
+    first_table: Option<&str>,
+    plan: impl Fn(u32) -> TestResult<Value>,
+) -> TestResult<Value> {
     wire([
         (1, Value::Int(4)),
-        (2, values(count, model::plan)?),
+        (2, values(count, plan)?),
         (3, values(count, |index| schema(index, first_table))?),
         (4, Value::List(Vec::new())),
         (5, values(count, coverage)?),

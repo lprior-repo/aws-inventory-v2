@@ -5,11 +5,8 @@ use inventory_core::{
 };
 use inventory_engine::inventory::decode_scope_key;
 use inventory_harness::inventory_seed::{SeedScenario, SeedStep};
-use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    path::Path,
-};
+use sqlx::{Connection, PgConnection};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) struct FixtureScopes {
     selectors: Vec<String>,
@@ -56,17 +53,14 @@ impl FixtureScopes {
 
     pub(super) async fn assert_complete(
         &self,
-        database: &Path,
+        database: &str,
         stage: &str,
         denied: Option<(&str, &str)>,
     ) -> TestResult {
-        let options = SqliteConnectOptions::new()
-            .filename(database)
-            .read_only(true);
-        let mut connection = SqliteConnection::connect_with(&options).await?;
+        let mut connection = PgConnection::connect(database).await?;
         let rows: Vec<(Vec<u8>, String, Option<String>)> = sqlx::query_as(
-            "SELECT scope_key,outcome,detail FROM scope_outcomes WHERE sweep_id=(\
-             SELECT sweep_id FROM sweeps ORDER BY started_at DESC,sweep_id DESC LIMIT 1)",
+            "SELECT scope_key,outcome,detail FROM inventory.scope_outcomes WHERE sweep_id=(\
+             SELECT sweep_id FROM inventory.sweeps ORDER BY started_at DESC,sweep_id DESC LIMIT 1)",
         )
         .fetch_all(&mut connection)
         .await?;

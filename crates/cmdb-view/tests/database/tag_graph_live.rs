@@ -1,6 +1,7 @@
-use super::postgres_support as pg;
-use super::*;
-use cmdb_view::{GraphConnection, GraphLimits, GraphNode, ResourceTag, ScopedTag, TagAffiliation};
+use super::postgres_support::{self as pg, TestResult};
+use cmdb_view::{
+    Database, GraphConnection, GraphLimits, GraphNode, ResourceTag, ScopedTag, TagAffiliation,
+};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use std::fmt::Write;
 
@@ -164,6 +165,7 @@ async fn check_membership(graph: &GraphConnection, db: &Database) -> TestResult 
 }
 
 #[tokio::test]
+#[ignore = "requires CMDB_VIEW_FALKOR_ENDPOINT and INVENTORY_POSTGRES_URL"]
 async fn given_real_native_tags_when_reading_then_affiliations_are_scoped_bounded_and_not_aws_dependencies()
 -> TestResult {
     const ENDPOINT_ENV: &str = "CMDB_VIEW_FALKOR_ENDPOINT";

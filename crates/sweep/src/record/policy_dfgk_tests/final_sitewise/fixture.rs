@@ -20,8 +20,9 @@ use inventory_core::{
     record::Record,
 };
 use inventory_engine::inventory::{
-    BinaryStore, PageCommit, SchemaRegistry, SweepId, WorkLease, WorkSpec,
+    PageCommit, PgStore, SchemaRegistry, SweepId, WorkLease, WorkSpec,
 };
+use inventory_harness::postgres::TestDatabase;
 use serde_json::Value as Json;
 use std::sync::LazyLock;
 
@@ -82,8 +83,8 @@ pub(super) fn plan<'a, 'c>(
 }
 
 pub(super) struct Scenario<'a, 'c> {
-    directory: tempfile::TempDir,
-    pub store: BinaryStore,
+    database: TestDatabase,
+    pub store: PgStore,
     pub sweep: SweepId,
     pub account: AccountId,
     pub home: RegionId,
@@ -92,12 +93,10 @@ pub(super) struct Scenario<'a, 'c> {
 
 impl<'a, 'c> Scenario<'a, 'c> {
     pub async fn new(catalog: &'a RuntimeCatalog<'c>, name: &str) -> TestResult<Self> {
-        let directory = tempfile::tempdir()?;
         let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
-        let store =
-            BinaryStore::create(&directory.path().join("inventory.sqlite"), registry).await?;
+        let (database, store) = crate::test_store::create(registry).await?;
         Ok(Self {
-            directory,
+            database,
             store,
             sweep: SweepId::new(name.to_owned())?,
             account: AccountId::parse("123456789012")?,
@@ -108,17 +107,17 @@ impl<'a, 'c> Scenario<'a, 'c> {
 
     pub async fn reopen(self) -> TestResult<Self> {
         let Self {
-            directory,
+            database,
             store,
             sweep,
             account,
             home,
             consumers,
         } = self;
-        drop(store);
-        let store = BinaryStore::open(&directory.path().join("inventory.sqlite")).await?;
+        store.close().await;
+        let store = crate::test_store::open(&database).await?;
         Ok(Self {
-            directory,
+            database,
             store,
             sweep,
             account,
@@ -139,23 +138,23 @@ impl<'a, 'c> Scenario<'a, 'c> {
         if plan.branches().is_empty() {
             let base = input::root_bindings(plan, Some(&self.account), Some(&region))?;
             self.store
-                .seed_work(WorkSpec::new(
+                .seed_works(&[WorkSpec::new(
                     self.sweep.clone(),
                     scope,
                     None,
                     base.into_bytes(),
-                )?)
+                )?])
                 .await?;
         } else {
             for branch in plan.branches() {
                 let base = routing::branch_bindings(plan, branch, &self.account, &region)?;
                 self.store
-                    .seed_work(WorkSpec::new(
+                    .seed_works(&[WorkSpec::new(
                         self.sweep.clone(),
                         scope.clone().with_branch(branch.discriminator.clone())?,
                         None,
                         base.into_bytes(),
-                    )?)
+                    )?])
                     .await?;
             }
         }
@@ -238,18 +237,19 @@ impl<'a, 'c> Scenario<'a, 'c> {
                 observed_at_ms: 1001,
             })
             .await?;
-        self.store = BinaryStore::open(&self.directory.path().join("inventory.sqlite")).await?;
+        let store = crate::test_store::open(&self.database).await?;
+        let previous = std::mem::replace(&mut self.store, store);
+        previous.close().await;
         Ok(keys)
     }
 
-    pub async fn reader(&self) -> TestResult<sqlx::SqlitePool> {
-        Ok(sqlx::sqlite::SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(
-                sqlx::sqlite::SqliteConnectOptions::new()
-                    .filename(self.directory.path().join("inventory.sqlite"))
-                    .read_only(true),
-            )
-            .await?)
+    pub async fn reader(&self) -> TestResult<sqlx::PgPool> {
+        crate::test_store::reader(&self.database).await
+    }
+
+    pub async fn finish(self) -> TestResult {
+        self.store.close().await;
+        self.database.finish().await?;
+        Ok(())
     }
 }

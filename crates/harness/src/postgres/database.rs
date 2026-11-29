@@ -146,14 +146,38 @@ pub(super) fn database_url(url: &str, name: &str) -> Result<String, HarnessError
     Ok(retargeted)
 }
 
+/// Changes login credentials without round-tripping TLS and session parameters through SQLx.
+pub fn url_with_credentials(
+    original: &str,
+    username: &str,
+    password: &str,
+) -> Result<String, HarnessError> {
+    let mut parsed =
+        url::Url::parse(original).map_err(|_| HarnessError::invalid("invalid PostgreSQL URL"))?;
+    parsed
+        .set_username(username)
+        .and_then(|()| parsed.set_password(Some(password)))
+        .map_err(|()| HarnessError::invalid("cannot set PostgreSQL URL credentials"))?;
+    remove_query_overrides(&mut parsed, &["user", "password"]);
+    Ok(parsed.into())
+}
+
 fn retarget(admin: &str, name: &str) -> Result<String, HarnessError> {
     let mut parsed = url::Url::parse(admin)
         .map_err(|_| HarnessError::invalid("invalid INVENTORY_POSTGRES_URL"))?;
     parsed.set_path(name);
-    if parsed.query_pairs().any(|(key, _)| key == "dbname") {
+    remove_query_overrides(&mut parsed, &["dbname"]);
+    Ok(parsed.into())
+}
+
+fn remove_query_overrides(parsed: &mut url::Url, overrides: &[&str]) {
+    if parsed
+        .query_pairs()
+        .any(|(key, _)| overrides.contains(&key.as_ref()))
+    {
         let kept: Vec<(String, String)> = parsed
             .query_pairs()
-            .filter(|(key, _)| key != "dbname")
+            .filter(|(key, _)| !overrides.contains(&key.as_ref()))
             .map(|(key, value)| (key.into_owned(), value.into_owned()))
             .collect();
         if kept.is_empty() {
@@ -162,7 +186,6 @@ fn retarget(admin: &str, name: &str) -> Result<String, HarnessError> {
             parsed.query_pairs_mut().clear().extend_pairs(kept);
         }
     }
-    Ok(parsed.into())
 }
 
 pub(super) async fn connect(url: &str) -> Result<PgConnection, HarnessError> {

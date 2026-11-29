@@ -142,6 +142,7 @@ fn given_neptune_shared_cluster_api_when_runtime_request_is_encoded_then_engine_
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_persisted_license_summary_when_discovered_detail_tags_become_empty_then_durable_tags_are_removed_without_duplicate_resource()
 -> TestResult {
     let arn = "arn:aws:license-manager:us-east-1:123456789012:license-configuration:lic-123";
@@ -171,8 +172,7 @@ async fn given_persisted_license_summary_when_discovered_detail_tags_become_empt
         serde_json::from_slice::<serde_json::Value>(request.body())?.get("LicenseConfigurationArn"),
         Some(&json!(arn))
     );
-    let (_directory, store, database) =
-        fixture::listed_store(&bytes, &runtime, list, summary).await?;
+    let (database, store) = fixture::listed_store(&bytes, &runtime, list, summary).await?;
     fixture::assert_snapshot(
         &store,
         &database,
@@ -199,6 +199,8 @@ async fn given_persisted_license_summary_when_discovered_detail_tags_become_empt
         ),
     )
     .await?;
+    store.close().await;
+    database.finish().await?;
     Ok(())
 }
 

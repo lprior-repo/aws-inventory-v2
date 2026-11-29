@@ -95,6 +95,7 @@ fn evs(
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_evs_integral_vlans_on_two_parents_and_pages_when_persisted_then_ids_keep_parent_and_signed_integer()
 -> TestResult {
     let scenario = Scenario::new("evs", "ListEnvironments").await?;
@@ -181,6 +182,7 @@ fn qconnect(
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_qconnect_long_versions_when_decoded_then_exact_max_and_prompt_isolation_persist_without_coercion()
 -> TestResult {
     let scenario = Scenario::new("qconnect", "ListAssistants").await?;
@@ -219,6 +221,7 @@ async fn given_qconnect_long_versions_when_decoded_then_exact_max_and_prompt_iso
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_malformed_native_vlans_when_a_discovered_child_runs_then_no_invalid_identity_commits()
 -> TestResult {
     for invalid in [
@@ -240,6 +243,7 @@ async fn given_malformed_native_vlans_when_a_discovered_child_runs_then_no_inval
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_malformed_native_versions_or_spoofed_arn_when_a_discovered_child_runs_then_no_invalid_identity_commits()
 -> TestResult {
     let mut invalid=[serde_json::json!(0),serde_json::json!("1"),serde_json::json!(true),serde_json::json!(null),serde_json::json!(9223372036854775808_u64)]

@@ -3,7 +3,8 @@ use inventory_core::{
     inventory::{Region, ResourceId, Tag, TagCoverage, TagObservation},
     record::{Exclusions, Key},
 };
-use inventory_engine::inventory::{BinaryStore, PageCommit, SchemaRegistry};
+use inventory_engine::inventory::{PageCommit, PgStore, ProjectionSnapshotRead, SchemaRegistry};
+use inventory_harness::postgres::TestDatabase;
 
 pub(super) fn iam() -> TestResult<fixture::Compiled> {
     fixture::compile("iam", "2010-05-08", &["ListRoles", "ListRoleTags"])
@@ -51,11 +52,10 @@ pub(super) fn parent(
 pub(super) async fn seeded(
     compiled: &fixture::Compiled,
     sweep: &str,
-) -> TestResult<(tempfile::TempDir, BinaryStore, ResourceKey, SweepId)> {
-    let directory = tempfile::tempdir()?;
+) -> TestResult<(TestDatabase, PgStore, ResourceKey, SweepId)> {
     let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
     let registry = SchemaRegistry::new(&compiled.bytes, catalog.schemas().to_vec())?;
-    let store = BinaryStore::create(&directory.path().join("inventory.sqlite"), registry).await?;
+    let (database, store) = crate::test_store::create(registry).await?;
     let sweep = SweepId::new(sweep.to_owned())?;
     let (row, observation) = parent(&catalog, &compiled.fields)?;
     let owner = observation.key().clone();
@@ -86,12 +86,12 @@ pub(super) async fn seeded(
         None,
     )?;
     store
-        .seed_work(WorkSpec::new(
+        .seed_works(&[WorkSpec::new(
             sweep.clone(),
             scope,
             None,
             empty()?.into_bytes(),
-        )?)
+        )?])
         .await?;
     let lease = claim(&store, &sweep, 0).await?;
     store
@@ -112,10 +112,10 @@ pub(super) async fn seeded(
             observed_at_ms: 1,
         })
         .await?;
-    Ok((directory, store, owner, sweep))
+    Ok((database, store, owner, sweep))
 }
 
-pub(super) async fn claim(store: &BinaryStore, sweep: &SweepId, now: i64) -> TestResult<WorkLease> {
+pub(super) async fn claim(store: &PgStore, sweep: &SweepId, now: i64) -> TestResult<WorkLease> {
     Ok(store
         .claim(sweep, now, 1000)
         .await?
@@ -184,7 +184,7 @@ pub(super) fn consume(
 }
 
 pub(super) async fn commit(
-    store: &BinaryStore,
+    store: &PgStore,
     lease: WorkLease,
     parts: PageParts,
     at: i64,
@@ -216,7 +216,7 @@ pub(super) async fn commit(
 }
 
 pub(super) async fn tags(
-    store: &BinaryStore,
+    store: &PgStore,
     owner: &ResourceKey,
 ) -> TestResult<Vec<(String, String)>> {
     let mut snapshot = store.begin_projection_snapshot().await?;

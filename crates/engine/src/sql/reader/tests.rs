@@ -1,8 +1,8 @@
 use super::{ReaderUrl, close};
 use crate::sql::{Bounds, SqlError, run};
-use inventory_harness::postgres::{TestDatabase, admin_url};
-use sqlx::{ConnectOptions, Connection, PgConnection, PgPool, postgres::PgConnectOptions};
-use std::{str::FromStr, time::Duration};
+use inventory_harness::postgres::{TestDatabase, admin_url, url_with_credentials};
+use sqlx::{Connection, PgConnection, PgPool};
+use std::time::Duration;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -140,11 +140,7 @@ async fn native_reader_case(pool: &PgPool, owner_url: &str, role: &str) -> TestR
     )))
     .execute(pool)
     .await?;
-    let url = PgConnectOptions::from_str(owner_url)?
-        .username(role)
-        .password("native-reader")
-        .to_url_lossy()
-        .to_string();
+    let url = url_with_credentials(owner_url, role, "native-reader")?;
     let reader = ReaderUrl::establish_native(&url).await?;
     let result = run(&reader, "SELECT id FROM items", Bounds::default()).await?;
     if result.columns.len() != 1

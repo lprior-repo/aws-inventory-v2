@@ -58,7 +58,7 @@ pub struct NativeSnapshot {
 impl NativeReader {
     pub async fn open(target: &str, options: NativeReadOptions) -> Result<Self, NativeReadError> {
         let options = options.validate()?;
-        if target.len() > 8_192 || !super::is_postgres_url(target) {
+        if target.len() > 8_192 || !super::types::is_postgres_url(target) {
             return Err(NativeReadError::Backend);
         }
         let connection =

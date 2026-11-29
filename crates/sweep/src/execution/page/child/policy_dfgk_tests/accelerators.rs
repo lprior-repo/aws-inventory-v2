@@ -70,28 +70,20 @@ async fn given_standard_and_custom_accelerators_when_bound_child_pages_resume_th
             .await?
             .is_none()
     );
-    let path = scenario.directory.path().join("inventory.db");
     let Scenario {
-        directory,
+        database,
         store,
         sweep,
         ..
     } = scenario;
     drop(store);
-    let reopened = BinaryStore::open(&path).await?;
+    let reopened = crate::test_store::open_with_catalog(&database, catalog.raw_bytes()).await?;
     assert!(reopened.claim(&sweep, 2000, 10_000).await?.is_none());
-    let reader = sqlx::sqlite::SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(
-            sqlx::sqlite::SqliteConnectOptions::new()
-                .filename(&path)
-                .read_only(true),
-        )
-        .await?;
+    let reader = crate::test_store::reader(&database).await?;
     assert_persisted(&reader).await?;
-    reader.close().await;
     drop(reopened);
-    drop(directory);
+    drop(reader);
+    drop(database);
     Ok(())
 }
 
@@ -154,7 +146,7 @@ fn accelerator(family: &str, name: &str) -> String {
 
 type StoredEdge = (String, String, String, String, String);
 
-async fn assert_persisted(reader: &sqlx::SqlitePool) -> TestResult {
+async fn assert_persisted(reader: &sqlx::PgPool) -> TestResult {
     let mut expected_nodes = BTreeSet::new();
     let mut expected_edges = BTreeSet::new();
     for (family, accelerator_kind, listener_kind, group_kind) in FAMILIES {
@@ -186,13 +178,13 @@ async fn assert_persisted(reader: &sqlx::SqlitePool) -> TestResult {
         }
     }
     let nodes: Vec<(String, String)> =
-        sqlx::query_as("SELECT kind,id FROM resources ORDER BY kind,id")
+        sqlx::query_as("SELECT kind,id FROM inventory.resources ORDER BY kind,id")
             .fetch_all(reader)
             .await?;
-    let edges: Vec<StoredEdge> = sqlx::query_as("SELECT from_kind,from_id,to_kind,to_id,relation FROM edges ORDER BY from_kind,from_id,to_kind,to_id,relation").fetch_all(reader).await?;
+    let edges: Vec<StoredEdge> = sqlx::query_as("SELECT from_kind,from_id,to_kind,to_id,relation FROM inventory.edges ORDER BY from_kind,from_id,to_kind,to_id,relation").fetch_all(reader).await?;
     assert_eq!(nodes.into_iter().collect::<BTreeSet<_>>(), expected_nodes);
     assert_eq!(edges.into_iter().collect::<BTreeSet<_>>(), expected_edges);
-    let regions: Vec<String> = sqlx::query_scalar("SELECT DISTINCT region FROM resources")
+    let regions: Vec<String> = sqlx::query_scalar("SELECT DISTINCT region FROM inventory.resources")
         .fetch_all(reader)
         .await?;
     assert_eq!(regions, vec![Region::Global.as_str().to_owned()]);

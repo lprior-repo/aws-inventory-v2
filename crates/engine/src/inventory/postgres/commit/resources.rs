@@ -6,7 +6,7 @@ pub(super) use retained::load_changed;
 use super::facets::{self, Context, Facet};
 use super::keys::Keys;
 use crate::inventory::facets::Aggregate;
-use crate::inventory::{PageCommit, SchemaRegistry, StoreError};
+use crate::inventory::{PageCommit, StoreError};
 use futures_util::TryStreamExt;
 use inventory_core::inventory::ResourceKey;
 use sqlx::{Postgres, Row, Transaction, postgres::PgRow};
@@ -122,11 +122,10 @@ fn append_facet(
 }
 
 pub(in crate::inventory::postgres) fn prepare(
-    registry: &SchemaRegistry,
     state: &mut State<'_>,
     at: i64,
 ) -> Result<(), StoreError> {
-    let aggregate = facets::build(registry, state.key, &mut state.facets)?;
+    let aggregate = facets::build(state.key, &mut state.facets)?;
     let hash = *aggregate.observation.content_hash().as_bytes();
     let content_changed =
         state.old_hash != Some(hash) || state.old_name.as_deref() != aggregate.observation.name();

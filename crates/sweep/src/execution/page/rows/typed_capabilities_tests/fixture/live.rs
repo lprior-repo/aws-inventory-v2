@@ -9,14 +9,15 @@ use crate::{
     input,
 };
 use inventory_engine::{
-    inventory::{BinaryStore, PageCommit, SchemaRegistry, SweepId, WorkLease},
+    inventory::{PageCommit, PgStore, SchemaRegistry, SweepId, WorkLease},
     limiter::{ApiExecutor, ExecutorConfig},
 };
+use inventory_harness::postgres::TestDatabase;
 #[path = "live/scenario.rs"]
 mod scenario;
 
 pub(super) struct Scenario {
-    directory: tempfile::TempDir,
+    database: TestDatabase,
     pub catalog: RuntimeCatalog<'static>,
     sweep: SweepId,
     service: String,

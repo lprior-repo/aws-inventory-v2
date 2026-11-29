@@ -9,6 +9,7 @@ fn operation_error<T>(result: Result<T, SweepError>, expected: &'static str) {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_fresh_work_without_checkpoint_when_scope_or_kind_changes_then_the_exact_owner_guard_rejects_it()
 -> TestResult {
     let compiled = iam()?;
@@ -16,7 +17,7 @@ async fn given_fresh_work_without_checkpoint_when_scope_or_kind_changes_then_the
     let plan = catalog
         .lookup("iam", "ListRoleTags")
         .ok_or("tag plan missing")?;
-    let (directory, store, owner, sweep) = seeded(&compiled, "scope-guards").await?;
+    let (database, store, owner, sweep) = seeded(&compiled, "scope-guards").await?;
     store
         .finish_scope(
             claim(&store, &sweep, 2).await?,
@@ -72,12 +73,12 @@ async fn given_fresh_work_without_checkpoint_when_scope_or_kind_changes_then_the
             parent,
         )?;
         store
-            .seed_work(WorkSpec::new(
+            .seed_works(&[WorkSpec::new(
                 attempt.clone(),
                 scope,
                 None,
                 empty()?.into_bytes(),
-            )?)
+            )?])
             .await?;
         let lease = claim(&store, &attempt, 4).await?;
         assert!(
@@ -115,12 +116,12 @@ async fn given_fresh_work_without_checkpoint_when_scope_or_kind_changes_then_the
         Some(alternate.clone()),
     )?;
     store
-        .seed_work(WorkSpec::new(
+        .seed_works(&[WorkSpec::new(
             attempt.clone(),
             scope,
             None,
             empty()?.into_bytes(),
-        )?)
+        )?])
         .await?;
     let lease = claim(&store, &attempt, 6).await?;
     let accepted = prepare_page(
@@ -137,12 +138,13 @@ async fn given_fresh_work_without_checkpoint_when_scope_or_kind_changes_then_the
     store
         .finish_scope(lease, ScopeOutcome::Complete, 7, None)
         .await?;
-    drop(store);
-    directory.close()?;
+    store.close().await;
+    database.finish().await?;
     Ok(())
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_tampered_pending_bytes_when_reseeded_and_reopened_then_each_restore_guard_prevents_authoritative_tags()
 -> TestResult {
     let compiled = iam()?;
@@ -150,7 +152,7 @@ async fn given_tampered_pending_bytes_when_reseeded_and_reopened_then_each_resto
     let plan = catalog
         .lookup("iam", "ListRoleTags")
         .ok_or("tag plan missing")?;
-    let (directory, store, owner, sweep) = seeded(&compiled, "tamper-source").await?;
+    let (database, store, owner, sweep) = seeded(&compiled, "tamper-source").await?;
     let lease = claim(&store, &sweep, 2).await?;
     let parts = consume(
         &catalog,
@@ -213,15 +215,15 @@ async fn given_tampered_pending_bytes_when_reseeded_and_reopened_then_each_resto
             Some(trusted),
         )?;
         store
-            .seed_work(WorkSpec::new(
+            .seed_works(&[WorkSpec::new(
                 attempt.clone(),
                 scope,
                 Some(token.into_bytes()),
                 empty()?.into_bytes(),
-            )?)
+            )?])
             .await?;
-        drop(store);
-        store = BinaryStore::open(&directory.path().join("inventory.sqlite")).await?;
+        store.close().await;
+        store = crate::test_store::open(&database).await?;
         let lease = claim(&store, &attempt, 4).await?;
         operation_error(
             prepare_page(
@@ -243,7 +245,7 @@ async fn given_tampered_pending_bytes_when_reseeded_and_reopened_then_each_resto
             vec![("known".into(), "old".into())]
         );
     }
-    drop(store);
-    directory.close()?;
+    store.close().await;
+    database.finish().await?;
     Ok(())
 }

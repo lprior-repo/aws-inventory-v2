@@ -7,8 +7,12 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use aws_config::{BehaviorVersion, retry::RetryConfig, sts::AssumeRoleProvider};
+#[cfg(test)]
+use aws_config::sts::AssumeRoleProvider;
+use aws_config::{BehaviorVersion, retry::RetryConfig};
+#[cfg(test)]
 use aws_credential_types::provider::SharedCredentialsProvider;
+#[cfg(test)]
 use aws_smithy_types::timeout::TimeoutConfig;
 use aws_types::{SdkConfig, region::Region};
 use futures_util::future::BoxFuture;
@@ -16,8 +20,9 @@ use inventory_engine::limiter::{ApiError, ApiExecutor};
 use serde::{Deserialize, Serialize};
 
 use crate::AwsScanError;
-use crate::common::{Context, MAX_SCAN_PAGES, error_category, required, sdk_error};
+use crate::common::{error_category, required, sdk_error};
 
+const MAX_SCAN_PAGES: u32 = 10_000;
 pub const MAX_DISCOVERED_ACCOUNTS: usize = 100_000;
 pub const MAX_DISCOVERED_UNITS: usize = 10_000;
 pub const MAX_DISCOVERED_SOURCES: usize = 1_000;
@@ -138,20 +143,6 @@ struct DiscoveryClient<'a> {
     page_size: i32,
 }
 
-impl<'a> From<&'a Context> for DiscoveryClient<'a> {
-    fn from(context: &'a Context) -> Self {
-        Self {
-            config: &context.config,
-            executor: &context.executor,
-            account: &context.account,
-            partition: &context.partition,
-            region: &context.region,
-            max_pages: context.max_pages,
-            page_size: context.page_size,
-        }
-    }
-}
-
 impl DiscoveryClient<'_> {
     #[tracing::instrument(skip_all, fields(service))]
     async fn execute<T, F, Fut>(
@@ -227,9 +218,9 @@ mod property_tests;
 
 mod execution;
 pub use execution::discover;
-pub(crate) use execution::supplemental_sources;
 mod roles;
 pub use roles::account_role_arn;
+#[cfg(test)]
 pub(crate) use roles::assume_role_config;
 use roles::{role_character, validate_role_arn};
 mod validation;

@@ -40,8 +40,6 @@ proptest! {
             prop_assert!(assumed.credentials_provider().is_some());
             prop_assert!(assumed.get_origin("retry_config").is_client_config());
 
-
-
             let mut configurations = Vec::new();
             macro_rules! check_sdk {
                 ($sdk:ident, $shared:expr) => {{
@@ -51,22 +49,11 @@ proptest! {
             }
             for shared in [assumed.clone(), assumed.to_builder().region(Region::new("us-east-1")).build()] {
                 check_sdk!(aws_sdk_sts, &shared);
-                check_sdk!(aws_sdk_ec2, &shared);
-                check_sdk!(aws_sdk_dynamodb, &shared);
-                check_sdk!(aws_sdk_lambda, &shared);
-                check_sdk!(aws_sdk_ecs, &shared);
-                check_sdk!(aws_sdk_eks, &shared);
-                check_sdk!(aws_sdk_elasticloadbalancingv2, &shared);
                 check_sdk!(aws_sdk_config, &shared);
                 check_sdk!(aws_sdk_resourceexplorer2, &shared);
-                check_sdk!(aws_sdk_cloudcontrol, &shared);
-                check_sdk!(aws_sdk_s3, &shared);
-                check_sdk!(aws_sdk_iam, &shared);
-                check_sdk!(aws_sdk_route53, &shared);
-                check_sdk!(aws_sdk_cloudfront, &shared);
                 check_sdk!(aws_sdk_organizations, &shared);
             }
-            prop_assert_eq!(configurations.len(), 30);
+            prop_assert_eq!(configurations.len(), 8);
             prop_assert!(configurations.iter().all(|(_, attempts)| *attempts == Some(1)), "service retry settings: {:?}", configurations);
             prop_assert_eq!(executor.stats().attempts, 0);
             prop_assert_eq!(executor.stats().in_flight, 0);

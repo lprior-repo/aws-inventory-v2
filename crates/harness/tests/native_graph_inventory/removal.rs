@@ -8,16 +8,15 @@ use super::{
 };
 use cmdb_view::{Database, GraphConnection, GraphLimits};
 use inventory_core::{inventory::ResourceKey, record::Value};
-use inventory_engine::inventory::{BinaryStore, StoreError};
+use inventory_engine::inventory::{PgStore, StoreError};
 use inventory_harness::inventory_seed::{
     FieldPath, SeedInput, SeedInputValue, SeedScenario, SeedStep, StepId,
 };
-use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
-use std::path::Path;
+use sqlx::{Connection, PgConnection};
 
 pub(super) async fn retire(
     collector: &FixtureCollector<'_>,
-    store: &BinaryStore,
+    store: &PgStore,
     graph: &NativeGraph,
     expected: &mut Expected,
     tags: &mut TagSets,
@@ -25,7 +24,7 @@ pub(super) async fn retire(
 ) -> TestResult {
     let native = collector.native;
     let database = collector.database;
-    let before = Database::open(database.to_str().ok_or("non-UTF-8 database path")?)
+    let before = Database::open(database)
         .await?
         .detail(&compare::node(target))
         .await?
@@ -104,12 +103,12 @@ async fn delete_subnet(native: &NativeRuntime, target: &ResourceKey) -> TestResu
 async fn denied_miss(
     collector: &FixtureCollector<'_>,
     graph: &NativeGraph,
-    store: &BinaryStore,
+    store: &PgStore,
     target: &ResourceKey,
     expected_misses: &[(Vec<u8>, i64)],
 ) -> TestResult {
     let database = collector.database;
-    let observation = Database::open(database.to_str().ok_or("non-UTF-8 database path")?)
+    let observation = Database::open(database)
         .await?
         .detail(&compare::node(target))
         .await?
@@ -133,30 +132,28 @@ async fn denied_miss(
     collector
         .assert_complete(stage, Some(("ec2", "DescribeSubnets")))
         .await?;
-    let pool = SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(
-            SqliteConnectOptions::new()
-                .filename(database)
-                .read_only(true),
-        )
-        .await?;
+    let mut connection = PgConnection::connect(database).await?;
     for (scope, _) in expected_misses {
-        let outcome: String = sqlx::query_scalar("SELECT outcome FROM scope_outcomes WHERE scope_key=?1 AND observed_at>=?2 ORDER BY observed_at DESC LIMIT 1")
-            .bind(scope).bind(started).fetch_one(&pool).await?;
+        let outcome: String = sqlx::query_scalar(
+            "SELECT outcome FROM inventory.scope_outcomes WHERE scope_key=$1 AND observed_at>=$2 ORDER BY observed_at DESC LIMIT 1",
+        )
+        .bind(scope.as_slice())
+        .bind(started)
+        .fetch_one(&mut connection)
+        .await?;
         assert_eq!(
             outcome, "inaccessible",
             "actual denied operation must persist its landed scope outcome"
         );
     }
-    pool.close().await;
+    connection.close().await?;
     assert_eq!(
         misses(database, target).await?,
         expected_misses,
         "denied scope cannot advance a complete-miss counter"
     );
     assert_eq!(
-        Database::open(database.to_str().ok_or("non-UTF-8 database path")?)
+        Database::open(database)
             .await?
             .detail(&compare::node(target))
             .await?
@@ -168,29 +165,29 @@ async fn denied_miss(
     native::project(store, graph).await
 }
 
-async fn misses(database: &Path, target: &ResourceKey) -> TestResult<Vec<(Vec<u8>, i64)>> {
-    let pool = SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(
-            SqliteConnectOptions::new()
-                .filename(database)
-                .read_only(true),
-        )
-        .await?;
-    let values = sqlx::query_as("SELECT scope_key,missing_complete FROM resource_scopes WHERE account=?1 AND region=?2 AND kind=?3 AND id=?4 ORDER BY scope_key")
-        .bind(target.account.as_str()).bind(target.region.as_str()).bind(target.kind.as_str()).bind(target.id.as_str()).fetch_all(&pool).await?;
-    pool.close().await;
+async fn misses(database: &str, target: &ResourceKey) -> TestResult<Vec<(Vec<u8>, i64)>> {
+    let mut connection = PgConnection::connect(database).await?;
+    let values = sqlx::query_as(
+        "SELECT scope_key,missing_complete FROM inventory.resource_scopes WHERE account=$1 AND region=$2 AND kind=$3 AND id=$4 ORDER BY scope_key",
+    )
+    .bind(target.account.as_str())
+    .bind(target.region.as_str())
+    .bind(target.kind.as_str())
+    .bind(target.id.as_str())
+    .fetch_all(&mut connection)
+    .await?;
+    connection.close().await?;
     Ok(values)
 }
 
 pub(super) async fn assert_absent(
-    database: &Path,
+    database: &str,
     graph: &NativeGraph,
     target: &ResourceKey,
 ) -> TestResult {
     let node = compare::node(target);
     assert!(
-        Database::open(database.to_str().ok_or("non-UTF-8 database path")?)
+        Database::open(database)
             .await?
             .detail(&node)
             .await?
@@ -215,8 +212,8 @@ pub(super) async fn assert_absent(
 }
 
 async fn reject_late_snapshot(
-    store: &BinaryStore,
-    database: &Path,
+    store: &PgStore,
+    database: &str,
     graph: &NativeGraph,
     target: &ResourceKey,
     expected: &Expected,

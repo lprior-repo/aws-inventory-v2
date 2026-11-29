@@ -9,7 +9,7 @@ use inventory_core::record::{Exclusions, FieldId, Key, Record, Value};
 use inventory_engine::inventory::{
     DatabaseUrl, PageCommit, PgStore, PgWriteConfig, SweepId, WorkSpec,
 };
-use inventory_harness::postgres::{TestDatabase, admin_url};
+use inventory_harness::postgres::{admin_url, TestDatabase};
 use sqlx::PgPool;
 use std::collections::BTreeMap;
 
@@ -23,16 +23,7 @@ pub struct Fixture {
 
 impl Fixture {
     pub async fn new() -> TestResult<Self> {
-        let database = TestDatabase::create(&admin_url()?).await?;
-        let url = DatabaseUrl::parse(database.url())?;
-        let (registry, _) = catalog::registry(2, None)?;
-        let store = PgStore::create(&url, registry, PgWriteConfig::default()).await?;
-        let pool = PgPool::connect(database.url()).await?;
-        let fixture = Self {
-            database,
-            store,
-            pool,
-        };
+        let fixture = Self::empty().await?;
         fixture
             .commit("one", "111111111111", "global", 0, &["shared"], 10)
             .await?;
@@ -62,6 +53,19 @@ impl Fixture {
             ))
             .await?;
         Ok(fixture)
+    }
+
+    pub async fn empty() -> TestResult<Self> {
+        let database = TestDatabase::create(&admin_url()?).await?;
+        let url = DatabaseUrl::parse(database.url())?;
+        let (registry, _) = catalog::registry(2, None)?;
+        let store = PgStore::create(&url, registry, PgWriteConfig::default()).await?;
+        let pool = PgPool::connect(database.url()).await?;
+        Ok(Self {
+            database,
+            store,
+            pool,
+        })
     }
 
     pub async fn reader(&self) -> TestResult<Database> {

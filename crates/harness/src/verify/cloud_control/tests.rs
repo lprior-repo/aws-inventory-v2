@@ -124,7 +124,7 @@ fn given_output_aliasing_rules_or_inputs_when_validated_then_rejected() -> TestR
             .ok_or("expected a collision error")?;
         assert_eq!(
             error.to_string(),
-            "Cloud Control outputs must not replace inventory or input files"
+            "Cloud Control outputs must not replace input files"
         );
         Ok(())
     })

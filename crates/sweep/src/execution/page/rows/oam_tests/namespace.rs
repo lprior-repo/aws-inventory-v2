@@ -2,7 +2,7 @@ use super::*;
 use inventory_core::record::Exclusions;
 
 async fn decoy_page(
-    store: &BinaryStore,
+    store: &PgStore,
     catalog: &RuntimeCatalog<'_>,
     key: &ResourceKey,
     record: Option<Record>,
@@ -29,12 +29,12 @@ async fn decoy_page(
     )?;
     let request = Record::encode(&Value::Map(BTreeMap::new()))?;
     store
-        .seed_work(WorkSpec::new(
+        .seed_works(&[WorkSpec::new(
             sweep.clone(),
             scope,
             None,
             request.into_bytes(),
-        )?)
+        )?])
         .await?;
     let lease = store
         .claim(&sweep, at, 10_000)
@@ -58,6 +58,7 @@ async fn decoy_page(
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_foreign_oam_sink_reference_when_equal_value_wrong_owner_or_region_target_changes_and_disappears_then_only_exact_namespace_stays_resolved()
 -> TestResult {
     let bytes = oam_fixture::compiled(
@@ -80,7 +81,7 @@ async fn given_foreign_oam_sink_reference_when_equal_value_wrong_owner_or_region
         .ok_or_else(|| "sink record absent".into())
     };
     for wrong_account in [false, true] {
-        let (directory, store) = store(&catalog).await?;
+        let (database, store) = store(&catalog).await?;
         persist_oam(&store, &catalog, "ListLinks", "123456789012", 1).await?;
         persist_oam(&store, &catalog, "ListSinks", "210987654321", 2).await?;
         let decoy = ResourceKey {
@@ -135,14 +136,10 @@ async fn given_foreign_oam_sink_reference_when_equal_value_wrong_owner_or_region
                 edge.source,
                 inventory_core::inventory::EdgeSource::ReviewedRule.as_str()
             );
-            let pool = sqlx::SqlitePool::connect(&format!(
-                "sqlite://{}",
-                directory.path().join("inventory.sqlite").display()
-            ))
-            .await?;
+            let pool = crate::test_store::reader(&database).await?;
             assert_eq!(
                 sqlx::query_scalar::<_, String>(
-                    "SELECT resolution FROM unresolved_refs WHERE from_id=?1"
+                    "SELECT resolution FROM unresolved_refs WHERE from_id=$1"
                 )
                 .bind(LINK)
                 .fetch_one(&pool)
@@ -151,6 +148,8 @@ async fn given_foreign_oam_sink_reference_when_equal_value_wrong_owner_or_region
             );
             pool.close().await;
         }
+        store.close().await;
+        database.finish().await?;
     }
     Ok(())
 }

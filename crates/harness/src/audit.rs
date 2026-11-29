@@ -11,7 +11,6 @@ mod json_write;
 mod ledger;
 mod matrix;
 mod operations;
-mod persisted;
 mod pins;
 mod refresh;
 mod rollup;
@@ -37,7 +36,6 @@ pub use operations::reconcile;
 pub use operations::validate_emulator;
 pub use operations::write_reconciliation;
 
-pub use persisted::persisted_reads;
 pub use pins::{dependency_evidence, registry_file};
 pub use refresh::run_refresh;
 pub use rollup::write_rollup;

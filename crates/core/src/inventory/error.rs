@@ -31,10 +31,8 @@ pub enum InventoryError {
     ReferenceKinds,
     #[error("kind contains duplicate column paths")]
     DuplicateColumn,
-    #[error("kind exceeds SQLite's 256-column bound")]
+    #[error("kind exceeds the 256-column inventory budget")]
     Columns,
-    #[error("table name uses SQLite's reserved prefix")]
-    ReservedTable,
     #[error("page size must be between 1 and 1000")]
     PageSize,
     #[error("search text contains NUL or exceeds 256 bytes")]

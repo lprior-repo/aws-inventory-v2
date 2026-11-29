@@ -1,7 +1,10 @@
 use super::*;
 use crate::{SweepConfig, credentials::TestCredentials};
 use inventory_core::catalog::runtime::RuntimeCatalog;
-use inventory_engine::inventory::{BinaryStore, SchemaRegistry};
+use inventory_engine::inventory::{
+    DatabaseUrl, InventoryStore, PgStore, PgWriteConfig, SchemaRegistry,
+};
+use inventory_harness::postgres::{TestDatabase, admin_url};
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 
@@ -25,15 +28,23 @@ impl Environment {
         })
     }
 
-    async fn store(&self, name: &str) -> TestResult<BinaryStore> {
+    async fn store(&self) -> TestResult<(PgStore, TestDatabase)> {
         let catalog = RuntimeCatalog::from_bytes(&self.catalog)?;
         let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
-        Ok(BinaryStore::create(&self.root.path().join(name), registry).await?)
+        let admin = admin_url()?;
+        let database = TestDatabase::create(&admin).await?;
+        let store = PgStore::create(
+            &DatabaseUrl::parse(database.url())?,
+            registry,
+            PgWriteConfig::default(),
+        )
+        .await?;
+        Ok((store, database))
     }
 
     async fn run(
         &self,
-        store: &BinaryStore,
+        store: &PgStore,
         resume: bool,
         control: SweepControl,
     ) -> TestResult<SweepSummary> {
@@ -42,7 +53,7 @@ impl Environment {
 
     async fn run_workers(
         &self,
-        store: &BinaryStore,
+        store: &PgStore,
         resume: bool,
         control: SweepControl,
         workers: usize,
@@ -83,11 +94,12 @@ impl Environment {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn scoped_account_workers_rejoin_one_parent_to_run_four_blocked_children() -> TestResult {
     let state = std::sync::Arc::new(peer::Fanout::default());
     let mut environment = Environment::new(peer::Mode::Fanout(state.clone())).await?;
     environment.catalog = fixture::fanout_catalog(environment.root.path())?;
-    let store = environment.store("parallel-fanout.sqlite").await?;
+    let (store, database) = environment.store().await?;
     let control = SweepControl {
         shutdown_grace: Some(Duration::from_secs(1)),
         ..Default::default()
@@ -110,14 +122,17 @@ async fn scoped_account_workers_rejoin_one_parent_to_run_four_blocked_children()
     assert_eq!(summary.work_remaining, 0);
     assert_eq!(store.projection_resources(None, 16).await?.len(), 8);
     assert!(store.discover_active_sweep().await?.is_none());
+    store.close().await;
+    database.finish().await?;
     environment.peer.stop().await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn scoped_account_cancellation_joins_workers_and_resumes_the_durable_cursor() -> TestResult {
     let pause = std::sync::Arc::new(peer::ContinuationPause::default());
     let environment = Environment::new(peer::Mode::PauseFirstContinuation(pause.clone())).await?;
-    let store = environment.store("parallel-cancel.sqlite").await?;
+    let (store, database) = environment.store().await?;
     let control = SweepControl {
         shutdown_grace: Some(Duration::from_secs(1)),
         ..Default::default()
@@ -153,11 +168,15 @@ async fn scoped_account_cancellation_joins_workers_and_resumes_the_durable_curso
         pause.take_item_queries().await,
         [Some("marker=next".to_owned())]
     );
-    let baseline = environment.store("parallel-cancel-baseline.sqlite").await?;
+    let (baseline_store, baseline_db) = environment.store().await?;
     environment
-        .run(&baseline, false, SweepControl::default())
+        .run(&baseline_store, false, SweepControl::default())
         .await?;
-    assert_eq!(digest(&store).await?, digest(&baseline).await?);
+    assert_eq!(digest(&store).await?, digest(&baseline_store).await?);
+    store.close().await;
+    database.finish().await?;
+    baseline_store.close().await;
+    baseline_db.finish().await?;
     environment.peer.stop().await
 }
 
@@ -181,9 +200,10 @@ impl crate::CredentialSource for PanickingCredentials {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn scoped_worker_panic_cancels_siblings_and_releases_unfinished_leases() -> TestResult {
     let environment = Environment::new(peer::Mode::Normal).await?;
-    let store = environment.store("parallel-panic.sqlite").await?;
+    let (store, database) = environment.store().await?;
     let catalog = RuntimeCatalog::from_bytes(&environment.catalog)?;
     let mut config = environment.config(false);
     config.concurrency = 4;
@@ -216,13 +236,16 @@ async fn scoped_worker_panic_cancels_siblings_and_releases_unfinished_leases() -
         .await?;
     assert_eq!(resumed.rows, 2);
     assert_eq!(resumed.outcomes.complete, 1);
+    store.close().await;
+    database.finish().await?;
     environment.peer.stop().await
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn control_started_precedes_claims_and_finished_follows_committed_scopes() -> TestResult {
     let environment = Environment::new(peer::Mode::Normal).await?;
-    let store = environment.store("ordered.sqlite").await?;
+    let (store, database) = environment.store().await?;
     let (sender, mut receiver) = tokio::sync::mpsc::channel(32);
     let summary = environment.run(&store, false, listener(sender)).await?;
     let events = std::iter::from_fn(|| receiver.try_recv().ok())
@@ -233,6 +256,8 @@ async fn control_started_precedes_claims_and_finished_follows_committed_scopes()
     assert_eq!(summary.metrics.progress_dropped, 0);
     started(events.first().ok_or("Started absent")?);
     ordered_tail(events.get(1..).ok_or("events absent")?, summary);
+    store.close().await;
+    database.finish().await?;
     environment.peer.stop().await
 }
 
@@ -281,9 +306,10 @@ fn listener(sender: tokio::sync::mpsc::Sender<ProgressEvent>) -> SweepControl {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn control_unread_capacity_one_never_blocks_collection() -> TestResult {
     let environment = Environment::new(peer::Mode::Normal).await?;
-    let store = environment.store("unread.sqlite").await?;
+    let (store, database) = environment.store().await?;
     let (sender, mut receiver) = tokio::sync::mpsc::channel(1);
     let summary = tokio::time::timeout(
         RUN_TIMEOUT,
@@ -293,15 +319,18 @@ async fn control_unread_capacity_one_never_blocks_collection() -> TestResult {
     assert_eq!(summary.rows, 2);
     assert_eq!(summary.metrics.progress_dropped, 5);
     started(&receiver.try_recv()?);
+    store.close().await;
+    database.finish().await?;
     environment.peer.stop().await
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn control_cancellation_preserves_pending_cursor_and_resume_matches_uninterrupted_digest()
 -> TestResult {
     let pause = std::sync::Arc::new(peer::ContinuationPause::default());
     let environment = Environment::new(peer::Mode::PauseFirstContinuation(pause.clone())).await?;
-    let store = environment.store("cancel.sqlite").await?;
+    let (store, database) = environment.store().await?;
     cancel_after_first_page(&environment, &store, &pause).await?;
     let sweep = store
         .discover_active_sweep()
@@ -312,12 +341,14 @@ async fn control_cancellation_preserves_pending_cursor_and_resume_matches_uninte
     assert_eq!(pending.resources_observed, 1);
     assert_eq!(pending.partial_scopes, 0);
     resume_matches_uninterrupted(&environment, &store, &pause).await?;
+    store.close().await;
+    database.finish().await?;
     environment.peer.stop().await
 }
 
 async fn resume_matches_uninterrupted(
     environment: &Environment,
-    store: &BinaryStore,
+    store: &PgStore,
     pause: &peer::ContinuationPause,
 ) -> TestResult {
     let resumed = tokio::time::timeout(
@@ -330,7 +361,7 @@ async fn resume_matches_uninterrupted(
         [Some(String::from("marker=next"))],
         "resume must fetch the persisted continuation without replaying the first page",
     );
-    let baseline = environment.store("baseline.sqlite").await?;
+    let (baseline, baseline_db) = environment.store().await?;
     let uninterrupted = tokio::time::timeout(
         RUN_TIMEOUT,
         environment.run(&baseline, false, SweepControl::default()),
@@ -339,12 +370,14 @@ async fn resume_matches_uninterrupted(
     assert_eq!(resumed.rows, uninterrupted.rows);
     assert_eq!(resumed.outcomes, uninterrupted.outcomes);
     assert_eq!(digest(store).await?, digest(&baseline).await?);
+    baseline.close().await;
+    baseline_db.finish().await?;
     Ok(())
 }
 
 async fn cancel_after_first_page(
     environment: &Environment,
-    store: &BinaryStore,
+    store: &PgStore,
     pause: &peer::ContinuationPause,
 ) -> TestResult {
     let (sender, receiver) = tokio::sync::mpsc::channel(32);
@@ -383,7 +416,7 @@ async fn cancel_on_page(
     Err("page event exceeded fixed event budget".into())
 }
 
-async fn digest(store: &BinaryStore) -> TestResult<[u8; 32]> {
+async fn digest(store: &PgStore) -> TestResult<[u8; 32]> {
     let resources = store.projection_resources(None, 16).await?;
     assert_eq!(resources.len(), 2);
     let hash = resources.iter().fold(Sha256::new(), |mut hash, resource| {
@@ -395,13 +428,16 @@ async fn digest(store: &BinaryStore) -> TestResult<[u8; 32]> {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn control_pre_cancelled_bootstrap_does_not_create_a_sweep() -> TestResult {
     let environment = Environment::new(peer::Mode::Normal).await?;
-    let store = environment.store("pre-cancel.sqlite").await?;
+    let (store, database) = environment.store().await?;
     let control = SweepControl::default();
     control.cancel.cancel();
     assert_cancelled(environment.run(&store, false, control).await)?;
     assert!(store.discover_active_sweep().await?.is_none());
+    store.close().await;
+    database.finish().await?;
     environment.peer.stop().await
 }
 
@@ -418,9 +454,10 @@ fn assert_cancelled(result: TestResult<SweepSummary>) -> TestResult {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn metrics_report_real_decode_claim_commit_executor_and_transport_activity() -> TestResult {
     let environment = Environment::new(peer::Mode::Normal).await?;
-    let store = environment.store("metrics.sqlite").await?;
+    let (store, database) = environment.store().await?;
     let summary = environment
         .run(&store, false, SweepControl::default())
         .await?;
@@ -438,10 +475,13 @@ async fn metrics_report_real_decode_claim_commit_executor_and_transport_activity
     if metrics.process_metrics_available {
         assert!(metrics.peak_rss_kb > 0);
     }
+    store.close().await;
+    database.finish().await?;
     environment.peer.stop().await
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_sweep_when_requests_are_sent_then_attempted_actions_are_in_generated_policy()
 -> TestResult {
     let mut environment = Environment::new(peer::Mode::Normal).await?;
@@ -463,7 +503,7 @@ async fn given_sweep_when_requests_are_sent_then_attempted_actions_are_in_genera
         catalog_tool::iam_policy::Partition::Aws,
         &account,
     )?;
-    let store = environment.store("attempts.sqlite").await?;
+    let (store, database) = environment.store().await?;
     let summary = environment
         .run(
             &store,
@@ -490,6 +530,8 @@ async fn given_sweep_when_requests_are_sent_then_attempted_actions_are_in_genera
             .any(|(_, operation)| operation == "ListUnused")
     );
     assert_attempt_coverage(&attempts, &policy)?;
+    store.close().await;
+    database.finish().await?;
     environment.peer.stop().await
 }
 
@@ -524,13 +566,14 @@ fn assert_attempt_coverage(
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_wrong_attempt_table_when_sweep_signs_then_unknown_operation_is_an_error()
 -> TestResult {
     let environment = Environment::new(peer::Mode::Normal).await?;
     let unrelated =
         crate::record::policy_dfgk_tests::fixture::catalog().map_err(|error| error.to_string())?;
     let attempts = std::sync::Arc::new(crate::AttemptedOperations::new(&unrelated));
-    let store = environment.store("wrong-attempt-table.sqlite").await?;
+    let (store, database) = environment.store().await?;
     let error = environment
         .run(
             &store,
@@ -549,10 +592,13 @@ async fn given_wrong_attempt_table_when_sweep_signs_then_unknown_operation_is_an
             .contains("attempted operation absent from receipt table")
     );
     assert_eq!(attempts.iter().count(), 0);
+    store.close().await;
+    database.finish().await?;
     environment.peer.stop().await
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_rejected_and_retried_calls_when_responses_are_blocked_then_attempts_are_already_recorded()
 -> TestResult {
     let failures = std::sync::Arc::new(peer::Rejections::default());
@@ -568,9 +614,9 @@ async fn given_rejected_and_retried_calls_when_responses_are_blocked_then_attemp
         catalog_tool::iam_policy::Partition::Aws,
         &account,
     )?;
+    let (store, database) = environment.store().await?;
     let receipt = attempts.clone();
     let worker = tokio::spawn(async move {
-        let store = environment.store("rejected-attempts.sqlite").await?;
         let summary = environment
             .run(
                 &store,
@@ -581,6 +627,7 @@ async fn given_rejected_and_retried_calls_when_responses_are_blocked_then_attemp
                 },
             )
             .await?;
+        store.close().await;
         environment.peer.stop().await?;
         Ok::<_, Box<dyn std::error::Error + Send + Sync>>(summary)
     });
@@ -607,5 +654,6 @@ async fn given_rejected_and_retried_calls_when_responses_are_blocked_then_attemp
     assert_eq!(recorded_before_response, expected);
     assert_eq!(attempts.iter().collect::<Vec<_>>(), expected);
     assert_attempt_coverage(&attempts, &policy)?;
+    database.finish().await?;
     Ok(())
 }

@@ -1,12 +1,9 @@
 use super::*;
 use inventory_engine::sql::{Bounds, ReaderUrl, SqlValue, run};
-use sqlx::{ConnectOptions, Connection, PgConnection, postgres::PgConnectOptions};
-use std::str::FromStr;
+use inventory_harness::postgres::url_with_credentials;
+use sqlx::{Connection, PgConnection};
 
 pub(super) async fn verify_committed_checkpoint(database: &Database) -> Result<()> {
-    let Database::Postgres(database) = database else {
-        anyhow::bail!("SQL reader verification requires PostgreSQL");
-    };
     let mut owner = PgConnection::connect(database.url()).await?;
     let role = format!("sql_reader_{}", uuid::Uuid::new_v4().simple());
     let created = sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -67,11 +64,7 @@ async fn read_committed(owner: &mut PgConnection, url: &str, role: &str) -> Resu
 }
 
 pub(super) fn reader_url(url: &str, role: &str) -> Result<String> {
-    Ok(PgConnectOptions::from_str(url)?
-        .username(role)
-        .password("inventory-sql-test")
-        .to_url_lossy()
-        .to_string())
+    Ok(url_with_credentials(url, role, "inventory-sql-test")?)
 }
 
 pub(super) async fn verify_vpc_ids(url: &str, role: &str, oracle: &TypedSeedOracle) -> Result<()> {
@@ -125,18 +118,4 @@ async fn run_cli_sql(reader_url: &str, statement: &str) -> Result<String> {
         "SQL CLI wrote stderr"
     );
     Ok(String::from_utf8(output.stdout)?)
-}
-
-#[tokio::test]
-async fn given_file_database_when_verifying_sql_then_backend_mismatch_is_an_error() -> Result<()> {
-    let database = Database::File(std::path::PathBuf::from("unused.sqlite"));
-    assert_eq!(
-        verify_committed_checkpoint(&database)
-            .await
-            .err()
-            .ok_or_else(|| anyhow::anyhow!("expected an error"))?
-            .to_string(),
-        "SQL reader verification requires PostgreSQL"
-    );
-    Ok(())
 }

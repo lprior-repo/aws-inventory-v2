@@ -30,6 +30,7 @@ fn status(
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_account_only_and_global_identity_collisions_when_reading_tags_then_all_four_identity_components_are_bound()
 -> TestResult {
     bounded(async {
@@ -135,6 +136,7 @@ async fn given_account_only_and_global_identity_collisions_when_reading_tags_the
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_complete_then_every_degraded_and_absent_observation_when_reading_retained_and_reopened_database_then_history_is_exact()
 -> TestResult {
     bounded(async {
@@ -259,6 +261,7 @@ async fn given_complete_then_every_degraded_and_absent_observation_when_reading_
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_legacy_metadata_without_tag_status_when_writer_records_complete_empty_then_reader_distinguishes_unknown_from_complete_empty_across_reopen()
 -> TestResult {
     bounded(async {
@@ -360,6 +363,7 @@ async fn given_legacy_metadata_without_tag_status_when_writer_records_complete_e
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_schema_version_other_than_fourteen_when_reader_or_writer_opens_then_both_reject_with_typed_errors_and_recover_at_fourteen()
 -> TestResult {
     bounded(async {
@@ -419,6 +423,7 @@ async fn given_schema_version_other_than_fourteen_when_reader_or_writer_opens_th
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_over_one_thousand_literal_tag_matches_when_paging_at_both_limits_then_order_coverage_and_rejections_are_exact()
 -> TestResult {
     bounded(async {

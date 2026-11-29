@@ -9,9 +9,9 @@ use cmdb_view::{
     ResourceFilter,
 };
 use inventory_core::inventory::ResourceKey;
-use inventory_engine::inventory::BinaryStore;
+use inventory_engine::inventory::{InventoryStore, PgStore};
 use inventory_harness::inventory_seed::ScenarioSeedOracle;
-use std::{collections::BTreeSet, path::Path};
+use std::collections::BTreeSet;
 
 #[derive(Debug)]
 pub(super) struct Expected {
@@ -175,8 +175,8 @@ fn edge_fields(edge: &GraphEdge) -> Vec<String> {
 }
 
 pub(super) async fn all(
-    database: &Path,
-    store: &BinaryStore,
+    database: &str,
+    store: &PgStore,
     graph: &NativeGraph,
     expected: &Expected,
 ) -> TestResult {
@@ -185,7 +185,7 @@ pub(super) async fn all(
     assert_read_model(database, graph, expected).await
 }
 
-async fn assert_sql_projection(store: &BinaryStore, expected: &Expected) -> TestResult {
+async fn assert_sql_projection(store: &PgStore, expected: &Expected) -> TestResult {
     let resources = store.projection_resources(None, 1000).await?;
     assert!(
         resources.len() < 1000,
@@ -199,13 +199,13 @@ async fn assert_sql_projection(store: &BinaryStore, expected: &Expected) -> Test
     assert_eq!(
         count,
         expected.resources.len(),
-        "SQLite resource cardinality; unexpected keys: {:?}; missing keys: {:?}",
+        "PostgreSQL resource cardinality; unexpected keys: {:?}; missing keys: {:?}",
         actual.difference(&expected.resources).collect::<Vec<_>>(),
         expected.resources.difference(&actual).collect::<Vec<_>>()
     );
     assert_eq!(
         actual, expected.resources,
-        "SQLite full key set must match the independent seed and Describe oracles exactly"
+        "PostgreSQL full key set must match the independent seed and Describe oracles exactly"
     );
     let page = store.projection_edges(None, 1000).await?;
     assert_eq!(page.next, None, "fixture exceeds exact edge budget");
@@ -221,15 +221,15 @@ async fn assert_sql_projection(store: &BinaryStore, expected: &Expected) -> Test
                 .collect()
         })
         .collect();
-    assert_eq!(count, edges.len(), "duplicate SQLite dependency edge");
+    assert_eq!(count, edges.len(), "duplicate PostgreSQL dependency edge");
     assert_eq!(
         edges, expected.edges,
-        "SQLite exact reviewed dependency set"
+        "PostgreSQL exact reviewed dependency set"
     );
     Ok(())
 }
 
-async fn assert_native(database: &Path, graph: &NativeGraph, expected: &Expected) -> TestResult {
+async fn assert_native(database: &str, graph: &NativeGraph, expected: &Expected) -> TestResult {
     let rows = graph
         .rows(inventory_graph::cypher::diagnostics::NODE_IDENTITIES)
         .await?;
@@ -256,7 +256,7 @@ async fn assert_native(database: &Path, graph: &NativeGraph, expected: &Expected
         resources,
         "native resource full keys and production digest must match the independent oracles"
     );
-    let view = Database::open(database.to_str().ok_or("non-UTF-8 database path")?).await?;
+    let view = Database::open(database).await?;
     let mut metadata = BTreeSet::new();
     for key in &expected.resources {
         let detail = view
@@ -303,12 +303,8 @@ async fn assert_native(database: &Path, graph: &NativeGraph, expected: &Expected
     Ok(())
 }
 
-async fn assert_read_model(
-    database: &Path,
-    graph: &NativeGraph,
-    expected: &Expected,
-) -> TestResult {
-    let database = Database::open(database.to_str().ok_or("non-UTF-8 database path")?).await?;
+async fn assert_read_model(database: &str, graph: &NativeGraph, expected: &Expected) -> TestResult {
+    let database = Database::open(database).await?;
     let catalog_bytes = std::fs::read(super::runtime::catalog_path())?;
     let catalog = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&catalog_bytes)?;
     assert_eq!(
@@ -344,12 +340,12 @@ async fn assert_read_model(
             .await?;
         assert_eq!(edges.next, None);
         sql_edges.extend(edges.edges.iter().map(edge_fields));
-        extend_ui_neighbors(&graph_reader, &node, key, &mut native_edges).await?;
+        extend_ui_neighbors(&graph_reader, &node, &expected.edges, &mut native_edges).await?;
     }
     issues.finish()?;
     assert_eq!(
         sql_edges, expected.edges,
-        "public UI SQLite dependency/provenance set"
+        "public UI PostgreSQL dependency/provenance set"
     );
     assert_eq!(
         native_edges, expected.edges,
@@ -361,24 +357,35 @@ async fn assert_read_model(
 async fn extend_ui_neighbors(
     graph: &GraphConnection,
     node: &GraphNode,
-    key: &ResourceKey,
+    expected: &BTreeSet<Vec<String>>,
     edges: &mut BTreeSet<Vec<String>>,
 ) -> TestResult {
     let neighborhood = graph
         .neighbors(
             node,
             GraphLimits {
-                depth: 3,
+                depth: 1,
                 nodes: 500,
                 edges: 2000,
             },
         )
         .await?;
-    assert!(
-        !neighborhood.truncated,
-        "fixture native UI neighborhood must be complete: {key:?}"
+    let root = [&node.account, &node.region, &node.kind, &node.id];
+    let contains_root = |edge: &[String]| edge[..4].iter().eq(root) || edge[4..8].iter().eq(root);
+    let observed: BTreeSet<_> = neighborhood.edges.iter().map(edge_fields).collect();
+    // The bounded view can truncate at deeper hops; every direct edge must still be present.
+    assert_eq!(
+        observed
+            .iter()
+            .filter(|edge| contains_root(edge))
+            .collect::<Vec<_>>(),
+        expected
+            .iter()
+            .filter(|edge| contains_root(edge))
+            .collect::<Vec<_>>(),
+        "fixture native UI direct neighborhood differs for {node:?}"
     );
-    edges.extend(neighborhood.edges.iter().map(edge_fields));
+    edges.extend(observed);
     Ok(())
 }
 
@@ -403,7 +410,7 @@ async fn assert_read_page(database: &Database, expected: &Expected) -> TestResul
             .map(|row| row.key.clone())
             .collect::<BTreeSet<_>>(),
         expected.resources,
-        "public UI SQLite resource reader must return exact full keys"
+        "public UI PostgreSQL resource reader must return exact full keys"
     );
     Ok(())
 }

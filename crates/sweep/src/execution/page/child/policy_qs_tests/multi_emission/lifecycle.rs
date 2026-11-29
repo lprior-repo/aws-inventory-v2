@@ -1,5 +1,6 @@
 use super::*;
 use inventory_core::inventory::ResourceKey;
+use inventory_engine::inventory::InventoryStore;
 
 async fn complete<'a, 'c>(
     mut scenario: Scenario<'a, 'c>,
@@ -37,11 +38,12 @@ async fn complete<'a, 'c>(
         .await?;
     let before = scenario.saved().await?;
     drop(scenario.store);
-    scenario.store = BinaryStore::open(&scenario.directory.path().join("inventory.db")).await?;
+    scenario.store =
+        crate::test_store::open_with_catalog(&scenario.database, catalog.raw_bytes()).await?;
     assert_eq!(
         scenario.saved().await?,
         before,
-        "native multi-kind page changed after SQLite reopen"
+        "native multi-kind page changed after PG reopen"
     );
     assert_eq!(
         scenario

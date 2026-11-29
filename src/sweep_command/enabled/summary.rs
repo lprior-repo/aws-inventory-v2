@@ -2,19 +2,15 @@ use anyhow::Result;
 use inventory_sweep::{SweepMetrics, SweepSummary};
 use std::io::Write;
 
-pub(super) fn print_summary(summary: SweepSummary, unattributed_resources: u64) -> Result<()> {
-    write_summary(
-        &mut std::io::stdout().lock(),
-        summary,
-        unattributed_resources,
-    )
+pub(super) fn print_summary(summary: SweepSummary) -> Result<()> {
+    write_summary(&mut std::io::stdout().lock(), summary)
 }
 
-fn write_summary(output: &mut impl Write, summary: SweepSummary, unattributed: u64) -> Result<()> {
+fn write_summary(output: &mut impl Write, summary: SweepSummary) -> Result<()> {
     let outcomes = summary.outcomes;
     writeln!(
         output,
-        "resource_writes_scope=invocation resource_writes={} rows={} scopes={} complete={} partial={} inaccessible={} unsupported={} failed={} unobserved={} graph_pending={} work_remaining={} unattributed_resources={}",
+        "resource_writes_scope=invocation resource_writes={} rows={} scopes={} complete={} partial={} inaccessible={} unsupported={} failed={} unobserved={} graph_pending={} work_remaining={}",
         summary.resource_writes,
         summary.rows,
         summary.scopes,
@@ -25,8 +21,7 @@ fn write_summary(output: &mut impl Write, summary: SweepSummary, unattributed: u
         outcomes.failed,
         outcomes.unobserved,
         summary.graph_pending,
-        summary.work_remaining,
-        unattributed
+        summary.work_remaining
     )?;
     write_metrics(output, &summary.metrics)
 }

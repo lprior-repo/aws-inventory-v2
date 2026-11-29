@@ -9,7 +9,7 @@ use inventory_core::{
     catalog::runtime::RuntimeCatalog,
     inventory::{AccountId, Region, RegionId},
 };
-use inventory_engine::inventory::{BinaryStore, InventoryStore, SchemaRegistry, SweepId};
+use inventory_engine::inventory::{InventoryStore, PgStore, SchemaRegistry, SweepId};
 use serde_json::Value;
 use std::{collections::BTreeMap, net::SocketAddr, path::Path};
 use tokio::{net::TcpListener, time::Duration};
@@ -20,6 +20,7 @@ const STATUSES: [&str; 3] = ["ACTIVE", "INACTIVE", "DELETE_IN_PROGRESS"];
 const REQUEST_COUNT: usize = 6;
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn status_branches_encode_tokens_decode_pages_and_persist_task_definition_arns() -> TestResult
 {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
@@ -30,7 +31,8 @@ async fn status_branches_encode_tokens_decode_pages_and_persist_task_definition_
     let plan = catalog
         .lookup("ecs", "ListTaskDefinitions")
         .ok_or("ECS task-definition plan absent")?;
-    let store = open_store(directory.path(), &catalog).await?;
+    let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
+    let (database, store) = crate::test_store::create(registry).await?;
     let resources = Resources::new(REGION)?;
     let progress = crate::control::Progress::new(None);
     let context = resources.runtime(&catalog, &store, &progress)?;
@@ -48,12 +50,8 @@ async fn status_branches_encode_tokens_decode_pages_and_persist_task_definition_
     let captured = captured?;
     assert_encoded_requests(&captured, address)?;
     assert_persisted_arns(&store).await?;
-    Ok(())
-}
-
-async fn open_store(directory: &Path, catalog: &RuntimeCatalog<'_>) -> TestResult<BinaryStore> {
-    let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
-    Ok(BinaryStore::create(&directory.join("ecs-status.sqlite"), registry).await?)
+    store.close().await;
+    Ok(database.finish().await?)
 }
 
 async fn seed_branches(
@@ -147,7 +145,7 @@ fn assert_encoded_requests(
     Ok(())
 }
 
-async fn assert_persisted_arns(store: &BinaryStore) -> TestResult {
+async fn assert_persisted_arns(store: &PgStore) -> TestResult {
     let mut arns = store
         .projection_resources(None, u16::try_from(REQUEST_COUNT)?)
         .await?

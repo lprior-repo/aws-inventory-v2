@@ -265,13 +265,13 @@ const KINDS: kind_map::MappingSource<'static> = kind_map::MappingSource {
 pub(super) struct Fixture {
     pub(super) root: tempfile::TempDir,
     catalog: PathBuf,
-    pub(super) database: PathBuf,
+    pub(super) database: TestDatabase,
     credentials: PathBuf,
     config: PathBuf,
 }
 
 impl Fixture {
-    pub(super) fn create() -> Result<Self> {
+    pub(super) async fn create() -> Result<Self> {
         let root = tempfile::tempdir()?;
         let source = root.path().join("source");
         let models = source.join("models/pagination/service/2026-01-01");
@@ -299,7 +299,7 @@ impl Fixture {
             "[pagination]\naws_access_key_id=AKIAPAGINATIONCONTRACT\naws_secret_access_key=local-only-pagination-secret\n",
         )?;
         std::fs::write(&config, "[profile pagination]\nregion=us-east-1\n")?;
-        let database = root.path().join("inventory.sqlite");
+        let database = TestDatabase::create(&admin_url()?).await?;
         Ok(Self {
             root,
             catalog,
@@ -308,7 +308,7 @@ impl Fixture {
             config,
         })
     }
-    pub(super) fn create_ec2() -> Result<Self> {
+    pub(super) async fn create_ec2() -> Result<Self> {
         let root = tempfile::tempdir()?;
         let source = root.path().join("source");
         let models = source.join("models/ec2/service/2026-01-01");
@@ -346,7 +346,7 @@ impl Fixture {
             "[pagination]\naws_access_key_id=AKIAPAGINATIONCONTRACT\naws_secret_access_key=local-only-pagination-secret\n",
         )?;
         std::fs::write(&config, "[profile pagination]\nregion=us-east-1\n")?;
-        let database = root.path().join("inventory.sqlite");
+        let database = TestDatabase::create(&admin_url()?).await?;
         Ok(Self {
             root,
             catalog,
@@ -376,7 +376,7 @@ impl Fixture {
             .env("AWS_SHARED_CREDENTIALS_FILE", &self.credentials)
             .env("AWS_EC2_METADATA_DISABLED", "true")
             .args(["sweep", "--database"])
-            .arg(&self.database)
+            .arg(self.database.url())
             .arg("--catalog")
             .arg(&self.catalog)
             .args(["--profile", "pagination", "--region", REGION, "--endpoint"])

@@ -5,14 +5,12 @@ pub(in crate::record::policy_dfgk_tests) async fn persist(
     observations: Vec<Observation>,
 ) -> TestResult<Vec<(String, String, Vec<u8>)>> {
     use inventory_core::inventory::{OperationId, ScopeKey, ServiceId};
-    use inventory_engine::inventory::{BinaryStore, PageCommit, SchemaRegistry, SweepId, WorkSpec};
-    let root = tempfile::tempdir()?;
-    let path = root.path().join("inventory.db");
+    use inventory_engine::inventory::{PageCommit, SchemaRegistry, SweepId, WorkSpec};
     let runtime = RuntimeCatalog::from_bytes(bytes)?;
     let unresolved = trust_references(&runtime, plan, &observations)?;
     let expected_references = i64::try_from(unresolved.len())?;
     let registry = SchemaRegistry::new(bytes, runtime.schemas().to_vec())?;
-    let store = BinaryStore::create(&path, registry).await?;
+    let (database, store) = crate::test_store::create(registry).await?;
     let sweep = SweepId::new("policy-consumer-scenario".to_owned())?;
     let region = if plan.scope() == PlanScope::Account {
         Region::Global
@@ -33,7 +31,7 @@ pub(in crate::record::policy_dfgk_tests) async fn persist(
         input::root_bindings(plan, Some(&account), Some(&scope.region().clone()))?.into_bytes()
     };
     store
-        .seed_work(WorkSpec::new(sweep.clone(), scope, None, bindings)?)
+        .seed_works(&[WorkSpec::new(sweep.clone(), scope, None, bindings)?])
         .await?;
     let lease = store
         .claim(&sweep, 1000, 10000)
@@ -53,24 +51,22 @@ pub(in crate::record::policy_dfgk_tests) async fn persist(
             observed_at_ms: 1001,
         })
         .await?;
-    saved_rows(&path, expected_references).await
+    store.close().await;
+    let saved = saved_rows(&database, expected_references).await?;
+    database.finish().await?;
+    Ok(saved)
 }
 
 async fn saved_rows(
-    path: &std::path::Path,
+    database: &inventory_harness::postgres::TestDatabase,
     expected_references: i64,
 ) -> TestResult<Vec<(String, String, Vec<u8>)>> {
-    let reader = sqlx::sqlite::SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(
-            sqlx::sqlite::SqliteConnectOptions::new()
-                .filename(path)
-                .read_only(true),
-        )
-        .await?;
-    let saved = sqlx::query_as("SELECT kind,id,record FROM resource_facets ORDER BY kind,id")
-        .fetch_all(&reader)
-        .await?;
+    let reader = crate::test_store::reader(database).await?;
+    let saved = sqlx::query_as(
+        r#"SELECT kind,id,record FROM resource_facets ORDER BY kind COLLATE "C",id COLLATE "C""#,
+    )
+    .fetch_all(&reader)
+    .await?;
     let reference_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM unresolved_refs")
         .fetch_one(&reader)
         .await?;

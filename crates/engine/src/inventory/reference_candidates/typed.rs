@@ -36,7 +36,7 @@ pub(in crate::inventory) fn stored_path(target: &ReferenceTarget) -> Result<Vec<
             RelationTargetMode::SelectedFields | RelationTargetMode::SelectedRootText
         )
     {
-        return Ok(super::commit::reference_path(target.path()));
+        return Ok(crate::inventory::commit::reference_path(target.path()));
     }
     let terms = std::iter::once((target.mode(), target.path(), target.value()))
         .chain(

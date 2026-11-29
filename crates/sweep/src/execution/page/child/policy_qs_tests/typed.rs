@@ -55,7 +55,7 @@ async fn given_empty_and_multicomponent_namespaces_in_two_buckets_when_pages_exe
 }
 
 #[tokio::test]
-async fn given_two_assistants_when_customer_prompt_versions_page_then_inherited_assistant_and_long_version_identity_survive_sqlite()
+async fn given_two_assistants_when_customer_prompt_versions_page_then_inherited_assistant_and_long_version_identity_survive_pg()
 -> TestResult {
     let catalog = fixture::catalog()?;
     let scenario = Scenario::new(&catalog, "customer-prompt-versions", "us-east-1").await?;
@@ -156,7 +156,7 @@ async fn given_two_region_lakes_when_singleton_region_queries_execute_then_each_
 }
 
 #[tokio::test]
-async fn given_a_foreign_region_or_account_lake_when_native_rows_arrive_then_the_entire_page_is_rejected_before_sqlite()
+async fn given_a_foreign_region_or_account_lake_when_native_rows_arrive_then_the_entire_page_is_rejected_before_pg()
 -> TestResult {
     let catalog = fixture::catalog()?;
     for arn in [

@@ -9,7 +9,6 @@ use std::{
 
 const CHILD_CASE: &str = "CMDB_UI_CHILD_TEST_CASE";
 const GRAPH_LEDGER: &str = "CMDB_UI_CHILD_GRAPH_LEDGER";
-const FIXTURE_ROOT: &str = "CMDB_UI_CHILD_FIXTURE_ROOT";
 
 struct ChildOwner(Child);
 
@@ -56,10 +55,15 @@ pub(crate) fn supervised(job: impl FnOnce() -> TestResult) -> TestResult {
     let ledger = directory.path().join("owned-graphs");
     let mut child = ChildOwner(
         Command::new(std::env::current_exe()?)
-            .args(["--exact", name, "--nocapture", "--test-threads=1"])
+            .args([
+                "--exact",
+                name,
+                "--include-ignored",
+                "--nocapture",
+                "--test-threads=1",
+            ])
             .env(CHILD_CASE, name)
             .env(GRAPH_LEDGER, &ledger)
-            .env(FIXTURE_ROOT, directory.path())
             .spawn()?,
     );
     let result = await_child(&mut child);
@@ -83,13 +87,6 @@ pub(crate) fn supervised_async<F: Future<Output = TestResult>>(
             .enable_all()
             .build()?;
         runtime.block_on(job())
-    })
-}
-
-pub(crate) fn temporary_directory() -> TestResult<tempfile::TempDir> {
-    Ok(match std::env::var_os(FIXTURE_ROOT) {
-        Some(root) => tempfile::tempdir_in(root)?,
-        None => tempfile::tempdir()?,
     })
 }
 

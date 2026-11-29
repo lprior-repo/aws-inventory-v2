@@ -2,14 +2,13 @@ mod encode;
 
 pub(in crate::inventory) use encode::encode;
 
-use super::super::{SchemaRegistry, StoreError};
+use super::super::StoreError;
 use super::merge::{Path, dependency_paths, encode_paths};
 use inventory_core::inventory::{Relation, ResourceId, ResourceKey, UnresolvedReference};
 use inventory_core::record::{FieldId, Key, Record, Value, ValueRef};
 use std::{collections::BTreeMap, sync::Arc};
 
 pub(in crate::inventory) fn decode(
-    _registry: &SchemaRegistry,
     record: &Record,
     from: &ResourceKey,
     facet: usize,
@@ -225,12 +224,6 @@ mod tests {
     #[test]
     fn given_a_shadowed_dependency_when_source_authority_is_missing_or_malformed_then_decode_rejects()
     -> Result<(), Box<dyn std::error::Error>> {
-        let registry = SchemaRegistry {
-            schemas: Arc::from([]),
-            digest: [0; 32],
-            operations: Arc::new(Default::default()),
-            permissions: super::super::super::relation_permissions::Permissions::Unavailable,
-        };
         let from = ResourceKey {
             account: AccountId::parse("123456789012")?,
             region: Region::parse("us-east-1")?,
@@ -253,16 +246,11 @@ mod tests {
                 Value::List(vec![Value::List(entry)]),
             )])))?;
             assert!(matches!(
-                decode(
-                    &registry,
-                    &record,
-                    &from,
-                    0,
-                    &BTreeMap::new(),
-                    &source,
-                    Some(&[0; 32])
-                ),
-                Err(StoreError::Invalid(_))
+                decode(&record, &from, 0, &BTreeMap::new(), &source, Some(&[0; 32])),
+                Err(StoreError::Invalid(
+                    "checked facet source authority is not 32 bytes"
+                        | "checked facet source authority is absent or invalid"
+                ))
             ));
         }
         Ok(())

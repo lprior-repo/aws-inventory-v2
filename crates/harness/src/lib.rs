@@ -1,4 +1,3 @@
-pub mod assertions;
 pub mod audit;
 pub mod catalog;
 pub mod e2e;
@@ -15,9 +14,7 @@ pub mod probe;
 pub mod provenance;
 pub mod proxy;
 pub mod seed;
-pub mod snapshot;
 pub mod verify;
-pub mod verify_delivery;
 
 #[derive(Debug, thiserror::Error)]
 pub enum HarnessError {

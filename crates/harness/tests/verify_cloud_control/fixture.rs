@@ -3,6 +3,7 @@ use super::{
     store,
 };
 use inventory_core::catalog::runtime::RuntimeCatalog;
+use inventory_harness::postgres::{TestDatabase, admin_url};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -10,7 +11,7 @@ pub const KIND: &str = "AWS::SNS::Topic";
 
 pub struct Fixture {
     pub work: tempfile::TempDir,
-    pub database: PathBuf,
+    pub database: TestDatabase,
     pub report: PathBuf,
     pub differences: PathBuf,
     pub oracle: Option<PathBuf>,
@@ -20,12 +21,12 @@ pub struct Fixture {
 impl Fixture {
     pub async fn new(stored: &[&str], capability: &str, oracle: &str) -> TestResult<Self> {
         let work = tempfile::tempdir()?;
-        let database = work.path().join("inventory.sqlite");
+        let database = TestDatabase::create(&admin_url()?).await?;
         let rows = stored
             .iter()
             .map(|id| store::resource("123456789012", "us-east-1", KIND, id))
             .collect::<TestResult<Vec<_>>>()?;
-        store::sqlite(&database, &rows).await?;
+        store::postgres(database.url(), &rows).await?;
         configure(work.path(), capability, oracle)?;
         Ok(Self {
             database,
@@ -45,10 +46,7 @@ impl Fixture {
         let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_inventory-harness"));
         command
             .args(["verify", "cloud-control", "--database"])
-            .arg(database.map_or_else(
-                || format!("sqlite://{}", self.database.display()),
-                str::to_owned,
-            ))
+            .arg(database.unwrap_or_else(|| self.database.url()))
             .arg("--endpoint")
             .arg(server.endpoint()?)
             .arg("--ca-bundle")

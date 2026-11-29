@@ -1,11 +1,11 @@
 use super::tests::store;
 use super::*;
+use crate::postgres::{TestDatabase, admin_url};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-async fn database() -> Result<(tempfile::TempDir, String), Box<dyn std::error::Error>> {
-    let work = tempfile::tempdir()?;
-    let path = work.path().join("inventory.sqlite");
+async fn database() -> Result<TestDatabase, Box<dyn std::error::Error>> {
+    let database = TestDatabase::create(&admin_url()?).await?;
     let rows = [
         ("123456789012", "us-east-1", "AWS::SNS::Topic", "shared"),
         ("123456789012", "us-west-2", "AWS::SNS::Topic", "shared"),
@@ -19,15 +19,16 @@ async fn database() -> Result<(tempfile::TempDir, String), Box<dyn std::error::E
     .into_iter()
     .map(|(account, region, kind, id)| store::resource(account, region, kind, id))
     .collect::<Result<Vec<_>, _>>()?;
-    store::sqlite(&path, &rows).await?;
-    Ok((work, format!("sqlite://{}", path.display())))
+    store::postgres(database.url(), &rows).await?;
+    Ok(database)
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_regional_and_global_rows_when_reading_then_only_command_region_and_global_match()
 -> TestResult {
-    let (_work, url) = database().await?;
-    let mut reader = Reader::connect(&url).await?;
+    let database = database().await?;
+    let mut reader = Reader::connect(database.url()).await?;
     assert_eq!(
         reader
             .identities("AWS::SNS::Topic", "us-east-1", None)
@@ -41,15 +42,17 @@ async fn given_regional_and_global_rows_when_reading_then_only_command_region_an
         BTreeSet::from(["worker".to_owned(), "another-global".to_owned()])
     );
     reader.close().await?;
+    database.finish().await?;
     Ok(())
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_multiple_accounts_for_kind_when_account_omitted_then_error_names_sorted_accounts()
 -> TestResult {
-    let (work, url) = database().await?;
+    let database = database().await?;
     store::append(
-        &work.path().join("inventory.sqlite"),
+        database.url(),
         &[
             store::resource(
                 "111111111111",
@@ -66,7 +69,7 @@ async fn given_multiple_accounts_for_kind_when_account_omitted_then_error_names_
         ],
     )
     .await?;
-    let mut reader = Reader::connect(&url).await?;
+    let mut reader = Reader::connect(database.url()).await?;
     let error = reader
         .identities("AWS::SNS::Topic", "us-east-1", None)
         .await
@@ -89,15 +92,17 @@ async fn given_multiple_accounts_for_kind_when_account_omitted_then_error_names_
         BTreeSet::from(["other-account".to_owned()])
     );
     reader.close().await?;
+    database.finish().await?;
     Ok(())
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_another_account_only_in_another_region_when_account_omitted_then_visible_account_is_used()
 -> TestResult {
-    let (work, url) = database().await?;
+    let database = database().await?;
     store::append(
-        &work.path().join("inventory.sqlite"),
+        database.url(),
         &[store::resource(
             "111111111111",
             "eu-west-1",
@@ -106,7 +111,7 @@ async fn given_another_account_only_in_another_region_when_account_omitted_then_
         )?],
     )
     .await?;
-    let mut reader = Reader::connect(&url).await?;
+    let mut reader = Reader::connect(database.url()).await?;
     assert_eq!(
         reader
             .identities("AWS::SNS::Topic", "us-east-1", None)
@@ -114,5 +119,6 @@ async fn given_another_account_only_in_another_region_when_account_omitted_then_
         BTreeSet::from(["shared".to_owned()])
     );
     reader.close().await?;
+    database.finish().await?;
     Ok(())
 }

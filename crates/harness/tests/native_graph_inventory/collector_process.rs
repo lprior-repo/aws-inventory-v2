@@ -44,7 +44,7 @@ impl std::error::Error for ChildFailure {
     }
 }
 
-pub(super) async fn run(
+pub(crate) async fn run(
     command: &mut Command,
     stdout: &Path,
     stderr: &Path,

@@ -13,7 +13,10 @@ use inventory_core::{
     },
     record::{Exclusions, FieldId, Key, Record, Value},
 };
-use inventory_engine::inventory::{BinaryStore, PageCommit, SchemaRegistry, SweepId, WorkSpec};
+use inventory_engine::inventory::{
+    DatabaseUrl, PageCommit, PgStore, PgWriteConfig, SchemaRegistry, SweepId, WorkSpec,
+};
+use inventory_harness::postgres::{TestDatabase, admin_url};
 use std::{collections::BTreeMap, error::Error, sync::Arc, time::Duration};
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
@@ -39,15 +42,19 @@ fn catalog() -> TestResult<Vec<u8>> {
     })
 }
 
-async fn fixture() -> TestResult<(tempfile::TempDir, BinaryStore, Database)> {
-    let directory = tempfile::tempdir()?;
-    let path = directory.path().join("inventory.sqlite");
+async fn fixture() -> TestResult<(TestDatabase, PgStore, Database)> {
+    let fixture = TestDatabase::create(&admin_url()?).await?;
     let bytes = catalog()?;
     let runtime = RuntimeCatalog::from_bytes(&bytes)?;
     let registry = SchemaRegistry::new(&bytes, runtime.schemas().to_vec())?;
-    let store = BinaryStore::create(&path, registry).await?;
-    let database = Database::open(path.to_str().ok_or("non-UTF-8 database path")?).await?;
-    Ok((directory, store, database))
+    let store = PgStore::create(
+        &DatabaseUrl::parse(fixture.url())?,
+        registry,
+        PgWriteConfig::default(),
+    )
+    .await?;
+    let database = Database::open(fixture.url()).await?;
+    Ok((fixture, store, database))
 }
 
 fn key(account: &str, region: &str, id: &str) -> TestResult<ResourceKey> {
@@ -82,7 +89,7 @@ fn expected_edge(account: &str, region: &str, from: &str, to: &str) -> GraphEdge
 }
 
 async fn commit(
-    store: &BinaryStore,
+    store: &PgStore,
     sweep: &str,
     location: (&str, &str),
     rows: &[(&str, &str)],
@@ -109,7 +116,7 @@ async fn commit(
         .collect::<Result<Vec<_>, _>>()?;
     let bindings = Record::encode(&wire([(2, Value::List(targets))])?)?.into_bytes();
     store
-        .seed_work(WorkSpec::new(sweep.clone(), scope, None, bindings)?)
+        .seed_works(&[WorkSpec::new(sweep.clone(), scope, None, bindings)?])
         .await?;
     let lease = store
         .claim(&sweep, at, 100)
@@ -171,10 +178,11 @@ fn filter(account: &str, region: &str) -> ResourceFilter {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_retained_session_when_writer_commits_then_table_detail_and_edges_keep_opening_state()
 -> TestResult {
     tokio::time::timeout(Duration::from_secs(15), async {
-        let (_directory, store, db) = fixture().await?;
+        let (fixture, store, db) = fixture().await?;
         commit(
             &store,
             "initial",
@@ -243,16 +251,20 @@ async fn given_retained_session_when_writer_commits_then_table_detail_and_edges_
             vec![expected_edge(ACCOUNT, REGION, "root", "new")]
         );
         retained.finish().await?;
+        drop(db);
+        store.close().await;
+        fixture.finish().await?;
         Ok(())
     })
     .await?
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_escaped_resource_ids_and_keyword_table_when_reading_then_filters_remain_literal()
 -> TestResult {
     tokio::time::timeout(Duration::from_secs(15), async {
-        let (_directory, store, db) = fixture().await?;
+        let (fixture, store, db) = fixture().await?;
         let hostile = "root'\\%_`) OR 1=1 --";
         commit(
             &store,
@@ -295,16 +307,20 @@ async fn given_escaped_resource_ids_and_keyword_table_when_reading_then_filters_
         literal.text = Some("' OR 1=1 --".into());
         assert_eq!(db.page(&literal, page(10)).await?.total_matching, 0);
         assert_eq!(db.counts().await?.resources, 3);
+        drop(db);
+        store.close().await;
+        fixture.finish().await?;
         Ok(())
     })
     .await?
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_shared_ids_in_three_scopes_when_reading_then_tables_details_and_edges_do_not_leak()
 -> TestResult {
     tokio::time::timeout(Duration::from_secs(15), async {
-        let (_directory, store, db) = fixture().await?;
+        let (fixture, store, db) = fixture().await?;
         commit(
             &store,
             "east",
@@ -365,16 +381,20 @@ async fn given_shared_ids_in_three_scopes_when_reading_then_tables_details_and_e
             ..ResourceFilter::default()
         };
         assert_eq!(db.page(&hostile_scope, page(10)).await?.resources, vec![]);
+        drop(db);
+        store.close().await;
+        fixture.finish().await?;
         Ok(())
     })
     .await?
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_unsorted_native_rows_when_limits_truncate_then_repeated_pages_have_exact_stable_prefixes()
 -> TestResult {
     tokio::time::timeout(Duration::from_secs(15), async {
-        let (_directory, store, db) = fixture().await?;
+        let (fixture, store, db) = fixture().await?;
         commit(
             &store,
             "bounded",
@@ -457,6 +477,9 @@ async fn given_unsorted_native_rows_when_limits_truncate_then_repeated_pages_hav
         );
         assert_eq!((last.total_matching, last.next), (3, None));
         retained.finish().await?;
+        drop(db);
+        store.close().await;
+        fixture.finish().await?;
         Ok(())
     })
     .await?

@@ -1,11 +1,12 @@
 use super::*;
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_reviewed_direct_trust_edge_and_current_target_when_source_is_allow_or_deny_then_only_actual_allow_commits()
 -> TestResult {
     use inventory_core::inventory::{Edge, EdgeSource};
     let catalog = fixture::catalog()?;
     for allow in [false, true] {
-        let (_directory, store) = trust_store(&catalog).await?;
+        let (database, store) = trust_store(&catalog).await?;
         let mut page = trust_page(
             &store,
             &catalog,
@@ -53,6 +54,8 @@ async fn given_reviewed_direct_trust_edge_and_current_target_when_source_is_allo
             assert!(store.projection_resources(None, 100).await?.is_empty());
             assert!(store.projection_edges(None, 100).await?.edges.is_empty());
         }
+        store.close().await;
+        database.finish().await?;
     }
     Ok(())
 }

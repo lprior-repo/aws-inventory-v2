@@ -1,7 +1,6 @@
 #![cfg(feature = "sweep")]
 use anyhow::{Context, Result};
-use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
-use inventory_engine::inventory::BinaryStore;
+use inventory_harness::postgres::{TestDatabase, admin_url};
 use serde_json::json;
 use std::{
     path::{Path, PathBuf},
@@ -20,40 +19,37 @@ const PARENT: &str = "AWS::ApiOnly::TagParent";
 const OTHER: &str = "AWS::ApiOnly::TagOther";
 const DEADLINE: Duration = Duration::from_secs(30);
 
-async fn tags(path: &Path, kind: &str) -> Result<Vec<(String, String)>> {
-    let store = BinaryStore::open(path).await?;
-    let key = ResourceKey {
-        account: AccountId::parse(ACCOUNT)?,
-        region: Region::parse(REGION)?,
-        kind: Kind::parse(kind)?,
-        id: ResourceId::parse(OWNER)?,
-    };
-    let mut snapshot = store.begin_projection_snapshot().await?;
-    let page = snapshot.tags_for(&key, None, 100).await?;
-    assert!(page.next.is_none());
-    let tags = page
-        .tags
-        .into_iter()
-        .map(|tag| (tag.key, tag.value))
-        .collect();
-    snapshot.finish().await?;
+async fn tags(pool: &sqlx::PgPool, kind: &str) -> Result<Vec<(String, String)>> {
+    let tags = sqlx::query_as(
+        "SELECT tag_key, tag_value FROM inventory.tags \
+         WHERE account=$1 AND region=$2 AND kind=$3 AND id=$4 ORDER BY tag_key COLLATE \"C\"",
+    )
+    .bind(ACCOUNT)
+    .bind(REGION)
+    .bind(kind)
+    .bind(OWNER)
+    .fetch_all(pool)
+    .await?;
     Ok(tags)
 }
-async fn assert_identity_isolation(path: &Path, expected: &[(&str, &str)]) -> Result<()> {
+async fn assert_identity_isolation(
+    database: &TestDatabase,
+    expected: &[(&str, &str)],
+) -> Result<()> {
+    let pool = connect(database).await?;
     assert_eq!(
-        tags(path, PARENT).await?,
+        tags(&pool, PARENT).await?,
         expected
             .iter()
             .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
             .collect::<Vec<_>>()
     );
     assert_eq!(
-        tags(path, OTHER).await?,
+        tags(&pool, OTHER).await?,
         vec![("other".into(), "kept".into())]
     );
-    let pool = connect(path).await?;
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resources")
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM inventory.resources")
             .fetch_one(&pool)
             .await?,
         2,
@@ -63,18 +59,19 @@ async fn assert_identity_isolation(path: &Path, expected: &[(&str, &str)]) -> Re
     Ok(())
 }
 
-async fn connect(path: &Path) -> Result<sqlx::SqlitePool> {
-    Ok(sqlx::sqlite::SqlitePoolOptions::new()
+async fn connect(database: &TestDatabase) -> Result<sqlx::PgPool> {
+    Ok(sqlx::postgres::PgPoolOptions::new()
         .max_connections(1)
-        .connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(path))
+        .connect(database.url())
         .await?)
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB; signed local TLS endpoint"]
 async fn given_signed_paginated_tags_when_collected_then_all_pages_replace_only_the_exact_parent_kind()
 -> Result<()> {
     for (map, mode) in [(false, Mode::Complete), (true, Mode::MapComplete)] {
-        let fixture = Fixture::create(map)?;
+        let fixture = Fixture::create(map).await?;
         let peer = Peer::start(fixture.root.path(), mode).await?;
         let output = fixture.collect(&peer, false, 20).await?;
         assert!(
@@ -90,11 +87,13 @@ async fn given_signed_paginated_tags_when_collected_then_all_pages_replace_only_
         );
         assert_identity_isolation(&fixture.database, &[("alpha", "one"), ("omega", "")]).await?;
         peer.stop().await?;
+        fixture.database.finish().await?;
     }
     Ok(())
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB; signed local TLS endpoint"]
 async fn given_malformed_absent_or_partial_tags_when_collected_then_previous_known_tags_are_not_replaced()
 -> Result<()> {
     for (map, mode, code, max_pages, expected_calls, outcome) in [
@@ -110,7 +109,7 @@ async fn given_malformed_absent_or_partial_tags_when_collected_then_previous_kno
         (false, Mode::Denied, 2, 20, 2, Some("inaccessible")),
         (false, Mode::Complete, 2, 1, 1, Some("partial")),
     ] {
-        let fixture = Fixture::create(map)?;
+        let fixture = Fixture::create(map).await?;
         let peer = Peer::start(fixture.root.path(), mode).await?;
         let output = fixture.collect(&peer, false, max_pages).await?;
         assert_eq!(
@@ -124,7 +123,7 @@ async fn given_malformed_absent_or_partial_tags_when_collected_then_previous_kno
         assert_identity_isolation(&fixture.database, &[("known", "old")]).await?;
         let pool = connect(&fixture.database).await?;
         let outcomes: Vec<String> = sqlx::query_scalar(
-            "SELECT outcome FROM scope_outcomes WHERE outcome<>'complete' ORDER BY outcome",
+            "SELECT outcome FROM inventory.scope_outcomes WHERE outcome<>'complete' ORDER BY outcome",
         )
         .fetch_all(&pool)
         .await?;
@@ -134,14 +133,16 @@ async fn given_malformed_absent_or_partial_tags_when_collected_then_previous_kno
         );
         pool.close().await;
         peer.stop().await?;
+        fixture.database.finish().await?;
     }
     Ok(())
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB; signed local TLS endpoint"]
 async fn given_kind_colliding_parent_tags_when_explicit_empty_snapshot_commits_then_other_kind_survives_reopen()
 -> Result<()> {
-    let fixture = Fixture::create(false)?;
+    let fixture = Fixture::create(false).await?;
     let peer = Peer::start(fixture.root.path(), Mode::Empty).await?;
     let output = fixture.collect(&peer, false, 20).await?;
     assert!(
@@ -151,13 +152,15 @@ async fn given_kind_colliding_parent_tags_when_explicit_empty_snapshot_commits_t
     );
     assert_eq!(peer.tag_calls(), 1);
     assert_identity_isolation(&fixture.database, &[]).await?;
-    peer.stop().await
+    peer.stop().await?;
+    Ok(fixture.database.finish().await?)
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB; signed local TLS endpoint"]
 async fn given_checkpointed_partial_tags_when_process_restarts_then_pending_pairs_resume_without_applying_partial_or_replaying_parent()
 -> Result<()> {
-    let fixture = Fixture::create(false)?;
+    let fixture = Fixture::create(false).await?;
     let peer = Peer::start(fixture.root.path(), Mode::Gate).await?;
     let mut child = fixture.spawn(&peer, false, 20)?;
     if let Err(error) = peer.wait_for_checkpoint().await {
@@ -167,7 +170,7 @@ async fn given_checkpointed_partial_tags_when_process_restarts_then_pending_pair
     child.kill().await?;
     let pool = connect(&fixture.database).await?;
     let pending: Vec<Vec<u8>> = sqlx::query_scalar(
-        "SELECT token FROM work_queue WHERE token IS NOT NULL AND state IN(0,1)",
+        "SELECT token FROM inventory.work_queue WHERE token IS NOT NULL AND state IN(0,1)",
     )
     .fetch_all(&pool)
     .await?;
@@ -212,7 +215,7 @@ async fn given_checkpointed_partial_tags_when_process_restarts_then_pending_pair
     );
     assert_identity_isolation(&fixture.database, &[("known", "old")]).await?;
     let pool = connect(&fixture.database).await?;
-    sqlx::query("UPDATE work_queue SET lease_until=0 WHERE state=1")
+    sqlx::query("UPDATE inventory.work_queue SET lease_until=0 WHERE state=1")
         .execute(&pool)
         .await?;
     pool.close().await;
@@ -225,5 +228,6 @@ async fn given_checkpointed_partial_tags_when_process_restarts_then_pending_pair
     assert_eq!(peer.root_calls(), 1);
     assert_eq!(peer.tag_calls(), 3);
     assert_identity_isolation(&fixture.database, &[("alpha", "one"), ("omega", "")]).await?;
-    peer.stop().await
+    peer.stop().await?;
+    Ok(fixture.database.finish().await?)
 }

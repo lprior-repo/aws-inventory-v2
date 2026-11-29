@@ -3,15 +3,15 @@ use super::*;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn given_summary_when_metrics_printed_then_original_first_line_is_byte_identical() -> TestResult {
+fn given_summary_when_metrics_printed_then_summary_and_metrics_have_distinct_lines() -> TestResult {
     let mut output = Vec::new();
-    write_summary(&mut output, SweepSummary::default(), 7)?;
+    write_summary(&mut output, SweepSummary::default())?;
     let text = std::str::from_utf8(&output)?;
     let mut lines = text.lines();
     assert_eq!(
         lines.next(),
         Some(
-            "resource_writes_scope=invocation resource_writes=0 rows=0 scopes=0 complete=0 partial=0 inaccessible=0 unsupported=0 failed=0 unobserved=0 graph_pending=0 work_remaining=0 unattributed_resources=7"
+            "resource_writes_scope=invocation resource_writes=0 rows=0 scopes=0 complete=0 partial=0 inaccessible=0 unsupported=0 failed=0 unobserved=0 graph_pending=0 work_remaining=0"
         )
     );
     assert_eq!(
@@ -33,7 +33,7 @@ fn given_available_process_metrics_when_printed_then_values_and_availability_are
     summary.metrics.cpu_system_ms = 20;
     summary.metrics.peak_rss_kb = 30;
     let mut output = Vec::new();
-    write_summary(&mut output, summary, 0)?;
+    write_summary(&mut output, summary)?;
     assert!(
         std::str::from_utf8(&output)?
             .contains("cpu_user_ms=10 cpu_system_ms=20 peak_rss_kb=30 process_metrics=available\n")
@@ -49,7 +49,7 @@ fn given_failed_without_partial_when_summary_printed_then_failure_remains_visibl
     };
     summary.outcomes.failed = 1;
     let mut output = Vec::new();
-    write_summary(&mut output, summary, 0)?;
+    write_summary(&mut output, summary)?;
     let text = std::str::from_utf8(&output)?;
     let first = text.lines().next().ok_or("summary line missing")?;
     assert!(first.contains("scopes=1 complete=0 partial=0"));
@@ -62,7 +62,7 @@ fn given_missing_child_sources_when_summary_printed_then_skipped_count_is_visibl
     let mut summary = SweepSummary::default();
     summary.metrics.child_requests_skipped = 21;
     let mut output = Vec::new();
-    write_summary(&mut output, summary, 0)?;
+    write_summary(&mut output, summary)?;
     assert!(std::str::from_utf8(&output)?.contains("child_requests_skipped=21"));
     Ok(())
 }

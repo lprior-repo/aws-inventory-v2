@@ -12,7 +12,7 @@ use super::denial_peer::AccessDeniedPeer;
 use super::guard::Environment;
 use super::process::{cancel_cli, run_cli, run_cli_degraded, run_cli_graph_pending, spawn_cli};
 use super::stack::Stack;
-use super::state::{Database, InventorySnapshot, assert_graph, database_snapshot};
+use super::state::{Database, InventorySnapshot, assert_graph, create_database, database_snapshot};
 use anyhow::{Context, Result, ensure};
 use arguments::*;
 use aws_wire::sign::Credentials;
@@ -65,8 +65,7 @@ fn read_catalog(path: &Path) -> Result<Vec<u8>> {
 }
 
 async fn run_pipeline(environment: &Environment, oracle: &TypedSeedOracle) -> Result<()> {
-    let directory = tempfile::tempdir()?;
-    let database = Database::create(environment, directory.path().join("schema14.sqlite")).await?;
+    let database = create_database().await?;
     let mut graph_environment = environment.clone();
     graph_environment.graph_name = format!("{}-{}", environment.graph_name, uuid::Uuid::new_v4());
     let (initial, pending) = offline_baseline(&graph_environment, &database, oracle).await?;
@@ -80,10 +79,10 @@ async fn run_pipeline(environment: &Environment, oracle: &TypedSeedOracle) -> Re
     .await?;
     unchanged_rerun(&graph_environment, &database, oracle, &initial).await?;
     partial_preserves_seed(&graph_environment, &database, oracle, &initial).await?;
-    if matches!(database, Database::Postgres(_)) {
-        sql_writing::run(&graph_environment, oracle, &initial).await?;
-    }
-    interruption::run(&graph_environment, oracle, &initial).await
+    sql_writing::run(&graph_environment, oracle, &initial).await?;
+    interruption::run(&graph_environment, oracle, &initial).await?;
+    database.finish().await?;
+    Ok(())
 }
 
 async fn offline_baseline(
@@ -178,8 +177,7 @@ async fn partial_preserves_seed(
 }
 
 async fn run_denied_pipeline(environment: &Environment, oracle: &TypedSeedOracle) -> Result<()> {
-    let directory = tempfile::tempdir()?;
-    let database = Database::create(environment, directory.path().join("denied.sqlite")).await?;
+    let database = create_database().await?;
     let mut graph_environment = environment.clone();
     graph_environment.graph_name = format!("{}-{}", environment.graph_name, uuid::Uuid::new_v4());
     let before = denied_baseline(&graph_environment, &database, oracle).await?;
@@ -189,6 +187,7 @@ async fn run_denied_pipeline(environment: &Environment, oracle: &TypedSeedOracle
     let stopped = peer.shutdown().await;
     denied?;
     stopped?;
+    database.finish().await?;
     Ok(())
 }
 

@@ -1,8 +1,9 @@
 use super::{InventoryError, Kind, SqlName};
 
-pub const MAX_SQLITE_COLUMNS: usize = 256;
 use crate::record::FieldId;
 use std::fmt::Write;
+
+pub const MAX_INVENTORY_COLUMNS: usize = 256;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScalarType {
@@ -74,9 +75,6 @@ pub struct KindSchema {
 
 impl KindSchema {
     pub fn new(kind: Kind, table: SqlName, columns: Vec<Column>) -> Result<Self, InventoryError> {
-        if table.as_str().starts_with("sqlite_") {
-            return Err(InventoryError::ReservedTable);
-        }
         Ok(Self {
             kind,
             table,
@@ -111,7 +109,7 @@ fn validate_column_budget(columns: &[Column]) -> Result<(), InventoryError> {
             .checked_add(column.scalar.physical_columns())
             .ok_or(InventoryError::Columns)
     })?;
-    if count > MAX_SQLITE_COLUMNS {
+    if count > MAX_INVENTORY_COLUMNS {
         return Err(InventoryError::Columns);
     }
     Ok(())

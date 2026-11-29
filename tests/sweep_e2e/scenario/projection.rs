@@ -1,7 +1,6 @@
 use super::*;
 use inventory_engine::inventory::{
-    BinaryStore, DatabaseUrl, InventoryStore, PgStore, PgWriteConfig, ProjectionReport,
-    run_projection,
+    DatabaseUrl, InventoryStore, PgStore, PgWriteConfig, ProjectionReport, run_projection,
 };
 
 pub(super) async fn run(
@@ -10,17 +9,7 @@ pub(super) async fn run(
     graph: &str,
     pending: u64,
 ) -> Result<()> {
-    match database {
-        Database::File(path) => {
-            let store = BinaryStore::open(path).await?;
-            project(&store, environment, graph, pending).await
-        }
-        Database::Postgres(database) => native(database.url(), environment, graph, pending).await,
-    }
-}
-
-async fn native(url: &str, environment: &Environment, graph: &str, pending: u64) -> Result<()> {
-    let store = PgStore::open(&DatabaseUrl::parse(url)?, PgWriteConfig::default()).await?;
+    let store = PgStore::open(&DatabaseUrl::parse(database.url())?, PgWriteConfig::default()).await?;
     let result = project(&store, environment, graph, pending).await;
     store.close().await;
     result

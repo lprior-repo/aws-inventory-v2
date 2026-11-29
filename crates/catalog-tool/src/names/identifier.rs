@@ -8,10 +8,7 @@ pub enum SqlNameReason {
     #[error("expected at least two words")]
     TooFewWords,
 
-    #[error("the sqlite_ prefix is reserved")]
-    ReservedPrefix,
-
-    #[error("reserved PostgreSQL or SQLite keyword")]
+    #[error("reserved PostgreSQL keyword")]
     ReservedKeyword,
 }
 
@@ -65,9 +62,6 @@ fn invalid_reason(name: &str) -> Option<SqlNameReason> {
 
     if name.split('_').count() < 2 {
         return Some(SqlNameReason::TooFewWords);
-    }
-    if name.starts_with("sqlite_") {
-        return Some(SqlNameReason::ReservedPrefix);
     }
     None
 }

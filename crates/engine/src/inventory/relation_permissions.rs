@@ -1,6 +1,5 @@
 mod bindings;
 mod dependencies;
-mod persistence;
 pub(in crate::inventory) mod provenance;
 mod source_authority;
 mod stages;
@@ -17,12 +16,7 @@ use inventory_core::{
     inventory::{Edge, Kind, Observation, Region, ResourceKey, UnresolvedReference},
     record::{FieldId, MapRef, ValueRef},
 };
-pub(super) use persistence::{load_registry, open_with_catalog, persist};
-pub(super) use provenance::{
-    ReferenceProvenance, activate_reference, clear_active, mark_direct_reference, mark_reference,
-    promotable, targets,
-};
-pub(super) use provenance::{initialize as initialize_provenance, invalidate_prior_authority};
+pub(super) use provenance::ReferenceProvenance;
 pub(super) use source_authority::{SourceAuthority, page_authority};
 use std::{collections::BTreeMap, sync::Arc};
 use typed::{reference_matches_observation, rule_reference, source_matches};
@@ -37,13 +31,7 @@ struct Authority {
 }
 
 #[derive(Clone, Debug)]
-pub(super) enum Permissions {
-    Unavailable,
-    Reviewed(Reviewed),
-}
-
-#[derive(Clone, Debug)]
-pub(super) struct Reviewed {
+pub(super) struct Permissions {
     catalog: Arc<[u8]>,
     operations: Operations,
     relations: BTreeMap<Kind, Vec<RelationshipPlan>>,
@@ -74,30 +62,24 @@ impl Permissions {
             .flat_map(|operations| operations.values())
             .flat_map(|stages| stages.authority.trust.iter().cloned())
             .collect();
-        Ok(Self::Reviewed(Reviewed {
+        Ok(Self {
             catalog: Arc::from(bytes),
             operations,
             relations,
             trust,
-        }))
+        })
     }
 
-    pub(super) fn catalog(&self) -> Option<&[u8]> {
-        match self {
-            Self::Unavailable => None,
-            Self::Reviewed(reviewed) => Some(&reviewed.catalog),
-        }
+    pub(super) fn catalog(&self) -> &[u8] {
+        &self.catalog
     }
 
     fn checked_stage(
         &self,
         lease: &super::WorkLease,
     ) -> Result<(&Authority, stages::Output), StoreError> {
-        let Self::Reviewed(reviewed) = self else {
-            return Err(unreviewed());
-        };
         let scope = lease.scope();
-        reviewed
+        self
             .operations
             .get(scope.service().as_str())
             .and_then(|operations| operations.get(scope.operation().as_str()))
@@ -113,20 +95,10 @@ impl Permissions {
         Ok(authority)
     }
     pub(super) fn validate_completion(&self, lease: &super::WorkLease) -> Result<(), StoreError> {
-        if matches!(self, Self::Unavailable) {
-            return Ok(());
-        }
         self.checked_stage(lease).map(|_| ())
     }
 
     pub(super) fn validate_page(&self, page: &PageCommit) -> Result<(), StoreError> {
-        if matches!(self, Self::Unavailable) {
-            return if page.unresolved.is_empty() && page.edges.is_empty() {
-                Ok(())
-            } else {
-                Err(unreviewed())
-            };
-        }
         let (authority, output) = self.checked_stage(&page.lease)?;
         if output != stages::Output::Metadata {
             if !page.observations.is_empty()
@@ -164,10 +136,7 @@ impl Permissions {
     }
 
     pub(super) fn is_parent_reference(&self, reference: &UnresolvedReference) -> bool {
-        let Self::Reviewed(reviewed) = self else {
-            return false;
-        };
-        reviewed
+        self
             .relations
             .get(&reference.from.kind)
             .is_some_and(|rules| {
@@ -181,14 +150,11 @@ impl Permissions {
         &self,
         reference: &UnresolvedReference,
     ) -> Result<(), StoreError> {
-        let Self::Reviewed(reviewed) = self else {
-            return Err(unreviewed());
-        };
-        if reviewed
+        if self
             .relations
             .get(&reference.from.kind)
             .is_some_and(|rules| rules.iter().any(|rule| matches_reference(rule, reference)))
-            || reviewed.trust.iter().any(|rule| rule.reference(reference))
+            || self.trust.iter().any(|rule| rule.reference(reference))
         {
             Ok(())
         } else {

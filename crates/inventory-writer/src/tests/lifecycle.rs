@@ -3,6 +3,7 @@ use inventory_core::inventory::AccountId;
 use inventory_engine::inventory::StoreError;
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn flush_timer_is_measured_from_first_page_and_remains_bounded() -> TestResult {
     let page = items(1).await?.pop().ok_or("missing page")?;
     tokio::time::pause();
@@ -25,6 +26,7 @@ async fn flush_timer_is_measured_from_first_page_and_remains_bounded() -> TestRe
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn admission_timeout_proves_page_was_not_enqueued() -> TestResult {
     let mut pages = items(3).await?.into_iter();
     tokio::time::pause();
@@ -61,6 +63,7 @@ async fn admission_timeout_proves_page_was_not_enqueued() -> TestResult {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn close_drains_accepted_pages_and_barrier_but_rejects_new_admission() -> TestResult {
     let mut pages = items(3).await?.into_iter();
     let (owner, backend) = actor(Mode::Success, 0, options(1))?;
@@ -96,6 +99,7 @@ async fn close_drains_accepted_pages_and_barrier_but_rejects_new_admission() -> 
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn close_wakes_a_producer_waiting_for_lane_admission() -> TestResult {
     let mut pages = items(3).await?.into_iter();
     let (owner, backend) = actor(
@@ -128,6 +132,7 @@ async fn close_wakes_a_producer_waiting_for_lane_admission() -> TestResult {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn forced_drain_aborts_joins_and_releases_all_retained_payload() -> TestResult {
     let pages = items(2).await?;
     tokio::time::pause();
@@ -153,12 +158,13 @@ async fn forced_drain_aborts_joins_and_releases_all_retained_payload() -> TestRe
     assert_eq!(statistics.payload_bytes_reserved, 0);
     assert_eq!(backend.active(), 0);
     for ticket in tickets {
-        assert!(matches!(ticket.wait().await, Err(StoreError::Sqlite(_))));
+        assert!(matches!(ticket.wait().await, Err(StoreError::Postgres(_))));
     }
     Ok(())
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn cancelling_drain_aborts_owned_workers_instead_of_detaching_them() -> TestResult {
     let page = items(1).await?.pop().ok_or("missing page")?;
     let (owner, backend) = actor(Mode::Success, 0, options(1))?;
@@ -170,7 +176,7 @@ async fn cancelling_drain_aborts_owned_workers_instead_of_detaching_them() -> Te
         tokio::pin!(drain);
         assert!(futures_util::poll!(drain.as_mut()).is_pending());
     }
-    assert!(matches!(ticket.wait().await, Err(StoreError::Sqlite(_))));
+    assert!(matches!(ticket.wait().await, Err(StoreError::Postgres(_))));
     assert_eq!(backend.active(), 0);
     assert_eq!(producer.statistics().payload_bytes_reserved, 0);
     assert!(producer.shared.closing.is_cancelled());
@@ -178,18 +184,20 @@ async fn cancelling_drain_aborts_owned_workers_instead_of_detaching_them() -> Te
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn dropped_owner_aborts_inflight_call_and_unblocks_ticket() -> TestResult {
     let page = items(1).await?.pop().ok_or("missing page")?;
     let (owner, backend) = actor(Mode::Success, 0, options(1))?;
     let ticket = owner.producer.enqueue(page).await?;
     backend.started(1).await?;
     drop(owner);
-    assert!(matches!(ticket.wait().await, Err(StoreError::Sqlite(_))));
+    assert!(matches!(ticket.wait().await, Err(StoreError::Postgres(_))));
     assert_eq!(backend.active(), 0);
     Ok(())
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn barrier_timeout_does_not_cancel_or_claim_rollback_of_inflight_commit() -> TestResult {
     let page = items(1).await?.pop().ok_or("missing page")?;
     tokio::time::pause();
@@ -202,7 +210,7 @@ async fn barrier_timeout_does_not_cancel_or_claim_rollback_of_inflight_commit() 
     backend.started(1).await?;
     assert!(matches!(
         owner.producer.flush_lane(0).await,
-        Err(StoreError::Sqlite(_))
+        Err(StoreError::Postgres(_))
     ));
     assert_eq!(backend.active(), 1);
     assert!(owner.producer.statistics().payload_bytes_reserved > 0);
@@ -213,6 +221,7 @@ async fn barrier_timeout_does_not_cancel_or_claim_rollback_of_inflight_commit() 
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn account_shards_make_independent_progress_and_remain_stable() -> TestResult {
     let even = support::leases("123456789012", 1)
         .await?

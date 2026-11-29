@@ -1,4 +1,4 @@
-use super::{TestResult, postgres_support as pg};
+use super::postgres_support::{self as pg, TestResult};
 use cmdb_view::{ScopeFreshnessReport, ScopeOutcome, ScopeOutcomeCounts};
 
 async fn outcomes(fixture: &pg::Fixture) -> TestResult {

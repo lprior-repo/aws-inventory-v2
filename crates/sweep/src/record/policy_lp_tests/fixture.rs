@@ -11,13 +11,14 @@ use inventory_core::{
     },
     record::{Exclusions, Record},
 };
-use inventory_engine::inventory::{BinaryStore, PageCommit, SchemaRegistry, SweepId, WorkSpec};
+use inventory_engine::inventory::{PageCommit, PgStore, SchemaRegistry, SweepId, WorkSpec};
+use inventory_harness::postgres::TestDatabase;
 use serde_json::json;
 use std::{
     collections::BTreeMap,
     error::Error,
     fs,
-    path::{Path, PathBuf},
+    path::Path,
 };
 
 pub(crate) type TestResult<T = ()> = Result<T, Box<dyn Error>>;
@@ -160,7 +161,7 @@ pub(super) fn discovered_input(plan: &CallablePlan<'_>, parent: &Record) -> Test
 
 #[tracing::instrument(skip_all)]
 async fn persist_snapshot(
-    store: &BinaryStore,
+    store: &PgStore,
     plan: &CallablePlan<'_>,
     input: &Record,
     row: Record,
@@ -185,12 +186,12 @@ async fn persist_snapshot(
     )?;
     let sweep = SweepId::new(sweep.to_owned())?;
     store
-        .seed_work(WorkSpec::new(
+        .seed_works(&[WorkSpec::new(
             sweep.clone(),
             scope,
             None,
             input.clone().into_bytes(),
-        )?)
+        )?])
         .await?;
     let lease = store
         .claim(&sweep, at.saturating_sub(1), 100)
@@ -214,16 +215,9 @@ async fn persist_snapshot(
 }
 
 #[tracing::instrument(skip_all)]
-async fn durable_snapshot(database: &Path) -> TestResult<(i64, Option<String>)> {
-    let pool = sqlx::sqlite::SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(
-            sqlx::sqlite::SqliteConnectOptions::new()
-                .filename(database)
-                .read_only(true),
-        )
-        .await?;
-    let state = sqlx::query_as("SELECT (SELECT COUNT(*) FROM resources),(SELECT GROUP_CONCAT(tag_key || '=' || tag_value) FROM tags)")
+async fn durable_snapshot(database: &TestDatabase) -> TestResult<(i64, Option<String>)> {
+    let pool = crate::test_store::reader(database).await?;
+    let state = sqlx::query_as("SELECT (SELECT COUNT(*) FROM resources),(SELECT string_agg(tag_key || '=' || tag_value, ',' ORDER BY tag_key) FROM tags)")
         .fetch_one(&pool).await?;
     pool.close().await;
     Ok(state)
@@ -231,8 +225,8 @@ async fn durable_snapshot(database: &Path) -> TestResult<(i64, Option<String>)> 
 
 #[tracing::instrument(skip_all)]
 pub(super) async fn assert_snapshot(
-    store: &BinaryStore,
-    database: &Path,
+    store: &PgStore,
+    database: &TestDatabase,
     plan: &CallablePlan<'_>,
     input: &Record,
     snapshot: (&str, i64, serde_json::Value, Option<&str>),
@@ -256,12 +250,10 @@ pub(super) async fn listed_store(
     runtime: &RuntimeCatalog<'_>,
     plan: &CallablePlan<'_>,
     summary: Record,
-) -> TestResult<(tempfile::TempDir, BinaryStore, PathBuf)> {
-    let directory = tempfile::tempdir()?;
-    let database = directory.path().join("inventory.sqlite");
+) -> TestResult<(TestDatabase, PgStore)> {
     let registry = SchemaRegistry::new(bytes, runtime.schemas().to_vec())?;
-    let store = BinaryStore::create(&database, registry).await?;
+    let (database, store) = crate::test_store::create(registry).await?;
     let input = crate::input::root_bindings(plan, None, None)?;
     persist_snapshot(&store, plan, &input, summary, "license-summary", 1).await?;
-    Ok((directory, store, database))
+    Ok((database, store))
 }

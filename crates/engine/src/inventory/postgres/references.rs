@@ -14,7 +14,7 @@ pub(super) async fn reconcile(
     changed: &[&ResourceKey],
     pending: &mut outbox::Pending,
 ) -> Result<u64, StoreError> {
-    if changed.is_empty() || store.registry.permissions.catalog().is_none() {
+    if changed.is_empty() {
         return Ok(0);
     }
     selection::begin(tx, changed).await?;

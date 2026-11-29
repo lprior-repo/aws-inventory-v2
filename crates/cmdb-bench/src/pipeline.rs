@@ -123,6 +123,9 @@ impl Phase {
             Self::Replay => "duplicate_replay",
         }
     }
+    pub(super) fn sweep(self, shard: usize) -> BenchResult<SweepId> {
+        Ok(SweepId::new(format!("cmdb-bench-{}-{shard}", self.name()))?)
+    }
     pub fn timestamp(self) -> i64 {
         match self {
             Self::Initial => 1000,
@@ -217,20 +220,15 @@ async fn prepare_phase_works(
     workload: &Workload,
     phase: Phase,
     store: &PgStore,
-) -> BenchResult<SweepId> {
-    let sweep = SweepId::new(format!("cmdb-bench-{}", phase.name()))?;
-    let works = (0..workload.concurrency)
-        .map(|shard| {
-            Ok(WorkSpec::new(
-                sweep.clone(),
-                fixture::scope(shard)?,
-                None,
-                Vec::new(),
-            )?)
-        })
-        .collect::<BenchResult<Vec<_>>>()?;
-    store.seed_works(&works).await?;
-    Ok(sweep)
+) -> BenchResult<Vec<SweepId>> {
+    let mut sweeps = Vec::with_capacity(workload.concurrency);
+    for shard in 0..workload.concurrency {
+        let sweep = phase.sweep(shard)?;
+        let work = WorkSpec::new(sweep.clone(), fixture::scope(shard)?, None, Vec::new())?;
+        store.seed_works(&[work]).await?;
+        sweeps.push(sweep);
+    }
+    Ok(sweeps)
 }
 
 fn validate_phase_totals(
@@ -263,11 +261,11 @@ async fn run_phase(
     store: &PgStore,
     phase: Phase,
 ) -> BenchResult {
-    let sweep = prepare_phase_works(workload, phase, store).await?;
+    let sweeps = prepare_phase_works(workload, phase, store).await?;
     let revision_before = oracle::revision(workload.database.dsn()).await?;
     let started = Instant::now();
     let totals = stream::iter(0..workload.pages)
-        .then(|page| run_round(workload, catalog, store, &sweep, phase, page))
+        .then(|page| run_round(workload, catalog, store, &sweeps, phase, page))
         .try_fold(Totals::default(), |mut total, round| async move {
             round
                 .into_iter()
@@ -288,7 +286,7 @@ async fn run_phase(
             .ok_or("page count overflow")?,
     )?;
     validate_phase_totals(phase, expected_inserted, expected_pages, &totals)?;
-    oracle::check(workload, store, &sweep, phase, revision_before).await?;
+    oracle::check(workload, store, &sweeps, phase, revision_before).await?;
     println!(
         "pipeline_phase={} pages={} resources={} inserted={} changed={} deleted={} wall_us={} pages_per_second={} resources_per_second={} decode_caller_sum_us={} commit_caller_sum_us={} rate_clock=wall_after_seed_before_oracles rate_scope=end_to_end_phase_with_concurrency sum_scope=per_page_caller_time_summed_over_concurrent_pages commit_scope=store_commit_call_including_writer_queue_wait_no_service_time timings_include=fixture_generation_decode_tag_normalization_claim_commit timings_exclude=seed_state_oracles_native_projection",
         phase.name(),
@@ -324,12 +322,12 @@ async fn run_round(
     workload: &Workload,
     catalog: &RuntimeCatalog<'_>,
     store: &PgStore,
-    sweep: &SweepId,
+    sweeps: &[SweepId],
     phase: Phase,
     page: usize,
 ) -> BenchResult<Vec<PageResult>> {
-    let leases = stream::iter(0..workload.concurrency)
-        .then(|_| async {
+    let leases = stream::iter(sweeps)
+        .then(|sweep| async move {
             let lease: BenchResult<WorkLease> = store
                 .claim(sweep, phase.timestamp(), 60_000)
                 .await?

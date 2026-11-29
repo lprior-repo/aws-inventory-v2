@@ -35,7 +35,7 @@ fn guard(operation: &'static str, items: &'static str, kind: &'static str) -> Ca
 }
 
 #[tokio::test]
-async fn given_two_detectors_when_empty_filter_pages_resume_then_same_names_remain_detector_qualified_in_sqlite()
+async fn given_two_detectors_when_empty_filter_pages_resume_then_same_names_remain_detector_qualified()
 -> TestResult {
     exercise(
         guard("ListFilters", "FilterNames", "AWS::GuardDuty::Filter"),

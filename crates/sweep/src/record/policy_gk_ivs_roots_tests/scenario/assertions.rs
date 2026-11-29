@@ -47,7 +47,7 @@ impl Scenario {
             .iter()
             .find(|schema| schema.kind().as_str() == case.kind)
             .ok_or("IVS kind schema absent")?;
-        let mut query = sqlx::QueryBuilder::<sqlx::Sqlite>::new("SELECT id,record FROM \"");
+        let mut query = sqlx::QueryBuilder::<sqlx::Postgres>::new("SELECT id,record FROM \"");
         query
             .push(schema.table().as_str().replace('"', "\"\""))
             .push("\" ORDER BY id");
@@ -60,7 +60,7 @@ impl Scenario {
             assert_eq!(
                 fixture::json_value(ValueRef::Map(row.root()).to_value()?, &fields)?,
                 case.row(ordinal),
-                "every metadata descendant must survive SQLite, without content/secret additions"
+                "every metadata descendant must survive persistence, without content/secret additions"
             );
         }
         let tags: Vec<(String, String, String)> =
@@ -77,7 +77,7 @@ impl Scenario {
                 ])
                 .collect::<Vec<_>>()
         );
-        let states: Vec<(i64,)> = sqlx::query_as("SELECT state FROM work_queue")
+        let states: Vec<(i64,)> = sqlx::query_as("SELECT state::BIGINT FROM work_queue")
             .fetch_all(&reader)
             .await?;
         assert_eq!(

@@ -118,17 +118,15 @@ async fn durable_tag_route(
     let (child, discovery) = tag_child(&catalog, &scope, &sweep, &home, row, &observation, &input)?;
     assert_eq!(child.scope().parent(), Some(&owner));
     assert_eq!(child.scope().branch(), Some(branch));
-    let directory = tempfile::tempdir()?;
-    let database = directory.path().join("inventory.sqlite");
     let registry = SchemaRegistry::new(&compiled.bytes, catalog.schemas().to_vec())?;
-    let store = BinaryStore::create(&database, registry).await?;
+    let (database, store) = crate::test_store::create(registry).await?;
     store
-        .seed_work(WorkSpec::new(
+        .seed_works(&[WorkSpec::new(
             sweep.clone(),
             scope,
             None,
             input.into_bytes(),
-        )?)
+        )?])
         .await?;
     let lease = claim(&store, &sweep, 0).await?;
     store
@@ -145,8 +143,9 @@ async fn durable_tag_route(
             observed_at_ms: 1,
         })
         .await?;
-    drop(store);
-    let store = BinaryStore::open_with_catalog(&database, &compiled.bytes).await?;
+    store.close().await;
+    let store = crate::test_store::open(&database).await?;
+    store.validate_catalog(&compiled.bytes).await?;
     let lease = claim(&store, &sweep, 2).await?;
     assert_eq!(lease.scope().parent(), Some(&owner));
     assert_eq!(lease.scope().region(), &region);
@@ -174,10 +173,12 @@ async fn durable_tag_route(
         body.get("Scope").is_none(),
         "tag endpoint has no Scope input; route is its own reviewed branch"
     );
-    Ok(())
+    store.close().await;
+    Ok(database.finish().await?)
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_native_waf_route_branches_when_tag_work_reopens_then_each_owner_keeps_only_its_reviewed_target_route()
 -> TestResult {
     let compiled = fixture::compile(

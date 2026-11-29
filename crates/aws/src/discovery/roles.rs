@@ -13,6 +13,7 @@ pub fn account_role_arn(
     ))
 }
 
+#[cfg(test)]
 #[tracing::instrument(skip_all)]
 pub async fn assume_role_config(
     base: &SdkConfig,
@@ -59,6 +60,7 @@ pub async fn assume_role_config(
         .build())
 }
 
+#[cfg(test)]
 pub(super) fn credential_timeouts(existing: Option<&TimeoutConfig>) -> TimeoutConfig {
     let bound = |value: Option<Duration>, limit: Duration| value.unwrap_or(limit).min(limit);
     TimeoutConfig::builder()

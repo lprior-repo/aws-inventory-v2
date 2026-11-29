@@ -1,12 +1,13 @@
 use super::*;
 use inventory_core::inventory::ScopeOutcome;
-use inventory_engine::inventory::{BinaryStore, PageCommit, SchemaRegistry, WorkLease};
+use inventory_engine::inventory::{PageCommit, PgStore, SchemaRegistry, WorkLease};
+use inventory_harness::postgres::TestDatabase;
 
 pub(super) type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 pub(super) struct Fixture {
-    pub directory: tempfile::TempDir,
-    pub store: BinaryStore,
+    pub database: TestDatabase,
+    pub store: PgStore,
     pub sweep: SweepId,
     pub scope: ScopeKey,
     parent_kind: inventory_core::inventory::Kind,
@@ -20,10 +21,8 @@ impl Fixture {
         let plan = catalog
             .lookup("iottwinmaker", "ListWorkspaces")
             .ok_or("producer absent")?;
-        let directory = tempfile::tempdir()?;
         let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
-        let store =
-            BinaryStore::create(&directory.path().join("scheduler.sqlite"), registry).await?;
+        let (database, store) = crate::test_store::create(registry).await?;
         let sweep = SweepId::new(name.to_owned())?;
         let scope = ScopeKey::new(
             AccountId::parse("123456789012")?,
@@ -35,7 +34,7 @@ impl Fixture {
         let now = now_ms()?;
         let lease_ms = lease_budget(executor_config(4, None)?)?;
         Ok(Self {
-            directory,
+            database,
             store,
             sweep,
             scope,
@@ -47,12 +46,12 @@ impl Fixture {
 
     pub async fn seed(&self) -> TestResult<WorkLease> {
         self.store
-            .seed_work(WorkSpec::new(
+            .seed_works(&[WorkSpec::new(
                 self.sweep.clone(),
                 self.scope.clone(),
                 None,
                 Vec::new(),
-            )?)
+            )?])
             .await?;
         Ok(self
             .store
@@ -93,8 +92,12 @@ impl Fixture {
                 .await?
                 .is_none()
         );
-        assert!(self.directory.path().join("scheduler.sqlite").exists());
         Ok(())
+    }
+
+    pub async fn finish(self) -> TestResult {
+        self.store.close().await;
+        Ok(self.database.finish().await?)
     }
 }
 

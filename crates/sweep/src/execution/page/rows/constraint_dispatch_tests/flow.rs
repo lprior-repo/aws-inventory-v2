@@ -7,7 +7,8 @@ use crate::{
     execution::{draining, now_ms, routing},
     input, request,
 };
-use inventory_engine::inventory::WorkLease;
+use inventory_engine::inventory::{PgStore, WorkLease};
+use inventory_harness::postgres::TestDatabase;
 
 fn protocol(plan: &CallablePlan<'_>) -> TestResult<aws_wire::request::Protocol> {
     use aws_wire::request::Protocol;
@@ -137,7 +138,7 @@ pub(super) async fn prepare(
     .await?)
 }
 
-pub(super) async fn commit(store: &BinaryStore, lease: WorkLease, parts: PageParts) -> TestResult {
+pub(super) async fn commit(store: &PgStore, lease: WorkLease, parts: PageParts) -> TestResult {
     let done = parts.next.is_none();
     let continuation_digest = parts
         .next
@@ -161,23 +162,19 @@ pub(super) async fn commit(store: &BinaryStore, lease: WorkLease, parts: PagePar
 }
 
 pub(super) async fn reopen(
-    store: BinaryStore,
-    root: &tempfile::TempDir,
+    store: PgStore,
+    database: &TestDatabase,
     catalog: &RuntimeCatalog<'_>,
-) -> TestResult<BinaryStore> {
+) -> TestResult<PgStore> {
     drop(store);
-    Ok(
-        BinaryStore::open_with_catalog(&root.path().join("inventory.db"), catalog.raw_bytes())
-            .await?,
-    )
+    crate::test_store::open_with_catalog(database, catalog.raw_bytes()).await
 }
 
 pub(super) async fn rooted(
     catalog: &RuntimeCatalog<'_>,
-) -> TestResult<(tempfile::TempDir, BinaryStore, WorkLease)> {
-    let root = tempfile::tempdir()?;
+) -> TestResult<(TestDatabase, PgStore, WorkLease)> {
     let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
-    let store = BinaryStore::create(&root.path().join("inventory.db"), registry).await?;
+    let (database, store) = crate::test_store::create(registry).await?;
     let account = AccountId::parse("123456789012")?;
     let home = RegionId::parse("us-east-1")?;
     let sweep = SweepId::new("native-constraint-discovery".to_owned())?;
@@ -243,7 +240,7 @@ pub(super) async fn rooted(
         OPERATION
     );
     commit(&store, lease, parts).await?;
-    let store = reopen(store, &root, catalog).await?;
+    let store = reopen(store, &database, catalog).await?;
     let lease = store
         .claim(&sweep, now_ms()?, 3_600_000)
         .await?
@@ -258,16 +255,9 @@ pub(super) async fn rooted(
             .as_str(),
         PORTFOLIO_ARN
     );
-    Ok((root, store, lease))
+    Ok((database, store, lease))
 }
 
-pub(super) async fn reader(root: &tempfile::TempDir) -> TestResult<sqlx::SqlitePool> {
-    Ok(sqlx::sqlite::SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(
-            sqlx::sqlite::SqliteConnectOptions::new()
-                .filename(root.path().join("inventory.db"))
-                .read_only(true),
-        )
-        .await?)
+pub(super) async fn reader(database: &TestDatabase) -> TestResult<sqlx::PgPool> {
+    crate::test_store::reader(database).await
 }

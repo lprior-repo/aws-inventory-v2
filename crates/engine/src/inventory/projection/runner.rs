@@ -41,8 +41,6 @@ pub enum ProjectionError {
     DeliveryBusy,
     #[error("projection delivery ownership was superseded")]
     OwnershipLost,
-    #[error("projection ownership file operation failed: {0}")]
-    OwnershipIo(#[from] std::io::Error),
 }
 
 impl From<GraphError> for ProjectionError {
@@ -277,7 +275,6 @@ fn node_row(resource: crate::inventory::ProjectionResource) -> NodeRow {
 fn delivery_error(error: StoreError) -> ProjectionError {
     match error {
         StoreError::DeliveryBusy => ProjectionError::DeliveryBusy,
-        StoreError::OwnershipIo(error) => ProjectionError::OwnershipIo(error),
         error => ProjectionError::Store(error),
     }
 }

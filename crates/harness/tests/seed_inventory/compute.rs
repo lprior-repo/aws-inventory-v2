@@ -100,6 +100,24 @@ pub fn eks(partition: &str, region: &str, account: &str) -> Result<SeedScenario,
                 "IN_VPC".into(),
                 FieldPath::new(&["Subnet", "VpcId"])?,
             ),
+            SeedRelationship::new(
+                StepId::new(5),
+                StepId::new(1),
+                "ASSUMES_ROLE".into(),
+                FieldPath::new(&["cluster", "roleArn"])?,
+            ),
+            SeedRelationship::new(
+                StepId::new(5),
+                StepId::new(3),
+                "IN_SUBNET".into(),
+                FieldPath::new(&["cluster", "resourcesVpcConfig", "subnetIds", "0"])?,
+            ),
+            SeedRelationship::new(
+                StepId::new(5),
+                StepId::new(4),
+                "IN_SUBNET".into(),
+                FieldPath::new(&["cluster", "resourcesVpcConfig", "subnetIds", "1"])?,
+            ),
         ],
     )
 }
@@ -343,19 +361,29 @@ pub(super) fn assert_eks_oracle(
     assert!(resource(oracle, 3)?.id.as_str().starts_with("subnet-"));
     assert!(resource(oracle, 4)?.id.as_str().starts_with("subnet-"));
     assert_ne!(resource(oracle, 3)?.id, resource(oracle, 4)?.id);
-    let edges = [3, 4]
-        .into_iter()
-        .map(|step| {
-            Ok(Edge {
-                from: resource(oracle, step)?.key.clone(),
-                to: resource(oracle, 2)?.key.clone(),
-                relation: Relation::parse("IN_VPC")?,
-                source: EdgeSource::ReviewedRule,
-            })
-        })
-        .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
+    let edges = [
+        eks_edge(oracle, 3, 2, "IN_VPC")?,
+        eks_edge(oracle, 4, 2, "IN_VPC")?,
+        eks_edge(oracle, 5, 1, "ASSUMES_ROLE")?,
+        eks_edge(oracle, 5, 3, "IN_SUBNET")?,
+        eks_edge(oracle, 5, 4, "IN_SUBNET")?,
+    ];
     assert_eq!(oracle.edges, edges);
     Ok(())
+}
+
+fn eks_edge(
+    oracle: &ScenarioSeedOracle,
+    from: u16,
+    to: u16,
+    relation: &str,
+) -> Result<Edge, Box<dyn Error>> {
+    Ok(Edge {
+        from: resource(oracle, from)?.key.clone(),
+        to: resource(oracle, to)?.key.clone(),
+        relation: Relation::parse(relation)?,
+        source: EdgeSource::ReviewedRule,
+    })
 }
 
 pub(super) fn assert_ecs_oracle(

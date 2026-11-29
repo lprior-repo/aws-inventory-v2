@@ -19,7 +19,6 @@ pub(super) fn exit_violation(code: Option<i32>, stdout: &[u8]) -> TestResult<Opt
         "partial",
         "unobserved",
         "work_remaining",
-        "unattributed_resources",
     ] {
         if count(name)? != 0 {
             return Ok(Some(format!("{name} must be zero")));

@@ -7,9 +7,11 @@ use inventory_core::{
     inventory::{AccountId, OperationId, ScopeKey, ServiceId},
     record::Value,
 };
+use crate::test_store;
 use inventory_engine::inventory::{
-    BinaryStore, PageCommit, SchemaRegistry, StoreError, SweepId, WorkSpec,
+    InventoryStore, PageCommit, PgStore, SchemaRegistry, StoreError, SweepId, WorkSpec,
 };
+use inventory_harness::postgres::TestDatabase;
 use serde_json::json;
 use std::collections::BTreeMap;
 
@@ -56,7 +58,7 @@ fn trust_rows(
 }
 
 async fn trust_page(
-    store: &BinaryStore,
+    store: &PgStore,
     catalog: &RuntimeCatalog<'_>,
     owner: (&str, &str),
     document: &str,
@@ -83,12 +85,12 @@ async fn trust_page(
         None,
     )?;
     store
-        .seed_work(WorkSpec::new(
+        .seed_works(&[WorkSpec::new(
             sweep.clone(),
             scope,
             None,
             request.into_bytes(),
-        )?)
+        )?])
         .await?;
     let lease = store
         .claim(&sweep, at, 10_000)
@@ -108,11 +110,9 @@ async fn trust_page(
     })
 }
 
-async fn trust_store(catalog: &RuntimeCatalog<'_>) -> TestResult<(tempfile::TempDir, BinaryStore)> {
-    let directory = tempfile::tempdir()?;
+async fn trust_store(catalog: &RuntimeCatalog<'_>) -> TestResult<(TestDatabase, PgStore)> {
     let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
-    let store = BinaryStore::create(&directory.path().join("inventory.sqlite"), registry).await?;
-    Ok((directory, store))
+    test_store::create(registry).await
 }
 
 fn policy(effect: &str, principal: &str) -> String {
@@ -121,11 +121,12 @@ fn policy(effect: &str, principal: &str) -> String {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_actual_iam_allow_principal_when_foreign_role_arrives_in_either_order_then_reviewed_trust_resolves()
 -> TestResult {
     let catalog = fixture::catalog()?;
     for target_first in [false, true] {
-        let (_directory, store) = trust_store(&catalog).await?;
+        let (database, store) = trust_store(&catalog).await?;
         let source = ("123456789012", "collector");
         let target = ("210987654321", "target");
         let allow = policy("Allow", TARGET);
@@ -152,11 +153,14 @@ async fn given_actual_iam_allow_principal_when_foreign_role_arrives_in_either_or
         assert_eq!(edge.to.account.as_str(), "210987654321");
         assert_eq!(edge.to.region, Region::Global);
         assert_eq!(edge.relation.as_str(), "DECLARES_TRUST");
+        store.close().await;
+        database.finish().await?;
     }
     Ok(())
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_reviewed_iam_trust_tuple_when_public_caller_forges_source_or_wildcard_then_store_rejects_atomically()
 -> TestResult {
     let catalog = fixture::catalog()?;
@@ -169,7 +173,7 @@ async fn given_reviewed_iam_trust_tuple_when_public_caller_forges_source_or_wild
         "invalid-role-name",
         "missing-source",
     ] {
-        let (directory, store) = trust_store(&catalog).await?;
+        let (database, store) = trust_store(&catalog).await?;
         let mut page = trust_page(
             &store,
             &catalog,
@@ -195,11 +199,7 @@ async fn given_reviewed_iam_trust_tuple_when_public_caller_forges_source_or_wild
         if attack == "missing-source" {
             page.observations.clear();
         }
-        let pool = sqlx::SqlitePool::connect(&format!(
-            "sqlite://{}",
-            directory.path().join("inventory.sqlite").display()
-        ))
-        .await?;
+        let pool = test_store::reader(&database).await?;
         type LeaseState = (i64, i64, i64, Option<Vec<u8>>, Vec<u8>, Vec<u8>);
         let before: LeaseState = sqlx::query_as(
             "SELECT state,generation,lease_until,token,bindings,context FROM work_queue",
@@ -239,6 +239,8 @@ async fn given_reviewed_iam_trust_tuple_when_public_caller_forges_source_or_wild
         let extra: (i64, i64, i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM resource_facets),(SELECT count(*) FROM projection_outbox),(SELECT count(*) FROM reviewed_reference_evidence),(SELECT count(*) FROM reviewed_reference_grants)").fetch_one(&pool).await?;
         assert_eq!(extra, (0, 0, 0, 0), "{attack}");
         pool.close().await;
+        store.close().await;
+        database.finish().await?;
     }
     Ok(())
 }

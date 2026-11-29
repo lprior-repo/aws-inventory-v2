@@ -3,9 +3,10 @@ use inventory_core::{
     catalog::runtime::{BindingSource, IdentityPlan, ItemPlan, RuntimeCatalog},
     inventory::ScalarType,
 };
-use inventory_engine::inventory::{BinaryStore, SchemaRegistry};
+use inventory_engine::inventory::{DatabaseUrl, PgStore, PgWriteConfig, SchemaRegistry};
+use inventory_harness::postgres::{TestDatabase, admin_url};
 use serde_json::json;
-use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use sqlx::postgres::PgPoolOptions;
 use std::{collections::BTreeMap, fs, path::Path};
 
 #[path = "canonical_mapping_contract/domain.rs"]
@@ -201,30 +202,43 @@ fn compile_mapping(
     ))
 }
 
-async fn assert_canonical_sqlite(
-    database: &Path,
+async fn assert_canonical_postgres(bytes: &[u8], catalog: &RuntimeCatalog<'_>) -> TestResult {
+    let database = TestDatabase::create(&admin_url()?).await?;
+    let result = assert_installed_mapping(database.url(), bytes, catalog).await;
+    database.finish().await?;
+    result
+}
+
+async fn assert_installed_mapping(
+    url: &str,
     bytes: &[u8],
     catalog: &RuntimeCatalog<'_>,
 ) -> TestResult {
     let registry = SchemaRegistry::new(bytes, catalog.schemas().to_vec())?;
-    let store = BinaryStore::create(database, registry).await?;
-    let reader = SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(
-            SqliteConnectOptions::new()
-                .filename(database)
-                .read_only(true),
-        )
-        .await?;
+    let store = PgStore::create(
+        &DatabaseUrl::parse(url)?,
+        registry,
+        PgWriteConfig::default(),
+    )
+    .await?;
+    let reader = PgPoolOptions::new().max_connections(1).connect(url).await?;
+    let result = assert_mapping(&reader).await;
+    reader.close().await;
+    store.close().await;
+    result
+}
+
+async fn assert_mapping(reader: &sqlx::PgPool) -> TestResult {
     let kinds: Vec<(String, String)> =
-        sqlx::query_as("SELECT kind,table_name FROM kinds ORDER BY kind")
-            .fetch_all(&reader)
+        sqlx::query_as("SELECT kind,table_name FROM inventory.kinds ORDER BY kind")
+            .fetch_all(reader)
             .await?;
     assert_eq!(kinds, vec![(KIND.to_owned(), TABLE.to_owned())]);
-    let operations: Vec<(String, String)> =
-        sqlx::query_as("SELECT service,operation FROM catalog_operations ORDER BY operation")
-            .fetch_all(&reader)
-            .await?;
+    let operations: Vec<(String, String)> = sqlx::query_as(
+        "SELECT service,operation FROM inventory.catalog_operations ORDER BY operation",
+    )
+    .fetch_all(reader)
+    .await?;
     assert_eq!(
         operations,
         vec![
@@ -232,25 +246,25 @@ async fn assert_canonical_sqlite(
             ("lambda".to_owned(), "ListFunctions".to_owned())
         ]
     );
-    let physical_columns: Vec<(String, String)> =
-        sqlx::query_as("SELECT name,type FROM pragma_table_info(?1) ORDER BY cid")
-            .bind(TABLE)
-            .fetch_all(&reader)
-            .await?;
+    let physical_columns: Vec<(String, String)> = sqlx::query_as(
+        "SELECT column_name::text,data_type::text FROM information_schema.columns WHERE table_schema='inventory' AND table_name=$1 ORDER BY ordinal_position",
+    )
+    .bind(TABLE)
+    .fetch_all(reader)
+    .await?;
     let expected_columns = [
-        ("account", "TEXT"),
-        ("region", "TEXT"),
-        ("id", "TEXT"),
-        ("content_hash", "BLOB"),
-        ("first_seen", "INTEGER"),
-        ("last_changed", "INTEGER"),
-        ("record", "BLOB"),
-        ("f_4", "TEXT"),
+        ("account", "text"),
+        ("region", "text"),
+        ("id", "text"),
+        ("content_hash", "bytea"),
+        ("first_seen", "bigint"),
+        ("last_changed", "bigint"),
+        ("record", "bytea"),
+        ("nested", "jsonb"),
+        ("f_4", "text"),
     ]
     .map(|(name, ty)| (name.to_owned(), ty.to_owned()))
     .to_vec();
     assert_eq!(physical_columns, expected_columns);
-    reader.close().await;
-    drop(store);
     Ok(())
 }

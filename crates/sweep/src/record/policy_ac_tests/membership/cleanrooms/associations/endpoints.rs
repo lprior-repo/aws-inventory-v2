@@ -1,5 +1,6 @@
 use super::*;
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_two_memberships_tables_models_and_namespaces_when_association_pages_resume_then_each_persisted_edge_keeps_both_exact_endpoints()
 -> TestResult {
     let association_ops = [
@@ -35,13 +36,8 @@ async fn given_two_memberships_tables_models_and_namespaces_when_association_pag
     let home = RegionId::parse("us-east-1")?;
     let region = Region::Regional(home.clone());
     let sweep = SweepId::new("cleanrooms-dual-association-endpoints".to_owned())?;
-    let directory = tempfile::tempdir()?;
-    let path = directory.path().join("associations.sqlite");
-    let mut store = BinaryStore::create(
-        &path,
-        SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?,
-    )
-    .await?;
+    let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
+    let (database, mut store) = crate::test_store::create(registry).await?;
     let mut expected_resources = BTreeSet::new();
     let mut expected_edges = BTreeSet::new();
     for owner in OWNERS {
@@ -131,12 +127,12 @@ async fn given_two_memberships_tables_models_and_namespaces_when_association_pag
             None,
         )?;
         store
-            .seed_work(WorkSpec::new(
+            .seed_works(&[WorkSpec::new(
                 sweep.clone(),
                 scope,
                 None,
                 input::root_bindings(plan, Some(&account), Some(&region))?.into_bytes(),
-            )?)
+            )?])
             .await?;
     }
     let mut child_pages = 0_u8;
@@ -255,8 +251,8 @@ async fn given_two_memberships_tables_models_and_namespaces_when_association_pag
                 observed_at_ms: at,
             })
             .await?;
-        drop(store);
-        store = BinaryStore::open(&path).await?;
+        store.close().await;
+        store = crate::test_store::open(&database).await?;
     }
     assert_eq!(child_pages, 12);
     assert!(store.claim(&sweep, 17, 10_000).await?.is_none());
@@ -288,5 +284,7 @@ async fn given_two_memberships_tables_models_and_namespaces_when_association_pag
         })
         .collect::<BTreeSet<_>>();
     assert_eq!(actual_edges, expected_edges);
+    store.close().await;
+    database.finish().await?;
     Ok(())
 }

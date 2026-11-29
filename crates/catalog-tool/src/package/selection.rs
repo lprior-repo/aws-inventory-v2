@@ -21,15 +21,6 @@ const EXCLUDED_ARTIFACT_TREES: [&str; 4] = [
     "emulator-v04-expanded",
 ];
 
-const INCLUDED_DATABASES: [&str; 6] = [
-    "artifacts/emulator-v04/inventory.sqlite",
-    "artifacts/emulator-v05/inventory.sqlite",
-    "artifacts/emulator-v06/inventory.sqlite",
-    "artifacts/emulator-v06-verified/inventory.sqlite",
-    "artifacts/emulator-v06-final/inventory.sqlite",
-    "artifacts/emulator-v06-complete/inventory.sqlite",
-];
-
 const CREDENTIAL_NAMES: [&str; 5] = [
     "credentials",
     "emulator_credentials",
@@ -131,7 +122,7 @@ fn included(relative: &Path) -> bool {
     let Some(name) = relative.file_name() else {
         return false;
     };
-    !excluded_name(name) && !excluded_database(relative, name)
+    !excluded_name(name)
 }
 
 fn excluded_directory(relative: &Path) -> bool {
@@ -150,9 +141,22 @@ fn excluded_name(name: &OsStr) -> bool {
     {
         return true;
     }
-    Path::new(name)
-        .extension()
-        .is_some_and(|extension| matches!(extension.to_str(), Some("pyc" | "deb" | "so")))
+    Path::new(name).extension().is_some_and(|extension| {
+        matches!(
+            extension.to_str(),
+            Some(
+                "pyc"
+                    | "deb"
+                    | "so"
+                    | "db"
+                    | "db-wal"
+                    | "db-shm"
+                    | "sqlite"
+                    | "sqlite-wal"
+                    | "sqlite-shm"
+            )
+        )
+    })
 }
 
 fn excluded_artifact_tree(parts: &[&OsStr]) -> bool {
@@ -169,25 +173,6 @@ fn excluded_artifact_tree(parts: &[&OsStr]) -> bool {
         .iter()
         .any(|tree| second == &OsStr::new(tree))
         || second.to_string_lossy().starts_with("emulator-oracle-")
-}
-
-fn excluded_database(relative: &Path, name: &OsStr) -> bool {
-    if !has_database_suffix(&name.to_string_lossy()) {
-        return false;
-    }
-    !INCLUDED_DATABASES.contains(&slash_path(relative).as_str())
-}
-
-fn has_database_suffix(name: &str) -> bool {
-    const SUFFIXES: [&str; 6] = [
-        ".sqlite",
-        ".sqlite-wal",
-        ".sqlite-shm",
-        ".db",
-        ".db-wal",
-        ".db-shm",
-    ];
-    SUFFIXES.iter().any(|suffix| name.ends_with(suffix))
 }
 
 pub(super) fn slash_path(path: &Path) -> String {

@@ -3,7 +3,12 @@ use std::path::PathBuf;
 
 #[derive(Args)]
 pub struct SweepArgs {
-    #[arg(long, env = "INVENTORY_SWEEP_DATABASE", hide_env_values = true)]
+    #[arg(
+        long,
+        env = "INVENTORY_SWEEP_DATABASE",
+        hide_env_values = true,
+        help = "PostgreSQL inventory writer URL"
+    )]
     pub database: String,
     #[arg(long, default_value = "catalog/aws-api.catalog")]
     pub catalog: PathBuf,

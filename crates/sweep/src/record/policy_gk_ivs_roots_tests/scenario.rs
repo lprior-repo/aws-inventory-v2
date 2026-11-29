@@ -1,11 +1,14 @@
 use super::*;
 use crate::execution::page::child::policy_dfgk_tests::{project_children, projected_references};
-use inventory_engine::inventory::WorkLease;
+use crate::test_store;
+use inventory_engine::inventory::{InventoryStore, PageCommit, PgStore, SchemaRegistry, SweepId, WorkLease, WorkSpec};
+use inventory_harness::postgres::TestDatabase;
+use sqlx::PgPool;
 mod assertions;
 
 pub(super) struct Scenario {
-    pub directory: tempfile::TempDir,
-    pub store: BinaryStore,
+    pub database: TestDatabase,
+    pub store: PgStore,
     pub sweep: SweepId,
     pub account: AccountId,
     pub home: RegionId,
@@ -13,11 +16,10 @@ pub(super) struct Scenario {
 
 impl Scenario {
     pub async fn new(catalog: &RuntimeCatalog<'_>, case: &cases::Case) -> TestResult<Self> {
-        let directory = tempfile::tempdir()?;
         let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
-        let store = BinaryStore::create(&directory.path().join("ivs.sqlite"), registry).await?;
+        let (database, store) = test_store::create(registry).await?;
         Ok(Self {
-            directory,
+            database,
             store,
             sweep: SweepId::new(case.operation.to_owned())?,
             account: AccountId::parse("123456789012")?,
@@ -46,12 +48,12 @@ impl Scenario {
         )?;
         let base = input::root_bindings(plan, Some(&self.account), Some(&region))?;
         self.store
-            .seed_work(WorkSpec::new(
+            .seed_works(&[WorkSpec::new(
                 self.sweep.clone(),
                 scope,
                 None,
                 base.into_bytes(),
-            )?)
+            )?])
             .await?;
         Ok(())
     }
@@ -70,16 +72,16 @@ impl Scenario {
 
     pub async fn reopen(self) -> TestResult<Self> {
         let Self {
-            directory,
+            database,
             store,
             sweep,
             account,
             home,
         } = self;
-        drop(store);
-        let store = BinaryStore::open(&directory.path().join("ivs.sqlite")).await?;
+        store.close().await;
+        let store = test_store::open(&database).await?;
         Ok(Self {
-            directory,
+            database,
             store,
             sweep,
             account,
@@ -204,15 +206,14 @@ impl Scenario {
         Ok(())
     }
 
-    pub async fn reader(&self) -> TestResult<sqlx::SqlitePool> {
-        Ok(sqlx::sqlite::SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(
-                sqlx::sqlite::SqliteConnectOptions::new()
-                    .filename(self.directory.path().join("ivs.sqlite"))
-                    .read_only(true),
-            )
-            .await?)
+    pub async fn finish(self) -> TestResult {
+        self.store.close().await;
+        self.database.finish().await?;
+        Ok(())
+    }
+
+    pub async fn reader(&self) -> TestResult<PgPool> {
+        test_store::reader(&self.database).await
     }
 
     pub async fn assert_empty(&self) -> TestResult {
@@ -230,7 +231,7 @@ impl Scenario {
             "unresolved_refs",
             "scope_outcomes",
         ] {
-            let mut query = sqlx::QueryBuilder::<sqlx::Sqlite>::new("SELECT COUNT(*) FROM \"");
+            let mut query = sqlx::QueryBuilder::<sqlx::Postgres>::new("SELECT COUNT(*) FROM \"");
             query.push(table).push("\"");
             let count: i64 = query.build_query_scalar().fetch_one(&reader).await?;
             assert_eq!(count, 0, "rejected/empty page mutated {table}");

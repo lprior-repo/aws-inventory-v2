@@ -3,7 +3,7 @@
     reason = "shared via #[path]; each test target uses a subset of the helpers"
 )]
 mod support {
-    include!("inventory_store/support.rs");
+    include!("authority_support/fixture.rs");
 
     pub(super) fn list_catalog(source: i64, mode: i64) -> TestResult<Vec<u8>> {
         let record = Record::from_bytes(catalog_bytes()?)?;
@@ -130,7 +130,7 @@ mod support {
         typed_relationship_catalog(vec![wire_map(fields)?], false)
     }
 }
-#[path = "scalar_replay_contract/snapshot.rs"]
+#[path = "authority_support/snapshot.rs"]
 mod snapshot;
 
 use inventory_core::{
@@ -141,8 +141,11 @@ use inventory_core::{
     record::{Exclusions, FieldId, Key, Record, Value},
 };
 use inventory_engine::inventory::{
-    BinaryStore, ProjectionEdgeHeader, SchemaRegistry, StoreError, SweepId, WorkSpec,
+    DatabaseUrl, InventoryStore, PageCommit, PgStore, PgWriteConfig, ProjectionEdgeHeader,
+    SchemaRegistry, StoreError, SweepId, WorkSpec,
 };
+use inventory_harness::postgres::{TestDatabase, admin_url};
+use sqlx::PgPool;
 use std::collections::BTreeMap;
 use support::*;
 
@@ -185,32 +188,36 @@ fn reference(value: &str, mode: RelationTargetMode) -> TestResult<UnresolvedRefe
     })
 }
 
-async fn fixture(source: i64, mode: i64) -> TestResult<(tempfile::TempDir, BinaryStore)> {
-    let directory = tempfile::tempdir()?;
-    let bytes = list_catalog(source, mode)?;
-    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let registry = SchemaRegistry::new(&bytes, catalog.schemas().to_vec())?;
-    let store = BinaryStore::create(&directory.path().join("inventory.sqlite"), registry).await?;
-    Ok((directory, store))
+async fn with_list_store(
+    catalog: &[u8],
+    check: impl AsyncFnOnce(&PgStore, &PgPool, &DatabaseUrl) -> TestResult,
+) -> TestResult {
+    let database = TestDatabase::create(&admin_url()?).await?;
+    let url = DatabaseUrl::parse(database.url())?;
+    let pool = PgPool::connect(database.url()).await?;
+    let runtime = RuntimeCatalog::from_bytes(catalog)?;
+    let registry = SchemaRegistry::new(catalog, runtime.schemas().to_vec())?;
+    let store = PgStore::create(&url, registry, PgWriteConfig::default()).await?;
+    let result = check(&store, &pool, &url).await;
+    store.close().await;
+    pool.close().await;
+    database.finish().await?;
+    result
 }
 
-async fn list_page(
-    store: &BinaryStore,
-    source: i64,
-    values: Value,
-) -> TestResult<inventory_engine::inventory::PageCommit> {
+async fn list_page(store: &PgStore, source: i64, values: Value) -> TestResult<PageCommit> {
     let bindings = if source == 1 {
         record([(2, values.clone())])?
     } else {
         record([])?
     };
     store
-        .seed_work(WorkSpec::new(
+        .seed_works(&[WorkSpec::new(
             SweepId::new("membership".into())?,
             scope("us-east-1")?,
             None,
             bindings.into_bytes(),
-        )?)
+        )?])
         .await?;
     let lease = store
         .claim(&SweepId::new("membership".into())?, 100, 20)
@@ -224,7 +231,7 @@ async fn list_page(
     Ok(page(lease, observations, true, None, 101))
 }
 
-async fn assert_edges(store: &BinaryStore, expected: &[(&str, EdgeSource)]) -> TestResult {
+async fn assert_edges(store: &PgStore, expected: &[(&str, EdgeSource)]) -> TestResult {
     let actual = store
         .projection_edges_for(&resource("source")?, None, 10)
         .await?;
@@ -245,6 +252,7 @@ async fn assert_edges(store: &BinaryStore, expected: &[(&str, EdgeSource)]) -> T
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_reviewed_text_list_when_exact_members_commit_then_both_edges_survive_reopen()
 -> TestResult {
     for source in [0, 1] {
@@ -256,27 +264,31 @@ async fn given_reviewed_text_list_when_exact_members_commit_then_both_edges_surv
             ),
             (RelationTargetMode::CanonicalId, 4, ["target", "other"]),
         ] {
-            let (directory, store) = fixture(source, wire_mode).await?;
-            let values = Value::List(
-                std::iter::once(Value::Null)
-                    .chain(std::iter::once(Value::Text(String::new())))
-                    .chain(members.iter().map(|member| Value::Text((*member).into())))
-                    .collect(),
-            );
-            let mut page = list_page(&store, source, values).await?;
-            page.unresolved = members
-                .iter()
-                .map(|value| reference(value, mode))
-                .collect::<TestResult<Vec<_>>>()?;
-            store.commit_page(page).await?;
-            let reopened = BinaryStore::open(&directory.path().join("inventory.sqlite")).await?;
-            assert_edges(
-                &reopened,
-                &[
-                    ("other", EdgeSource::ReviewedRule),
-                    ("target", EdgeSource::ReviewedRule),
-                ],
-            )
+            with_list_store(&list_catalog(source, wire_mode)?, async |store, _, url| {
+                let values = Value::List(
+                    std::iter::once(Value::Null)
+                        .chain(std::iter::once(Value::Text(String::new())))
+                        .chain(members.iter().map(|member| Value::Text((*member).into())))
+                        .collect(),
+                );
+                let mut page = list_page(store, source, values).await?;
+                page.unresolved = members
+                    .iter()
+                    .map(|value| reference(value, mode))
+                    .collect::<TestResult<Vec<_>>>()?;
+                store.commit_page(page).await?;
+                let reopened = PgStore::open(url, PgWriteConfig::default()).await?;
+                assert_edges(
+                    &reopened,
+                    &[
+                        ("other", EdgeSource::ReviewedRule),
+                        ("target", EdgeSource::ReviewedRule),
+                    ],
+                )
+                .await?;
+                reopened.close().await;
+                Ok(())
+            })
             .await?;
         }
     }
@@ -284,35 +296,41 @@ async fn given_reviewed_text_list_when_exact_members_commit_then_both_edges_surv
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_reviewed_text_list_when_direct_edge_names_a_member_then_its_exact_pin_survives_reopen()
 -> TestResult {
     for source in [0, 1] {
         for (wire_mode, value) in [(0, "target-name"), (4, "target")] {
-            let (directory, store) = fixture(source, wire_mode).await?;
-            let mut page = list_page(
-                &store,
-                source,
-                Value::List(vec![
-                    Value::Text("unrelated".into()),
-                    Value::Text(value.into()),
-                ]),
-            )
+            with_list_store(&list_catalog(source, wire_mode)?, async |store, _, url| {
+                let mut page = list_page(
+                    store,
+                    source,
+                    Value::List(vec![
+                        Value::Text("unrelated".into()),
+                        Value::Text(value.into()),
+                    ]),
+                )
+                .await?;
+                page.edges.push(Edge {
+                    from: resource("source")?,
+                    to: resource("target")?,
+                    relation: Relation::parse("references")?,
+                    source: EdgeSource::ReviewedRule,
+                });
+                store.commit_page(page).await?;
+                let reopened = PgStore::open(url, PgWriteConfig::default()).await?;
+                assert_edges(&reopened, &[("target", EdgeSource::ReviewedRule)]).await?;
+                reopened.close().await;
+                Ok(())
+            })
             .await?;
-            page.edges.push(Edge {
-                from: resource("source")?,
-                to: resource("target")?,
-                relation: Relation::parse("references")?,
-                source: EdgeSource::ReviewedRule,
-            });
-            store.commit_page(page).await?;
-            let reopened = BinaryStore::open(&directory.path().join("inventory.sqlite")).await?;
-            assert_edges(&reopened, &[("target", EdgeSource::ReviewedRule)]).await?;
         }
     }
     Ok(())
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_reviewed_list_when_member_is_absent_or_a_later_element_is_malformed_then_whole_page_is_unchanged()
 -> TestResult {
     for source in [0, 1] {
@@ -335,16 +353,67 @@ async fn given_reviewed_list_when_member_is_absent_or_a_later_element_is_malform
                     "relationship source list element is not modeled text",
                 ),
             ] {
-                let (directory, store) = fixture(source, 0).await?;
-                let mut page = list_page(&store, source, Value::List(values)).await?;
-                let pool = sqlx::sqlite::SqlitePoolOptions::new()
-                    .max_connections(1)
-                    .connect_with(
-                        sqlx::sqlite::SqliteConnectOptions::new()
-                            .filename(directory.path().join("inventory.sqlite")),
-                    )
+                with_list_store(&list_catalog(source, 0)?, async |store, pool, _| {
+                    let mut page = list_page(store, source, Value::List(values)).await?;
+                    if direct {
+                        page.edges.push(Edge {
+                            from: resource("source")?,
+                            to: resource("target")?,
+                            relation: Relation::parse("references")?,
+                            source: EdgeSource::ReviewedRule,
+                        });
+                    } else {
+                        page.unresolved.push(reference(
+                            "target-name",
+                            RelationTargetMode::SelectedFields,
+                        )?);
+                    }
+                    let before = snapshot::read_durable_state(pool).await?;
+                    let result = store.commit_page(page).await;
+                    assert!(matches!(result, Err(StoreError::Invalid(message)) if message == expected));
+                    assert_eq!(snapshot::read_durable_state(pool).await?, before);
+                    Ok(())
+                })
+                .await?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_scalar_guard_or_component_when_only_a_list_contains_its_value_then_no_authority_is_minted()
+-> TestResult {
+    for component in [false, true] {
+        for direct in [false, true] {
+            with_list_store(&scalar_term_catalog(component)?, async |store, pool, _| {
+                let bindings = record([
+                    (2, Value::Text("target".into())),
+                    (3, Value::List(vec![Value::Text("target-name".into())])),
+                ])?;
+                store
+                    .seed_works(&[WorkSpec::new(
+                        SweepId::new("scalar-only".into())?,
+                        scope("us-east-1")?,
+                        None,
+                        bindings.into_bytes(),
+                    )?])
                     .await?;
-                let before = snapshot::read_durable_state(&pool).await?;
+                let lease = store
+                    .claim(&SweepId::new("scalar-only".into())?, 100, 20)
+                    .await?
+                    .ok_or("lease missing")?;
+                let mut page = page(
+                    lease,
+                    vec![
+                        observation("source", "source-name")?,
+                        observation("target", "target-name")?,
+                    ],
+                    true,
+                    None,
+                    101,
+                );
                 if direct {
                     page.edges.push(Edge {
                         from: resource("source")?,
@@ -353,97 +422,30 @@ async fn given_reviewed_list_when_member_is_absent_or_a_later_element_is_malform
                         source: EdgeSource::ReviewedRule,
                     });
                 } else {
-                    page.unresolved.push(reference(
-                        "target-name",
-                        RelationTargetMode::SelectedFields,
-                    )?);
+                    let mut reference = reference("target", RelationTargetMode::CanonicalId)?;
+                    if component {
+                        reference.target = reference.target.with_components(vec![
+                            inventory_core::inventory::ReferenceComponent {
+                                mode: RelationTargetMode::SelectedFields,
+                                path: vec![FieldId::new(1)?].into_boxed_slice(),
+                                value: ResourceId::parse("target-name")?,
+                            },
+                        ])?;
+                    }
+                    page.unresolved.push(reference);
                 }
+                let before = snapshot::read_durable_state(pool).await?;
                 let result = store.commit_page(page).await;
-                assert!(matches!(result, Err(StoreError::Invalid(message)) if message == expected));
-                assert_eq!(snapshot::read_durable_state(&pool).await?, before);
-                pool.close().await;
-            }
-        }
-    }
-    Ok(())
-}
-
-#[tokio::test]
-async fn given_scalar_guard_or_component_when_only_a_list_contains_its_value_then_no_authority_is_minted()
--> TestResult {
-    for component in [false, true] {
-        for direct in [false, true] {
-            let directory = tempfile::tempdir()?;
-            let bytes = scalar_term_catalog(component)?;
-            let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-            let store = BinaryStore::create(
-                &directory.path().join("inventory.sqlite"),
-                SchemaRegistry::new(&bytes, catalog.schemas().to_vec())?,
-            )
+                assert!(matches!(
+                    result,
+                    Err(StoreError::Invalid(
+                        "relationship evidence is not permitted by the checked catalog"
+                    ))
+                ));
+                assert_eq!(snapshot::read_durable_state(pool).await?, before);
+                Ok(())
+            })
             .await?;
-            let bindings = record([
-                (2, Value::Text("target".into())),
-                (3, Value::List(vec![Value::Text("target-name".into())])),
-            ])?;
-            store
-                .seed_work(WorkSpec::new(
-                    SweepId::new("scalar-only".into())?,
-                    scope("us-east-1")?,
-                    None,
-                    bindings.into_bytes(),
-                )?)
-                .await?;
-            let lease = store
-                .claim(&SweepId::new("scalar-only".into())?, 100, 20)
-                .await?
-                .ok_or("lease missing")?;
-            let mut page = page(
-                lease,
-                vec![
-                    observation("source", "source-name")?,
-                    observation("target", "target-name")?,
-                ],
-                true,
-                None,
-                101,
-            );
-            if direct {
-                page.edges.push(Edge {
-                    from: resource("source")?,
-                    to: resource("target")?,
-                    relation: Relation::parse("references")?,
-                    source: EdgeSource::ReviewedRule,
-                });
-            } else {
-                let mut reference = reference("target", RelationTargetMode::CanonicalId)?;
-                if component {
-                    reference.target = reference.target.with_components(vec![
-                        inventory_core::inventory::ReferenceComponent {
-                            mode: RelationTargetMode::SelectedFields,
-                            path: vec![FieldId::new(1)?].into_boxed_slice(),
-                            value: ResourceId::parse("target-name")?,
-                        },
-                    ])?;
-                }
-                page.unresolved.push(reference);
-            }
-            let pool = sqlx::sqlite::SqlitePoolOptions::new()
-                .max_connections(1)
-                .connect_with(
-                    sqlx::sqlite::SqliteConnectOptions::new()
-                        .filename(directory.path().join("inventory.sqlite")),
-                )
-                .await?;
-            let before = snapshot::read_durable_state(&pool).await?;
-            let result = store.commit_page(page).await;
-            assert!(matches!(
-                result,
-                Err(StoreError::Invalid(
-                    "relationship evidence is not permitted by the checked catalog"
-                ))
-            ));
-            assert_eq!(snapshot::read_durable_state(&pool).await?, before);
-            pool.close().await;
         }
     }
     Ok(())

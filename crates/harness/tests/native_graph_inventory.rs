@@ -28,6 +28,8 @@ mod rebuild_bound;
 mod recovery;
 #[path = "native_graph_inventory/removal.rs"]
 mod removal;
+#[path = "native_graph_inventory/routed.rs"]
+mod routed;
 #[path = "seed_inventory/runtime.rs"]
 mod runtime;
 #[path = "native_graph_inventory/safe_fields.rs"]
@@ -40,10 +42,10 @@ mod storage;
 mod tags;
 
 use inventory_core::inventory::ResourceKey;
-use inventory_engine::inventory::BinaryStore;
+use inventory_engine::inventory::{DatabaseUrl, InventoryStore, PgStore, PgWriteConfig};
+use inventory_harness::postgres::{TestDatabase, admin_url};
 use native::{FixtureCollector, NativeGraph};
 use runtime::NativeRuntime;
-use std::path::Path;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 const ACCOUNT: &str = "000000000000";
@@ -77,6 +79,7 @@ where
 }
 
 #[tokio::test(flavor = "current_thread")]
+#[ignore = "requires INVENTORY_POSTGRES_URL and installed emulator/FalkorDB runtimes"]
 async fn given_shared17_and_tags_when_native_pipeline_runs_then_exact_sql_graph_and_view_sets_survive_removal_and_replay()
 -> TestResult {
     let _permit = runtime::NATIVE_SLOT
@@ -114,19 +117,51 @@ async fn given_shared17_and_tags_when_native_pipeline_runs_then_exact_sql_graph_
         .start(&emulator)
         .await
         .in_phase("start graph")?;
-    let database = emulator.work().join("native-inventory.sqlite");
-    let collector = FixtureCollector::new(&emulator, &database, &scenarios, &tagged)
-        .in_phase("fixture scopes")?;
+    let database = TestDatabase::create(&admin_url()?)
+        .await
+        .in_phase("create native inventory database")?;
+    let result = run_native_fixture(
+        &database,
+        &emulator,
+        &mut graph,
+        &scenarios,
+        &mut expected,
+        &tagged,
+        &retired,
+    )
+    .await;
+    let database_cleanup = database
+        .finish()
+        .await
+        .in_phase("drop native inventory database");
+    let graph_cleanup = graph.stop().await.in_phase("stop graph");
+    let emulator_cleanup = emulator.stop().in_phase("stop emulator");
+    result
+        .and(database_cleanup)
+        .and(graph_cleanup)
+        .and(emulator_cleanup)
+}
 
-    assert_sweeps_and_rebuild(&collector, &mut graph, &mut expected, &tagged, &retired).await?;
-    evidence::retain(&database, &emulator, &expected, &graph)
+async fn run_native_fixture(
+    database: &TestDatabase,
+    emulator: &NativeRuntime,
+    graph: &mut NativeGraph,
+    scenarios: &[inventory_harness::inventory_seed::SeedScenario],
+    expected: &mut compare::Expected,
+    tagged: &[ResourceKey],
+    retired: &ResourceKey,
+) -> TestResult {
+    let database = database.url();
+    let collector =
+        FixtureCollector::new(emulator, database, scenarios, tagged).in_phase("fixture scopes")?;
+
+    assert_sweeps_and_rebuild(&collector, graph, expected, tagged, retired).await?;
+    evidence::retain(database, emulator, expected, graph)
         .await
         .in_phase("retain evidence")?;
-    collisions::assert_scoped_fixture(&mut graph, emulator.work())
+    collisions::assert_scoped_fixture(graph, emulator.work())
         .await
-        .in_phase("assert identity collisions")?;
-    graph.stop().await.in_phase("stop graph")?;
-    emulator.stop().in_phase("stop emulator")
+        .in_phase("assert identity collisions")
 }
 
 async fn assert_sweeps_and_rebuild(
@@ -139,34 +174,39 @@ async fn assert_sweeps_and_rebuild(
     let store = assert_initial_sweep(collector, graph, expected, tagged)
         .await
         .in_phase("initial sweep")?;
-    let mut latest_tags = assert_updated_sweep(collector, &store, graph, expected, tagged)
+    let result = async {
+        let mut latest_tags = assert_updated_sweep(collector, &store, graph, expected, tagged)
+            .await
+            .in_phase("updated sweep")?;
+        removal::retire(
+            collector,
+            &store,
+            graph,
+            expected,
+            &mut latest_tags,
+            retired,
+        )
         .await
-        .in_phase("updated sweep")?;
-    removal::retire(
-        collector,
-        &store,
-        graph,
-        expected,
-        &mut latest_tags,
-        retired,
-    )
-    .await
-    .in_phase("remove subnet across sweeps")?;
-    assert_rebuild(
-        collector.database,
-        &store,
-        graph,
-        expected,
-        &latest_tags,
-        retired,
-    )
-    .await
-    .in_phase("rebuild projection")
+        .in_phase("remove subnet across sweeps")?;
+        assert_rebuild(
+            collector.database,
+            &store,
+            graph,
+            expected,
+            &latest_tags,
+            retired,
+        )
+        .await
+        .in_phase("rebuild projection")
+    }
+    .await;
+    store.close().await;
+    result
 }
 
 async fn assert_rebuild(
-    database: &Path,
-    store: &BinaryStore,
+    database: &str,
+    store: &PgStore,
     graph: &mut NativeGraph,
     expected: &compare::Expected,
     tags: &tags::TagSets,
@@ -206,7 +246,7 @@ async fn assert_initial_sweep(
     graph: &NativeGraph,
     expected: &compare::Expected,
     tagged: &[ResourceKey],
-) -> TestResult<BinaryStore> {
+) -> TestResult<PgStore> {
     safe_fields::assert_oracle_rejects_mutations(&expected.safe_records)
         .in_phase("check safe-record oracle mutations")?;
     let database = collector.database;
@@ -215,7 +255,7 @@ async fn assert_initial_sweep(
         .collect("initial")
         .await
         .in_phase("collect inventory")?;
-    let store = BinaryStore::open(database)
+    let store = PgStore::open(&DatabaseUrl::parse(database)?, PgWriteConfig::default())
         .await
         .in_phase("open inventory store")?;
     let state = store
@@ -253,7 +293,7 @@ async fn assert_initial_sweep(
 
 async fn assert_updated_sweep(
     collector: &FixtureCollector<'_>,
-    store: &BinaryStore,
+    store: &PgStore,
     graph: &NativeGraph,
     expected: &mut compare::Expected,
     tagged: &[ResourceKey],

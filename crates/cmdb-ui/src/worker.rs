@@ -237,17 +237,17 @@ struct WorkerState {
     database: Database,
 }
 async fn startup(mut config: WorkerConfig) -> Result<(WorkerState, WorkerEvent), String> {
-    let path = match config.database.take() {
-        Some(path) => path,
-        None => return Err("missing --database PATH".to_owned()),
+    let url = match config.database.take() {
+        Some(url) => url,
+        None => return Err("missing --database URL".to_owned()),
     };
-    tokio::time::timeout(Duration::from_secs(10), setup(path, config))
+    tokio::time::timeout(Duration::from_secs(10), setup(url, config))
         .await
         .map_err(|_| "database startup timed out after 10 seconds".to_owned())?
 }
 
-async fn setup(path: String, config: WorkerConfig) -> Result<(WorkerState, WorkerEvent), String> {
-    let database = Database::open(&path)
+async fn setup(url: String, config: WorkerConfig) -> Result<(WorkerState, WorkerEvent), String> {
+    let database = Database::open(&url)
         .await
         .map_err(|error| error.to_string())?;
     let initial = if config.frame_harness.is_some() {

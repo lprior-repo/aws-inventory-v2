@@ -67,7 +67,7 @@ fn contextual_work(
 }
 
 async fn page(
-    store: &BinaryStore,
+    store: &inventory_engine::inventory::PgStore,
     lease: WorkLease,
     observations: Vec<Observation>,
     children: Vec<WorkSpec>,
@@ -91,7 +91,7 @@ async fn page(
 }
 
 async fn single(
-    store: &BinaryStore,
+    store: &inventory_engine::inventory::PgStore,
     catalog: &RuntimeCatalog<'_>,
     sweep: &str,
     ordinal: u32,
@@ -100,7 +100,7 @@ async fn single(
 ) -> TestResult {
     let sweep = SweepId::new(sweep.to_owned())?;
     store
-        .seed_work(contextual_work(&sweep, ordinal, None)?)
+        .seed_works(&[contextual_work(&sweep, ordinal, None)?])
         .await?;
     let lease = store
         .claim(&sweep, at, 10_000)
@@ -115,21 +115,21 @@ async fn single(
 }
 
 async fn pair(
-    store: &BinaryStore,
+    store: &inventory_engine::inventory::PgStore,
     sweep: &str,
     ordinal: u32,
     at: i64,
 ) -> TestResult<(WorkLease, WorkLease)> {
     let sweep = SweepId::new(sweep.to_owned())?;
     store
-        .seed_work(contextual_work(&sweep, ordinal, None)?)
+        .seed_works(&[contextual_work(&sweep, ordinal, None)?])
         .await?;
     store
-        .seed_work(contextual_work(
+        .seed_works(&[contextual_work(
             &sweep,
             ordinal.checked_add(1).ok_or("ordinal overflow")?,
             None,
-        )?)
+        )?])
         .await?;
     let first = store
         .claim(&sweep, at, 10_000)
@@ -144,20 +144,20 @@ async fn pair(
     Ok((first, second))
 }
 
-async fn ownership(directory: &tempfile::TempDir) -> TestResult<(i64, i64)> {
-    let pool = sqlx::SqlitePool::connect(&format!(
-        "sqlite://{}",
-        directory.path().join("inventory.sqlite").display()
-    ))
-    .await?;
-    let row = sqlx::query("SELECT count(*) AS owners,max(missing_complete) AS misses FROM resource_scopes WHERE id=?1").bind(PORTAL).fetch_one(&pool).await?;
+async fn ownership(database: &inventory_harness::postgres::TestDatabase) -> TestResult<(i64, i64)> {
+    let pool = crate::test_store::reader(database).await?;
+    let row =
+        sqlx::query("SELECT count(*) AS owners,max(missing_complete)::bigint AS misses FROM resource_scopes WHERE id=$1")
+            .bind(PORTAL)
+            .fetch_one(&pool)
+            .await?;
     let result = (row.try_get("owners")?, row.try_get("misses")?);
     pool.close().await;
     Ok(result)
 }
 
 async fn parent_detail(
-    store: &BinaryStore,
+    store: &inventory_engine::inventory::PgStore,
     catalog: &RuntimeCatalog<'_>,
     parent: &ResourceKey,
     sweep: &str,
@@ -167,7 +167,7 @@ async fn parent_detail(
 ) -> TestResult {
     let sweep = SweepId::new(sweep.to_owned())?;
     store
-        .seed_work(contextual_work(&sweep, ordinal, Some(parent.clone()))?)
+        .seed_works(&[contextual_work(&sweep, ordinal, Some(parent.clone()))?])
         .await?;
     let lease = store
         .claim(&sweep, at, 10_000)
@@ -181,13 +181,9 @@ async fn parent_detail(
     page(store, lease, observations, Vec::new(), at.saturating_add(1)).await
 }
 
-async fn first_seen(directory: &tempfile::TempDir) -> TestResult<i64> {
-    let pool = sqlx::SqlitePool::connect(&format!(
-        "sqlite://{}",
-        directory.path().join("inventory.sqlite").display()
-    ))
-    .await?;
-    let first_seen = sqlx::query_scalar("SELECT first_seen FROM resources WHERE id=?1")
+async fn first_seen(database: &inventory_harness::postgres::TestDatabase) -> TestResult<i64> {
+    let pool = crate::test_store::reader(database).await?;
+    let first_seen = sqlx::query_scalar("SELECT first_seen FROM resources WHERE id=$1")
         .bind(PORTAL)
         .fetch_one(&pool)
         .await?;

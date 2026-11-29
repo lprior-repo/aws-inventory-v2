@@ -1,7 +1,7 @@
-use anyhow::Context as _;
 use super::*;
+use anyhow::Context as _;
 use clap::Parser;
-use inventory_engine::inventory::{PendingProjection, ProjectionAck};
+use inventory_engine::inventory::{InventoryStore, PendingProjection, ProjectionAck};
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use std::time::Instant;
 

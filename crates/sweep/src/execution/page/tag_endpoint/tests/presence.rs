@@ -61,6 +61,7 @@ fn given_required_tag_collection_when_absent_then_snapshot_mode_preserves_absenc
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_missing_required_tag_scalars_or_completion_flag_when_decoded_then_known_snapshot_survives()
 -> TestResult {
     let compiled = iam()?;
@@ -79,8 +80,7 @@ async fn given_missing_required_tag_scalars_or_completion_flag_when_decoded_then
         ),
     ];
     for (name, body) in skip {
-        let (directory, store, owner, sweep) =
-            seeded(&compiled, &format!("missing-{name}")).await?;
+        let (database, store, owner, sweep) = seeded(&compiled, &format!("missing-{name}")).await?;
         let lease = claim(&store, &sweep, 2).await?;
         let body = format!(
             "<ListRoleTagsResponse><ListRoleTagsResult>{body}</ListRoleTagsResult></ListRoleTagsResponse>"
@@ -108,10 +108,10 @@ async fn given_missing_required_tag_scalars_or_completion_flag_when_decoded_then
             vec![("known".into(), "old".into())],
             "snapshot unchanged after skipped malformed pair: {name}"
         );
-        drop(store);
-        directory.close()?;
+        store.close().await;
+        database.finish().await?;
     }
-    let (directory, store, owner, sweep) = seeded(&compiled, "missing-completion").await?;
+    let (database, store, owner, sweep) = seeded(&compiled, "missing-completion").await?;
     let lease = claim(&store, &sweep, 2).await?;
     let body =
         "<ListRoleTagsResponse><ListRoleTagsResult><Tags/></ListRoleTagsResult></ListRoleTagsResponse>".to_owned();
@@ -135,7 +135,7 @@ async fn given_missing_required_tag_scalars_or_completion_flag_when_decoded_then
         tags(&store, &owner).await?,
         vec![("known".into(), "old".into())]
     );
-    drop(store);
-    directory.close()?;
+    store.close().await;
+    database.finish().await?;
     Ok(())
 }

@@ -5,7 +5,7 @@ use inventory_core::{
     inventory::AccountId,
     record::{FieldId, Key, Value},
 };
-use inventory_engine::inventory::{BinaryStore, PageCommit, SchemaRegistry, SweepId};
+use inventory_engine::inventory::{InventoryStore, PageCommit, SchemaRegistry, SweepId};
 use serde_json::json;
 use std::{
     collections::{BTreeMap, BTreeSet},

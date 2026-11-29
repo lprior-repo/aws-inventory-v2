@@ -152,6 +152,7 @@ fn roots() -> Vec<RootCase> {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_empty_iot_first_pages_when_real_cursors_resume_then_every_safe_root_is_durable_and_projectable()
 -> TestResult {
     let catalog = fixture::catalog()?;
@@ -231,6 +232,7 @@ async fn given_empty_iot_first_pages_when_real_cursors_resume_then_every_safe_ro
                 .is_none(),
             "unreviewed extra work remained"
         );
+        scenario.finish().await?;
     }
     Ok(())
 }

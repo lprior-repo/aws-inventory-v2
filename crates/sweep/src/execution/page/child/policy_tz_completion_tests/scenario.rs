@@ -1,11 +1,10 @@
 use super::*;
 impl<'a, 'catalog> Scenario<'a, 'catalog> {
     pub(super) async fn new(catalog: &'a RuntimeCatalog<'catalog>, name: &str) -> TestResult<Self> {
-        let directory = tempfile::tempdir()?;
         let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
-        let store = BinaryStore::create(&directory.path().join("inventory.db"), registry).await?;
+        let (database, store) = crate::test_store::create(registry).await?;
         Ok(Self {
-            directory,
+            database,
             store,
             sweep: SweepId::new(name.to_owned())?,
             account: AccountId::parse("123456789012")?,
@@ -20,6 +19,7 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         service: &str,
         operations: &[&str],
     ) -> TestResult {
+        let mut works = Vec::new();
         for operation in operations {
             let plan = catalog
                 .lookup(service, operation)
@@ -37,15 +37,14 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
                 None,
             )?;
             let input = input::root_bindings(plan, Some(&self.account), Some(&region))?;
-            self.store
-                .seed_work(WorkSpec::new(
-                    self.sweep.clone(),
-                    scope,
-                    None,
-                    input.into_bytes(),
-                )?)
-                .await?;
+            works.push(WorkSpec::new(
+                self.sweep.clone(),
+                scope,
+                None,
+                input.into_bytes(),
+            )?);
         }
+        self.store.seed_works(&works).await?;
         Ok(())
     }
 

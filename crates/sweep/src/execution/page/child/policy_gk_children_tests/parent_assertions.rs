@@ -164,7 +164,7 @@ async fn exercise_assertion(service: &str, date: &str, producer: Producer) -> Te
             );
         }
         let reader = scenario.reader().await?;
-        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM resource_facets WHERE kind=?")
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM inventory.resource_facets WHERE kind=$1")
             .bind(child.kind().as_str())
             .fetch_one(&reader)
             .await?;
@@ -175,7 +175,7 @@ async fn exercise_assertion(service: &str, date: &str, producer: Producer) -> Te
             producer.operation
         );
         let edges: Vec<(String,)> =
-            sqlx::query_as("SELECT to_id FROM edges WHERE from_kind=? ORDER BY from_id")
+            sqlx::query_as("SELECT to_id FROM inventory.edges WHERE from_kind=$1 ORDER BY from_id")
                 .bind(child.kind().as_str())
                 .fetch_all(&reader)
                 .await?;
@@ -189,7 +189,7 @@ async fn exercise_assertion(service: &str, date: &str, producer: Producer) -> Te
             )
         };
         assert!(edges.iter().all(|(id,)| id == &parent_id));
-        let parents: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM resource_facets WHERE kind=?")
+        let parents: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM inventory.resource_facets WHERE kind=$1")
             .bind(root.kind().as_str())
             .fetch_one(&reader)
             .await?;

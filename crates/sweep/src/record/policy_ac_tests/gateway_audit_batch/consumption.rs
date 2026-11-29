@@ -103,20 +103,15 @@ pub(super) async fn consume_family(family: &Family) -> TestResult {
             .checked_mul(2)
             .ok_or("child count overflow")?
     );
-    let directory = tempfile::tempdir()?;
-    let path = directory.path().join("native-children.sqlite");
-    let mut store = BinaryStore::create(
-        &path,
-        SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?,
-    )
-    .await?;
+    let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
+    let (database, mut store) = crate::test_store::create(registry).await?;
     store
-        .seed_work(WorkSpec::new(
+        .seed_works(&[WorkSpec::new(
             sweep.clone(),
             scope,
             None,
             root_request.into_bytes(),
-        )?)
+        )?])
         .await?;
     let lease = store
         .claim(&sweep, 0, 10_000)
@@ -246,8 +241,8 @@ pub(super) async fn consume_family(family: &Family) -> TestResult {
                 observed_at_ms: at,
             })
             .await?;
-        drop(store);
-        store = BinaryStore::open(&path).await?;
+        store.close().await;
+        store = crate::test_store::open(&database).await?;
     }
     assert!(store.claim(&sweep, 33, 10_000).await?.is_none());
     let resources = store.projection_resources(None, 100).await?;
@@ -281,5 +276,7 @@ pub(super) async fn consume_family(family: &Family) -> TestResult {
         })
         .collect::<BTreeSet<_>>();
     assert_eq!(actual_edges, expected_edges);
+    store.close().await;
+    database.finish().await?;
     Ok(())
 }

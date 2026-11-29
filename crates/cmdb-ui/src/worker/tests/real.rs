@@ -21,6 +21,7 @@ fn sort_rows(rows: &mut [Row]) {
 }
 
 #[test]
+#[ignore = "requires INVENTORY_POSTGRES_URL and FalkorDB"]
 fn given_divergent_stores_and_concurrent_sweep_when_expanding_then_native_topology_uses_committed_sql_details()
 -> TestResult {
     supervised_async(|| async {
@@ -90,8 +91,7 @@ fn given_divergent_stores_and_concurrent_sweep_when_expanding_then_native_topolo
             );
             assert_eq!(total, 4);
             assert_eq!(initial, expected);
-            let database =
-                Database::open(fixture.path.to_str().ok_or("non-UTF-8 database path")?).await?;
+            let database = Database::open(fixture.url()).await?;
             let sql = database
                 .edges_page(
                     &a,
@@ -237,12 +237,15 @@ fn given_divergent_stores_and_concurrent_sweep_when_expanding_then_native_topolo
         .await;
         drop(worker);
         let cleanup = native.delete().await;
+        let finish = fixture.finish().await;
         result?;
-        cleanup
+        cleanup?;
+        finish
     })
 }
 
 #[test]
+#[ignore = "requires INVENTORY_POSTGRES_URL and FalkorDB"]
 fn given_depth_boundary_chain_when_real_worker_expands_then_truncation_warning_propagates_and_clears()
 -> TestResult {
     supervised_async(|| async {
@@ -311,12 +314,15 @@ fn given_depth_boundary_chain_when_real_worker_expands_then_truncation_warning_p
         .await;
         drop(worker);
         let cleanup = native.delete().await;
+        let finish = fixture.finish().await;
         result?;
-        cleanup
+        cleanup?;
+        finish
     })
 }
 
 #[test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 fn given_real_query_failure_when_storage_is_repaired_then_worker_clears_error_and_publishes_new_snapshot()
 -> TestResult {
     supervised_async(|| async {
@@ -328,11 +334,8 @@ fn given_real_query_failure_when_storage_is_repaired_then_worker_clears_error_an
         let (_, rows, total) = snapshot(&worker).await?;
         assert_eq!(rows, before);
         assert_eq!(total, 1);
-        let writer = sqlx::sqlite::SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&fixture.path))
-            .await?;
-        sqlx::query("UPDATE resources SET content_hash=zeroblob(1) WHERE account=? AND region=? AND kind=? AND id=?")
+        let writer = sqlx::PgPool::connect(fixture.url()).await?;
+        sqlx::query("UPDATE inventory.resources SET content_hash=decode('00','hex') WHERE account=$1 AND region=$2 AND kind=$3 AND id=$4")
         .bind(ACCOUNT).bind(REGION).bind(KIND).bind("shared").execute(&writer).await?;
         worker.refresh(Filter::default())?;
         match fixtures::await_event(&worker, true).await? {
@@ -349,7 +352,7 @@ fn given_real_query_failure_when_storage_is_repaired_then_worker_clears_error_an
             }
             other => return Err(format!("expected failed real snapshot, got {other:?}").into()),
         }
-        sqlx::query("UPDATE resources SET content_hash=(SELECT detail.content_hash FROM thing_records AS detail WHERE detail.account=resources.account AND detail.region=resources.region AND detail.id=resources.id) WHERE kind=?")
+        sqlx::query("UPDATE inventory.resources AS resource SET content_hash=detail.content_hash FROM inventory.thing_records AS detail WHERE (resource.account,resource.region,resource.id)=(detail.account,detail.region,detail.id) AND resource.kind=$1")
         .bind(KIND).execute(&writer).await?;
         let mut expected = fixture
             .commit(
@@ -377,11 +380,12 @@ fn given_real_query_failure_when_storage_is_repaired_then_worker_clears_error_an
         assert_eq!(total, 2);
         drop(worker);
         writer.close().await;
-        Ok(())
+        fixture.finish().await
     })
 }
 
 #[test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 fn given_hostile_text_and_scope_filters_when_actual_worker_refreshes_then_rows_and_counts_match_public_sql_contract()
 -> TestResult {
     supervised_async(|| async {
@@ -404,8 +408,7 @@ fn given_hostile_text_and_scope_filters_when_actual_worker_refreshes_then_rows_a
         let (counts, _, total) = snapshot(&worker).await?;
         assert_eq!(counts.resources, 3);
         assert_eq!(total, 3);
-        let database =
-            Database::open(fixture.path.to_str().ok_or("non-UTF-8 database path")?).await?;
+        let database = Database::open(fixture.url()).await?;
         for (query, expected_id) in [("' OR 1=1 --", "shared"), ("%_tail", "wildcard")] {
             worker.refresh(Filter {
                 query: query.into(),
@@ -458,6 +461,7 @@ fn given_hostile_text_and_scope_filters_when_actual_worker_refreshes_then_rows_a
         assert_eq!(total, 0);
         assert_eq!(counts.resources, 3);
         drop(worker);
-        Ok(())
+        drop(database);
+        fixture.finish().await
     })
 }

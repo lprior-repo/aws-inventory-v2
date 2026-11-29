@@ -1,22 +1,24 @@
 use super::*;
 impl<'a, 'catalog> Scenario<'a, 'catalog> {
     pub(super) async fn new(catalog: &'a RuntimeCatalog<'catalog>) -> TestResult<Self> {
-        let directory = tempfile::tempdir()?;
         let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
-        let store = BinaryStore::create(&directory.path().join("inventory.db"), registry).await?;
+        let (database, store) = crate::test_store::create(registry).await?;
         Ok(Self {
-            directory,
+            database,
             store,
-            sweep: SweepId::new("gk-children-consumer".to_owned())?,
+            sweep: SweepId::new("gk-children".into())?,
             account: AccountId::parse("123456789012")?,
             home: RegionId::parse("us-east-1")?,
             consumers: ConsumerIndex::build(catalog)?,
         })
     }
 
-    pub(super) async fn reopen(self) -> TestResult<Self> {
+    pub(super) async fn reopen(
+        self,
+        catalog: &RuntimeCatalog<'_>,
+    ) -> TestResult<Self> {
         let Self {
-            directory,
+            database,
             store,
             sweep,
             account,
@@ -24,9 +26,9 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             consumers,
         } = self;
         drop(store);
-        let store = BinaryStore::open(&directory.path().join("inventory.db")).await?;
+        let store = crate::test_store::open_with_catalog(&database, catalog.raw_bytes()).await?;
         Ok(Self {
-            directory,
+            database,
             store,
             sweep,
             account,
@@ -45,14 +47,13 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             None,
         )?;
         let bindings = input::root_bindings(plan, Some(&self.account), Some(&region))?;
-        self.store
-            .seed_work(WorkSpec::new(
-                self.sweep.clone(),
-                scope,
-                None,
-                bindings.into_bytes(),
-            )?)
-            .await?;
+        let work = WorkSpec::new(
+            self.sweep.clone(),
+            scope,
+            None,
+            bindings.into_bytes(),
+        )?;
+        self.store.seed_works(&[work]).await?;
         Ok(())
     }
 
@@ -166,14 +167,7 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         Ok(())
     }
 
-    pub(super) async fn reader(&self) -> TestResult<sqlx::SqlitePool> {
-        Ok(sqlx::sqlite::SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(
-                sqlx::sqlite::SqliteConnectOptions::new()
-                    .filename(self.directory.path().join("inventory.db"))
-                    .read_only(true),
-            )
-            .await?)
+    pub(super) async fn reader(&self) -> TestResult<sqlx::PgPool> {
+        crate::test_store::reader(&self.database).await
     }
 }

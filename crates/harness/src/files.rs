@@ -3,6 +3,8 @@ use std::path::Path;
 
 use crate::HarnessError;
 
+pub(crate) const LOG_BYTE_BUDGET: usize = 16 * 1024 * 1024;
+
 #[derive(Debug)]
 pub(crate) enum ReadError {
     Io(std::io::Error),

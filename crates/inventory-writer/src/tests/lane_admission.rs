@@ -6,6 +6,7 @@ fn padded(mut page: BatchCommit) -> BatchCommit {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn a_full_lane_cannot_reserve_bytes_needed_by_an_idle_lane() -> TestResult {
     let mut busy = items(3).await?.into_iter().map(padded);
     let first = busy.next().ok_or("first page missing")?;
@@ -70,6 +71,7 @@ async fn a_full_lane_cannot_reserve_bytes_needed_by_an_idle_lane() -> TestResult
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn drain_does_not_wait_for_an_unpolled_unaccepted_byte_waiter() -> TestResult {
     let mut pages = items(2).await?.into_iter().map(padded);
     let first = pages.next().ok_or("first page missing")?;

@@ -25,7 +25,7 @@ pub(crate) fn admission_timeout() -> StoreError {
     StoreError::Invalid("group writer admission deadline exceeded; page was not enqueued")
 }
 pub(crate) fn unknown() -> StoreError {
-    StoreError::Sqlite(sqlx::Error::Protocol(
+    StoreError::Postgres(sqlx::Error::Protocol(
         "group commit outcome may be durable; recover from persisted work cursors before retrying"
             .into(),
     ))

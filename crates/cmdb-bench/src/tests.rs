@@ -148,6 +148,7 @@ async fn generated_fixture_round_trips(url: &str, catalog: PathBuf) -> TestResul
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn generated_database_round_trips_through_reader() -> TestResult {
     let database = TestDatabase::create(&admin_url()?).await?;
     let directory = tempdir()?;
@@ -172,6 +173,7 @@ async fn refuses_second_generation(url: &str, catalog: PathBuf) -> TestResult {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn generator_refuses_occupied_postgres_database() -> TestResult {
     let database = TestDatabase::create(&admin_url()?).await?;
     let directory = tempdir()?;
@@ -291,6 +293,7 @@ async fn assert_cli_generation_refused(url: &str, path: &Path) -> TestResult {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn generator_refuses_catalog_without_benchmark_kinds() -> TestResult {
     let database = TestDatabase::create(&admin_url()?).await?;
     let directory = tempdir()?;
@@ -305,6 +308,7 @@ async fn generator_refuses_catalog_without_benchmark_kinds() -> TestResult {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn generator_refuses_existing_catalog_file_and_preserves_bytes() -> TestResult {
     let database = TestDatabase::create(&admin_url()?).await?;
     let directory = tempdir()?;

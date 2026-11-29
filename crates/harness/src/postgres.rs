@@ -12,7 +12,7 @@ pub(crate) mod worker;
 
 pub use cleanup::{CleanupFailure, CleanupFailures};
 
-pub use database::TestDatabase;
+pub use database::{TestDatabase, url_with_credentials};
 pub use prune::prune;
 
 const URL_LIMIT: usize = 8_192;

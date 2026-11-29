@@ -1,24 +1,77 @@
-#[path = "inventory_store/support.rs"]
+#[path = "postgres_support/pages.rs"]
 #[allow(
     dead_code,
-    reason = "shared via #[path]; each test target uses a subset of the helpers"
+    reason = "shared fixture helpers compiled into separate test targets"
 )]
-mod support;
+mod pages;
+mod postgres_support;
 use inventory_core::{
     catalog::runtime::ContextProjectionPlan,
-    inventory::{DiscoveryContext, DiscoveryFrame, OperationId, ScopeKey, ServiceId},
-    record::{FieldId, Key, Record, Value},
+    inventory::{
+        AccountId, DiscoveryContext, DiscoveryFrame, Observation, OperationId, Region, ScopeKey,
+        ServiceId,
+    },
+    record::{Exclusions, FieldId, Key, Record, Value},
 };
-use inventory_engine::inventory::{BinaryStore, StoreError, SweepId, WorkSpec};
+use inventory_engine::inventory::{
+    DatabaseUrl, InventoryStore, PageCommit, PgStore, PgWriteConfig, StoreError, SweepId,
+    WorkLease, WorkSpec,
+};
+use inventory_harness::postgres::{TestDatabase, admin_url};
+use pages::key as resource;
+use postgres_support::{TestResult, branch_registry, registry};
 use std::collections::{BTreeMap, BTreeSet};
-use support::*;
+
+async fn run(check: impl AsyncFnOnce(PgStore, &DatabaseUrl) -> TestResult) -> TestResult {
+    let database = TestDatabase::create(&admin_url()?).await?;
+    let url = DatabaseUrl::parse(database.url())?;
+    let store = PgStore::create(&url, branch_registry()?, PgWriteConfig::default()).await?;
+    let result = check(store, &url).await;
+    database.finish().await?;
+    result
+}
+
+fn scope() -> TestResult<ScopeKey> {
+    Ok(ScopeKey::new(
+        AccountId::parse("123456789012")?,
+        Region::parse("us-east-1")?,
+        ServiceId::parse("example")?,
+        OperationId::parse("ListThings0")?,
+        None,
+    )?)
+}
+
+fn observation(id: &str) -> TestResult<Observation> {
+    pages::observation(id, [], Exclusions::none())
+}
+
+fn page(
+    lease: WorkLease,
+    observations: Vec<Observation>,
+    done: bool,
+    next_token: Option<Vec<u8>>,
+    at: i64,
+) -> PageCommit {
+    PageCommit {
+        lease,
+        observations,
+        edges: Vec::new(),
+        unresolved: Vec::new(),
+        tags: Vec::new(),
+        next_token,
+        continuation_digest: None,
+        children: Vec::new(),
+        done,
+        observed_at_ms: at,
+    }
+}
 
 fn context(name: &str) -> TestResult<DiscoveryContext> {
     context_at(name, 0)
 }
 
 fn context_at(name: &str, ordinal: u32) -> TestResult<DiscoveryContext> {
-    let field = FieldId::new(1)?;
+    let field = FieldId::new(4)?;
     let row = Record::encode(&Value::Map(BTreeMap::from([(
         Key::Field(field),
         Value::Text(name.to_owned()),
@@ -30,7 +83,7 @@ fn context_at(name: &str, ordinal: u32) -> TestResult<DiscoveryContext> {
     };
     let frame = DiscoveryFrame::project(
         ServiceId::parse("example")?,
-        OperationId::parse("ListThings")?,
+        OperationId::parse("ListThings0")?,
         ordinal,
         &projection,
         &row,
@@ -42,90 +95,92 @@ fn context_at(name: &str, ordinal: u32) -> TestResult<DiscoveryContext> {
 }
 
 fn scoped_work(sweep: &SweepId, branch: &str, ancestry: &DiscoveryContext) -> TestResult<WorkSpec> {
-    let scope = scope("us-east-1")?
+    let scope = scope()?
         .with_branch(branch.to_owned())?
         .with_context(ancestry.discriminator()?);
-    let bindings = Record::encode(&Value::Map(BTreeMap::new()))?.into_bytes();
-    Ok(WorkSpec::new(sweep.clone(), scope, None, bindings)?.with_context(ancestry.encode()?)?)
+    Ok(WorkSpec::new(sweep.clone(), scope, None, Vec::new())?.with_context(ancestry.encode()?)?)
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_two_branches_when_pages_restart_then_each_keeps_its_context_cursor_and_completion()
 -> TestResult {
-    let (directory, store, _) = declared_branch_fixture(&["ACCOUNT", "RESOURCE"]).await?;
-    let sweep = SweepId::new("branches".to_owned())?;
-    let account = context("account-parent")?;
-    let resource = context("resource-parent")?;
-    store
-        .seed_works(&[
-            scoped_work(&sweep, "ACCOUNT", &account)?,
-            scoped_work(&sweep, "RESOURCE", &resource)?,
-        ])
-        .await?;
-    let leases = [
+    run(async |store, url| {
+        let sweep = SweepId::new("branches".to_owned())?;
+        let account = context("account-parent")?;
+        let resource = context("resource-parent")?;
         store
-            .claim(&sweep, 100, 100)
-            .await?
-            .ok_or("first branch absent")?,
-        store
-            .claim(&sweep, 100, 100)
-            .await?
-            .ok_or("second branch absent")?,
-    ];
-    for lease in leases {
-        let branch = lease.scope().branch().ok_or("branch lost")?.to_owned();
-        let mut checkpoint = page(lease, Vec::new(), false, Some(branch.into_bytes()), 101);
-        checkpoint.continuation_digest = Some([7; 32]);
-        assert!(!store.commit_page(checkpoint).await?.repeated_token);
-    }
-    drop(store);
-    let store = BinaryStore::open(&directory.path().join("inventory.sqlite")).await?;
-    let mut branches = BTreeSet::new();
-    for _ in 0..2 {
-        let lease = store
-            .claim(&sweep, 1000, 100)
-            .await?
-            .ok_or("resumed branch absent")?;
-        let branch = lease
-            .scope()
-            .branch()
-            .ok_or("resumed branch lost")?
-            .to_owned();
-        let expected = if branch == "ACCOUNT" {
-            &account
-        } else {
-            &resource
-        };
-        assert_eq!(DiscoveryContext::decode(lease.context())?, *expected);
-        assert_eq!(lease.scope().context(), Some(expected.discriminator()?));
-        assert_eq!(lease.token(), Some(branch.as_bytes()));
-        store
-            .commit_page(page(lease, Vec::new(), true, None, 1001))
+            .seed_works(&[
+                scoped_work(&sweep, "ACCOUNT", &account)?,
+                scoped_work(&sweep, "RESOURCE", &resource)?,
+            ])
             .await?;
-        branches.insert(branch);
-    }
-    assert_eq!(
-        branches,
-        BTreeSet::from(["ACCOUNT".to_owned(), "RESOURCE".to_owned()])
-    );
-    let summary = store.sweep_summary(&sweep).await?;
-    assert_eq!(summary.complete_scopes, 2);
-    assert_eq!(summary.partial_scopes, 0);
-    Ok(())
+        let leases = [
+            store
+                .claim(&sweep, 100, 100)
+                .await?
+                .ok_or("first branch absent")?,
+            store
+                .claim(&sweep, 100, 100)
+                .await?
+                .ok_or("second branch absent")?,
+        ];
+        for lease in leases {
+            let branch = lease.scope().branch().ok_or("branch lost")?.to_owned();
+            let mut checkpoint = page(lease, Vec::new(), false, Some(branch.into_bytes()), 101);
+            checkpoint.continuation_digest = Some([7; 32]);
+            assert!(!store.commit_page(checkpoint).await?.repeated_token);
+        }
+        store.close().await;
+        let store = PgStore::open(url, PgWriteConfig::default()).await?;
+        let mut branches = BTreeSet::new();
+        for _ in 0..2 {
+            let lease = store
+                .claim(&sweep, 1000, 100)
+                .await?
+                .ok_or("resumed branch absent")?;
+            let branch = lease
+                .scope()
+                .branch()
+                .ok_or("resumed branch lost")?
+                .to_owned();
+            let expected = if branch == "ACCOUNT" {
+                &account
+            } else {
+                &resource
+            };
+            assert_eq!(DiscoveryContext::decode(lease.context())?, *expected);
+            assert_eq!(lease.scope().context(), Some(expected.discriminator()?));
+            assert_eq!(lease.token(), Some(branch.as_bytes()));
+            store
+                .commit_page(page(lease, Vec::new(), true, None, 1001))
+                .await?;
+            branches.insert(branch);
+        }
+        assert_eq!(
+            branches,
+            BTreeSet::from(["ACCOUNT".to_owned(), "RESOURCE".to_owned()])
+        );
+        let summary = store.sweep_summary(&sweep).await?;
+        assert_eq!(summary.complete_scopes, 2);
+        assert_eq!(summary.partial_scopes, 0);
+        store.close().await;
+        Ok(())
+    })
+    .await
 }
 
 async fn complete_branch(
-    store: &BinaryStore,
+    store: &PgStore,
     sweep: &str,
     branch: &str,
-    rows: Vec<inventory_core::inventory::Observation>,
+    rows: Vec<Observation>,
     at: i64,
 ) -> TestResult {
     let sweep = SweepId::new(sweep.to_owned())?;
-    let scope = scope("us-east-1")?.with_branch(branch.to_owned())?;
-    let bindings = Record::encode(&Value::Map(BTreeMap::new()))?.into_bytes();
+    let scope = scope()?.with_branch(branch.to_owned())?;
     store
-        .seed_work(WorkSpec::new(sweep.clone(), scope, None, bindings)?)
+        .seed_works(&[WorkSpec::new(sweep.clone(), scope, None, Vec::new())?])
         .await?;
     let lease = store
         .claim(&sweep, at, 100)
@@ -138,65 +193,73 @@ async fn complete_branch(
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_branch_owned_resources_when_other_branch_is_empty_twice_then_deletion_stays_isolated()
 -> TestResult {
-    let (_directory, store, _) = declared_branch_fixture(&["ACCOUNT", "RESOURCE"]).await?;
-    complete_branch(
-        &store,
-        "initial-account",
-        "ACCOUNT",
-        vec![observation("account-policy", "account")?],
-        100,
-    )
-    .await?;
-    complete_branch(
-        &store,
-        "initial-resource",
-        "RESOURCE",
-        vec![observation("resource-policy", "resource")?],
-        200,
-    )
-    .await?;
-    complete_branch(&store, "resource-miss-1", "RESOURCE", Vec::new(), 300).await?;
-    assert!(
-        store
-            .projection_resource(&resource("resource-policy")?)
+    run(async |store, _| {
+        complete_branch(
+            &store,
+            "initial-account",
+            "ACCOUNT",
+            vec![observation("account-policy")?],
+            100,
+        )
+        .await?;
+        complete_branch(
+            &store,
+            "initial-resource",
+            "RESOURCE",
+            vec![observation("resource-policy")?],
+            200,
+        )
+        .await?;
+        complete_branch(&store, "resource-miss-1", "RESOURCE", Vec::new(), 300).await?;
+        assert!(
+            store
+                .projection_resource(&resource("resource-policy")?)
+                .await?
+                .is_some()
+        );
+        complete_branch(&store, "resource-miss-2", "RESOURCE", Vec::new(), 400).await?;
+        assert!(
+            store
+                .projection_resource(&resource("resource-policy")?)
+                .await?
+                .is_none()
+        );
+        let retained = store
+            .projection_resource(&resource("account-policy")?)
             .await?
-            .is_some()
-    );
-    complete_branch(&store, "resource-miss-2", "RESOURCE", Vec::new(), 400).await?;
-    assert!(
-        store
-            .projection_resource(&resource("resource-policy")?)
-            .await?
-            .is_none()
-    );
-    let retained = store
-        .projection_resource(&resource("account-policy")?)
-        .await?
-        .ok_or("unrelated branch deleted")?;
-    assert_eq!(retained.key.id.as_str(), "account-policy");
-    Ok(())
+            .ok_or("unrelated branch deleted")?;
+        assert_eq!(retained.key.id.as_str(), "account-policy");
+        store.close().await;
+        Ok(())
+    })
+    .await
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_context_without_matching_scope_digest_when_seeded_then_no_work_is_committed()
 -> TestResult {
-    let (_directory, store, _) = declared_branch_fixture(&["ACCOUNT", "RESOURCE"]).await?;
-    let sweep = SweepId::new("context-mismatch".to_owned())?;
-    let ancestry = context("real-parent")?;
-    let invalid_scope = scope("us-east-1")?.with_branch("RESOURCE".to_owned())?;
-    let invalid = WorkSpec::new(sweep.clone(), invalid_scope, None, Vec::new())?
-        .with_context(ancestry.encode()?)?;
-    let result = store.seed_work(invalid).await;
-    assert!(matches!(
-        result,
-        Err(StoreError::Invalid(
-            "work discovery context digest mismatch"
-        ))
-    ));
-    assert!(store.claim(&sweep, 100, 100).await?.is_none());
-    Ok(())
+    run(async |store, _| {
+        let sweep = SweepId::new("context-mismatch".to_owned())?;
+        let ancestry = context("real-parent")?;
+        let invalid_scope = scope()?.with_branch("RESOURCE".to_owned())?;
+        let invalid = WorkSpec::new(sweep.clone(), invalid_scope, None, Vec::new())?
+            .with_context(ancestry.encode()?)?;
+        let result = store.seed_works(&[invalid]).await;
+        assert!(matches!(
+            result,
+            Err(StoreError::Invalid(
+                "work discovery context digest mismatch"
+            ))
+        ));
+        assert!(store.claim(&sweep, 100, 100).await?.is_none());
+        store.close().await;
+        Ok(())
+    })
+    .await
 }
 
 #[test]
@@ -209,25 +272,25 @@ fn given_invalid_branch_names_when_constructed_then_scope_identity_is_rejected()
         "é".to_owned(),
     ] {
         assert!(matches!(
-            scope("us-east-1")?.with_branch(branch),
+            scope()?.with_branch(branch),
             Err(inventory_core::inventory::InventoryError::Branch)
         ));
     }
-    let maximum: ScopeKey = scope("us-east-1")?.with_branch("a".repeat(64))?;
+    let maximum: ScopeKey = scope()?.with_branch("a".repeat(64))?;
     assert_eq!(maximum.branch().map(str::len), Some(64));
     Ok(())
 }
 
 async fn complete_context(
-    store: &BinaryStore,
+    store: &PgStore,
     sweep: &str,
     ancestry: &DiscoveryContext,
-    rows: Vec<inventory_core::inventory::Observation>,
+    rows: Vec<Observation>,
     at: i64,
 ) -> TestResult {
     let sweep = SweepId::new(sweep.to_owned())?;
     store
-        .seed_work(scoped_work(&sweep, "RESOURCE", ancestry)?)
+        .seed_works(&[scoped_work(&sweep, "RESOURCE", ancestry)?])
         .await?;
     let lease = store
         .claim(&sweep, at, 100)
@@ -240,43 +303,47 @@ async fn complete_context(
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_reordered_parent_context_when_detail_is_missing_twice_then_volatile_old_owner_cannot_block_deletion()
 -> TestResult {
-    let (directory, store, _) = declared_branch_fixture(&["ACCOUNT", "RESOURCE"]).await?;
-    let before = context_at("stable-parent", 0)?;
-    let reordered = context_at("stable-parent", 1)?;
-    assert_ne!(before.discriminator()?, reordered.discriminator()?);
-    complete_context(
-        &store,
-        "before-reorder",
-        &before,
-        vec![observation("detail", "stable")?],
-        100,
-    )
-    .await?;
-    complete_context(
-        &store,
-        "after-reorder",
-        &reordered,
-        vec![observation("detail", "stable")?],
-        200,
-    )
-    .await?;
-    drop(store);
-    let store = BinaryStore::open(&directory.path().join("inventory.sqlite")).await?;
-    complete_context(&store, "detail-missing-once", &reordered, Vec::new(), 300).await?;
-    assert!(
-        store
-            .projection_resource(&resource("detail")?)
-            .await?
-            .is_some()
-    );
-    complete_context(&store, "detail-missing-twice", &reordered, Vec::new(), 400).await?;
-    assert!(
-        store
-            .projection_resource(&resource("detail")?)
-            .await?
-            .is_none()
-    );
-    Ok(())
+    run(async |store, url| {
+        let before = context_at("stable-parent", 0)?;
+        let reordered = context_at("stable-parent", 1)?;
+        assert_ne!(before.discriminator()?, reordered.discriminator()?);
+        complete_context(
+            &store,
+            "before-reorder",
+            &before,
+            vec![observation("detail")?],
+            100,
+        )
+        .await?;
+        complete_context(
+            &store,
+            "after-reorder",
+            &reordered,
+            vec![observation("detail")?],
+            200,
+        )
+        .await?;
+        store.close().await;
+        let store = PgStore::open(url, PgWriteConfig::default()).await?;
+        complete_context(&store, "detail-missing-once", &reordered, Vec::new(), 300).await?;
+        assert!(
+            store
+                .projection_resource(&resource("detail")?)
+                .await?
+                .is_some()
+        );
+        complete_context(&store, "detail-missing-twice", &reordered, Vec::new(), 400).await?;
+        assert!(
+            store
+                .projection_resource(&resource("detail")?)
+                .await?
+                .is_none()
+        );
+        store.close().await;
+        Ok(())
+    })
+    .await
 }

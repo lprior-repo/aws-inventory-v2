@@ -4,12 +4,12 @@ use super::*;
 fn unsupported_endpoint_does_not_retry_and_decode_failure_does_not_expose_body()
 -> Result<(), Box<dyn std::error::Error>> {
     let response = HttpResponse::new(501_u16.try_into()?, SdkBody::empty());
-    let error: SdkError<ListFunctionsError> =
+    let error: SdkError<GetCallerIdentityError> =
         SdkError::response_error("unsupported endpoint", response);
     assert!(matches!(sdk_error(error), ApiError::Permanent(_)));
     let response = HttpResponse::new(200_u16.try_into()?, SdkBody::empty());
     let error = SdkError::service_error(
-        ListFunctionsError::unhandled(std::io::Error::other("sensitive-fixture-response")),
+        GetCallerIdentityError::unhandled(std::io::Error::other("sensitive-fixture-response")),
         response,
     );
     match sdk_error(error) {
@@ -125,7 +125,7 @@ fn generic_sdk_classifier_keeps_the_longest_header_and_original_retry_class()
         response
             .headers_mut()
             .try_insert("x-amz-retry-after", "2500")?;
-        let error: SdkError<ListFunctionsError> =
+        let error: SdkError<GetCallerIdentityError> =
             SdkError::response_error("fixture decode failure", response);
         assert!(
             matches!(sdk_error(error), ApiError::RetryAfter { kind, retry_after: RetryAfter::Delay(delay), .. }
@@ -134,7 +134,7 @@ fn generic_sdk_classifier_keeps_the_longest_header_and_original_retry_class()
     }
     let mut response = HttpResponse::new(429_u16.try_into()?, SdkBody::empty());
     response.headers_mut().try_insert("retry-after", "bad")?;
-    let error: SdkError<ListFunctionsError> =
+    let error: SdkError<GetCallerIdentityError> =
         SdkError::response_error("fixture decode failure", response);
     assert!(matches!(
         sdk_error(error),
@@ -153,57 +153,9 @@ fn unmodeled_http_denial_with_retry_header_remains_terminal()
     for status in [401_u16, 403_u16] {
         let mut response = HttpResponse::new(status.try_into()?, SdkBody::empty());
         response.headers_mut().try_insert("retry-after", "3")?;
-        let error: SdkError<ListFunctionsError> =
+        let error: SdkError<GetCallerIdentityError> =
             SdkError::response_error("fixture decode failure", response);
         assert!(matches!(sdk_error(error), ApiError::Denied(_)));
     }
     Ok(())
-}
-
-#[test]
-fn empty_page_with_token_remains_open() {
-    let mut cursor = Cursor::default();
-    cursor.advance(
-        &PageBody {
-            next_token: Some("next".into()),
-            ..PageBody::default()
-        },
-        10,
-    );
-    assert!(!cursor.done);
-    assert!(cursor.pending_failure.is_none());
-    assert_eq!(cursor.page_number, 1);
-}
-
-#[test]
-fn detects_non_adjacent_cursor_cycle() {
-    let mut cursor = Cursor::default();
-    for token in ["a", "b", "a"] {
-        cursor.advance(
-            &PageBody {
-                next_token: Some(token.into()),
-                ..PageBody::default()
-            },
-            10,
-        );
-    }
-    assert!(matches!(
-        cursor.pending_failure,
-        Some(("pagination_cycle", _))
-    ));
-}
-
-#[test]
-fn capped_page_keeps_nonterminal_token() {
-    let mut cursor = Cursor::default();
-    cursor.advance(
-        &PageBody {
-            next_token: Some("next".into()),
-            ..PageBody::default()
-        },
-        1,
-    );
-    assert_eq!(cursor.token.as_deref(), Some("next"));
-    assert!(matches!(cursor.pending_failure, Some(("page_limit", _))));
-    assert!(!cursor.done);
 }

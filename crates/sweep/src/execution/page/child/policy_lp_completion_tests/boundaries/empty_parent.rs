@@ -18,7 +18,7 @@ async fn given_a_native_graph_with_empty_request_parent_field_when_child_work_is
     scenario
         .apply(&catalog, root, lease, &request, response)
         .await?;
-    let scenario = scenario.reopen().await?;
+    let scenario = scenario.reopen(&catalog).await?;
     assert_eq!(
         scenario
             .stored("AWS::NeptuneGraph::PrivateGraphEndpoint")

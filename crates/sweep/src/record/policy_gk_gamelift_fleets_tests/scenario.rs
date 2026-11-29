@@ -1,6 +1,8 @@
 use super::*;
+use crate::test_store;
 use inventory_core::catalog::runtime::CallablePlan;
 use inventory_engine::inventory::WorkLease;
+use inventory_harness::postgres::TestDatabase;
 
 struct Delivery<'a> {
     actual: &'a Record,
@@ -10,27 +12,23 @@ struct Delivery<'a> {
 }
 
 pub(super) struct Scenario {
-    pub(super) store: BinaryStore,
+    pub(super) store: PgStore,
+    pub(super) database: TestDatabase,
     pub(super) sweep: SweepId,
     pub(super) account: AccountId,
     pub(super) home: RegionId,
-    pub(super) path: std::path::PathBuf,
-    _directory: tempfile::TempDir,
 }
 
 impl Scenario {
     pub(super) async fn new(catalog: &RuntimeCatalog<'_>, name: &str) -> TestResult<Self> {
-        let directory = tempfile::tempdir()?;
-        let path = directory.path().join("container-fleets.sqlite");
         let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
-        let store = BinaryStore::create(&path, registry).await?;
+        let (database, store) = test_store::create(registry).await?;
         let scenario = Self {
             store,
+            database,
             sweep: SweepId::new(name.to_owned())?,
             account: AccountId::parse("123456789012")?,
             home: RegionId::parse("us-west-2")?,
-            path,
-            _directory: directory,
         };
         scenario.seed(catalog).await?;
         Ok(scenario)
@@ -51,13 +49,38 @@ impl Scenario {
         )?;
         let base = input::root_bindings(plan, Some(&self.account), Some(&region))?;
         self.store
-            .seed_work(WorkSpec::new(
+            .seed_works(&[WorkSpec::new(
                 self.sweep.clone(),
                 scope,
                 None,
                 base.into_bytes(),
-            )?)
+            )?])
             .await?;
+        Ok(())
+    }
+
+    pub(super) async fn reopen(self) -> TestResult<Self> {
+        let Self {
+            store,
+            database,
+            sweep,
+            account,
+            home,
+        } = self;
+        store.close().await;
+        let store = test_store::open(&database).await?;
+        Ok(Self {
+            store,
+            database,
+            sweep,
+            account,
+            home,
+        })
+    }
+
+    pub(super) async fn finish(self) -> TestResult {
+        self.store.close().await;
+        self.database.finish().await?;
         Ok(())
     }
 
@@ -186,15 +209,8 @@ impl Scenario {
         Ok(())
     }
 
-    pub(super) async fn reader(&self) -> TestResult<sqlx::SqlitePool> {
-        Ok(sqlx::sqlite::SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(
-                sqlx::sqlite::SqliteConnectOptions::new()
-                    .filename(&self.path)
-                    .read_only(true),
-            )
-            .await?)
+    pub(super) async fn reader(&self) -> TestResult<sqlx::PgPool> {
+        test_store::reader(&self.database).await
     }
 }
 

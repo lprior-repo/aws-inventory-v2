@@ -1,5 +1,6 @@
 use super::*;
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_two_agents_and_knowledge_bases_when_shared_child_ids_resume_then_aliases_and_data_sources_keep_their_owner()
 -> TestResult {
     let mut pages = vec![
@@ -61,6 +62,7 @@ async fn given_two_agents_and_knowledge_bases_when_shared_child_ids_resume_then_
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_non_primary_workgroups_when_saved_queries_and_equal_statement_names_resume_then_inventory_never_fetches_sql()
 -> TestResult {
     let mut pages = vec![Page::new(
@@ -111,6 +113,7 @@ async fn given_non_primary_workgroups_when_saved_queries_and_equal_statement_nam
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_two_scalar_applications_when_equal_deployment_group_names_resume_then_both_qualified_groups_persist()
 -> TestResult {
     let mut pages = vec![Page::new(
@@ -153,6 +156,7 @@ fn escaped_label(arn: &str) -> String {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_two_bundles_when_ingestion_and_destination_pages_resume_then_request_context_keeps_each_pair_correlated()
 -> TestResult {
     let mut pages = vec![
@@ -223,6 +227,7 @@ async fn given_two_bundles_when_ingestion_and_destination_pages_resume_then_requ
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_owned_domains_when_package_group_pages_resume_then_all_group_arns_persist_without_assets_or_credentials()
 -> TestResult {
     let mut pages = vec![Page::new("ListDomains", json!({}), json!({"domains":[

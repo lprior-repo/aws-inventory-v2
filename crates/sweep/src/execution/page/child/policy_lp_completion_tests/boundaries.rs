@@ -164,7 +164,7 @@ async fn reject_continuation<'a, 'catalog>(
             json!({(items):[row(field, valid)],(token_field):token}),
         )
         .await?;
-    let scenario = scenario.reopen().await?;
+    let scenario = scenario.reopen(catalog).await?;
     let lease = scenario.claim().await?;
     let checkpoint = lease
         .token()
@@ -196,7 +196,7 @@ async fn reject_continuation<'a, 'catalog>(
             .contains("modeled identity text operand is empty"),
         "{error}"
     );
-    let scenario = scenario.reopen().await?;
+    let scenario = scenario.reopen(catalog).await?;
     assert_eq!(boundary_snapshot(&scenario).await?, before);
     assert_eq!(scenario.stored(child_kind).await?, saved);
     let retry = scenario
@@ -238,21 +238,14 @@ fn assert_boundary_cursor(
 }
 
 async fn boundary_snapshot(scenario: &Scenario<'_, '_>) -> TestResult<Vec<Vec<String>>> {
-    let reader = sqlx::sqlite::SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(
-            sqlx::sqlite::SqliteConnectOptions::new()
-                .filename(scenario.directory.path().join("inventory.db"))
-                .read_only(true),
-        )
-        .await?;
+    let reader = crate::test_store::reader(&scenario.database).await?;
     let mut tables = Vec::new();
     for query in [
-        "SELECT quote(sweep_id)||quote(scope_key)||quote(state)||quote(generation)||quote(lease_until)||quote(token)||quote(bindings)||quote(context) FROM work_queue ORDER BY sweep_id,scope_key",
-        "SELECT quote(account)||quote(region)||quote(kind)||quote(id)||quote(name)||quote(content_hash)||quote(first_seen)||quote(last_changed) FROM resources ORDER BY account,region,kind,id",
-        "SELECT quote(kind)||quote(id)||quote(record) FROM resource_facets ORDER BY kind,id,record",
-        "SELECT quote(from_account)||quote(from_region)||quote(from_kind)||quote(from_id)||quote(target_scope)||quote(target_kind)||quote(target_path)||quote(target_value)||quote(relation)||quote(source)||quote(resolution) FROM unresolved_refs ORDER BY from_account,from_region,from_kind,from_id,target_scope,target_kind,target_path,target_value,relation,source",
-        "SELECT quote(from_account)||quote(from_region)||quote(from_kind)||quote(from_id)||quote(to_account)||quote(to_region)||quote(to_kind)||quote(to_id)||quote(relation)||quote(source) FROM edges ORDER BY from_account,from_region,from_kind,from_id,to_account,to_region,to_kind,to_id,relation,source",
+        "SELECT row_to_json(t)::text FROM (SELECT sweep_id,scope_key,state,generation,lease_until,token,bindings,context FROM inventory.work_queue ORDER BY sweep_id,scope_key) t",
+        "SELECT row_to_json(t)::text FROM (SELECT account,region,kind,id,name,content_hash,first_seen,last_changed FROM inventory.resources ORDER BY account,region,kind,id) t",
+        "SELECT row_to_json(t)::text FROM (SELECT kind,id,record FROM inventory.resource_facets ORDER BY kind,id,record) t",
+        "SELECT row_to_json(t)::text FROM (SELECT from_account,from_region,from_kind,from_id,target_scope,target_kind,target_path,target_value,relation,source,resolution FROM inventory.unresolved_refs ORDER BY from_account,from_region,from_kind,from_id,target_scope,target_kind,target_path,target_value,relation,source) t",
+        "SELECT row_to_json(t)::text FROM (SELECT from_account,from_region,from_kind,from_id,to_account,to_region,to_kind,to_id,relation,source FROM inventory.edges ORDER BY from_account,from_region,from_kind,from_id,to_account,to_region,to_kind,to_id,relation,source) t",
     ] {
         tables.push(
             sqlx::query_scalar::<_, String>(query)
@@ -260,7 +253,6 @@ async fn boundary_snapshot(scenario: &Scenario<'_, '_>) -> TestResult<Vec<Vec<St
                 .await?,
         );
     }
-    reader.close().await;
     Ok(tables)
 }
 

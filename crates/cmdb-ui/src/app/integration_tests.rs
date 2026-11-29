@@ -135,6 +135,7 @@ fn shutdown(app: &mut App, cx: &mut Cx) {
 }
 
 #[test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 fn given_tag_input_actions_when_real_app_filters_then_exact_empty_and_key_only_have_distinct_results()
 -> TestResult {
     supervised(|| {
@@ -214,6 +215,7 @@ fn given_tag_input_actions_when_real_app_filters_then_exact_empty_and_key_only_h
 }
 
 #[test]
+#[ignore = "requires INVENTORY_POSTGRES_URL and FalkorDB"]
 fn given_real_native_graph_when_app_receives_resource_action_then_selected_root_and_metadata_change()
 -> TestResult {
     supervised(|| {
@@ -266,6 +268,7 @@ fn given_real_native_graph_when_app_receives_resource_action_then_selected_root_
 }
 
 #[test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 fn given_saturated_real_intake_when_app_rejects_actions_then_inputs_selection_and_accepted_output_survive()
 -> TestResult {
     supervised(|| {
@@ -288,7 +291,7 @@ fn given_saturated_real_intake_when_app_rejects_actions_then_inputs_selection_an
         let previous_graph = graph(&app, &mut cx);
         let QueuedWorker { worker, start } = support::queued(
             WorkerConfig {
-                database: Some(fixture.path.to_string_lossy().into_owned()),
+                database: Some(fixture.url().to_owned()),
                 graph_limits: DEFAULT_GRAPH_LIMITS,
                 ..WorkerConfig::default()
             },
@@ -345,7 +348,7 @@ fn given_failed_startup_with_accepted_filter_when_app_drains_then_unrevisioned_e
         assert_eq!(status(&app, &mut cx), "Loading inventory…");
         start.send(())?;
         wait_for(&mut app, &mut cx, |app, cx| {
-            status(app, cx) == "Database error · missing --database PATH"
+            status(app, cx) == "Database error · missing --database URL"
         })?;
         assert!(app.retry_worker);
         assert_eq!(selected(&app, &mut cx), None);
@@ -354,7 +357,7 @@ fn given_failed_startup_with_accepted_filter_when_app_drains_then_unrevisioned_e
             app.table(&mut cx)
                 .borrow::<ResourceTable>()
                 .map(|table| table.graph_status()),
-            Some("Graph offline · database unavailable · missing --database PATH".into())
+            Some("Graph offline · database unavailable · missing --database URL".into())
         );
         shutdown(&mut app, &mut cx);
         Ok(())
@@ -362,6 +365,7 @@ fn given_failed_startup_with_accepted_filter_when_app_drains_then_unrevisioned_e
 }
 
 #[test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 fn given_live_app_blocked_query_when_shutdown_event_arrives_then_worker_joins_and_timer_stops_without_app_drop()
 -> TestResult {
     supervised(|| {
@@ -370,7 +374,7 @@ fn given_live_app_blocked_query_when_shutdown_event_arrives_then_worker_joins_an
         runtime.block_on(fixture.commit("seed", ACCOUNT, REGION, &[("shared", "root")], &[], 1))?;
         let peer = BlockedGraph::start()?;
         let (mut cx, mut app) = app()?;
-        app.start_worker_with_config(&mut cx, peer.config(fixture.path.clone()));
+        app.start_worker_with_config(&mut cx, peer.config(fixture.url()));
         assert!(!app.completion_poll.is_empty());
         wait_for_condition(&mut app, &mut cx, |app, cx| selected(app, cx).is_some())?;
         peer.await_query()?;
@@ -389,6 +393,7 @@ fn given_live_app_blocked_query_when_shutdown_event_arrives_then_worker_joins_an
 }
 
 #[test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 fn given_live_app_with_blocked_output_when_shutdown_event_arrives_then_timer_and_real_worker_close()
 -> TestResult {
     supervised(|| {
@@ -398,7 +403,7 @@ fn given_live_app_with_blocked_output_when_shutdown_event_arrives_then_timer_and
         let (mut cx, mut app) = app()?;
         let worker = support::queued(
             WorkerConfig {
-                database: Some(fixture.path.to_string_lossy().into_owned()),
+                database: Some(fixture.url().to_owned()),
                 graph_limits: DEFAULT_GRAPH_LIMITS,
                 ..WorkerConfig::default()
             },

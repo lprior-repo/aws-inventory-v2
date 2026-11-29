@@ -7,11 +7,10 @@ use inventory_core::{
     record::{Exclusions, Key, Record, Value},
 };
 use inventory_engine::inventory::{
-    BinaryStore, DatabaseUrl, InventoryStore, PageCommit, PgStore, PgWriteConfig, SchemaRegistry,
-    SweepId, WorkSpec,
+    DatabaseUrl, InventoryStore, PageCommit, PgStore, PgWriteConfig, SchemaRegistry, SweepId,
+    WorkSpec,
 };
 use sha2::{Digest, Sha256};
-use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 use std::{collections::BTreeMap, path::Path, sync::LazyLock};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -58,32 +57,6 @@ fn registry() -> TestResult<&'static (SchemaRegistry, Record)> {
     CATALOG.as_ref().map_err(|error| error.clone().into())
 }
 
-pub async fn sqlite(path: &Path, rows: &[ResourceKey]) -> TestResult {
-    let (registry, bucket_request) = registry()?;
-    let store = BinaryStore::create(path, registry.clone()).await?;
-    write(&store, rows, bucket_request).await?;
-    drop(store);
-    checkpoint(path).await
-}
-
-pub async fn append(path: &Path, rows: &[ResourceKey]) -> TestResult {
-    let (_, bucket_request) = registry()?;
-    let store = BinaryStore::open(path).await?;
-    write(&store, rows, bucket_request).await?;
-    drop(store);
-    checkpoint(path).await
-}
-
-async fn checkpoint(path: &Path) -> TestResult {
-    let options = SqliteConnectOptions::new().filename(path);
-    let mut connection = SqliteConnection::connect_with(&options).await?;
-    sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
-        .execute(&mut connection)
-        .await?;
-    connection.close().await?;
-    Ok(())
-}
-
 pub async fn postgres(url: &str, rows: &[ResourceKey]) -> TestResult {
     let (registry, bucket_request) = registry()?;
     let store = PgStore::create(
@@ -92,6 +65,14 @@ pub async fn postgres(url: &str, rows: &[ResourceKey]) -> TestResult {
         PgWriteConfig::default(),
     )
     .await?;
+    let result = write(&store, rows, bucket_request).await;
+    store.close().await;
+    result
+}
+
+pub async fn append(url: &str, rows: &[ResourceKey]) -> TestResult {
+    let (_, bucket_request) = registry()?;
+    let store = PgStore::open(&DatabaseUrl::parse(url)?, PgWriteConfig::default()).await?;
     let result = write(&store, rows, bucket_request).await;
     store.close().await;
     result

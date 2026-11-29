@@ -1,19 +1,13 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
-use inventory_harness::assertions::global as assertions_global;
-use inventory_harness::assertions::parents as assertions_parents;
-use inventory_harness::assertions::regional as assertions_regional;
-use inventory_harness::audit::write_reconciliation;
-use inventory_harness::{
-    HarnessError, assertions, audit, catalog, install, mutate, seed, snapshot, verify_delivery,
-};
+use inventory_harness::{HarnessError, catalog, install, mutate, seed};
 
 mod cli;
 #[path = "cli/command.rs"]
 mod cli_command;
 
-use cli_command::{Command, USAGE};
+use cli_command::Command;
 
 use cli::parse;
 
@@ -133,54 +127,6 @@ fn print_receipt(receipt: &serde_json::Value) -> ExitCode {
     }
 }
 
-async fn assert_cloud_control(
-    root: PathBuf,
-    database: PathBuf,
-    scan_id: String,
-    seed_results: Option<PathBuf>,
-) -> Result<serde_json::Value, HarnessError> {
-    let report = seed_report(seed_results.as_deref())?;
-    let checks =
-        assertions::cloud_control::check(&root, &database, &scan_id, report.as_ref()).await?;
-    Ok(serde_json::Value::Array(checks))
-}
-
-async fn assert_global(
-    root: PathBuf,
-    database: PathBuf,
-    scan_id: String,
-    seed_results: Option<PathBuf>,
-) -> Result<serde_json::Value, HarnessError> {
-    let report = seed_report(seed_results.as_deref())?;
-    let checks = assertions_global::check(&root, &database, &scan_id, report.as_ref()).await?;
-    Ok(serde_json::Value::Array(checks))
-}
-
-async fn assert_parents(
-    root: PathBuf,
-    database: PathBuf,
-    scan_id: String,
-    seed_results: Option<PathBuf>,
-) -> Result<serde_json::Value, HarnessError> {
-    let report = seed_report(seed_results.as_deref())?;
-    let checks = assertions_parents::check(&root, &database, &scan_id, report.as_ref()).await?;
-    Ok(serde_json::Value::Array(checks))
-}
-
-async fn assert_regional(
-    root: PathBuf,
-    database: PathBuf,
-    scan_id: String,
-    seed_results: Option<PathBuf>,
-    region: Option<String>,
-) -> Result<serde_json::Value, HarnessError> {
-    let report = seed_report(seed_results.as_deref())?;
-    let fixtures = report.as_ref();
-    let checks =
-        assertions_regional::check(&root, &database, &scan_id, fixtures, region.as_deref()).await?;
-    Ok(serde_json::Value::Array(checks))
-}
-
 async fn dispatch(command: Command) -> Result<serde_json::Value, HarnessError> {
     match command {
         Command::HeadToHead(args) => {
@@ -214,40 +160,6 @@ async fn dispatch(command: Command) -> Result<serde_json::Value, HarnessError> {
             };
             mutate::run(&args).await
         }
-        Command::VerifyDelivery {
-            binary,
-            redis_cli,
-            database,
-            output,
-        } => {
-            let args = verify_delivery::Args {
-                binary,
-                redis_cli,
-                database,
-                output,
-            };
-            verify_delivery::run_verify(args)
-                .await
-                .map(|r| r.to_value())
-        }
-        Command::CatalogOperations {
-            root,
-            emulator_summary,
-            check_additions,
-            output,
-        } => catalog_operations(&root, emulator_summary.as_deref(), check_additions, &output),
-        inventory => dispatch_inventory(inventory).await,
-    }
-}
-
-async fn dispatch_inventory(command: Command) -> Result<serde_json::Value, HarnessError> {
-    match command {
-        Command::Freeze {
-            evidence,
-            output,
-            binary,
-            root,
-        } => snapshot::freeze(&evidence, &output, &binary, &root).await,
         Command::Install { destination, root } => install::install(&root, &destination),
         Command::InstallGraph { destination, jobs } => install::graph::install(&destination, jobs),
         Command::CatalogBootstrap { root } => {
@@ -257,85 +169,10 @@ async fn dispatch_inventory(command: Command) -> Result<serde_json::Value, Harne
             Ok(serde_json::Value::Null)
         }
         Command::CatalogUniversal { root, check } => universal(root, check),
-        Command::AssertCloudControl {
-            database,
-            scan_id,
-            seed_results,
-            root,
-        } => assert_cloud_control(root, database, scan_id, seed_results).await,
-        Command::AssertGlobal {
-            database,
-            scan_id,
-            seed_results,
-            root,
-        } => assert_global(root, database, scan_id, seed_results).await,
-        Command::AssertParents {
-            database,
-            scan_id,
-            seed_results,
-            root,
-        } => assert_parents(root, database, scan_id, seed_results).await,
-        Command::AssertRegional {
-            database,
-            scan_id,
-            seed_results,
-            root,
-            region,
-        } => assert_regional(root, database, scan_id, seed_results, region).await,
         Command::SeedS3 { bucket } => seed::s3_bucket(&bucket).await,
         Command::SeedCloudControl { prefix, count } => {
             seed::cloud_control_topics(&prefix, count).await
         }
-        Command::HeadToHead(_) => Err(HarnessError::invalid(USAGE)),
-        Command::Mutate { .. }
-        | Command::VerifyDelivery { .. }
-        | Command::CatalogOperations { .. } => Err(HarnessError::invalid(USAGE)),
-    }
-}
-
-fn catalog_operations(
-    root: &Path,
-    emulator_summary: Option<&Path>,
-    check_additions: bool,
-    output: &Path,
-) -> Result<serde_json::Value, HarnessError> {
-    if check_additions {
-        let result = audit::check_additions(root)?;
-        return Ok(serde_json::json!({ "status": "ok", "additions": result }));
-    }
-    let report = inventory_harness::audit::reconcile(root)?;
-    if let Some(summary_path) = emulator_summary {
-        let (emulator, rows) =
-            inventory_harness::audit::validate_emulator(&report, root, summary_path)?;
-        let mut extended = report.clone();
-        if let Some(obj) = extended.as_object_mut() {
-            obj.insert("emulator_evidence".to_string(), emulator);
-        }
-        write_reconciliation(root, &extended, output)?;
-        let status = extended
-            .get("status")
-            .cloned()
-            .unwrap_or(serde_json::json!("unknown"));
-        Ok(serde_json::json!({
-            "output": output.to_string_lossy(),
-            "status": status,
-            "operation_results": rows
-        }))
-    } else {
-        write_reconciliation(root, &report, output)?;
-        let status = report
-            .get("status")
-            .cloned()
-            .unwrap_or(serde_json::json!("unknown"));
-        let summary = report
-            .get("summary")
-            .cloned()
-            .unwrap_or(serde_json::json!(""));
-        Ok(serde_json::json!({
-            "output": output.to_string_lossy(),
-            "status": status,
-            "summary": summary
-        }))
     }
 }
 
@@ -345,15 +182,4 @@ fn universal(root: PathBuf, check: bool) -> Result<serde_json::Value, HarnessErr
 
 async fn execute(arguments: &[String]) -> Result<serde_json::Value, HarnessError> {
     dispatch(parse(arguments)?).await
-}
-
-fn seed_report(path: Option<&std::path::Path>) -> Result<Option<serde_json::Value>, HarnessError> {
-    let Some(path) = path else {
-        return Ok(None);
-    };
-    let (document, _) = snapshot::read_json(path)?;
-    Ok(document
-        .get("modules")
-        .and_then(|modules| modules.get("seed_catalog"))
-        .cloned())
 }

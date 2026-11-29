@@ -10,7 +10,8 @@ use crate::{execution::routing, record::policy_dfgk_tests::fixture as decoder};
 use catalog_tool as fixture_catalog;
 use fixture::{TestResult, compile};
 use inventory_core::catalog::runtime::{RuntimeCatalog, RuntimeProtocol};
-use inventory_engine::inventory::{BinaryStore, PageCommit, SchemaRegistry, WorkLease};
+use inventory_engine::inventory::{PgStore, PageCommit, SchemaRegistry, WorkLease};
+use inventory_harness::postgres::TestDatabase;
 use serde_json::{Value as Json, json};
 use std::collections::BTreeSet;
 
@@ -36,8 +37,8 @@ struct Case {
 }
 
 struct Scenario<'a, 'catalog> {
-    directory: tempfile::TempDir,
-    store: BinaryStore,
+    database: TestDatabase,
+    store: PgStore,
     sweep: SweepId,
     account: AccountId,
     home: RegionId,
@@ -152,7 +153,7 @@ async fn consume_children<'a, 'catalog>(
         scenario
             .apply(catalog, child, lease, &request, body, 0)
             .await?;
-        scenario = scenario.reopen().await?;
+        scenario = scenario.reopen(catalog).await?;
         pages = pages.checked_add(1).ok_or("test page count overflow")?;
     }
     assert_eq!(pages, 6);
@@ -170,7 +171,7 @@ async fn consume_children<'a, 'catalog>(
 type Edge = (String, String, String, String, String);
 
 async fn assert_persisted(
-    reader: &sqlx::SqlitePool,
+    reader: &sqlx::PgPool,
     fields: &fixture_catalog::smithy::Registry,
     case: &Case,
     parents: &[Parent; 2],
@@ -194,10 +195,10 @@ async fn assert_persisted(
         }
     }
     let nodes: Vec<(String, String)> =
-        sqlx::query_as("SELECT kind,id FROM resources ORDER BY kind,id")
+        sqlx::query_as("SELECT kind,id FROM inventory.resources ORDER BY kind,id")
             .fetch_all(reader)
             .await?;
-    let edges: Vec<Edge> = sqlx::query_as("SELECT from_kind,from_id,to_kind,to_id,relation FROM edges ORDER BY from_kind,from_id,to_kind,to_id,relation").fetch_all(reader).await?;
+    let edges: Vec<Edge> = sqlx::query_as("SELECT from_kind,from_id,to_kind,to_id,relation FROM inventory.edges ORDER BY from_kind,from_id,to_kind,to_id,relation").fetch_all(reader).await?;
     assert_eq!(
         nodes.into_iter().collect::<BTreeSet<_>>(),
         expected_nodes,
@@ -211,7 +212,7 @@ async fn assert_persisted(
         case.operation
     );
     let saved: Vec<(String, Vec<u8>)> =
-        sqlx::query_as("SELECT id,record FROM resource_facets WHERE kind=? ORDER BY id")
+        sqlx::query_as("SELECT id,record FROM inventory.resource_facets WHERE kind=$1 ORDER BY id")
             .bind(case.kind)
             .fetch_all(reader)
             .await?;

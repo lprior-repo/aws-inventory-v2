@@ -13,8 +13,7 @@ pub use reader::ReaderUrl;
 pub use run::{SqlResult, run};
 pub use value::SqlValue;
 
-pub const MAX_SQL_BYTES: usize = crate::store::MAX_SQL_BYTES;
-pub(crate) use policy::{Dialect, validate_with};
+pub const MAX_SQL_BYTES: usize = 65_536;
 
 #[derive(Debug, thiserror::Error)]
 pub enum SqlError {

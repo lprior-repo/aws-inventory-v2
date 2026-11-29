@@ -109,34 +109,32 @@ async fn settle(admin: &str, pid: i32) -> Result<(), HarnessError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sqlx::SqliteConnection;
 
     #[tokio::test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL"]
     async fn given_disabled_activity_when_checking_settlement_then_only_backend_exit_settles()
     -> Result<(), HarnessError> {
-        let mut connection = SqliteConnection::connect("sqlite::memory:").await?;
-        connection
-            .execute("ATTACH ':memory:' AS pg_catalog")
-            .await?;
-        connection
-            .execute(
-                "CREATE TABLE pg_catalog.pg_stat_activity (pid INTEGER, state TEXT, query TEXT)",
+        let admin = crate::postgres::admin_url()?;
+        let (mut backend, pid) = prepare(&admin).await?;
+        let mut observer = database::connect(&admin).await?;
+        let state = || {
+            sqlx::query_scalar::<_, String>(
+                "SELECT state FROM pg_catalog.pg_stat_activity WHERE pid = $1",
             )
-            .await?;
-        connection
-            .execute("INSERT INTO pg_catalog.pg_stat_activity VALUES (1, 'disabled', '')")
-            .await?;
+            .bind(pid)
+        };
+        let exited = || sqlx::query_scalar::<_, bool>(BACKEND_EXITED_SQL).bind(pid);
 
-        let query = || sqlx::query_scalar::<_, bool>(BACKEND_EXITED_SQL).bind(1);
-        assert!(!query().fetch_one(&mut connection).await?);
-        connection
-            .execute("UPDATE pg_catalog.pg_stat_activity SET state = 'idle'")
-            .await?;
-        assert!(!query().fetch_one(&mut connection).await?);
-        connection
-            .execute("UPDATE pg_catalog.pg_stat_activity SET pid = 2")
-            .await?;
-        assert!(query().fetch_one(&mut connection).await?);
+        backend.execute("SET track_activities = off").await?;
+        assert_eq!(state().fetch_one(&mut observer).await?, "disabled");
+        assert!(!exited().fetch_one(&mut observer).await?);
+        backend.execute("SET track_activities = on").await?;
+        assert!(!exited().fetch_one(&mut observer).await?);
+
+        backend.close().await?;
+        settle(&admin, pid).await?;
+        assert!(exited().fetch_one(&mut observer).await?);
+        observer.close().await?;
         Ok(())
     }
 

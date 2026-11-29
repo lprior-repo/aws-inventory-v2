@@ -1,20 +1,47 @@
 #[path = "projection_fence/proxy.rs"]
 mod proxy;
 
-use super::{InPhase, TestResult, compare, native::NativeGraph, recovery, tags::tag_commit};
-use cmdb_view::GraphConnection;
-use inventory_core::inventory::{OperationId, ResourceKey, ScopeKey, ScopeOutcome, ServiceId};
-use inventory_engine::inventory::{
-    BinaryStore, ProjectionError, ProjectionReport, SweepId, WorkSpec, run_projection,
+use super::{
+    InPhase, TestResult, collisions, compare, native::NativeGraph, recovery, routed::RoutedGraph,
+    tags::tag_commit,
 };
-use sqlx::{Connection, Row, SqliteConnection, sqlite::SqliteConnectOptions};
-use std::{collections::BTreeSet, path::Path, time::Duration};
-use tokio::time::{Instant, timeout_at};
+use cmdb_view::GraphConnection;
+use inventory_core::inventory::{ResourceKey, ScopeOutcome};
+use inventory_engine::inventory::{
+    DatabaseUrl, InventoryStore, PgStore, PgWriteConfig, ProjectionError, ProjectionReport,
+    SweepId, WorkSpec, run_projection,
+};
+use inventory_harness::postgres::{TestDatabase, admin_url};
+use sqlx::{Connection, PgConnection, Row};
+use std::{collections::BTreeSet, time::Duration};
+use tokio::time::{Instant, sleep, timeout_at};
 
 const OWNER: &str = "projection-fence-owner";
+const DELIVERY_LOCK_CLASS: i32 = 14;
+const DELIVERY_LOCK_OBJECT: i32 = 3;
+
+struct Isolated {
+    database: TestDatabase,
+    store: PgStore,
+    name: &'static str,
+}
+
+impl Isolated {
+    fn url(&self) -> &str {
+        self.database.url()
+    }
+
+    async fn finish(self, result: TestResult) -> TestResult {
+        self.store.close().await;
+        let dropped = self.database.finish().await;
+        result?;
+        dropped?;
+        Ok(())
+    }
+}
 
 pub(super) async fn assert_overlapping_delivery(
-    database: &Path,
+    database: &str,
     native: &NativeGraph,
     target: &ResourceKey,
 ) -> TestResult {
@@ -48,7 +75,7 @@ pub(super) async fn assert_overlapping_delivery(
     fence_case(
         deadline,
         "reject stale rebuild",
-        stale_rebuild(database, native),
+        stale_rebuild(database, native, target),
     )
     .await
 }
@@ -64,15 +91,21 @@ async fn fence_case(
         .in_phase(phase)
 }
 
-async fn tag_replacement(
-    database: &Path,
+async fn tag_replacement(database: &str, native: &NativeGraph, target: &ResourceKey) -> TestResult {
+    let fixture = isolated(database, native, target, "native_fence_tags").await?;
+    let result = tag_replacement_case(&fixture, native, target).await;
+    fixture.finish(result).await
+}
+
+async fn tag_replacement_case(
+    fixture: &Isolated,
     native: &NativeGraph,
     target: &ResourceKey,
 ) -> TestResult {
-    let (_directory, path, store) = isolated(database, native, "native_fence_tags").await?;
-    let second = BinaryStore::open(&path).await?;
+    let (url, store, name) = (fixture.url(), &fixture.store, fixture.name);
+    let second = open(url).await?;
     tag_commit::replace(
-        &store,
+        store,
         target,
         vec![(OWNER, "alice")],
         "fence-alice",
@@ -80,14 +113,13 @@ async fn tag_replacement(
     )
     .await?;
     let old = store.drain_projection(1000).await?;
-    let (mut proxy, backend) = start_tag_barrier(native, "native_fence_tags").await?;
-    let mut first = Box::pin(run_projection(&store, &backend, 1000));
+    let (mut proxy, backend) = start_tag_barrier(native, name).await?;
+    let mut first = Box::pin(run_projection(store, &backend, 1000));
     tokio::select! { result = &mut first => return Err(format!("P1 finished before barrier: {result:?}").into()), paused = proxy.paused() => paused.map_err(|error| error.to_string())? }
-    let second_backend =
-        inventory_graph::falkor::FalkorDb::connect(native.endpoint(), "native_fence_tags")?;
+    let second_backend = inventory_graph::falkor::FalkorDb::connect(native.endpoint(), name)?;
     let same_handle = tokio::time::timeout(
         Duration::from_secs(2),
-        run_projection(&store, &second_backend, 1000),
+        run_projection(store, &second_backend, 1000),
     )
     .await?;
     assert!(matches!(same_handle, Err(ProjectionError::DeliveryBusy)));
@@ -115,21 +147,27 @@ async fn tag_replacement(
     assert_eq!(delivered.acknowledged, 0);
     assert_eq!(delivered.pending, 1);
     assert_eq!(second.drain_projection(1000).await?, latest);
-    let delivered = project(&second, native, "native_fence_tags").await?;
+    let delivered = project(&second, native, name).await?;
     assert_eq!(delivered.acknowledged, 1);
     assert_eq!(delivered.pending, 0);
-    assert_target(native, "native_fence_tags", target, "bob").await?;
-    assert_sets(&path, &second, native, "native_fence_tags").await
+    assert_target(native, name, target, "bob").await?;
+    assert_sets(url, &second, native, name).await
 }
 
-async fn cancelled_claim(
-    database: &Path,
+async fn cancelled_claim(database: &str, native: &NativeGraph, target: &ResourceKey) -> TestResult {
+    let fixture = isolated(database, native, target, "native_fence_claim").await?;
+    let result = cancelled_claim_case(&fixture, native, target).await;
+    fixture.finish(result).await
+}
+
+async fn cancelled_claim_case(
+    fixture: &Isolated,
     native: &NativeGraph,
     target: &ResourceKey,
 ) -> TestResult {
-    let (_directory, path, store) = isolated(database, native, "native_fence_claim").await?;
+    let (url, store, name) = (fixture.url(), &fixture.store, fixture.name);
     tag_commit::replace(
-        &store,
+        store,
         target,
         vec![(OWNER, "alice")],
         "fence-claim-alice",
@@ -140,13 +178,12 @@ async fn cancelled_claim(
         .await
         .map_err(|error| error.to_string())?;
     let old_endpoint = old_proxy.endpoint.clone();
-    let old_backend =
-        inventory_graph::falkor::FalkorDb::connect(&old_endpoint, "native_fence_claim")?;
-    let mut old = Box::pin(run_projection(&store, &old_backend, 1000));
+    let old_backend = RoutedGraph::connect(&old_endpoint, native.endpoint(), name)?;
+    let mut old = Box::pin(run_projection(store, &old_backend, 1000));
     tokio::select! { result = &mut old => return Err(format!("A finished before claim barrier: {result:?}").into()), paused = old_proxy.paused() => paused.map_err(|error| error.to_string())? }
     drop(old);
-    wait_for_release(&path).await?;
-    let second = BinaryStore::open(&path).await?;
+    wait_for_release(url).await?;
+    let second = open(url).await?;
     tag_commit::replace(
         &second,
         target,
@@ -162,8 +199,7 @@ async fn cancelled_claim(
     .await
     .map_err(|error| error.to_string())?;
     let successor_endpoint = successor_proxy.endpoint.clone();
-    let successor_backend =
-        inventory_graph::falkor::FalkorDb::connect(&successor_endpoint, "native_fence_claim")?;
+    let successor_backend = RoutedGraph::connect(&successor_endpoint, native.endpoint(), name)?;
     let mut successor = Box::pin(run_projection(&second, &successor_backend, 1000));
     tokio::select! { result = &mut successor => return Err(format!("B finished before tag barrier: {result:?}").into()), paused = successor_proxy.paused() => paused.map_err(|error| error.to_string())? }
     let (response, old_running) = old_proxy
@@ -186,18 +222,28 @@ async fn cancelled_claim(
     running.close().await.map_err(|error| error.to_string())?;
     assert_eq!(delivered.acknowledged, 1);
     assert_eq!(delivered.pending, 0);
-    assert_target(native, "native_fence_claim", target, "bob").await?;
-    assert_sets(&path, &second, native, "native_fence_claim").await
+    assert_target(native, name, target, "bob").await?;
+    assert_sets(url, &second, native, name).await
 }
 
 async fn cancelled_tag_replacement(
-    database: &Path,
+    database: &str,
     native: &NativeGraph,
     target: &ResourceKey,
 ) -> TestResult {
-    let (_directory, path, store) = isolated(database, native, "native_fence_cancel_tags").await?;
+    let fixture = isolated(database, native, target, "native_fence_cancel_tags").await?;
+    let result = cancelled_tag_replacement_case(&fixture, native, target).await;
+    fixture.finish(result).await
+}
+
+async fn cancelled_tag_replacement_case(
+    fixture: &Isolated,
+    native: &NativeGraph,
+    target: &ResourceKey,
+) -> TestResult {
+    let (url, store, name) = (fixture.url(), &fixture.store, fixture.name);
     tag_commit::replace(
-        &store,
+        store,
         target,
         vec![(OWNER, "alice")],
         "fence-cancel-alice",
@@ -205,12 +251,12 @@ async fn cancelled_tag_replacement(
     )
     .await?;
     let old = store.drain_projection(1000).await?;
-    let (mut proxy, backend) = start_tag_barrier(native, "native_fence_cancel_tags").await?;
-    let mut first = Box::pin(run_projection(&store, &backend, 1000));
+    let (mut proxy, backend) = start_tag_barrier(native, name).await?;
+    let mut first = Box::pin(run_projection(store, &backend, 1000));
     tokio::select! { result = &mut first => return Err(format!("P1 finished before tag barrier: {result:?}").into()), paused = proxy.paused() => paused.map_err(|error| error.to_string())? }
     drop(first);
-    wait_for_release(&path).await?;
-    let second = BinaryStore::open(&path).await?;
+    wait_for_release(url).await?;
+    let second = open(url).await?;
     tag_commit::replace(
         &second,
         target,
@@ -224,10 +270,10 @@ async fn cancelled_tag_replacement(
         return Err("expected one previous and one newer delivery".into());
     };
     assert!(delivery.revision > previous.revision);
-    let delivered = project(&second, native, "native_fence_cancel_tags").await?;
+    let delivered = project(&second, native, name).await?;
     assert_eq!(delivered.acknowledged, 1);
     assert_eq!(delivered.pending, 0);
-    assert_target(native, "native_fence_cancel_tags", target, "bob").await?;
+    assert_target(native, name, target, "bob").await?;
     let (response, running) = proxy.resume().await.map_err(|error| error.to_string())?;
     assert_eq!(
         response, b"*-1\r\n",
@@ -235,32 +281,42 @@ async fn cancelled_tag_replacement(
     );
     running.close().await.map_err(|error| error.to_string())?;
     assert_eq!(second.projection_state().await?.pending, 0);
-    assert_target(native, "native_fence_cancel_tags", target, "bob").await?;
-    assert_sets(&path, &second, native, "native_fence_cancel_tags").await
+    assert_target(native, name, target, "bob").await?;
+    assert_sets(url, &second, native, name).await
 }
 
-async fn start_tag_barrier(
-    native: &NativeGraph,
-    name: &str,
-) -> TestResult<(proxy::Proxy, inventory_graph::falkor::FalkorDb)> {
+async fn start_tag_barrier<'a>(
+    native: &'a NativeGraph,
+    name: &'a str,
+) -> TestResult<(proxy::Proxy, RoutedGraph<'a>)> {
     let proxy = proxy::Proxy::start(
         native.endpoint(),
         inventory_graph::cypher::diagnostics::TAG_MERGE,
     )
     .await
     .map_err(|error| error.to_string())?;
-    let backend = inventory_graph::falkor::FalkorDb::connect(&proxy.endpoint, name)?;
+    let backend = RoutedGraph::connect(&proxy.endpoint, native.endpoint(), name)?;
     Ok((proxy, backend))
 }
 
 async fn cancelled_resurrection(
-    database: &Path,
+    database: &str,
     native: &NativeGraph,
     target: &ResourceKey,
 ) -> TestResult {
-    let (_directory, path, store) = isolated(database, native, "native_fence_delete").await?;
+    let fixture = isolated(database, native, target, "native_fence_delete").await?;
+    let result = cancelled_resurrection_case(&fixture, native, target).await;
+    fixture.finish(result).await
+}
+
+async fn cancelled_resurrection_case(
+    fixture: &Isolated,
+    native: &NativeGraph,
+    target: &ResourceKey,
+) -> TestResult {
+    let (url, store, name) = (fixture.url(), &fixture.store, fixture.name);
     tag_commit::replace(
-        &store,
+        store,
         target,
         vec![(OWNER, "alice")],
         "fence-delete-alice",
@@ -274,20 +330,20 @@ async fn cancelled_resurrection(
     .await
     .map_err(|error| error.to_string())?;
     let endpoint = proxy.endpoint.clone();
-    let backend = inventory_graph::falkor::FalkorDb::connect(&endpoint, "native_fence_delete")?;
-    let mut first = Box::pin(run_projection(&store, &backend, 1000));
+    let backend = RoutedGraph::connect(&endpoint, native.endpoint(), name)?;
+    let mut first = Box::pin(run_projection(store, &backend, 1000));
     tokio::select! { result = &mut first => return Err(format!("P1 finished before barrier: {result:?}").into()), paused = proxy.paused() => paused.map_err(|error| error.to_string())? }
-    delete_after_two_misses(&store, target).await?;
+    delete_after_two_misses(store, target).await?;
     drop(first);
-    wait_for_release(&path).await?;
-    let second = BinaryStore::open(&path).await?;
+    wait_for_release(url).await?;
+    let second = open(url).await?;
     let pending = second.drain_projection(1000).await?;
     assert!(
         pending
             .iter()
             .any(|entry| entry.deleted && entry.key.as_ref() == Some(target))
     );
-    let delivered = project(&second, native, "native_fence_delete").await?;
+    let delivered = project(&second, native, name).await?;
     assert_eq!(delivered.acknowledged, u64::try_from(pending.len())?);
     assert_eq!(delivered.pending, 0);
     let (response, running) = proxy.resume().await.map_err(|error| error.to_string())?;
@@ -298,12 +354,18 @@ async fn cancelled_resurrection(
     running.close().await.map_err(|error| error.to_string())?;
     assert_eq!(second.projection_state().await?.pending, 0);
     assert!(second.projection_resource(target).await?.is_none());
-    assert_sets(&path, &second, native, "native_fence_delete").await
+    assert_sets(url, &second, native, name).await
 }
 
-async fn stale_rebuild(database: &Path, native: &NativeGraph) -> TestResult {
-    let (_directory, path, store) = isolated(database, native, "native_fence_rebuild").await?;
-    recovery::request_rebuild(&path).await?;
+async fn stale_rebuild(database: &str, native: &NativeGraph, target: &ResourceKey) -> TestResult {
+    let fixture = isolated(database, native, target, "native_fence_rebuild").await?;
+    let result = stale_rebuild_case(&fixture, native).await;
+    fixture.finish(result).await
+}
+
+async fn stale_rebuild_case(fixture: &Isolated, native: &NativeGraph) -> TestResult {
+    let (url, store, name) = (fixture.url(), &fixture.store, fixture.name);
+    recovery::request_rebuild(url).await?;
     let mut proxy = proxy::Proxy::start(
         native.endpoint(),
         inventory_graph::cypher::diagnostics::NODE_MERGE,
@@ -311,14 +373,13 @@ async fn stale_rebuild(database: &Path, native: &NativeGraph) -> TestResult {
     .await
     .map_err(|error| error.to_string())?;
     let endpoint = proxy.endpoint.clone();
-    let backend = inventory_graph::falkor::FalkorDb::connect(&endpoint, "native_fence_rebuild")?;
-    let mut first = Box::pin(run_projection(&store, &backend, 1000));
+    let backend = RoutedGraph::connect(&endpoint, native.endpoint(), name)?;
+    let mut first = Box::pin(run_projection(store, &backend, 1000));
     tokio::select! { result = &mut first => return Err(format!("rebuild finished before barrier: {result:?}").into()), paused = proxy.paused() => paused.map_err(|error| error.to_string())? }
-    advance_marker(&path).await?;
-    let second = BinaryStore::open(&path).await?;
+    advance_marker(url).await?;
+    let second = open(url).await?;
     let latest = second.drain_projection(1000).await?;
-    let second_backend =
-        inventory_graph::falkor::FalkorDb::connect(native.endpoint(), "native_fence_rebuild")?;
+    let second_backend = inventory_graph::falkor::FalkorDb::connect(native.endpoint(), name)?;
     assert!(matches!(
         run_projection(&second, &second_backend, 1000).await,
         Err(ProjectionError::DeliveryBusy)
@@ -329,41 +390,82 @@ async fn stale_rebuild(database: &Path, native: &NativeGraph) -> TestResult {
     assert_eq!(delivered.acknowledged, 0);
     assert_eq!(delivered.pending, 1);
     assert_eq!(second.drain_projection(1000).await?, latest);
-    let delivered = project(&second, native, "native_fence_rebuild").await?;
+    let delivered = project(&second, native, name).await?;
     assert_eq!(delivered.acknowledged, 1);
     assert_eq!(delivered.pending, 0);
-    assert_sets(&path, &second, native, "native_fence_rebuild").await
+    assert_sets(url, &second, native, name).await
 }
 
 async fn isolated(
-    database: &Path,
+    source: &str,
     native: &NativeGraph,
+    target: &ResourceKey,
+    name: &'static str,
+) -> TestResult<Isolated> {
+    let database = TestDatabase::create(&admin_url()?).await?;
+    let url = database.url().to_owned();
+    match seed_baseline(&url, source, native, target, name).await {
+        Ok(store) => Ok(Isolated {
+            database,
+            store,
+            name,
+        }),
+        Err(error) => {
+            database.finish().await?;
+            Err(error)
+        }
+    }
+}
+
+async fn seed_baseline(
+    url: &str,
+    source: &str,
+    native: &NativeGraph,
+    target: &ResourceKey,
     name: &str,
-) -> TestResult<(tempfile::TempDir, std::path::PathBuf, BinaryStore)> {
-    let directory = tempfile::tempdir()?;
-    let path = directory.path().join("projection.sqlite");
-    let mut connection = connect(database).await?;
-    sqlx::query("VACUUM INTO ?1")
-        .bind(
-            path.to_str()
-                .ok_or("temporary database path is not UTF-8")?,
-        )
-        .execute(&mut connection)
-        .await?;
-    connection.close().await?;
-    recovery::request_rebuild(&path).await?;
-    let store = BinaryStore::open(&path).await?;
+) -> TestResult<PgStore> {
+    let store = collisions::create_store(url).await?;
+    let tags = baseline_tags(source, target).await?;
+    collisions::insert(
+        &store,
+        SweepId::new("fence-baseline".into())?,
+        std::iter::once(Ok(target.clone())),
+    )
+    .await?;
+    let tags: Vec<(&str, &str)> = tags
+        .iter()
+        .map(|(key, value)| (key.as_str(), value.as_str()))
+        .collect();
+    tag_commit::replace(&store, target, tags, "fence-baseline-tags", 1_000).await?;
+    let seeded = project(&store, native, name).await?;
+    assert_eq!(seeded.pending, 0);
+    recovery::request_rebuild(url).await?;
     let delivered = project(&store, native, name).await?;
     assert_eq!(delivered.pending, 0);
     assert_eq!(
         delivered.acknowledged, 1,
         "real native query in MULTI must execute before acknowledgement"
     );
-    Ok((directory, path, store))
+    Ok(store)
+}
+
+async fn baseline_tags(source: &str, target: &ResourceKey) -> TestResult<Vec<(String, String)>> {
+    let mut connection = PgConnection::connect(source).await?;
+    let tags = sqlx::query_as::<_, (String, String)>(
+        "SELECT tag_key,tag_value FROM inventory.tags WHERE account=$1 AND region=$2 AND kind=$3 AND id=$4 ORDER BY tag_key",
+    )
+    .bind(target.account.as_str())
+    .bind(target.region.as_str())
+    .bind(target.kind.as_str())
+    .bind(target.id.as_str())
+    .fetch_all(&mut connection)
+    .await?;
+    connection.close().await?;
+    Ok(tags)
 }
 
 async fn project(
-    store: &BinaryStore,
+    store: &PgStore,
     native: &NativeGraph,
     name: &str,
 ) -> TestResult<ProjectionReport> {
@@ -376,67 +478,69 @@ async fn project(
     Ok(report)
 }
 
-async fn connect(path: &Path) -> TestResult<SqliteConnection> {
-    Ok(SqliteConnection::connect_with(
-        &SqliteConnectOptions::new()
-            .filename(path)
-            .busy_timeout(Duration::from_secs(5)),
-    )
-    .await?)
+async fn open(url: &str) -> TestResult<PgStore> {
+    Ok(PgStore::open(&DatabaseUrl::parse(url)?, PgWriteConfig::default()).await?)
 }
 
-async fn wait_for_release(path: &Path) -> TestResult {
-    let mut name = path.as_os_str().to_os_string();
-    name.push(".projection-lock.sqlite");
-    let mut connection = connect(Path::new(&name)).await?;
-    sqlx::query("BEGIN IMMEDIATE")
-        .execute(&mut connection)
-        .await?;
-    connection.close().await?;
-    Ok(())
+async fn wait_for_release(url: &str) -> TestResult {
+    let deadline = Instant::now()
+        .checked_add(Duration::from_secs(30))
+        .ok_or("delivery release deadline overflow")?;
+    loop {
+        let mut connection = PgConnection::connect(url).await?;
+        let mut transaction = connection.begin().await?;
+        let owned: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock($1,$2)")
+            .bind(DELIVERY_LOCK_CLASS)
+            .bind(DELIVERY_LOCK_OBJECT)
+            .fetch_one(&mut *transaction)
+            .await?;
+        transaction.rollback().await?;
+        connection.close().await?;
+        if owned {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err("projection delivery lock was not released".into());
+        }
+        sleep(Duration::from_millis(10)).await;
+    }
 }
 
-async fn advance_marker(path: &Path) -> TestResult {
-    let mut connection = connect(path).await?;
+async fn advance_marker(url: &str) -> TestResult {
+    let mut connection = PgConnection::connect(url).await?;
     let mut transaction = connection.begin().await?;
-    let revision: i64 = sqlx::query_scalar("UPDATE metadata SET value=CAST(value AS INTEGER)+1 WHERE key='projection_revision' RETURNING value").fetch_one(&mut *transaction).await?;
-    let changed = sqlx::query("UPDATE projection_outbox SET revision=?1 WHERE full_rebuild=1")
-        .bind(revision)
-        .execute(&mut *transaction)
-        .await?;
+    let changed = sqlx::query(
+        "UPDATE inventory.projection_outbox SET revision=nextval('inventory.projection_revision_seq') WHERE full_rebuild",
+    )
+    .execute(&mut *transaction)
+    .await?;
     assert_eq!(changed.rows_affected(), 1);
     transaction.commit().await?;
     connection.close().await?;
     Ok(())
 }
 
-async fn delete_after_two_misses(store: &BinaryStore, target: &ResourceKey) -> TestResult {
-    let scope = ScopeKey::new(
-        target.account.clone(),
-        target.region.clone(),
-        ServiceId::parse("ec2")?,
-        OperationId::parse("DescribeVpcs")?,
-        None,
-    )?;
-    for sweep in ["fence-missing-one", "fence-missing-two"] {
+async fn delete_after_two_misses(store: &PgStore, target: &ResourceKey) -> TestResult {
+    let (scope, bindings) = tag_commit::fixture_work(target, None)?;
+    for (sweep, at) in [
+        ("fence-missing-one", 4_000_000_000_002),
+        ("fence-missing-two", 4_000_000_000_003),
+    ] {
         let sweep = SweepId::new(sweep.into())?;
-        let bindings = inventory_core::record::Record::encode(
-            &inventory_core::record::Value::Map(Default::default()),
-        )?;
         store
-            .seed_work(WorkSpec::new(
+            .seed_works(&[WorkSpec::new(
                 sweep.clone(),
                 scope.clone(),
                 None,
                 bindings.as_bytes().to_vec(),
-            )?)
+            )?])
             .await?;
         let lease = store
-            .claim(&sweep, 10, 100)
+            .claim(&sweep, at - 1, 100)
             .await?
             .ok_or("missing deletion lease")?;
         store
-            .finish_scope(lease, ScopeOutcome::Complete, 11, None)
+            .finish_scope(lease, ScopeOutcome::Complete, at, None)
             .await?;
         assert_eq!(
             store.projection_resource(target).await?.is_some(),
@@ -468,12 +572,7 @@ async fn assert_target(
     Ok(())
 }
 
-async fn assert_sets(
-    path: &Path,
-    store: &BinaryStore,
-    native: &NativeGraph,
-    name: &str,
-) -> TestResult {
+async fn assert_sets(url: &str, store: &PgStore, native: &NativeGraph, name: &str) -> TestResult {
     let resources = store.projection_resources(None, 1000).await?;
     assert!(resources.len() < 1000);
     let expected: BTreeSet<_> = resources
@@ -492,7 +591,7 @@ async fn assert_sets(
         "late stale upserts must not resurrect resources"
     );
     assert_eq!(actual.into_iter().collect::<BTreeSet<_>>(), expected);
-    let mut connection = connect(path).await?;
+    let mut connection = PgConnection::connect(url).await?;
     let (affiliations, vertices) = assert_tag_sets(&mut connection, native, name).await?;
     assert_topology(store, native, name, resources.len(), affiliations, vertices).await?;
     connection.close().await?;
@@ -500,11 +599,11 @@ async fn assert_sets(
 }
 
 async fn assert_tag_sets(
-    connection: &mut SqliteConnection,
+    connection: &mut PgConnection,
     native: &NativeGraph,
     name: &str,
 ) -> TestResult<(usize, usize)> {
-    let tags = sqlx::query("SELECT account,region,kind,id,tag_key,tag_value FROM tags")
+    let tags = sqlx::query("SELECT account,region,kind,id,tag_key,tag_value FROM inventory.tags")
         .fetch_all(connection)
         .await?;
     let expected = tags
@@ -554,7 +653,7 @@ async fn assert_tag_sets(
 }
 
 async fn assert_topology(
-    store: &BinaryStore,
+    store: &PgStore,
     native: &NativeGraph,
     name: &str,
     resources: usize,

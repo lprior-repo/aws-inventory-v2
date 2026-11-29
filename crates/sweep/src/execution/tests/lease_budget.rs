@@ -32,6 +32,7 @@ async fn slow_call(executor: &ApiExecutor, server_delay: bool) -> Result<(), Api
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_slow_discovery_and_target_when_page_commits_then_cursor_advances_once_without_lease_replay()
 -> TestResult {
     let fixture = Fixture::new("discovery-target-budget").await?;
@@ -82,10 +83,11 @@ async fn given_slow_discovery_and_target_when_page_commits_then_cursor_advances_
     fixture
         .outcome(inventory_core::inventory::ScopeOutcome::Complete)
         .await?;
-    Ok(())
+    fixture.finish().await
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_sixty_four_same_service_leases_when_eight_permits_are_saturated_then_every_queued_page_commits()
 -> TestResult {
     let fixture = Fixture::new("queued-permit-budget").await?;
@@ -95,12 +97,12 @@ async fn given_sixty_four_same_service_leases_when_eight_permits_are_saturated_t
     for ordinal in 0..64 {
         fixture
             .store
-            .seed_work(WorkSpec::new(
+            .seed_works(&[WorkSpec::new(
                 fixture.sweep.clone(),
                 fixture.scope_for(ordinal)?,
                 None,
                 Vec::new(),
-            )?)
+            )?])
             .await?;
     }
     let mut leases = Vec::new();
@@ -141,5 +143,5 @@ async fn given_sixty_four_same_service_leases_when_eight_permits_are_saturated_t
     let summary = fixture.store.sweep_summary(&fixture.sweep).await?;
     assert_eq!(summary.complete_scopes, 64);
     assert_eq!(summary.work_pending, 0);
-    Ok(())
+    fixture.finish().await
 }

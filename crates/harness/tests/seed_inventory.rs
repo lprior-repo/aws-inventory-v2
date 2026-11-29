@@ -233,7 +233,8 @@ async fn seed_checked(native: &NativeRuntime, fixture: Fixture) -> TestResult<Sc
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn given_all_native_seed_oracles_when_collector_sweeps_then_sqlite_contains_every_exact_key_and_edge()
+#[ignore = "requires INVENTORY_POSTGRES_URL and the pinned AWS emulator"]
+async fn given_all_native_seed_oracles_when_collector_sweeps_then_postgres_contains_every_exact_key_and_edge()
 -> TestResult {
     let _permit = NATIVE_SLOT.acquire().await?;
     let native = NativeRuntime::start()?;

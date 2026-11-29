@@ -31,9 +31,7 @@ async fn cancelled_resume_matches_full(
     oracle: &TypedSeedOracle,
     expected: &InventorySnapshot,
 ) -> Result<()> {
-    let directory = tempfile::tempdir()?;
-    let database =
-        Database::create(environment, directory.path().join("interrupted.sqlite")).await?;
+    let database = create_database().await?;
     let mut proxy = BarrierProxy::start(
         &environment.endpoint,
         &environment.ca_bundle,
@@ -54,12 +52,13 @@ async fn cancelled_resume_matches_full(
         oracle,
     )
     .await?;
-    state::assert_sweep_finished(&database, &checkpoint.sweep_id).await
+    state::assert_sweep_finished(&database, &checkpoint.sweep_id).await?;
+    database.finish().await?;
+    Ok(())
 }
 
 async fn crash_preserves_checkpoint(environment: &Environment) -> Result<()> {
-    let directory = tempfile::tempdir()?;
-    let database = Database::create(environment, directory.path().join("crashed.sqlite")).await?;
+    let database = create_database().await?;
     let mut proxy = BarrierProxy::start(
         &environment.endpoint,
         &environment.ca_bundle,
@@ -77,6 +76,7 @@ async fn crash_preserves_checkpoint(environment: &Environment) -> Result<()> {
         state::checkpoint_snapshot(&database).await? == before,
         "rejected crash takeover changed resources, edges, or missing counters"
     );
+    database.finish().await?;
     Ok(())
 }
 
@@ -143,8 +143,6 @@ async fn observe_checkpoint(
         active.resources_observed > 0 && active.work_pending > 0,
         "first native page was not committed before interruption"
     );
-    if matches!(database, Database::Postgres(_)) {
-        super::sql_reader::verify_committed_checkpoint(database).await?;
-    }
+    super::sql_reader::verify_committed_checkpoint(database).await?;
     Ok(active)
 }

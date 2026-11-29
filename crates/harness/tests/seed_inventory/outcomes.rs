@@ -1,6 +1,6 @@
 use crate::{TestResult, runtime};
 use inventory_engine::inventory::decode_scope_key;
-use sqlx::SqlitePool;
+use sqlx::PgPool;
 use std::{collections::BTreeMap, path::Path};
 
 type ProbeTable = BTreeMap<(String, String), String>;
@@ -33,10 +33,10 @@ fn contradicts(stored: &str, probed: &str) -> bool {
     )
 }
 
-pub(super) async fn violations(pool: &SqlitePool) -> TestResult<Vec<String>> {
+pub(super) async fn violations(pool: &PgPool) -> TestResult<Vec<String>> {
     let probes = probe_report(&runtime::workspace().join("catalog/emulator-probe.report"))?;
     let rows: Vec<(Vec<u8>, String, Option<String>)> =
-        sqlx::query_as("SELECT scope_key,outcome,detail FROM scope_outcomes")
+        sqlx::query_as("SELECT scope_key,outcome,detail FROM inventory.scope_outcomes")
             .fetch_all(pool)
             .await?;
     let mut matched = 0usize;

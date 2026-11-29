@@ -11,25 +11,53 @@ use inventory_core::{
     inventory::{AccountId, Kind, Observation, Region, ResourceId, ResourceKey, TagCoverage},
     record::{Exclusions, Record, Value},
 };
-use inventory_engine::inventory::{BinaryStore, PageCommit, SchemaRegistry, SweepId, WorkSpec};
+use inventory_engine::inventory::{
+    DatabaseUrl, InventoryStore, PageCommit, PgStore, PgWriteConfig, ProjectionSnapshotRead,
+    SchemaRegistry, SweepId, WorkSpec,
+};
+use inventory_harness::postgres::{TestDatabase, admin_url};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
 };
 
-pub(super) async fn create_store(database: &Path) -> TestResult<BinaryStore> {
+pub(super) async fn create_store(database: &str) -> TestResult<PgStore> {
     let bytes = std::fs::read(runtime::catalog_path())?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let registry = SchemaRegistry::new(&bytes, catalog.schemas().to_vec())?;
-    Ok(BinaryStore::create(database, registry).await?)
+    Ok(PgStore::create(
+        &DatabaseUrl::parse(database)?,
+        registry,
+        PgWriteConfig::default(),
+    )
+    .await?)
 }
 
-pub(super) async fn assert_scoped_fixture(graph: &mut NativeGraph, directory: &Path) -> TestResult {
+pub(super) async fn assert_scoped_fixture(
+    graph: &mut NativeGraph,
+    _directory: &Path,
+) -> TestResult {
+    let database = TestDatabase::create(&admin_url()?).await?;
+    let result = assert_scoped_database(graph, database.url()).await;
+    database.finish().await?;
+    result
+}
+
+async fn assert_scoped_database(graph: &mut NativeGraph, database: &str) -> TestResult {
     graph
         .select_empty_graph("native_inventory_five_keys")
         .await?;
-    let database = directory.join("five-key-inventory.sqlite");
-    let store = create_store(&database).await?;
+    let store = create_store(database).await?;
+    let result = assert_scoped_store(graph, database, &store).await;
+    store.close().await;
+    result
+}
+
+async fn assert_scoped_store(
+    graph: &mut NativeGraph,
+    database: &str,
+    store: &PgStore,
+) -> TestResult {
     let keys = keys()?;
     let resources = keys.iter().cloned().collect();
     let expected = Expected::new(resources, BTreeSet::new(), BTreeMap::new());
@@ -38,11 +66,11 @@ pub(super) async fn assert_scoped_fixture(graph: &mut NativeGraph, directory: &P
     let groups = std::iter::once(same_scope).chain(single_scopes.chunks(1));
     for (index, group) in groups.enumerate() {
         let sweep = SweepId::new(format!("collision-initial-{index}"))?;
-        insert(&store, sweep, group.iter().cloned().map(Ok)).await?;
+        insert(store, sweep, group.iter().cloned().map(Ok)).await?;
     }
-    initialize_tags(&database, &store, &keys, &pairs).await?;
-    native::project(&store, graph).await?;
-    assert_fixture(&database, &store, graph, &expected, &pairs).await?;
+    initialize_tags(database, store, &keys, &pairs).await?;
+    native::project(store, graph).await?;
+    assert_fixture(database, store, graph, &expected, &pairs).await?;
     assert_tag_count(graph, 5).await?;
     assert_eq!(
         graph
@@ -52,7 +80,7 @@ pub(super) async fn assert_scoped_fixture(graph: &mut NativeGraph, directory: &P
         6
     );
     let first = keys.first().ok_or("first collision key missing")?;
-    assert_tag_replacements(&database, &store, graph, &expected, pairs, first).await
+    assert_tag_replacements(database, store, graph, &expected, pairs, first).await
 }
 
 async fn assert_tag_count(graph: &NativeGraph, expected: usize) -> TestResult {
@@ -67,8 +95,8 @@ async fn assert_tag_count(graph: &NativeGraph, expected: usize) -> TestResult {
 }
 
 async fn assert_tag_replacements(
-    database: &Path,
-    store: &BinaryStore,
+    database: &str,
+    store: &PgStore,
     graph: &NativeGraph,
     expected: &Expected,
     mut pairs: TagSets,
@@ -179,7 +207,7 @@ fn baseline(keys: &[ResourceKey]) -> TestResult<TagSets> {
 }
 
 pub(super) async fn insert(
-    store: &BinaryStore,
+    store: &PgStore,
     sweep: SweepId,
     keys: impl IntoIterator<Item = TestResult<ResourceKey>>,
 ) -> TestResult {
@@ -187,14 +215,8 @@ pub(super) async fn insert(
     let first = keys.next().ok_or("empty resource scope")??;
     let (scope, bindings) = tags::tag_commit::fixture_work(&first, None)?;
     let record = Record::encode(&Value::Map(BTreeMap::new()))?;
-    store
-        .seed_work(WorkSpec::new(
-            sweep.clone(),
-            scope,
-            None,
-            bindings.as_bytes().to_vec(),
-        )?)
-        .await?;
+    let work = WorkSpec::new(sweep.clone(), scope, None, bindings.as_bytes().to_vec())?;
+    store.seed_works(std::slice::from_ref(&work)).await?;
     let lease = store
         .claim(&sweep, 100, 10_000)
         .await?
@@ -230,8 +252,8 @@ pub(super) async fn insert(
 }
 
 async fn initialize_tags(
-    database: &Path,
-    store: &BinaryStore,
+    database: &str,
+    store: &PgStore,
     keys: &[ResourceKey],
     pairs: &TagSets,
 ) -> TestResult {
@@ -281,14 +303,14 @@ async fn initialize_tags(
 }
 
 async fn assert_fixture(
-    database: &Path,
-    store: &BinaryStore,
+    database: &str,
+    store: &PgStore,
     graph: &NativeGraph,
     expected: &Expected,
     pairs: &TagSets,
 ) -> TestResult {
     tags::assert_sets(database, graph, expected, pairs).await?;
-    let view = Database::open(database.to_str().ok_or("non-UTF-8 database path")?).await?;
+    let view = Database::open(database).await?;
     let record = Record::encode(&Value::Map(BTreeMap::new()))?;
     let hash = record.content_hash(&Exclusions::none())?;
     let metadata: BTreeSet<Vec<String>> = expected
@@ -340,8 +362,8 @@ async fn assert_fixture(
     assert_pages(&view, expected, pairs).await
 }
 
-async fn assert_projection_pairs(
-    snapshot: &mut inventory_engine::inventory::ProjectionSnapshot,
+async fn assert_projection_pairs<S: ProjectionSnapshotRead>(
+    snapshot: &mut S,
     key: &ResourceKey,
     expected: Option<&BTreeMap<String, String>>,
 ) -> TestResult {

@@ -30,7 +30,6 @@ fn histogram_lines(summary: &Json) -> Result<Vec<String>, HarnessError> {
 fn emulator_header(emulator: &Json) -> Result<Vec<String>, HarnessError> {
     let summary_file = text(emulator, "summary_file")?;
     let command_file = text(emulator, "command_file")?;
-    let database_file = text(emulator, "database_file")?;
     Ok(vec![
         format!("- Summary: `{summary_file}`."),
         format!(
@@ -38,7 +37,6 @@ fn emulator_header(emulator: &Json) -> Result<Vec<String>, HarnessError> {
             text(emulator, "summary_sha256")?
         ),
         format!("- Cloud Control scan receipt: `{command_file}`."),
-        format!("- Database: `{database_file}`."),
         "- Python fixture creation is excluded from operation coverage. A successful HTTP response"
             .to_owned(),
         "  alone does not establish a successful typed, stored read.".to_owned(),

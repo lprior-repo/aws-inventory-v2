@@ -9,15 +9,10 @@ pub(super) async fn persist(
     )>,
 ) -> TestResult<(Vec<(String, String, Vec<u8>)>, Vec<(String, String)>)> {
     use inventory_core::inventory::{OperationId, Region, ScopeKey, ServiceId};
-    use inventory_engine::inventory::{BinaryStore, PageCommit, SchemaRegistry, SweepId, WorkSpec};
-    let root = tempfile::tempdir()?;
-    let database = root.path().join("inventory.db");
+    use inventory_engine::inventory::{PageCommit, SchemaRegistry, SweepId, WorkSpec};
     let runtime = RuntimeCatalog::from_bytes(bytes()?)?;
-    let store = BinaryStore::create(
-        &database,
-        SchemaRegistry::new(bytes()?, runtime.schemas().to_vec())?,
-    )
-    .await?;
+    let registry = SchemaRegistry::new(bytes()?, runtime.schemas().to_vec())?;
+    let (database, store) = crate::test_store::create(registry).await?;
     let sweep = SweepId::new("qstz-policy-regression".to_owned())?;
     for (producer, parent, bindings, observations) in pages {
         let scope = ScopeKey::new(
@@ -28,12 +23,12 @@ pub(super) async fn persist(
             parent,
         )?;
         store
-            .seed_work(WorkSpec::new(
+            .seed_works(&[WorkSpec::new(
                 sweep.clone(),
                 scope,
                 None,
                 bindings.into_bytes(),
-            )?)
+            )?])
             .await?;
         let tags = if let Some(tags) = producer.tags() {
             observations
@@ -62,16 +57,9 @@ pub(super) async fn persist(
             })
             .await?;
     }
-    let reader = sqlx::sqlite::SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(
-            sqlx::sqlite::SqliteConnectOptions::new()
-                .filename(&database)
-                .read_only(true),
-        )
-        .await?;
+    let reader = crate::test_store::reader(&database).await?;
     let resources =
-        sqlx::query_as("SELECT kind,id,record FROM resource_facets WHERE kind=?1 ORDER BY id")
+        sqlx::query_as("SELECT kind,id,record FROM resource_facets WHERE kind=$1 ORDER BY id")
             .bind(plan.kind().as_str())
             .fetch_all(&reader)
             .await?;
@@ -79,5 +67,7 @@ pub(super) async fn persist(
         .fetch_all(&reader)
         .await?;
     reader.close().await;
+    store.close().await;
+    database.finish().await?;
     Ok((resources, tags))
 }

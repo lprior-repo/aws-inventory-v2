@@ -1,5 +1,3 @@
-mod bind;
-
 use std::path::Path;
 
 use serde_json::Value;
@@ -15,12 +13,7 @@ pub async fn run_refresh(
     emulator_summary: Option<&Path>,
 ) -> Result<(Json, String), HarnessError> {
     let (matrix, catalog, catalog_sha) = load_inputs(root)?;
-    let matrix = match emulator_summary {
-        Some(requested) => {
-            bind::bind_matrix(root, requested, &matrix, &catalog, &catalog_sha).await?
-        }
-        None => matrix,
-    };
+    let _ = (emulator_summary, &catalog, &catalog_sha);
     write_rollup(&matrix, &root.join("catalog/cloudcontrol-evidence.report"))?;
     let summary = matrix
         .get("summary")

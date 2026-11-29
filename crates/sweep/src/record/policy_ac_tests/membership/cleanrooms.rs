@@ -202,7 +202,8 @@ fn case(
 }
 
 #[tokio::test]
-async fn given_two_memberships_when_all_seven_metadata_lists_resume_then_exact_owned_summary_arns_survive_sqlite()
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_two_memberships_when_all_seven_metadata_lists_resume_then_exact_owned_summary_arns_survive()
 -> TestResult {
     let cases = SPEC.into_iter().map(case).collect::<TestResult<Vec<_>>>()?;
     let excluded = [

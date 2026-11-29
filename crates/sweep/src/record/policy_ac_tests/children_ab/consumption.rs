@@ -89,10 +89,8 @@ pub(super) async fn consume(
         }
     }
     let consumers = crate::execution::page::consumer_index::ConsumerIndex::build(&catalog)?;
-    let directory = tempfile::tempdir()?;
-    let path = directory.path().join("children.sqlite");
     let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
-    let mut store = BinaryStore::create(&path, registry).await?;
+    let (database, mut store) = crate::test_store::create(registry).await?;
     let sweep = SweepId::new(format!("ac-children-{service}"))?;
     let account = AccountId::parse("123456789012")?;
     let home = RegionId::parse("us-east-1")?;
@@ -110,12 +108,12 @@ pub(super) async fn consume(
         )?;
         let bindings = input::root_bindings(plan, Some(&account), Some(&region))?;
         store
-            .seed_work(WorkSpec::new(
+            .seed_works(&[WorkSpec::new(
                 sweep.clone(),
                 scope,
                 None,
                 bindings.into_bytes(),
-            )?)
+            )?])
             .await?;
     }
     let page_count = i64::try_from(pages.len())?;
@@ -228,8 +226,8 @@ pub(super) async fn consume(
                 observed_at_ms: at,
             })
             .await?;
-        drop(store);
-        store = BinaryStore::open(&path).await?;
+        store.close().await;
+        store = crate::test_store::open(&database).await?;
     }
     assert_eq!(pages.len(), 0);
     assert!(
@@ -280,5 +278,7 @@ pub(super) async fn consume(
     }
     assert_eq!(edge_count, expected_edges.len());
     assert_eq!(actual_edges, expected_edges);
+    store.close().await;
+    database.finish().await?;
     Ok(())
 }

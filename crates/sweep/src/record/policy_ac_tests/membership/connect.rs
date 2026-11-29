@@ -117,7 +117,8 @@ fn case(
 }
 
 #[tokio::test]
-async fn given_two_instances_when_custom_statuses_owned_views_and_other_summary_pages_resume_then_native_ownership_filters_and_exact_rows_survive_sqlite()
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_two_instances_when_custom_statuses_owned_views_and_other_summary_pages_resume_then_native_ownership_filters_and_exact_rows_survive()
 -> TestResult {
     let cases = SPEC.into_iter().map(case).collect::<TestResult<Vec<_>>>()?;
     let excluded = ["DescribeView", "DescribeUser", "CreateView"];

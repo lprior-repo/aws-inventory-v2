@@ -1,6 +1,7 @@
 use super::*;
 use crate::credentials::TestCredentials;
-use inventory_engine::inventory::{BinaryStore, SchemaRegistry, WorkLease};
+use inventory_engine::inventory::{PgStore, SchemaRegistry, WorkLease};
+use inventory_harness::postgres::TestDatabase;
 use std::{net::SocketAddr, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -76,9 +77,9 @@ impl Resources {
     pub(super) fn runtime<'a, 'catalog>(
         &'a self,
         catalog: &'a RuntimeCatalog<'catalog>,
-        store: &'a BinaryStore,
+        store: &'a PgStore,
         progress: &'a crate::control::Progress,
-    ) -> TestResult<RuntimeContext<'a, 'catalog, TestCredentials, BinaryStore>> {
+    ) -> TestResult<RuntimeContext<'a, 'catalog, TestCredentials, PgStore>> {
         Ok(RuntimeContext {
             bootstrap: self.bootstrap(catalog),
             store,
@@ -95,11 +96,10 @@ impl Resources {
 pub(super) async fn lease(
     catalog: &RuntimeCatalog<'_>,
     plan: &CallablePlan<'_>,
-    directory: &std::path::Path,
     region: Region,
-) -> TestResult<(BinaryStore, WorkLease)> {
+) -> TestResult<(TestDatabase, PgStore, WorkLease)> {
     let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
-    let store = BinaryStore::create(&directory.join("endpoint-call.sqlite"), registry).await?;
+    let (database, store) = crate::test_store::create(registry).await?;
     let scope = ScopeKey::new(
         AccountId::parse("123456789012")?,
         region,
@@ -110,18 +110,18 @@ pub(super) async fn lease(
     let bindings = input::root_bindings(plan, Some(scope.account()), Some(scope.region()))?;
     let sweep = SweepId::new("endpoint-call-sites".to_owned())?;
     store
-        .seed_work(WorkSpec::new(
+        .seed_works(&[WorkSpec::new(
             sweep.clone(),
             scope,
             None,
             bindings.into_bytes(),
-        )?)
+        )?])
         .await?;
     let lease = store
         .claim(&sweep, now_ms()?, 60_000)
         .await?
         .ok_or("lease absent")?;
-    Ok((store, lease))
+    Ok((database, store, lease))
 }
 
 pub(super) struct Captured {

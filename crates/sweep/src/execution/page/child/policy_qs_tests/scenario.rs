@@ -5,11 +5,10 @@ impl<'a, 'c> Scenario<'a, 'c> {
         name: &str,
         home: &str,
     ) -> TestResult<Self> {
-        let directory = tempfile::tempdir()?;
         let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
-        let store = BinaryStore::create(&directory.path().join("inventory.db"), registry).await?;
+        let (database, store) = crate::test_store::create(registry).await?;
         Ok(Self {
-            directory,
+            database,
             store,
             sweep: SweepId::new(name.to_owned())?,
             account: AccountId::parse("123456789012")?,
@@ -21,7 +20,7 @@ impl<'a, 'c> Scenario<'a, 'c> {
 
     pub(super) async fn reopen(self, catalog: &RuntimeCatalog<'_>) -> TestResult<Self> {
         let Self {
-            directory,
+            database,
             store,
             sweep,
             account,
@@ -30,13 +29,9 @@ impl<'a, 'c> Scenario<'a, 'c> {
             executor,
         } = self;
         drop(store);
-        let store = BinaryStore::open_with_catalog(
-            &directory.path().join("inventory.db"),
-            catalog.raw_bytes(),
-        )
-        .await?;
+        let store = crate::test_store::open_with_catalog(&database, catalog.raw_bytes()).await?;
         Ok(Self {
-            directory,
+            database,
             store,
             sweep,
             account,
@@ -60,15 +55,14 @@ impl<'a, 'c> Scenario<'a, 'c> {
             None,
         )?;
         let base = input::root_bindings(plan, Some(&self.account), Some(&region))?;
+        let mut works = Vec::new();
         if plan.branches().is_empty() {
-            self.store
-                .seed_work(WorkSpec::new(
-                    self.sweep.clone(),
-                    scope,
-                    None,
-                    base.into_bytes(),
-                )?)
-                .await?;
+            works.push(WorkSpec::new(
+                self.sweep.clone(),
+                scope,
+                None,
+                base.into_bytes(),
+            )?);
         } else {
             for branch in plan.branches() {
                 let fields = branch
@@ -83,16 +77,15 @@ impl<'a, 'c> Scenario<'a, 'c> {
                     })
                     .collect::<TestResult<Vec<_>>>()?;
                 let branch_scope = scope.clone().with_branch(branch.discriminator.clone())?;
-                self.store
-                    .seed_work(WorkSpec::new(
-                        self.sweep.clone(),
-                        branch_scope,
-                        None,
-                        input::merge_input(&base, &fields)?.into_bytes(),
-                    )?)
-                    .await?;
+                works.push(WorkSpec::new(
+                    self.sweep.clone(),
+                    branch_scope,
+                    None,
+                    input::merge_input(&base, &fields)?.into_bytes(),
+                )?);
             }
         }
+        self.store.seed_works(&works).await?;
         Ok(())
     }
 
@@ -220,32 +213,16 @@ impl<'a, 'c> Scenario<'a, 'c> {
     }
 
     pub(super) async fn saved(&self) -> TestResult<Vec<(String, String, String)>> {
-        let reader = sqlx::sqlite::SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(
-                sqlx::sqlite::SqliteConnectOptions::new()
-                    .filename(self.directory.path().join("inventory.db"))
-                    .read_only(true),
-            )
-            .await?;
-        let rows = sqlx::query_as("SELECT kind,id,region FROM resources ORDER BY kind,id")
+        let reader = crate::test_store::reader(&self.database).await?;
+        let rows = sqlx::query_as("SELECT kind,id,region FROM inventory.resources ORDER BY kind,id")
             .fetch_all(&reader)
             .await?;
-        reader.close().await;
         Ok(rows)
     }
 
     pub(super) async fn edges(&self) -> TestResult<Vec<(String, String, String, String, String)>> {
-        let reader = sqlx::sqlite::SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(
-                sqlx::sqlite::SqliteConnectOptions::new()
-                    .filename(self.directory.path().join("inventory.db"))
-                    .read_only(true),
-            )
-            .await?;
-        let edges = sqlx::query_as("SELECT from_kind,from_id,to_kind,to_id,relation FROM edges ORDER BY from_kind,from_id,to_kind,to_id,relation").fetch_all(&reader).await?;
-        reader.close().await;
+        let reader = crate::test_store::reader(&self.database).await?;
+        let edges = sqlx::query_as("SELECT from_kind,from_id,to_kind,to_id,relation FROM inventory.edges ORDER BY from_kind,from_id,to_kind,to_id,relation").fetch_all(&reader).await?;
         Ok(edges)
     }
 }

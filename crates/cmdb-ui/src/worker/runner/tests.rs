@@ -35,7 +35,7 @@ fn context(capacity: usize) -> (DataWorker, WorkerContext) {
 
 fn config(fixture: &Fixture, native: &NativeGraph) -> WorkerConfig {
     WorkerConfig {
-        database: Some(fixture.path.to_string_lossy().into_owned()),
+        database: Some(fixture.url().to_owned()),
         graph_url: Some(native.endpoint.clone()),
         graph_name: Some(native.name.clone()),
         graph_limits: DEFAULT_GRAPH_LIMITS,
@@ -90,7 +90,7 @@ fn given_superseded_refresh_after_admission_when_runner_completes_then_next_expa
         let native = runtime.block_on(NativeGraph::new(std::slice::from_ref(&link)))?;
         let result: TestResult = (|| {
             let (mut state, _) = runtime.block_on(setup(
-                fixture.path.to_string_lossy().into_owned(),
+                fixture.url().to_owned(),
                 config(&fixture, &native),
             ))?;
             let after = runtime.block_on(fixture.commit(
@@ -194,7 +194,7 @@ fn given_obsolete_selection_queued_before_latest_refresh_when_real_runner_drains
         let native = runtime.block_on(NativeGraph::new(&[selected.clone(), obsolete]))?;
         let result: TestResult = (|| {
             let (mut state, _) = runtime.block_on(setup(
-                fixture.path.to_string_lossy().into_owned(),
+                fixture.url().to_owned(),
                 config(&fixture, &native),
             ))?;
             let established = runtime.block_on(query_graph(&mut state, Some(a)));
@@ -276,7 +276,7 @@ fn given_selection_superseded_after_admission_when_native_query_completes_then_p
         let native = runtime.block_on(NativeGraph::new(&[link]))?;
         let result: TestResult = (|| {
             let (mut state, _) = runtime.block_on(setup(
-                fixture.path.to_string_lossy().into_owned(),
+                fixture.url().to_owned(),
                 config(&fixture, &native),
             ))?;
             let (worker, mut runner) = context(1);
@@ -313,12 +313,12 @@ fn given_full_queue_when_refresh_is_rejected_then_real_runner_commits_accepted_s
             1,
         ))?;
         let config = WorkerConfig {
-            database: Some(fixture.path.to_string_lossy().into_owned()),
+            database: Some(fixture.url().to_owned()),
             graph_limits: DEFAULT_GRAPH_LIMITS,
             ..WorkerConfig::default()
         };
         let (mut state, _) =
-            runtime.block_on(setup(fixture.path.to_string_lossy().into_owned(), config))?;
+            runtime.block_on(setup(fixture.url().to_owned(), config))?;
         let expected = runtime.block_on(fixture.commit(
             "after",
             ACCOUNT,
@@ -381,7 +381,7 @@ fn given_full_queue_when_expansion_is_rejected_then_real_graph_is_delivered_unti
         let native = runtime.block_on(NativeGraph::new(std::slice::from_ref(&link)))?;
         let result: TestResult = (|| {
             let (mut state, _) = runtime.block_on(setup(
-                fixture.path.to_string_lossy().into_owned(),
+                fixture.url().to_owned(),
                 config(&fixture, &native),
             ))?;
             let (worker, mut runner) = context(1);

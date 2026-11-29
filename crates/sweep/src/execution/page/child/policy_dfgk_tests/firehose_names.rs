@@ -148,9 +148,9 @@ struct DurableState {
     edges: i64,
 }
 
-async fn facets(reader: &sqlx::SqlitePool) -> TestResult<Vec<FacetRow>> {
+async fn facets(reader: &sqlx::PgPool) -> TestResult<Vec<FacetRow>> {
     use sqlx::Row;
-    let rows = sqlx::query("SELECT account,region,kind,id,service,operation,source_key,source_authority,precedence,record,owned,exclusions,relations,name,name_owned FROM resource_facets ORDER BY account,region,kind,id,service,operation,source_key").fetch_all(reader).await?;
+    let rows = sqlx::query("SELECT account,region,kind,id,service,operation,source_key,source_authority,precedence,record,owned,exclusions,relations,name,name_owned FROM inventory.resource_facets ORDER BY account,region,kind,id,service,operation,source_key").fetch_all(reader).await?;
     Ok(rows
         .into_iter()
         .map(|row| {
@@ -181,15 +181,15 @@ async fn facets(reader: &sqlx::SqlitePool) -> TestResult<Vec<FacetRow>> {
         .collect::<Result<Vec<_>, sqlx::Error>>()?)
 }
 
-async fn state(reader: &sqlx::SqlitePool) -> TestResult<DurableState> {
+async fn state(reader: &sqlx::PgPool) -> TestResult<DurableState> {
     Ok(DurableState {
-        resources: sqlx::query_as("SELECT account,region,kind,id,name,content_hash,first_seen,last_changed FROM resources ORDER BY account,region,kind,id").fetch_all(reader).await?,
+        resources: sqlx::query_as("SELECT account,region,kind,id,name,content_hash,first_seen,last_changed FROM inventory.resources ORDER BY account,region,kind,id").fetch_all(reader).await?,
         facets: facets(reader).await?,
-        owners: sqlx::query_as("SELECT account,region,kind,id,scope_key,last_seen,missing_complete,observed_sweep,completed_sweep FROM resource_scopes ORDER BY account,region,kind,id,scope_key").fetch_all(reader).await?,
-        queue: sqlx::query_as("SELECT scope_key,token,bindings,context,state,generation,authority_generation,authority_complete,lease_until FROM work_queue ORDER BY sweep_id,scope_key").fetch_all(reader).await?,
-        tokens: sqlx::query_as("SELECT scope_key,digest FROM work_tokens ORDER BY sweep_id,scope_key,digest").fetch_all(reader).await?,
-        outcomes: sqlx::query_as("SELECT scope_key,outcome,observed_at FROM scope_outcomes ORDER BY sweep_id,scope_key").fetch_all(reader).await?,
-        edges: sqlx::query_scalar("SELECT COUNT(*) FROM edges").fetch_one(reader).await?,
+        owners: sqlx::query_as("SELECT account,region,kind,id,scope_key,last_seen,missing_complete,observed_sweep,completed_sweep FROM inventory.resource_scopes ORDER BY account,region,kind,id,scope_key").fetch_all(reader).await?,
+        queue: sqlx::query_as("SELECT scope_key,token,bindings,context,state,generation,authority_generation,authority_complete,lease_until FROM inventory.work_queue ORDER BY sweep_id,scope_key").fetch_all(reader).await?,
+        tokens: sqlx::query_as("SELECT scope_key,digest FROM inventory.work_tokens ORDER BY sweep_id,scope_key,digest").fetch_all(reader).await?,
+        outcomes: sqlx::query_as("SELECT scope_key,outcome,observed_at FROM inventory.scope_outcomes ORDER BY sweep_id,scope_key").fetch_all(reader).await?,
+        edges: sqlx::query_scalar("SELECT COUNT(*) FROM inventory.edges").fetch_one(reader).await?,
     })
 }
 
@@ -197,18 +197,17 @@ async fn reopen<'a, 'catalog>(
     scenario: Scenario<'a, 'catalog>,
 ) -> TestResult<Scenario<'a, 'catalog>> {
     let Scenario {
-        directory,
+        database,
         store,
         sweep,
         account,
         home,
         consumers,
     } = scenario;
-    let path = directory.path().join("inventory.db");
     drop(store);
-    let store = BinaryStore::open(&path).await?;
+    let store = crate::test_store::open_with_catalog(&database, catalog.raw_bytes()).await?;
     Ok(Scenario {
-        directory,
+        database,
         store,
         sweep,
         account,

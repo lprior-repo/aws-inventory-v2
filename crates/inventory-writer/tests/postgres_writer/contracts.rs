@@ -127,7 +127,7 @@ async fn sqlx_failure_is_conservatively_uncertain_without_singleton_retry() -> T
             tickets.push(handle.enqueue(item).await?);
         }
         for ticket in tickets {
-            assert!(matches!(ticket.wait().await, Err(StoreError::Sqlite(_))));
+            assert!(matches!(ticket.wait().await, Err(StoreError::Postgres(_))));
         }
         assert_eq!(fixture.counts().await?, (0, 0, 0, 0));
         let stats = writer.drain(GRACE).await?;

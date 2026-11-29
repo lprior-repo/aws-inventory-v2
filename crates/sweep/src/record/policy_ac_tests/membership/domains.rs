@@ -56,7 +56,8 @@ fn cases_case(
 }
 
 #[tokio::test]
-async fn given_two_cases_domains_when_condensed_layout_and_template_pages_resume_then_readonly_posts_preserve_domain_and_sqlite_rows_without_content()
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_two_cases_domains_when_condensed_layout_and_template_pages_resume_then_readonly_posts_preserve_domain_and_rows_without_content()
 -> TestResult {
     let excluded = ["GetLayout", "GetCase", "CreateTemplate"];
     let operations = [
@@ -89,6 +90,7 @@ async fn given_two_cases_domains_when_condensed_layout_and_template_pages_resume
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_inactive_and_active_health_subscriptions_when_domain_pages_resume_then_both_existing_rows_persist_without_activation_or_patient_calls()
 -> TestResult {
     let domain_ids = ["dom-ownera", "dom-ownerb"];

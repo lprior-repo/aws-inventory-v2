@@ -1,6 +1,7 @@
 use super::*;
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_two_apis_with_empty_first_and_terminal_pages_when_position_cursors_resume_then_each_middle_resource_and_exact_parent_edge_survives()
 -> TestResult {
     let compiled = compile(
@@ -24,20 +25,15 @@ async fn given_two_apis_with_empty_first_and_terminal_pages_when_position_cursor
         OperationId::parse("GetRestApis")?,
         None,
     )?;
-    let directory = tempfile::tempdir()?;
-    let path = directory.path().join("rest-position.sqlite");
-    let mut store = BinaryStore::create(
-        &path,
-        SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?,
-    )
-    .await?;
+    let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
+    let (database, mut store) = crate::test_store::create(registry).await?;
     store
-        .seed_work(WorkSpec::new(
+        .seed_works(&[WorkSpec::new(
             sweep.clone(),
             scope,
             None,
             input::root_bindings(root, Some(&account), Some(&region))?.into_bytes(),
-        )?)
+        )?])
         .await?;
     let mut first_pages = 0_u8;
     let mut middle_pages = 0_u8;
@@ -154,8 +150,8 @@ async fn given_two_apis_with_empty_first_and_terminal_pages_when_position_cursor
                 observed_at_ms: at,
             })
             .await?;
-        drop(store);
-        store = BinaryStore::open(&path).await?;
+        store.close().await;
+        store = crate::test_store::open(&database).await?;
     }
     assert_eq!((first_pages, middle_pages, terminal_pages), (2, 2, 2));
     assert!(store.claim(&sweep, 8, 10_000).await?.is_none());
@@ -205,5 +201,7 @@ async fn given_two_apis_with_empty_first_and_terminal_pages_when_position_cursor
         .into_iter()
         .collect::<BTreeSet<_>>()
     );
+    store.close().await;
+    database.finish().await?;
     Ok(())
 }

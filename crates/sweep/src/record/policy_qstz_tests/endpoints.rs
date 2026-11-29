@@ -159,6 +159,7 @@ fn given_regional_and_cloudfront_waf_branches_when_requested_then_scope_region_c
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_real_timestream_discovery_wire_when_lease_is_applied_then_query_and_write_hosts_remain_separate()
 -> TestResult {
     use inventory_core::catalog::runtime::RequestRouting;

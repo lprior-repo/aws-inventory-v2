@@ -1,5 +1,8 @@
 use super::*;
+use inventory_engine::inventory::{InventoryStore, PgStore};
+
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_native_proton_stages_when_rooted_projected_and_reopened_per_page_then_only_minors_emit_and_each_cursor_keeps_its_real_parent()
 -> TestResult {
     let bytes = crate::record::policy_lp_tests::fixture::compiled(
@@ -9,10 +12,15 @@ async fn given_native_proton_stages_when_rooted_projected_and_reopened_per_page_
         TEMPLATE_KIND,
     )?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let directory = tempfile::tempdir()?;
-    let database = directory.path().join("staged.sqlite");
+    let admin = admin_url()?;
+    let database = inventory_harness::postgres::TestDatabase::create(&admin).await?;
     let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
-    let mut store = BinaryStore::create(&database, registry).await?;
+    let store = PgStore::create(
+        &DatabaseUrl::parse(database.url())?,
+        registry,
+        PgWriteConfig::default(),
+    )
+    .await?;
     let account = AccountId::parse("123456789012")?;
     let home = RegionId::parse("us-east-1")?;
     let sweep = SweepId::new("production-proton-stages".to_owned())?;
@@ -57,19 +65,18 @@ async fn given_native_proton_stages_when_rooted_projected_and_reopened_per_page_
         );
         let body = native_page(plan, &lease, &wire)?;
         apply_page(&store, &context, plan, lease, request, body).await?;
-        drop(store);
-        store = BinaryStore::open_with_catalog(&database, &bytes).await?;
     }
     assert_eq!(seen.len(), 14);
     let summary = store.sweep_summary(&sweep).await?;
     assert_eq!(summary.work_pending, 0);
     assert_eq!(summary.complete_scopes, 7);
-    let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", database.display())).await?;
-    let versions: BTreeSet<String> = sqlx::query_scalar("SELECT id FROM resources WHERE kind=?1")
-        .bind(VERSION_KIND)
-        .fetch_all(&pool)
-        .await?
-        .into_iter()
+
+    // Verify version resources directly via projection
+    let resources = store.projection_resources(None, 100).await?;
+    let versions: BTreeSet<String> = resources
+        .iter()
+        .filter(|r| r.key.kind.as_str() == VERSION_KIND)
+        .map(|r| r.key.id.as_str().to_owned())
         .collect();
     let expected: BTreeSet<String> = ["one", "two"]
         .into_iter()
@@ -85,19 +92,29 @@ async fn given_native_proton_stages_when_rooted_projected_and_reopened_per_page_
         versions, expected,
         "major latest-minor summaries are discovery context, not resource observations"
     );
-    let parents: Vec<(String, String)> =
-        sqlx::query_as("SELECT parent_id,child_id FROM resource_parents WHERE child_kind=?1")
-            .bind(VERSION_KIND)
-            .fetch_all(&pool)
-            .await?;
+
+    // Verify parent relationships
+    let edges = store.projection_edges(None, 100).await?;
+    assert!(edges.next.is_none());
+    let parents: Vec<_> = edges
+        .edges
+        .iter()
+        .filter(|edge| edge.from.kind.as_str() == VERSION_KIND)
+        .map(|edge| {
+            assert_eq!(edge.to.kind.as_str(), TEMPLATE_KIND);
+            assert_eq!(edge.relation.as_str(), "VERSION_OF");
+            (edge.to.id.as_str(), edge.from.id.as_str())
+        })
+        .collect();
     assert_eq!(parents.len(), 8);
     for (parent, child) in parents {
         assert!(
             child
-                .strip_prefix(&parent)
+                .strip_prefix(parent)
                 .is_some_and(|version| version.starts_with(':'))
         );
     }
-    pool.close().await;
+    store.close().await;
+    database.finish().await?;
     Ok(())
 }

@@ -163,26 +163,18 @@ async fn run_with_dependencies(
             .is_none(),
         "unexpected/unreviewed work remained"
     );
-    let path = scenario.directory.path().join("inventory.db");
     let Scenario {
-        directory,
+        database,
         store,
         sweep,
         ..
     } = scenario;
     drop(store);
-    let reopened = BinaryStore::open(&path).await?;
+    let reopened = crate::test_store::open_with_catalog(&database, catalog.raw_bytes()).await?;
     assert!(reopened.claim(&sweep, 2000, 10_000).await?.is_none());
-    let reader = sqlx::sqlite::SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(
-            sqlx::sqlite::SqliteConnectOptions::new()
-                .filename(&path)
-                .read_only(true),
-        )
-        .await?;
+    let reader = crate::test_store::reader(&database).await?;
     let actual_nodes: Vec<StoredResourceKey> = sqlx::query_as(
-        "SELECT account,region,kind,id FROM resources ORDER BY account,region,kind,id",
+        "SELECT account,region,kind,id FROM inventory.resources ORDER BY account,region,kind,id",
     )
     .fetch_all(&reader)
     .await?;
@@ -191,7 +183,7 @@ async fn run_with_dependencies(
         .map(|(kind, id)| ("123456789012".to_owned(), "us-east-1".to_owned(), kind, id))
         .collect();
     assert_eq!(actual_nodes, expected_nodes);
-    let actual_owners: Vec<StoredResourceKey> = sqlx::query_as("SELECT account,region,kind,id FROM resource_scopes ORDER BY account,region,kind,id,scope_key").fetch_all(&reader).await?;
+    let actual_owners: Vec<StoredResourceKey> = sqlx::query_as("SELECT account,region,kind,id FROM inventory.resource_scopes ORDER BY account,region,kind,id,scope_key").fetch_all(&reader).await?;
     assert_eq!(
         actual_owners, expected_nodes,
         "wrong or duplicate durable resource ownership after reopen"
@@ -214,8 +206,8 @@ async fn run_with_dependencies(
         })
         .collect();
     assert_eq!(actual_edges, expected_edges);
-    reader.close().await;
     drop(reopened);
-    drop(directory);
+    drop(reader);
+    drop(database);
     Ok(())
 }

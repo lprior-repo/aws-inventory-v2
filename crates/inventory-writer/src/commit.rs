@@ -158,7 +158,7 @@ fn matches_kind(kind: Kind, result: &WorkCommitResult) -> bool {
 
 fn report(error: &StoreError, pages: usize) {
     let code = match error {
-        StoreError::Sqlite(error) => error.as_database_error().and_then(|error| error.code()),
+        StoreError::Postgres(error) => error.as_database_error().and_then(|error| error.code()),
         _ => None,
     };
     tracing::warn!(

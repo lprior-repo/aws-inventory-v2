@@ -1,8 +1,6 @@
-#[path = "branch_relation_authority/epoch_and_prefix.rs"]
-mod epoch_and_prefix;
-#[path = "scalar_replay_contract/snapshot.rs"]
+#[path = "authority_support/snapshot.rs"]
 mod snapshot;
-#[path = "inventory_store/support.rs"]
+#[path = "authority_support/fixture.rs"]
 #[allow(
     dead_code,
     reason = "shared via #[path]; each test target uses a subset of the helpers"
@@ -15,21 +13,31 @@ use inventory_core::{
     record::{FieldId, Key, Record, Value},
 };
 use inventory_engine::inventory::{
-    BinaryStore, PageCommit, ProjectionEdgeHeader, ProjectionEdgePage, SchemaRegistry, StoreError,
-    SweepId, WorkLease, WorkSpec,
+    DatabaseUrl, InventoryStore, PageCommit, PgStore, PgWriteConfig, ProjectionEdgeHeader,
+    ProjectionEdgePage, SchemaRegistry, StoreError, SweepId, WorkLease, WorkSpec,
 };
-use sqlx::{
-    SqlitePool,
-    sqlite::{SqliteConnectOptions, SqlitePoolOptions},
-};
+use inventory_harness::postgres::{TestDatabase, admin_url};
+use sqlx::{PgPool, postgres::PgPoolOptions};
 use std::collections::BTreeMap;
 use support::*;
 
-async fn branch_fixture(
-    base_discovery: bool,
-) -> TestResult<(tempfile::TempDir, BinaryStore, SqlitePool)> {
-    let directory = tempfile::tempdir()?;
-    let database = directory.path().join("inventory.sqlite");
+struct BranchFixture {
+    database: TestDatabase,
+    url: DatabaseUrl,
+    store: PgStore,
+    pool: PgPool,
+}
+
+impl BranchFixture {
+    async fn finish(self) -> TestResult {
+        self.store.close().await;
+        self.pool.close().await;
+        self.database.finish().await?;
+        Ok(())
+    }
+}
+
+async fn branch_fixture(base_discovery: bool) -> TestResult<BranchFixture> {
     let bytes = model_relation_catalog(branch_catalog_bytes(base_discovery)?)?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let plan = catalog
@@ -38,16 +46,35 @@ async fn branch_fixture(
         .ok_or("synthetic callable plan missing")?;
     assert_eq!(plan.branches().len(), 2);
     let registry = SchemaRegistry::new(&bytes, catalog.schemas().to_vec())?;
-    let store = BinaryStore::create(&database, registry).await?;
-    let pool = SqlitePoolOptions::new()
+    let database = TestDatabase::create(&admin_url()?).await?;
+    let url = DatabaseUrl::parse(database.url())?;
+    let store = PgStore::create(&url, registry, PgWriteConfig::default()).await?;
+    let pool = PgPoolOptions::new()
         .max_connections(1)
-        .connect_with(SqliteConnectOptions::new().filename(database))
+        .after_connect(|connection, _| {
+            Box::pin(async move {
+                sqlx::query("SET search_path = inventory")
+                    .execute(connection)
+                    .await?;
+                Ok(())
+            })
+        })
+        .connect(database.url())
         .await?;
-    Ok((directory, store, pool))
+    Ok(BranchFixture {
+        database,
+        url,
+        store,
+        pool,
+    })
+}
+
+async fn reopen(url: &DatabaseUrl) -> TestResult<PgStore> {
+    Ok(PgStore::open(url, PgWriteConfig::default()).await?)
 }
 
 async fn stage_lease(
-    store: &BinaryStore,
+    store: &PgStore,
     branch: Option<&str>,
     binding: Option<&str>,
 ) -> TestResult<WorkLease> {
@@ -63,7 +90,7 @@ async fn stage_lease(
         .collect::<BTreeMap<_, _>>();
     let bindings = Record::encode(&Value::Map(fields))?.into_bytes();
     store
-        .seed_work(WorkSpec::new(sweep.clone(), scope, None, bindings)?)
+        .seed_works(&[WorkSpec::new(sweep.clone(), scope, None, bindings)?])
         .await?;
     store
         .claim(&sweep, 100, 20)
@@ -96,14 +123,9 @@ fn metadata_page(lease: WorkLease, value: &str, relationship: u8) -> TestResult<
     Ok(commit)
 }
 
-async fn assert_rejected(
-    directory: &tempfile::TempDir,
-    store: &BinaryStore,
-    pool: &SqlitePool,
-    commit: PageCommit,
-) -> TestResult {
-    let before = snapshot::read_durable_state(pool).await?;
-    let result = store.commit_page(commit).await;
+async fn assert_rejected(fixture: &BranchFixture, commit: PageCommit) -> TestResult {
+    let before = snapshot::read_durable_state(&fixture.pool).await?;
+    let result = fixture.store.commit_page(commit).await;
     assert!(
         matches!(
             &result,
@@ -113,8 +135,8 @@ async fn assert_rejected(
         ),
         "unexpected stage result: {result:?}"
     );
-    assert_eq!(snapshot::read_durable_state(pool).await?, before);
-    let reopened = BinaryStore::open(&directory.path().join("inventory.sqlite")).await?;
+    assert_eq!(snapshot::read_durable_state(&fixture.pool).await?, before);
+    let reopened = reopen(&fixture.url).await?;
     assert!(
         reopened
             .projection_resource(&resource("source")?)
@@ -127,18 +149,15 @@ async fn assert_rejected(
             .await?
             .is_none()
     );
-    assert_eq!(snapshot::read_durable_state(pool).await?, before);
+    reopened.close().await;
+    assert_eq!(snapshot::read_durable_state(&fixture.pool).await?, before);
     Ok(())
 }
 
-async fn assert_rejected_completion(
-    directory: &tempfile::TempDir,
-    store: &BinaryStore,
-    pool: &SqlitePool,
-    lease: WorkLease,
-) -> TestResult {
-    let before = snapshot::read_durable_state(pool).await?;
-    let result = store
+async fn assert_rejected_completion(fixture: &BranchFixture, lease: WorkLease) -> TestResult {
+    let before = snapshot::read_durable_state(&fixture.pool).await?;
+    let result = fixture
+        .store
         .finish_scope(lease, ScopeOutcome::Complete, 101, None)
         .await;
     assert!(
@@ -150,17 +169,18 @@ async fn assert_rejected_completion(
         ),
         "unexpected completion result: {result:?}"
     );
-    assert_eq!(snapshot::read_durable_state(pool).await?, before);
-    let reopened = BinaryStore::open(&directory.path().join("inventory.sqlite")).await?;
+    assert_eq!(snapshot::read_durable_state(&fixture.pool).await?, before);
+    let reopened = reopen(&fixture.url).await?;
     let summary = reopened
         .sweep_summary(&SweepId::new("stage-authority".to_owned())?)
         .await?;
     assert_eq!(summary.complete_scopes, 0);
-    assert_eq!(snapshot::read_durable_state(pool).await?, before);
+    reopened.close().await;
+    assert_eq!(snapshot::read_durable_state(&fixture.pool).await?, before);
     Ok(())
 }
 
-async fn assert_exact_edge(store: &BinaryStore, source: &str) -> TestResult {
+async fn assert_exact_edge(store: &PgStore, source: &str) -> TestResult {
     assert!(
         store
             .projection_resource(&resource("source")?)
@@ -191,123 +211,119 @@ async fn assert_exact_edge(store: &BinaryStore, source: &str) -> TestResult {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_base_emits_but_exact_stage_is_discovery_when_metadata_is_submitted_then_every_table_is_unchanged()
 -> TestResult {
     for relationship in [0, 1, 2] {
-        let (directory, store, pool) = branch_fixture(false).await?;
-        let lease = stage_lease(&store, Some("DISCOVER"), Some("discovery-name")).await?;
+        let fixture = branch_fixture(false).await?;
+        let lease = stage_lease(&fixture.store, Some("DISCOVER"), Some("discovery-name")).await?;
         assert_rejected(
-            &directory,
-            &store,
-            &pool,
+            &fixture,
             metadata_page(lease, "discovery-name", relationship)?,
         )
         .await?;
-        pool.close().await;
+        fixture.finish().await?;
     }
     Ok(())
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_base_is_discovery_but_exact_stage_emits_when_matching_evidence_is_committed_then_projection_survives_reopen()
 -> TestResult {
     for (relationship, source) in [(1, "reviewed-rule"), (2, "model")] {
-        let (directory, store, pool) = branch_fixture(true).await?;
-        let lease = stage_lease(&store, Some("EMIT"), Some("emitting-name")).await?;
-        store
+        let fixture = branch_fixture(true).await?;
+        let lease = stage_lease(&fixture.store, Some("EMIT"), Some("emitting-name")).await?;
+        fixture
+            .store
             .commit_page(metadata_page(lease, "emitting-name", relationship)?)
             .await?;
-        assert_exact_edge(&store, source).await?;
-        let reopened = BinaryStore::open(&directory.path().join("inventory.sqlite")).await?;
+        assert_exact_edge(&fixture.store, source).await?;
+        let reopened = reopen(&fixture.url).await?;
         assert_exact_edge(&reopened, source).await?;
-        pool.close().await;
+        reopened.close().await;
+        fixture.finish().await?;
     }
     Ok(())
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_only_named_stages_exist_when_none_or_an_unknown_stage_submits_metadata_then_no_fallback_authority_is_used()
 -> TestResult {
     for branch in [None, Some("UNKNOWN")] {
         for relationship in [0, 1, 2] {
-            let (directory, store, pool) = branch_fixture(false).await?;
-            let lease = stage_lease(&store, branch, Some("base-name")).await?;
-            assert_rejected(
-                &directory,
-                &store,
-                &pool,
-                metadata_page(lease, "base-name", relationship)?,
-            )
-            .await?;
-            pool.close().await;
+            let fixture = branch_fixture(false).await?;
+            let lease = stage_lease(&fixture.store, branch, Some("base-name")).await?;
+            assert_rejected(&fixture, metadata_page(lease, "base-name", relationship)?).await?;
+            fixture.finish().await?;
         }
     }
     Ok(())
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_an_emitting_stage_when_request_uses_base_other_stage_or_missing_fixed_input_then_full_page_is_rejected()
 -> TestResult {
     for binding in [Some("base-name"), Some("discovery-name"), None] {
         for relationship in [0, 1, 2] {
-            let (directory, store, pool) = branch_fixture(false).await?;
-            let lease = stage_lease(&store, Some("EMIT"), binding).await?;
+            let fixture = branch_fixture(false).await?;
+            let lease = stage_lease(&fixture.store, Some("EMIT"), binding).await?;
             assert_rejected(
-                &directory,
-                &store,
-                &pool,
+                &fixture,
                 metadata_page(lease, binding.unwrap_or("emitting-name"), relationship)?,
             )
             .await?;
-            pool.close().await;
+            fixture.finish().await?;
         }
     }
     Ok(())
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_the_exact_emitting_stage_when_reference_claims_another_stage_value_then_evidence_is_not_authorized()
 -> TestResult {
     for value in ["base-name", "discovery-name"] {
         for relationship in [1, 2] {
-            let (directory, store, pool) = branch_fixture(false).await?;
-            let lease = stage_lease(&store, Some("EMIT"), Some("emitting-name")).await?;
-            assert_rejected(
-                &directory,
-                &store,
-                &pool,
-                metadata_page(lease, value, relationship)?,
-            )
-            .await?;
-            pool.close().await;
+            let fixture = branch_fixture(false).await?;
+            let lease = stage_lease(&fixture.store, Some("EMIT"), Some("emitting-name")).await?;
+            assert_rejected(&fixture, metadata_page(lease, value, relationship)?).await?;
+            fixture.finish().await?;
         }
     }
     Ok(())
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_an_exact_discovery_stage_when_its_page_contains_no_metadata_then_completion_is_still_allowed()
 -> TestResult {
-    let (directory, store, pool) = branch_fixture(false).await?;
-    let lease = stage_lease(&store, Some("DISCOVER"), Some("discovery-name")).await?;
-    store
+    let fixture = branch_fixture(false).await?;
+    let lease = stage_lease(&fixture.store, Some("DISCOVER"), Some("discovery-name")).await?;
+    fixture
+        .store
         .commit_page(page(lease, Vec::new(), true, None, 101))
         .await?;
-    let summary = store
+    let summary = fixture
+        .store
         .sweep_summary(&SweepId::new("stage-authority".to_owned())?)
         .await?;
     assert_eq!(summary.complete_scopes, 1);
-    let reopened = BinaryStore::open(&directory.path().join("inventory.sqlite")).await?;
+    let reopened = reopen(&fixture.url).await?;
     let reopened_summary = reopened
         .sweep_summary(&SweepId::new("stage-authority".to_owned())?)
         .await?;
     assert_eq!(reopened_summary.complete_scopes, 1);
     assert_eq!(reopened_summary.partial_scopes, 0);
-    pool.close().await;
+    reopened.close().await;
+    fixture.finish().await?;
     Ok(())
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_a_claimed_lease_without_exact_reviewed_stage_authority_when_finished_complete_then_no_durable_state_changes()
 -> TestResult {
     for (branch, binding) in [
@@ -318,20 +334,22 @@ async fn given_a_claimed_lease_without_exact_reviewed_stage_authority_when_finis
         (Some("EMIT"), None),
         (Some("DISCOVER"), Some("emitting-name")),
     ] {
-        let (directory, store, pool) = branch_fixture(false).await?;
-        let lease = stage_lease(&store, branch, binding).await?;
-        assert_rejected_completion(&directory, &store, &pool, lease).await?;
-        pool.close().await;
+        let fixture = branch_fixture(false).await?;
+        let lease = stage_lease(&fixture.store, branch, binding).await?;
+        assert_rejected_completion(&fixture, lease).await?;
+        fixture.finish().await?;
     }
     Ok(())
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_an_exact_discovery_only_stage_when_finished_complete_then_its_terminal_outcome_survives_reopen()
 -> TestResult {
-    let (directory, store, pool) = branch_fixture(false).await?;
-    let lease = stage_lease(&store, Some("DISCOVER"), Some("discovery-name")).await?;
-    let stats = store
+    let fixture = branch_fixture(false).await?;
+    let lease = stage_lease(&fixture.store, Some("DISCOVER"), Some("discovery-name")).await?;
+    let stats = fixture
+        .store
         .finish_scope(lease, ScopeOutcome::Complete, 101, None)
         .await?;
     assert_eq!(
@@ -343,29 +361,32 @@ async fn given_an_exact_discovery_only_stage_when_finished_complete_then_its_ter
         ),
         (0, 0, 0, 0)
     );
-    let summary = store
+    let summary = fixture
+        .store
         .sweep_summary(&SweepId::new("stage-authority".to_owned())?)
         .await?;
     assert_eq!(summary.complete_scopes, 1);
     assert_eq!(summary.partial_scopes, 0);
-    let reopened = BinaryStore::open(&directory.path().join("inventory.sqlite")).await?;
+    let reopened = reopen(&fixture.url).await?;
     let summary = reopened
         .sweep_summary(&SweepId::new("stage-authority".to_owned())?)
         .await?;
     assert_eq!(summary.complete_scopes, 1);
     assert_eq!(summary.partial_scopes, 0);
-    pool.close().await;
+    reopened.close().await;
+    fixture.finish().await?;
     Ok(())
 }
 
 async fn assert_non_authoritative_completion(
-    directory: &tempfile::TempDir,
-    store: &BinaryStore,
-    pool: &SqlitePool,
+    fixture: &BranchFixture,
     lease: WorkLease,
     outcome: ScopeOutcome,
 ) -> TestResult {
-    let stats = store.finish_scope(lease, outcome, 101, None).await?;
+    let stats = fixture
+        .store
+        .finish_scope(lease, outcome, 101, None)
+        .await?;
     assert_eq!(
         (
             stats.resources_inserted,
@@ -382,11 +403,11 @@ async fn assert_non_authoritative_completion(
          FROM work_queue work JOIN scope_outcomes outcomes USING(sweep_id,scope_key) \
          WHERE work.sweep_id='stage-authority'",
     )
-    .fetch_one(pool)
+    .fetch_one(&fixture.pool)
     .await?;
     assert_eq!(settled, (2, 0, outcome.as_str().to_owned(), 0, 0, 0));
-    let settled_state = snapshot::read_durable_state(pool).await?;
-    let reopened = BinaryStore::open(&directory.path().join("inventory.sqlite")).await?;
+    let settled_state = snapshot::read_durable_state(&fixture.pool).await?;
+    let reopened = reopen(&fixture.url).await?;
     let summary = reopened
         .sweep_summary(&SweepId::new("stage-authority".to_owned())?)
         .await?;
@@ -400,11 +421,16 @@ async fn assert_non_authoritative_completion(
         summary.partial_scopes,
         u64::from(outcome == ScopeOutcome::Partial)
     );
-    assert_eq!(snapshot::read_durable_state(pool).await?, settled_state);
+    reopened.close().await;
+    assert_eq!(
+        snapshot::read_durable_state(&fixture.pool).await?,
+        settled_state
+    );
     Ok(())
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_a_claimed_invalid_stage_when_finished_failed_or_partial_then_it_settles_without_metadata_or_complete_authority()
 -> TestResult {
     for outcome in [ScopeOutcome::Failed, ScopeOutcome::Partial] {
@@ -413,10 +439,10 @@ async fn given_a_claimed_invalid_stage_when_finished_failed_or_partial_then_it_s
             (Some("UNKNOWN"), Some("base-name")),
             (Some("EMIT"), Some("base-name")),
         ] {
-            let (directory, store, pool) = branch_fixture(false).await?;
-            let lease = stage_lease(&store, branch, binding).await?;
-            assert_non_authoritative_completion(&directory, &store, &pool, lease, outcome).await?;
-            pool.close().await;
+            let fixture = branch_fixture(false).await?;
+            let lease = stage_lease(&fixture.store, branch, binding).await?;
+            assert_non_authoritative_completion(&fixture, lease, outcome).await?;
+            fixture.finish().await?;
         }
     }
     Ok(())

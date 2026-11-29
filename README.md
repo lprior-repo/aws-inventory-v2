@@ -5,12 +5,13 @@ HTTP transport, protocol codecs) driven by the pinned official AWS API models,
 a bounded group-commit PostgreSQL writer, a fleet runner across many accounts,
 and a PostgreSQL keyset reader/exporter.
 
-PostgreSQL 18 or newer is required.
+PostgreSQL 18 or newer is required. SQLite files are no longer opened or
+created. Existing files are left untouched; collect into PostgreSQL with
+`sweep` or `fleet run`.
 
 ## Build
 
 Rust 1.100 stable (`rustup toolchain install 1.100.0`), a C toolchain, and CMake.
-Run commands from the repository root so `.cargo/config.toml` applies.
 
 The pinned AWS API models are the `.local/aws-models` submodule. Generate the
 catalog before the first build:
@@ -58,6 +59,15 @@ fields use bounded defaults. `fleet e2e` combines collection, writer drain,
 statistics refresh, account-scoped SQL probes and checksummed record exports.
 Set export budgets directly with flags such as `--export-max-rows`; use
 `--skip-export` to verify SQL readiness without writing record exports.
+
+Use `read` to page or export inventory and `sql` to run a bounded query with a
+PostgreSQL reader role. To reconstruct a FalkorDB projection from PostgreSQL
+without contacting AWS:
+
+```bash
+aws-inventory rebuild-graph --database "$INVENTORY_DATABASE_URL" \
+  --graph-url "$FALKORDB_URL" --graph-name aws_inventory
+```
 
 ## License
 

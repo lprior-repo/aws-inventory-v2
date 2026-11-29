@@ -3,7 +3,7 @@ use super::{
     runtime::{self, NativeRuntime},
 };
 use inventory_core::inventory::ResourceKey;
-use inventory_engine::inventory::{BinaryStore, run_projection};
+use inventory_engine::inventory::{InventoryStore, PgStore, run_projection};
 use inventory_harness::{install::graph, inventory_seed::SeedScenario};
 use std::{
     path::{Path, PathBuf},
@@ -13,7 +13,7 @@ use std::{
 use tokio::process::{Child, Command};
 
 #[path = "collector_process.rs"]
-mod collector_process;
+pub(super) mod collector_process;
 #[path = "native_deadlines.rs"]
 mod deadlines;
 #[path = "fixture_scopes.rs"]
@@ -237,14 +237,14 @@ fn path_field(receipt: &serde_json::Value, field: &str) -> TestResult<PathBuf> {
 
 pub(super) struct FixtureCollector<'a> {
     pub(super) native: &'a NativeRuntime,
-    pub(super) database: &'a Path,
+    pub(super) database: &'a str,
     scopes: fixture_scopes::FixtureScopes,
 }
 
 impl<'a> FixtureCollector<'a> {
     pub(super) fn new(
         native: &'a NativeRuntime,
-        database: &'a Path,
+        database: &'a str,
         scenarios: &[SeedScenario],
         tagged: &[ResourceKey],
     ) -> TestResult<Self> {
@@ -326,7 +326,7 @@ pub(super) fn assert_sweep_exit(stage: &str, output: &Output) -> TestResult {
     }
 }
 
-pub(super) async fn project(store: &BinaryStore, graph: &NativeGraph) -> TestResult {
+pub(super) async fn project(store: &PgStore, graph: &NativeGraph) -> TestResult {
     let backend = inventory_graph::falkor::FalkorDb::connect(graph.endpoint(), graph.name())?;
     for _ in 0..100 {
         let report = run_projection(store, &backend, 1000).await?;

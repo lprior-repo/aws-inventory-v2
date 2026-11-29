@@ -1,12 +1,14 @@
 mod candidates;
 #[cfg(test)]
 mod claim_plans;
+mod codec;
 mod extensions;
 mod kinds;
 mod provenance;
 mod shared;
 
-use crate::inventory::{SchemaRegistry, StoreError, schema::decode_schema};
+use crate::inventory::{SchemaRegistry, StoreError};
+use codec::decode_schema;
 use futures_util::{TryStreamExt, stream};
 use inventory_core::inventory::KindSchema;
 use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
@@ -137,10 +139,7 @@ async fn persist_registry(
     tx: &mut Transaction<'_, Postgres>,
     registry: &SchemaRegistry,
 ) -> Result<(), StoreError> {
-    let catalog = registry
-        .permissions
-        .catalog()
-        .ok_or(StoreError::Invalid("reviewed catalog missing"))?;
+    let catalog = registry.permissions.catalog();
     sqlx::query("INSERT INTO inventory.metadata(key,value) VALUES('catalog_digest',$1),('reviewed_catalog',$2)")
         .bind(registry.digest().as_slice())
         .bind(catalog)

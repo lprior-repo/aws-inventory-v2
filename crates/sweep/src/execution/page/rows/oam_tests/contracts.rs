@@ -1,5 +1,6 @@
 use super::*;
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_actual_oam_link_in_account_a_when_foreign_sink_arrives_in_either_order_then_only_observed_account_b_resolves()
 -> TestResult {
     let bytes = oam_fixture::compiled(
@@ -10,7 +11,7 @@ async fn given_actual_oam_link_in_account_a_when_foreign_sink_arrives_in_either_
     )?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     for sink_first in [false, true] {
-        let (_directory, store) = store(&catalog).await?;
+        let (database, store) = store(&catalog).await?;
         let operations = if sink_first {
             [("ListSinks", "210987654321"), ("ListLinks", "123456789012")]
         } else {
@@ -47,11 +48,14 @@ async fn given_actual_oam_link_in_account_a_when_foreign_sink_arrives_in_either_
         assert_eq!(edge.to.id.as_str(), SINK);
         assert_eq!(edge.to.kind.as_str(), "AWS::Oam::Sink");
         assert_eq!(edge.relation.as_str(), "TARGETS_SINK");
+        store.close().await;
+        database.finish().await?;
     }
     Ok(())
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_reviewed_oam_page_when_public_store_receives_forged_relationships_then_every_transaction_is_rejected()
 -> TestResult {
     use inventory_core::inventory::{Edge, EdgeSource, Kind, Relation};
@@ -74,7 +78,7 @@ async fn given_reviewed_oam_page_when_public_store_receives_forged_relationships
         "direct-same-account",
         "direct-cross-account",
     ] {
-        let (directory, store) = store(&catalog).await?;
+        let (database, store) = store(&catalog).await?;
         let mut page = oam_page(&store, &catalog, "ListLinks", "123456789012", 1).await?;
         let reference = page
             .unresolved
@@ -164,11 +168,7 @@ async fn given_reviewed_oam_page_when_public_store_receives_forged_relationships
             }
             _ => return Err("unknown permission attack".into()),
         }
-        let pool = sqlx::SqlitePool::connect(&format!(
-            "sqlite://{}",
-            directory.path().join("inventory.sqlite").display()
-        ))
-        .await?;
+        let pool = crate::test_store::reader(&database).await?;
         type LeaseState = (i64, i64, i64, Option<Vec<u8>>, Vec<u8>, Vec<u8>);
         let before: LeaseState = sqlx::query_as(
             "SELECT state,generation,lease_until,token,bindings,context FROM work_queue",
@@ -208,6 +208,8 @@ async fn given_reviewed_oam_page_when_public_store_receives_forged_relationships
         let extra: (i64, i64, i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM resource_facets),(SELECT count(*) FROM projection_outbox),(SELECT count(*) FROM reviewed_reference_evidence),(SELECT count(*) FROM reviewed_reference_grants)").fetch_one(&pool).await?;
         assert_eq!(extra, (0, 0, 0, 0), "{attack}");
         pool.close().await;
+        store.close().await;
+        database.finish().await?;
     }
     Ok(())
 }

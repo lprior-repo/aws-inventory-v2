@@ -16,7 +16,7 @@ use inventory_core::{
     inventory::{AccountId, DiscoveryContext, OperationId, Region, RegionId, ScopeKey, ServiceId},
     record::{Key, Record, Value, ValueRef},
 };
-use inventory_engine::inventory::{BinaryStore, PageCommit, SchemaRegistry, SweepId, WorkSpec};
+use inventory_engine::inventory::InventoryStore;
 use scenario::Scenario;
 use serde_json::{Value as Json, json};
 
@@ -66,22 +66,26 @@ async fn resume_root(case: &cases::Case) -> TestResult {
             .await?
             .is_none()
     );
-    scenario.assert_resources(&catalog, case).await
+    scenario.assert_resources(&catalog, case).await?;
+    scenario.finish().await
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_ad_configurations_when_empty_continuation_is_reclaimed_after_store_open_then_both_metadata_nodes_survive()
 -> TestResult {
     resume_root(cases::CASES.first().ok_or("ad configuration case absent")?).await
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_failover_slate_configurations_when_empty_continuation_is_reclaimed_after_store_open_then_both_metadata_nodes_survive()
 -> TestResult {
     resume_root(cases::CASES.last().ok_or("failover slate case absent")?).await
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_valid_owned_row_before_hostile_arn_when_native_page_is_consumed_then_scope_failure_prevents_any_page_commit()
 -> TestResult {
     let catalog = fixture::catalog()?;
@@ -124,6 +128,7 @@ async fn given_valid_owned_row_before_hostile_arn_when_native_page_is_consumed_t
             reader.close().await;
             let retry = scenario.claim(case, 11).await?;
             assert_eq!(retry.token(), None);
+            scenario.finish().await?;
         }
     }
     Ok(())

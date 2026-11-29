@@ -1,6 +1,6 @@
 use super::*;
 #[tokio::test]
-async fn given_a_prompt_version_page_with_an_invalid_base_prompt_arn_when_native_projection_runs_then_the_entire_page_is_rejected_before_sqlite()
+async fn given_a_prompt_version_page_with_an_invalid_base_prompt_arn_when_native_projection_runs_then_the_entire_page_is_rejected_before_pg()
 -> TestResult {
     let catalog = fixture::catalog()?;
     let base = format!(
@@ -136,20 +136,12 @@ async fn given_a_customer_prompt_page_with_an_invalid_prompt_arn_when_native_pro
 async fn prompt_atomic_snapshot(
     scenario: &Scenario<'_, '_>,
 ) -> TestResult<(Vec<String>, Vec<String>)> {
-    let reader = sqlx::sqlite::SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(
-            sqlx::sqlite::SqliteConnectOptions::new()
-                .filename(scenario.directory.path().join("inventory.db"))
-                .read_only(true),
-        )
-        .await?;
+    let reader = crate::test_store::reader(&scenario.database).await?;
     let work=sqlx::query_scalar(
-        "SELECT quote(sweep_id)||quote(scope_key)||quote(state)||quote(generation)||quote(lease_until)||quote(token)||quote(bindings)||quote(context) FROM work_queue ORDER BY sweep_id,scope_key")
+        "SELECT row_to_json(t)::text FROM (SELECT sweep_id,scope_key,state,generation,lease_until,token,bindings,context FROM inventory.work_queue ORDER BY sweep_id,scope_key) t")
         .fetch_all(&reader).await?;
     let references=sqlx::query_scalar(
-        "SELECT quote(from_account)||quote(from_region)||quote(from_kind)||quote(from_id)||quote(target_scope)||quote(target_kind)||quote(target_path)||quote(target_value)||quote(relation)||quote(source)||quote(resolution) FROM unresolved_refs ORDER BY from_account,from_region,from_kind,from_id,target_scope,target_kind,target_path,target_value,relation,source")
+        "SELECT row_to_json(t)::text FROM (SELECT from_account,from_region,from_kind,from_id,target_scope,target_kind,target_path,target_value,relation,source,resolution FROM inventory.unresolved_refs ORDER BY from_account,from_region,from_kind,from_id,target_scope,target_kind,target_path,target_value,relation,source) t")
         .fetch_all(&reader).await?;
-    reader.close().await;
     Ok((work, references))
 }

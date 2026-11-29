@@ -12,6 +12,7 @@ fn finish(item: BatchCommit) -> ScopeFinish {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn mixed_work_has_one_durable_batch_ordered_typed_acks_and_separate_counters() -> TestResult {
     let mut inputs = items(4).await?.into_iter();
     let (owner, backend) = actor(Mode::Success, 0, options(4))?;
@@ -71,6 +72,7 @@ async fn mixed_work_has_one_durable_batch_ordered_typed_acks_and_separate_counte
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn page_and_finish_split_at_the_batch_byte_limit() -> TestResult {
     let mut inputs = items(2).await?.into_iter();
     let page = inputs.next().ok_or("page absent")?;
@@ -107,6 +109,7 @@ async fn page_and_finish_split_at_the_batch_byte_limit() -> TestResult {
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn rejected_terminal_isolated_without_losing_valid_page_or_finish() -> TestResult {
     for mode in [Mode::Stale(2), Mode::Invalid(2)] {
         let mut inputs = items(3).await?.into_iter();
@@ -150,6 +153,7 @@ async fn rejected_terminal_isolated_without_losing_valid_page_or_finish() -> Tes
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn ambiguous_terminal_batch_is_never_replayed_or_acknowledged_as_rejected() -> TestResult {
     let inputs = items(3).await?;
     let (owner, backend) = actor(Mode::Ambiguous, 4, options(3))?;
@@ -158,7 +162,7 @@ async fn ambiguous_terminal_batch_is_never_replayed_or_acknowledged_as_rejected(
         tickets.push(owner.producer.enqueue_finish(finish(item)).await?);
     }
     for ticket in tickets {
-        assert!(matches!(ticket.wait().await, Err(StoreError::Sqlite(_))));
+        assert!(matches!(ticket.wait().await, Err(StoreError::Postgres(_))));
     }
     assert_eq!(backend.calls()?.len(), 1);
     assert_eq!(backend.durable()?, [1, 2, 3]);
@@ -183,6 +187,7 @@ async fn ambiguous_terminal_batch_is_never_replayed_or_acknowledged_as_rejected(
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn wrong_ack_kind_closes_admission_and_is_ambiguous_for_every_input() -> TestResult {
     let mut inputs = items(2).await?.into_iter();
     let (owner, backend) = actor(Mode::WrongKind, 1, options(2))?;
@@ -194,8 +199,11 @@ async fn wrong_ack_kind_closes_admission_and_is_ambiguous_for_every_input() -> T
         .producer
         .enqueue_finish(finish(inputs.next().ok_or("finish absent")?))
         .await?;
-    assert!(matches!(page.wait().await, Err(StoreError::Sqlite(_))));
-    assert!(matches!(terminal.wait().await, Err(StoreError::Sqlite(_))));
+    assert!(matches!(page.wait().await, Err(StoreError::Postgres(_))));
+    assert!(matches!(
+        terminal.wait().await,
+        Err(StoreError::Postgres(_))
+    ));
     assert_eq!(backend.calls()?.len(), 1);
     let Err(crate::WriterError::Shutdown {
         statistics,
@@ -217,6 +225,7 @@ async fn wrong_ack_kind_closes_admission_and_is_ambiguous_for_every_input() -> T
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn canceled_terminal_receiver_retains_payload_until_the_owned_commit_finishes() -> TestResult
 {
     let mut inputs = items(2).await?.into_iter();
@@ -264,6 +273,7 @@ async fn canceled_terminal_receiver_retains_payload_until_the_owned_commit_finis
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn terminal_utf8_detail_and_item_count_bounds_are_atomic_before_admission() -> TestResult {
     let mut inputs = items(2).await?.into_iter();
     let (owner, backend) = actor(Mode::Success, 1, options(1))?;
@@ -312,6 +322,7 @@ async fn terminal_utf8_detail_and_item_count_bounds_are_atomic_before_admission(
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn forced_shutdown_settles_terminal_obligations_and_releases_every_permit() -> TestResult {
     let inputs = items(2).await?;
     tokio::time::pause();
@@ -339,7 +350,7 @@ async fn forced_shutdown_settles_terminal_obligations_and_releases_every_permit(
     );
     assert_eq!(backend.active(), 0);
     for ticket in tickets {
-        assert!(matches!(ticket.wait().await, Err(StoreError::Sqlite(_))));
+        assert!(matches!(ticket.wait().await, Err(StoreError::Postgres(_))));
     }
     Ok(())
 }

@@ -53,6 +53,22 @@ fn postgres_url_retarget_keeps_credentials_tls_session() -> Result<(), HarnessEr
 }
 
 #[test]
+fn postgres_url_credentials_replace_overrides_and_keep_tls_session() -> Result<(), HarnessError> {
+    let original = "postgres://owner:old@localhost:6543/inventory?sslmode=verify-full&sslrootcert=%2Ftmp%2Fca.pem&application_name=inv-test&user=owner&pass%77ord=old";
+    let url = super::url_with_credentials(original, "reader", "p@ss")?;
+    assert_eq!(
+        url,
+        "postgres://reader:p%40ss@localhost:6543/inventory?sslmode=verify-full&sslrootcert=%2Ftmp%2Fca.pem&application_name=inv-test"
+    );
+    let options = database::options(&url)?;
+    assert_eq!(options.get_username(), "reader");
+    assert_eq!(options.get_database(), Some("inventory"));
+    assert!(matches!(options.get_ssl_mode(), PgSslMode::VerifyFull));
+    assert_eq!(options.get_application_name(), Some("inv-test"));
+    Ok(())
+}
+
+#[test]
 fn postgres_url_retarget_drops_dbname_overrides() -> Result<(), HarnessError> {
     let with_path = "postgres://inv:p%40ss@localhost/postgres?dbname=postgres&db%6Eame=postgres&sslmode=disable";
     let url = database::database_url(with_path, FIXTURE)?;

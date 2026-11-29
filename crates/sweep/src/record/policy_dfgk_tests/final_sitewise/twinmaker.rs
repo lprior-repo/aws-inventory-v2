@@ -2,6 +2,7 @@ use super::*;
 use std::collections::BTreeSet;
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_two_workspaces_when_scene_and_sync_job_pages_resume_then_same_names_remain_distinct_and_attached_without_content_fetches()
 -> TestResult {
     let catalog = catalog()?;
@@ -78,7 +79,7 @@ async fn given_two_workspaces_when_scene_and_sync_job_pages_resume_then_same_nam
     );
     let reader = scenario.reader().await?;
     let rows: Vec<(String, String)> =
-        sqlx::query_as("SELECT kind,id FROM resource_facets ORDER BY kind,id")
+        sqlx::query_as(r#"SELECT kind,id FROM resource_facets ORDER BY kind COLLATE "C",id COLLATE "C""#)
             .fetch_all(&reader)
             .await?;
     let expected = ["Scene", "SyncJob", "Workspace"]
@@ -115,6 +116,7 @@ async fn given_two_workspaces_when_scene_and_sync_job_pages_resume_then_same_nam
         6
     );
     reader.close().await;
+    scenario.finish().await?;
     Ok(())
 }
 

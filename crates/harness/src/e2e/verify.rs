@@ -70,7 +70,6 @@ pub fn outcome(summary: &str) -> String {
         "graph_pending",
         "inaccessible",
         "unobserved",
-        "unattributed_resources",
     ]
     .iter()
     .filter_map(|metric| {
