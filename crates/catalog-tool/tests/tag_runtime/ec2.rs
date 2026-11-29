@@ -32,6 +32,19 @@ fn output_shape<'a>(model: &'a serde_json::Value, operation: &str) -> Option<&'a
         .as_str()
 }
 
+fn resolve_path<'a>(model: &'a serde_json::Value, from: &'a str, path: &str) -> Option<&'a str> {
+    path.split('.')
+        .try_fold(from, |container, member| member_target(model, container, member))
+}
+
+fn list_member<'a>(model: &'a serde_json::Value, target: &'a str) -> Option<&'a str> {
+    let selected_shape = shape(model, target)?;
+    match selected_shape.get("type")?.as_str()? {
+        "list" => selected_shape.get("member")?.get("target")?.as_str(),
+        _ => Some(target),
+    }
+}
+
 fn item_shape<'a>(
     model: &'a serde_json::Value,
     operation: &str,
@@ -40,18 +53,15 @@ fn item_shape<'a>(
     let output = output_shape(model, operation)?;
     let selected = match items {
         overlay::ItemSelector::Root => output,
-        overlay::ItemSelector::Member(path) | overlay::ItemSelector::Explicit { path, .. } => path
-            .as_str()
-            .split('.')
-            .try_fold(output, |container, member| {
-                member_target(model, container, member)
-            })?,
+        overlay::ItemSelector::Member(path) | overlay::ItemSelector::Explicit { path, .. } => {
+            resolve_path(model, output, path.as_str())?
+        }
+        overlay::ItemSelector::Nested(nested) => {
+            let parents = resolve_path(model, output, nested.parents.as_str())?;
+            resolve_path(model, list_member(model, parents)?, nested.items.as_str())?
+        }
     };
-    let selected_shape = shape(model, selected)?;
-    match selected_shape.get("type")?.as_str()? {
-        "list" => selected_shape.get("member")?.get("target")?.as_str(),
-        _ => Some(selected),
-    }
+    list_member(model, selected)
 }
 
 fn is_tag_list(model: &serde_json::Value, target: &str) -> bool {
@@ -164,6 +174,6 @@ fn given_pinned_ec2_model_when_items_carry_tag_lists_then_overlay_and_catalog_ag
     }
     assert!(mismatches.is_empty(), "{mismatches:#?}");
     assert_eq!(excluded, NOT_RESOURCE_TAGS.len());
-    assert_eq!(tagged_operations, 110);
+    assert_eq!(tagged_operations, 111);
     Ok(())
 }

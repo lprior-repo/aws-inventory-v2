@@ -262,7 +262,7 @@ mod tests {
     -> Result<(), OverlayError> {
         let entry: Entry = serde_json::from_str(r#"{"class":"enumerate","emit":"resources"}"#)
             .map_err(|error| invalid(&error.to_string()))?;
-        let overlay = entry.overlay()?;
+        let overlay = entry.overlay(2)?;
         assert_eq!(overlay.emission, Emission::EmitMetadata);
         assert!(overlay.emission_explicit);
         Ok(())
@@ -273,7 +273,7 @@ mod tests {
     -> Result<(), OverlayError> {
         let entry: Entry = serde_json::from_str(r#"{"class":"enumerate","emit":"work-only"}"#)
             .map_err(|error| invalid(&error.to_string()))?;
-        let overlay = entry.overlay()?;
+        let overlay = entry.overlay(2)?;
         assert_eq!(overlay.emission, Emission::WorkOnly);
         assert!(overlay.emission_explicit);
         Ok(())
@@ -284,7 +284,7 @@ mod tests {
     {
         let entry: Entry = serde_json::from_str(r#"{"class":"enumerate"}"#)
             .map_err(|error| invalid(&error.to_string()))?;
-        let overlay = entry.overlay()?;
+        let overlay = entry.overlay(2)?;
         assert_eq!(overlay.emission, Emission::EmitMetadata);
         assert!(!overlay.emission_explicit);
         Ok(())
