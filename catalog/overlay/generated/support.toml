@@ -1,0 +1,31 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeAttachmentUploadStatus]
+class = "defer"
+defer_reason = "Required selectors uploadId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members uploadStatus, fileName, uploadProgress. Pinned purpose: Returns the current status, file name, and progress of a multipart attachment upload that was started with GetAttachmentUploadLinks . Use this operation to track where an upload is in the workflow. While parts are still being uploaded and reported th"
+
+[operation.DescribeCreateCaseOptions]
+class = "defer"
+defer_reason = "Required selectors issueType, serviceCode, language, categoryCode are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members languageAvailability, communicationTypes. Pinned purpose: Returns a list of CreateCaseOption types along with the corresponding supported hours and language availability. You can specify the language categoryCode , issueType and serviceCode used to retrieve the CreateCaseOptions. You must have an Amazon Web"
+
+[operation.DescribeSupportedLanguages]
+class = "defer"
+defer_reason = "Required selectors issueType, serviceCode, categoryCode are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members supportedLanguages. Pinned purpose: Returns a list of supported languages for a specified categoryCode , issueType and serviceCode . The returned supported languages will include a ISO 639-1 code for the language , and the language display name. You must have an Amazon Web Services Bus"
+
+[operation.DescribeTrustedAdvisorCheckRefreshStatuses]
+class = "defer"
+defer_reason = "Required selectors checkIds are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members statuses. Pinned purpose: Returns the refresh status of the Trusted Advisor checks that have the specified check IDs. You can get the check IDs by calling the DescribeTrustedAdvisorChecks operation. Some checks are refreshed automatically, and you can't return their refresh s"
+
+[operation.DescribeTrustedAdvisorCheckResult]
+class = "defer"
+defer_reason = "Required selectors checkId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members result. Pinned purpose: Returns the results of the Trusted Advisor check that has the specified check ID. You can get the check IDs by calling the DescribeTrustedAdvisorChecks operation. The response contains a TrustedAdvisorCheckResult object, which contains these three ob"
+
+[operation.DescribeTrustedAdvisorCheckSummaries]
+class = "defer"
+defer_reason = "Required selectors checkIds are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members summaries. Pinned purpose: Returns the results for the Trusted Advisor check summaries for the check IDs that you specified. You can get the check IDs by calling the DescribeTrustedAdvisorChecks operation. The response contains an array of TrustedAdvisorCheckSummary objects. Y"
+
+[operation.DescribeTrustedAdvisorChecks]
+class = "defer"
+defer_reason = "Required selectors language are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members checks. Pinned purpose: Returns information about all available Trusted Advisor checks, including the name, ID, category, description, and metadata. You must specify a language code. The response contains a TrustedAdvisorCheckDescription object for each check. You must set "

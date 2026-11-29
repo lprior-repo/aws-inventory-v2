@@ -1,0 +1,171 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeAlias]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.DescribeBuild]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.DescribeCompute]
+class = "defer"
+defer_reason = "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected."
+
+[operation.DescribeContainerFleet]
+class = "defer"
+defer_reason = "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected."
+
+[operation.DescribeContainerGroupDefinition]
+class = "defer"
+defer_reason = "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected."
+
+[operation.DescribeContainerGroupPortMappings]
+class = "defer"
+defer_reason = "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected."
+
+[operation.DescribeEC2InstanceLimits]
+class = "defer"
+defer_reason = "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected."
+
+[operation.DescribeFleetAttributes]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeFleetCapacity]
+class = "defer"
+defer_reason = "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected."
+
+[operation.DescribeFleetDeployment]
+class = "defer"
+defer_reason = "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected."
+
+[operation.DescribeFleetLocationAttributes]
+class = "defer"
+defer_reason = "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected."
+
+[operation.DescribeFleetLocationCapacity]
+class = "defer"
+defer_reason = "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected."
+
+[operation.DescribeFleetLocationUtilization]
+class = "defer"
+defer_reason = "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected."
+
+[operation.DescribeFleetPortSettings]
+class = "defer"
+defer_reason = "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected."
+
+[operation.DescribeFleetUtilization]
+class = "defer"
+defer_reason = "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected."
+
+[operation.DescribeGameServer]
+class = "defer"
+defer_reason = "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected."
+
+[operation.DescribeGameServerGroup]
+class = "defer"
+defer_reason = "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected."
+
+[operation.DescribeGameServerInstances]
+class = "defer"
+defer_reason = "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected."
+
+[operation.DescribeGameSessionPlacement]
+class = "defer"
+defer_reason = "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected."
+
+[operation.DescribeInstances]
+class = "defer"
+defer_reason = "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected."
+
+[operation.DescribeMatchmakingRuleSets]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeRuntimeConfiguration]
+class = "defer"
+defer_reason = "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected."
+
+[operation.DescribeScalingPolicies]
+class = "defer"
+defer_reason = "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected."
+
+[operation.DescribeScript]
+class = "defer"
+defer_reason = "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected."
+
+[operation.DescribeVpcPeeringAuthorizations]
+class = "defer"
+defer_reason = "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected."
+
+[operation.DescribeVpcPeeringConnections]
+class = "defer"
+defer_reason = "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected."
+
+[operation.GetPlayerConnectionDetails]
+class = "defer"
+defer_reason = "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected."
+
+[operation.ListAliases]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListBuilds]
+class = "enumerate"
+scope = "region"
+[operation.ListBuilds.identity]
+arn = "BuildArn"
+
+[operation.ListCompute]
+class = "defer"
+defer_reason = "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected."
+
+[operation.ListContainerFleets]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListContainerGroupDefinitionVersions]
+class = "defer"
+defer_reason = "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected."
+
+[operation.ListFleetDeployments]
+class = "defer"
+defer_reason = "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected."
+
+[operation.ListFleets]
+class = "defer"
+defer_reason = "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected."
+
+[operation.ListGameServerGroups]
+class = "enumerate"
+scope = "region"
+[operation.ListGameServerGroups.identity]
+arn = "GameServerGroupArn"
+
+[operation.ListGameServers]
+class = "defer"
+defer_reason = "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected."
+
+[operation.ListLocations]
+class = "enumerate"
+scope = "region"
+[operation.ListLocations.identity]
+arn = "LocationArn"
+
+[operation.ListScripts]
+class = "enumerate"
+scope = "region"
+[operation.ListScripts.identity]
+arn = "ScriptArn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected."
+
+[operation.SearchGameSessions]
+class = "defer"
+defer_reason = "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected."

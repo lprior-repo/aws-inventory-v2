@@ -1,0 +1,175 @@
+use super::{TestResult, pages};
+use inventory_core::inventory::{Observation, ScopeOutcome};
+use inventory_core::record::{Exclusions, Value};
+use inventory_engine::inventory::{DatabaseUrl, PgStore, WorkLease};
+use sqlx::PgPool;
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_retained_facets_when_source_is_unchanged_then_payloads_stay_and_membership_refreshes()
+-> TestResult {
+    pages::run(refresh).await
+}
+
+async fn refresh(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+    let (lease, other) = seed(store).await?;
+    let before = versions(pool).await?;
+    sqlx::query("UPDATE inventory.resource_scopes SET missing_complete=1 WHERE id='shared'")
+        .execute(pool)
+        .await?;
+    let observation = observation(Some(true))?;
+    let (result, lease) = store
+        .commit_page_keeping(pages::page(lease, vec![observation], 2, 20), 10_000)
+        .await?;
+    assert_eq!(result.stats, Default::default());
+    assert_eq!(versions(pool).await?, before);
+    assert_fields(pool, Some(true), 7).await?;
+    let scopes: Vec<(i64, i64)> = sqlx::query_as(
+        "SELECT last_seen,missing_complete FROM inventory.resource_scopes WHERE id='shared' ORDER BY last_seen",
+    )
+    .fetch_all(pool)
+    .await?;
+    assert_eq!(scopes, vec![(12, 1), (20, 0)]);
+    finish(store, lease.ok_or("missing kept lease")?, other).await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_retained_facets_when_current_source_changes_and_removes_fields_then_other_source_survives()
+-> TestResult {
+    pages::run(change).await
+}
+
+async fn change(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+    let (lease, other) = seed(store).await?;
+    let (result, lease) = store
+        .commit_page_keeping(
+            pages::page(lease, vec![observation(Some(false))?], 2, 20),
+            10_000,
+        )
+        .await?;
+    assert_eq!(result.stats.resources_changed, 1);
+    assert_fields(pool, Some(false), 7).await?;
+    let (result, lease) = store
+        .commit_page_keeping(
+            pages::page(
+                lease.ok_or("missing kept lease")?,
+                vec![observation(None)?],
+                3,
+                30,
+            ),
+            10_000,
+        )
+        .await?;
+    assert_eq!(result.stats.resources_changed, 1);
+    assert_fields(pool, None, 7).await?;
+    finish(store, lease.ok_or("missing kept lease")?, other).await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_repeated_resource_in_one_page_when_replaced_then_retained_sources_merge_once()
+-> TestResult {
+    pages::run(repeated).await
+}
+
+async fn repeated(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+    let (lease, other) = seed(store).await?;
+    let (result, lease) = store
+        .commit_page_keeping(
+            pages::page(
+                lease,
+                vec![observation(Some(false))?, observation(None)?],
+                2,
+                20,
+            ),
+            10_000,
+        )
+        .await?;
+    assert_eq!(result.stats.resources_changed, 1);
+    assert_fields(pool, None, 7).await?;
+    finish(store, lease.ok_or("missing kept lease")?, other).await
+}
+
+fn observation(value: Option<bool>) -> TestResult<Observation> {
+    pages::observation(
+        "shared",
+        value.into_iter().map(|value| (1, Value::Bool(value))),
+        Exclusions::none(),
+    )
+}
+
+async fn seed(store: &PgStore) -> TestResult<(WorkLease, WorkLease)> {
+    let lease = pages::seed(store, "parents").await?;
+    let parents = ["parent_a", "parent_b"]
+        .into_iter()
+        .map(|id| pages::observation(id, [], Exclusions::none()))
+        .collect::<TestResult<Vec<_>>>()?;
+    let (_, parent) = store
+        .commit_page_keeping(pages::page(lease, parents, 1, 2), 10_000)
+        .await?;
+    store
+        .finish_scope(
+            parent.ok_or("missing parent lease")?,
+            ScopeOutcome::Partial,
+            3,
+            None,
+        )
+        .await?;
+    store
+        .seed_works(&[
+            pages::work("refresh", Some(pages::key("parent_a")?))?,
+            pages::work("refresh", Some(pages::key("parent_b")?))?,
+        ])
+        .await?;
+    let left = pages::claim(store, "refresh", 10).await?;
+    let right = pages::claim(store, "refresh", 10).await?;
+    let (_, left) = store
+        .commit_page_keeping(
+            pages::page(left, vec![observation(Some(true))?], 1, 11),
+            10_000,
+        )
+        .await?;
+    let observation = pages::observation("shared", [(2, Value::Int(7))], Exclusions::none())?
+        .with_facet_precedence(10);
+    let (_, right) = store
+        .commit_page_keeping(pages::page(right, vec![observation], 1, 12), 10_000)
+        .await?;
+    Ok((
+        left.ok_or("missing left lease")?,
+        right.ok_or("missing right lease")?,
+    ))
+}
+
+async fn assert_fields(pool: &PgPool, first: Option<bool>, second: i64) -> TestResult {
+    let fields: (Option<bool>, i64) =
+        sqlx::query_as("SELECT f_1,f_2 FROM inventory.kind_0 WHERE id='shared'")
+            .fetch_one(pool)
+            .await?;
+    assert_eq!(fields, (first, second));
+    let counts: (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM inventory.resource_facets WHERE id='shared'),(SELECT count(*) FROM inventory.resource_scopes WHERE id='shared'),(SELECT count(*) FROM inventory.resource_parents WHERE child_id='shared')",
+    )
+    .fetch_one(pool)
+    .await?;
+    assert_eq!(counts, (2, 2, 2));
+    Ok(())
+}
+
+async fn versions(pool: &PgPool) -> TestResult<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT xmin::text FROM inventory.resource_facets WHERE id='shared' ORDER BY source_key",
+    )
+    .fetch_all(pool)
+    .await?)
+}
+
+async fn finish(store: &PgStore, left: WorkLease, right: WorkLease) -> TestResult {
+    store
+        .finish_scope(left, ScopeOutcome::Partial, 40, None)
+        .await?;
+    store
+        .finish_scope(right, ScopeOutcome::Partial, 40, None)
+        .await?;
+    Ok(())
+}

@@ -1,0 +1,39 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetAccountBalance]
+class = "defer"
+defer_reason = "Worker/assignment/HIT responses contain task questions, answers or worker records; no metadata-only infrastructure enumeration is available."
+
+[operation.GetQualificationScore]
+class = "defer"
+defer_reason = "Worker/assignment/HIT responses contain task questions, answers or worker records; no metadata-only infrastructure enumeration is available."
+
+[operation.GetQualificationType]
+class = "defer"
+defer_reason = "Worker/assignment/HIT responses contain task questions, answers or worker records; no metadata-only infrastructure enumeration is available."
+
+[operation.ListBonusPayments]
+class = "defer"
+defer_reason = "Worker/assignment/HIT responses contain task questions, answers or worker records; no metadata-only infrastructure enumeration is available."
+
+[operation.ListQualificationRequests]
+class = "defer"
+defer_reason = "Worker/assignment/HIT responses contain task questions, answers or worker records; no metadata-only infrastructure enumeration is available."
+
+[operation.ListQualificationTypes]
+class = "defer"
+defer_reason = "Worker/assignment/HIT responses contain task questions, answers or worker records; no metadata-only infrastructure enumeration is available."
+
+[operation.ListReviewPolicyResultsForHIT]
+class = "defer"
+defer_reason = "Worker/assignment/HIT responses contain task questions, answers or worker records; no metadata-only infrastructure enumeration is available."
+
+[operation.ListWorkerBlocks]
+class = "defer"
+defer_reason = "Worker/assignment/HIT responses contain task questions, answers or worker records; no metadata-only infrastructure enumeration is available."
+
+[operation.ListWorkersWithQualificationType]
+class = "defer"
+defer_reason = "Worker/assignment/HIT responses contain task questions, answers or worker records; no metadata-only infrastructure enumeration is available."

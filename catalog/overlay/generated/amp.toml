@@ -1,0 +1,72 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeAlertManagerDefinition]
+class = "defer"
+defer_reason = "Model requires workspaceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the full information about the alert manager definition for a workspace."
+
+[operation.DescribeAnomalyDetector]
+class = "defer"
+defer_reason = "Model requires workspaceId, anomalyDetectorId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves detailed information about a specific anomaly detector, including its status and configuration."
+
+[operation.DescribeLoggingConfiguration]
+class = "defer"
+defer_reason = "Model requires workspaceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns complete information about the current rules and alerting logging configuration of the workspace. These logging configurations are only for rules and alerting logs."
+
+[operation.DescribeQueryLoggingConfiguration]
+class = "defer"
+defer_reason = "Model requires workspaceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the details of the query logging configuration for the specified workspace."
+
+[operation.DescribeResourcePolicy]
+class = "defer"
+defer_reason = "Model requires workspaceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about the resource-based policy attached to an Amazon Managed Service for Prometheus workspace."
+
+[operation.DescribeRuleGroupsNamespace]
+class = "defer"
+defer_reason = "Model requires workspaceId, name. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns complete information about one rule groups namespace. To retrieve a list of rule groups namespaces, use ListRuleGroupsNamespaces ."
+
+[operation.DescribeScraperLoggingConfiguration]
+class = "defer"
+defer_reason = "Model requires scraperId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes the logging configuration for a Amazon Managed Service for Prometheus scraper."
+
+[operation.DescribeWorkspace]
+class = "expand"
+scope = "region"
+items = "workspace"
+[operation.DescribeWorkspace.identity]
+arn = "arn"
+[operation.DescribeWorkspace.paginator]
+kind = "none"
+
+[operation.DescribeWorkspaceConfiguration]
+class = "defer"
+defer_reason = "Model requires workspaceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Use this operation to return information about the configuration of a workspace. The configuration details returned include workspace configuration status, label set limits, and retention period."
+
+[operation.GetDefaultScraperConfiguration]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is configuration; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: The GetDefaultScraperConfiguration operation returns the default scraper configuration used when Amazon EKS creates a scraper for you."
+
+[operation.ListAnomalyDetectors]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListRuleGroupsNamespaces]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListScrapers]
+class = "enumerate"
+scope = "region"
+[operation.ListScrapers.identity]
+arn = "arn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires resourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: The ListTagsForResource operation returns the tags that are associated with an Amazon Managed Service for Prometheus resource. Currently, the only resources that can be tagged are scrapers, workspaces, and rule groups namespaces."
+
+[operation.ListWorkspaces]
+class = "enumerate"
+scope = "region"
+[operation.ListWorkspaces.identity]
+arn = "arn"

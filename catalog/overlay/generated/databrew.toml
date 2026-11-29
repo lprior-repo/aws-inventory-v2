@@ -1,0 +1,63 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeDataset]
+class = "defer"
+defer_reason = "Requires Name; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns the definition of a specific DataBrew dataset."
+
+[operation.DescribeJob]
+class = "defer"
+defer_reason = "Requires Name; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns the definition of a specific DataBrew job."
+
+[operation.DescribeJobRun]
+class = "defer"
+defer_reason = "Requires Name, RunId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Represents one run of a DataBrew job."
+
+[operation.DescribeProject]
+class = "defer"
+defer_reason = "Requires Name; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns the definition of a specific DataBrew project."
+
+[operation.DescribeRecipe]
+class = "defer"
+defer_reason = "Requires Name; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns the definition of a specific DataBrew recipe corresponding to a particular version."
+
+[operation.DescribeRuleset]
+class = "defer"
+defer_reason = "Requires Name; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves detailed information about the ruleset."
+
+[operation.DescribeSchedule]
+class = "defer"
+defer_reason = "Requires Name; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns the definition of a specific DataBrew schedule."
+
+[operation.ListJobRuns]
+class = "defer"
+defer_reason = "Requires Name; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists all of the previous runs of a particular DataBrew job."
+
+[operation.ListJobs]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListProjects]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListRecipeVersions]
+class = "defer"
+defer_reason = "Requires Name; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists the versions of a particular DataBrew recipe, except for LATEST_WORKING ."
+
+[operation.ListRecipes]
+class = "defer"
+defer_reason = "Recipe includes Steps[].Action.Parameters and ConditionExpressions; recipe transformation bodies are customer content, not a metadata-only summary. Pinned operation: Lists all of the DataBrew recipes that are defined."
+
+[operation.ListRulesets]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListSchedules]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Requires ResourceArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists all the tags for a DataBrew resource."

@@ -1,0 +1,29 @@
+[package]
+name = "cmdb-view"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = []
+native-graph-integration = []
+
+[dependencies]
+futures-util.workspace = true
+inventory-core = { workspace = true, default-features = false }
+inventory-graph.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+inventory-graph = { workspace = true, features = ["test-fixtures"] }
+redis = { version = "1.8.1", features = ["tokio-rustls-comp"] }
+inventory-harness = { path = "../harness" }
+sha2.workspace = true
+tempfile = "3.27.0"
+inventory-engine = { workspace = true, default-features = false }
+
+[lints]
+workspace = true

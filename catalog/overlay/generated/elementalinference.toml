@@ -1,0 +1,39 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetFeed]
+class = "defer"
+defer_reason = "Requires id; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves information about the specified feed."
+
+[operation.GetFeedPolicy]
+class = "defer"
+defer_reason = "Requires id; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves the resource-based policy attached to the specified feed."
+
+[operation.GetFixture]
+class = "defer"
+defer_reason = "Requires fixtureId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves information about the specified fixture (a sports event, such as a specific basketball game)."
+
+[operation.ListDictionaries]
+class = "enumerate"
+scope = "region"
+[operation.ListDictionaries.identity]
+arn = "arn"
+
+[operation.ListFeeds]
+class = "enumerate"
+scope = "region"
+[operation.ListFeeds.identity]
+arn = "arn"
+
+[operation.ListScheduleActions]
+class = "defer"
+defer_reason = "Requires id; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Displays a list of the schedule actions on a feed, including the status of each action and, for a failed action, information about why it failed."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Requires resourceArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: List all tags that are on an Elemental Inference resource in the current region."
+
+[operation.SearchFixtures]
+class = "defer"
+defer_reason = "Requires sport, startDate; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Searches for the fixtures (sports events, such as a specific basketball game) that are available for a sport in a date window."

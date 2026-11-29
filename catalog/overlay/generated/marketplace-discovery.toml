@@ -1,0 +1,11 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.SearchFacets]
+class = "defer"
+defer_reason = "Product and offer catalog is reference data, not caller-owned resource inventory."
+
+[operation.SearchListings]
+class = "defer"
+defer_reason = "Product and offer catalog is reference data, not caller-owned resource inventory."

@@ -1,0 +1,51 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeAgreement]
+class = "defer"
+defer_reason = "Expansion requires request context (agreementId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetAgreementCancellationRequest]
+class = "defer"
+defer_reason = "Expansion requires request context (agreementCancellationRequestId, agreementId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetAgreementEntitlements]
+class = "defer"
+defer_reason = "Expansion requires request context (agreementId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetAgreementPaymentRequest]
+class = "defer"
+defer_reason = "Expansion requires request context (paymentRequestId, agreementId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetAgreementTerms]
+class = "defer"
+defer_reason = "Expansion requires request context (agreementId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetBillingAdjustmentRequest]
+class = "defer"
+defer_reason = "Expansion requires request context (agreementId, billingAdjustmentRequestId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListAgreementCancellationRequests]
+class = "defer"
+defer_reason = "Expansion requires request context (partyType); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListAgreementCharges]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListAgreementInvoiceLineItems]
+class = "defer"
+defer_reason = "Expansion requires request context (agreementId, groupBy); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListAgreementPaymentRequests]
+class = "defer"
+defer_reason = "Expansion requires request context (partyType); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListBillingAdjustmentRequests]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.SearchAgreements]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"

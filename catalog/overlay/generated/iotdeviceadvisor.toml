@@ -1,0 +1,31 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetEndpoint]
+class = "defer"
+defer_reason = "Test-suite definitions are collected as summaries only. Test execution and remaining configuration/detail paths need separate binding/content review."
+
+[operation.GetSuiteDefinition]
+class = "defer"
+defer_reason = "Test-suite definitions are collected as summaries only. Test execution and remaining configuration/detail paths need separate binding/content review."
+
+[operation.GetSuiteRun]
+class = "defer"
+defer_reason = "Test-suite definitions are collected as summaries only. Test execution and remaining configuration/detail paths need separate binding/content review."
+
+[operation.GetSuiteRunReport]
+class = "defer"
+defer_reason = "Test-suite definitions are collected as summaries only. Test execution and remaining configuration/detail paths need separate binding/content review."
+
+[operation.ListSuiteDefinitions]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListSuiteRuns]
+class = "defer"
+defer_reason = "Test-suite definitions are collected as summaries only. Test execution and remaining configuration/detail paths need separate binding/content review."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Test-suite definitions are collected as summaries only. Test execution and remaining configuration/detail paths need separate binding/content review."

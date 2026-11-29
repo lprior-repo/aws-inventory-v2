@@ -1,0 +1,51 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeApplicationOperation]
+class = "defer"
+defer_reason = "Application and enhanced snapshot summaries are metadata. Application detail/version and schema discovery can expose/evaluate application code/sample records and are denied. Per-application children and tags remain unapproved."
+
+[operation.DescribeApplicationSnapshot]
+class = "defer"
+defer_reason = "Application and enhanced snapshot summaries are metadata. Application detail/version and schema discovery can expose/evaluate application code/sample records and are denied. Per-application children and tags remain unapproved."
+
+[operation.DescribeSnapshot]
+class = "defer"
+defer_reason = "Application and enhanced snapshot summaries are metadata. Application detail/version and schema discovery can expose/evaluate application code/sample records and are denied. Per-application children and tags remain unapproved."
+
+[operation.DescribeSnapshotOperation]
+class = "defer"
+defer_reason = "Application and enhanced snapshot summaries are metadata. Application detail/version and schema discovery can expose/evaluate application code/sample records and are denied. Per-application children and tags remain unapproved."
+
+[operation.ListApplicationOperations]
+class = "defer"
+defer_reason = "Application and enhanced snapshot summaries are metadata. Application detail/version and schema discovery can expose/evaluate application code/sample records and are denied. Per-application children and tags remain unapproved."
+
+[operation.ListApplicationSnapshots]
+class = "defer"
+defer_reason = "Application and enhanced snapshot summaries are metadata. Application detail/version and schema discovery can expose/evaluate application code/sample records and are denied. Per-application children and tags remain unapproved."
+
+[operation.ListApplicationVersions]
+class = "defer"
+defer_reason = "Application and enhanced snapshot summaries are metadata. Application detail/version and schema discovery can expose/evaluate application code/sample records and are denied. Per-application children and tags remain unapproved."
+
+[operation.ListApplications]
+class = "enumerate"
+scope = "region"
+[operation.ListApplications.identity]
+arn = "ApplicationARN"
+
+[operation.ListSnapshotOperations]
+class = "defer"
+defer_reason = "Application and enhanced snapshot summaries are metadata. Application detail/version and schema discovery can expose/evaluate application code/sample records and are denied. Per-application children and tags remain unapproved."
+
+[operation.ListSnapshots]
+class = "enumerate"
+scope = "region"
+[operation.ListSnapshots.identity]
+arn = "SnapshotArn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Application and enhanced snapshot summaries are metadata. Application detail/version and schema discovery can expose/evaluate application code/sample records and are denied. Per-application children and tags remain unapproved."

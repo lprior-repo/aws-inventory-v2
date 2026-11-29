@@ -1,0 +1,220 @@
+use serde::{Deserialize, Serialize};
+
+use crate::{Error, FleetPlan, Result, TargetId};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    Complete,
+    Partial,
+    Failed,
+    Cancelled,
+    TimedOut,
+    Busy,
+    ContractMismatch,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AccountReport {
+    pub account: String,
+    pub outcome: Outcome,
+    pub elapsed_ms: u64,
+    /// False after cancellation or a fatal error, when counters cannot prove
+    /// everything committed before interruption. Aggregate counts are then a
+    /// lower bound, not evidence that no resources were written.
+    pub counts_complete: bool,
+    pub rows: u64,
+    pub resource_writes: u64,
+    pub pages: u64,
+    pub scopes_complete: u64,
+    pub scopes_incomplete: u64,
+    pub work_remaining: u64,
+    pub api_attempts: u64,
+    pub api_retries: u64,
+    pub api_throttles: u64,
+    pub error_code: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct AccountOutcome {
+    target: TargetId,
+    report: AccountReport,
+}
+
+impl AccountOutcome {
+    pub fn new(plan: &FleetPlan, target: TargetId, report: AccountReport) -> Result<Self> {
+        if plan
+            .target(target)
+            .is_none_or(|value| value.account() != report.account)
+        {
+            return Err(Error::UnknownTarget);
+        }
+        if report.outcome == Outcome::Complete
+            && (report.scopes_incomplete != 0
+                || report.work_remaining != 0
+                || !report.counts_complete
+                || report.error_code.is_some())
+        {
+            return Err(Error::Setting(
+                "complete account report contains unfinished work or an error",
+            ));
+        }
+        if report
+            .error_code
+            .as_ref()
+            .is_some_and(|code| !crate::bounds::text(code, 128))
+        {
+            return Err(Error::Setting("error code exceeds bounds"));
+        }
+        Ok(Self { target, report })
+    }
+    pub fn target(&self) -> TargetId {
+        self.target
+    }
+    pub fn report(&self) -> &AccountReport {
+        &self.report
+    }
+    pub fn into_report(self) -> AccountReport {
+        self.report
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct FleetTotals {
+    pub accounts_complete: u64,
+    pub accounts_partial: u64,
+    pub accounts_failed: u64,
+    pub accounts_cancelled: u64,
+    pub accounts_timed_out: u64,
+    pub accounts_busy: u64,
+    pub accounts_contract_mismatch: u64,
+    pub accounts_counts_incomplete: u64,
+    pub rows: u64,
+    pub resource_writes: u64,
+    pub pages: u64,
+    pub scopes_complete: u64,
+    pub scopes_incomplete: u64,
+    pub work_remaining: u64,
+    pub api_attempts: u64,
+    pub api_retries: u64,
+    pub api_throttles: u64,
+    #[serde(skip)]
+    recorded: Vec<u64>,
+    #[serde(skip)]
+    reported: usize,
+}
+
+impl FleetTotals {
+    pub fn record(&mut self, outcome: &AccountOutcome) -> Result<()> {
+        let ordinal = outcome.target.ordinal();
+        let word = usize::try_from(ordinal / 64).map_err(|_| Error::Overflow("result bitset"))?;
+        let mask = 1_u64
+            .checked_shl(ordinal % 64)
+            .ok_or(Error::Overflow("result bitset"))?;
+        if self
+            .recorded
+            .get(word)
+            .is_some_and(|value| value & mask != 0)
+        {
+            return Err(Error::DuplicateResult);
+        }
+        // Copy only counters. Cloning the accumulated account set
+        // here would make a fleet of N accounts require O(N²) bookkeeping.
+        let mut next = self.counters();
+        next.accumulate(&outcome.report)?;
+        next.reported = self
+            .reported
+            .checked_add(1)
+            .ok_or(Error::Overflow("reported accounts"))?;
+        let words = word
+            .checked_add(1)
+            .ok_or(Error::Overflow("result bitset"))?;
+        if words > self.recorded.len() {
+            self.recorded
+                .try_reserve(words.saturating_sub(self.recorded.len()))?;
+            self.recorded.resize(words, 0);
+        }
+        let value = self
+            .recorded
+            .get_mut(word)
+            .ok_or(Error::Overflow("result bitset"))?;
+        *value |= mask;
+        next.recorded = std::mem::take(&mut self.recorded);
+        *self = next;
+        Ok(())
+    }
+
+    pub fn reported_accounts(&self) -> usize {
+        self.reported
+    }
+
+    fn counters(&self) -> Self {
+        Self {
+            accounts_complete: self.accounts_complete,
+            accounts_partial: self.accounts_partial,
+            accounts_failed: self.accounts_failed,
+            accounts_cancelled: self.accounts_cancelled,
+            accounts_timed_out: self.accounts_timed_out,
+            accounts_busy: self.accounts_busy,
+            accounts_contract_mismatch: self.accounts_contract_mismatch,
+            accounts_counts_incomplete: self.accounts_counts_incomplete,
+            rows: self.rows,
+            resource_writes: self.resource_writes,
+            pages: self.pages,
+            scopes_complete: self.scopes_complete,
+            scopes_incomplete: self.scopes_incomplete,
+            work_remaining: self.work_remaining,
+            api_attempts: self.api_attempts,
+            api_retries: self.api_retries,
+            api_throttles: self.api_throttles,
+            recorded: Vec::new(),
+            reported: 0,
+        }
+    }
+
+    pub fn is_complete(&self, expected: usize) -> bool {
+        self.reported == expected
+            && self.accounts_complete == u64::try_from(expected).unwrap_or(u64::MAX)
+            && self.scopes_incomplete == 0
+            && self.work_remaining == 0
+    }
+
+    fn accumulate(&mut self, report: &AccountReport) -> Result<()> {
+        let counter = match report.outcome {
+            Outcome::Complete => &mut self.accounts_complete,
+            Outcome::Partial => &mut self.accounts_partial,
+            Outcome::Failed => &mut self.accounts_failed,
+            Outcome::Cancelled => &mut self.accounts_cancelled,
+            Outcome::TimedOut => &mut self.accounts_timed_out,
+            Outcome::Busy => &mut self.accounts_busy,
+            Outcome::ContractMismatch => &mut self.accounts_contract_mismatch,
+        };
+        add(counter, 1)?;
+        add(
+            &mut self.accounts_counts_incomplete,
+            u64::from(!report.counts_complete),
+        )?;
+        for (target, value) in [
+            (&mut self.rows, report.rows),
+            (&mut self.resource_writes, report.resource_writes),
+            (&mut self.pages, report.pages),
+            (&mut self.scopes_complete, report.scopes_complete),
+            (&mut self.scopes_incomplete, report.scopes_incomplete),
+            (&mut self.work_remaining, report.work_remaining),
+            (&mut self.api_attempts, report.api_attempts),
+            (&mut self.api_retries, report.api_retries),
+            (&mut self.api_throttles, report.api_throttles),
+        ] {
+            add(target, value)?;
+        }
+        Ok(())
+    }
+}
+
+fn add(target: &mut u64, value: u64) -> Result<()> {
+    *target = target
+        .checked_add(value)
+        .ok_or(Error::Overflow("fleet totals"))?;
+    Ok(())
+}

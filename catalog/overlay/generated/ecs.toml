@@ -1,0 +1,176 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeCapacityProviders]
+class = "defer"
+defer_reason = "Paginated capacityProviders have capacityProviderArn/name identities and TAGS inclusion, but the unfiltered API mixes customer providers with built-in FARGATE/FARGATE_SPOT providers. No reviewed owned-provider filter exists; cluster binding alone does not prove that built-in providers are excluded. Do not invent ARNs or collect reference data as owned resources."
+
+[operation.DescribeClusters]
+class = "defer"
+defer_reason = "clusters[].clusterArn is stable and include supports TAGS/SETTINGS/CONFIGURATIONS/ATTACHMENTS. ListClusters scalar discovery is callable, but required execution needs clusters as lists of at most 100, not scalar ARNs. Runtime child bindings copy selected values verbatim and do not serialize batch metadata; need target-aware singleton-list boxing or bounded batching before enabling. Omitting clusters silently describes only default."
+
+[operation.DescribeContainerInstances]
+class = "defer"
+defer_reason = "containerInstances[].containerInstanceArn is stable, with ec2InstanceId references and TAGS inclusion. ListContainerInstances is callable, but detail requests need both containerInstances lists of at most 100 and that exact parent's cluster. Generic child bindings cannot correlate the scalar instance row with an ancestor cluster."
+
+[operation.DescribeDaemon]
+class = "expand"
+scope = "region"
+items = "daemon"
+[operation.DescribeDaemon.identity]
+arn = "daemonArn"
+[operation.DescribeDaemon.paginator]
+kind = "none"
+[operation.DescribeDaemon.bind]
+"daemonArn" = { from = "ListDaemons", path = "daemonArn" }
+
+[operation.DescribeDaemonDeployments]
+class = "defer"
+defer_reason = "daemonDeployments[].daemonDeploymentArn is stable and ListDaemonDeployments is callable, but required daemonDeploymentArns needs a list, not the scalar parent ARN. Generic child execution copies the selected scalar verbatim and does not serialize batch metadata; needs target-aware singleton-list binding or enforced batches of at most 20."
+
+[operation.DescribeDaemonRevisions]
+class = "defer"
+defer_reason = "daemonRevisions[].daemonRevisionArn is stable, but required daemonRevisionArns needs all current and historical revision references, including daemon.currentRevisions[].arn and deployment source/target revision ARNs, split into lists of at most 20. Generic nested-list extraction and bounded list splitting are not encoded by current runtime child bindings."
+
+[operation.DescribeGateway]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.DescribeGatewayResources]
+class = "defer"
+defer_reason = "Required gateway can bind ListGateways.gatewayArn and nextToken/maxResults paginate, but resource groups live under gatewayResources.resources.hostSharedAlb, crossing a modeled union that member-path validation cannot traverse. Gateway-root identity would overwrite different infrastructure pages; need union-aware list selection keyed by loadBalancerArn, not a fabricated gateway resource row."
+
+[operation.DescribeGatewayRoute]
+class = "expand"
+scope = "region"
+items = "gatewayRoute"
+[operation.DescribeGatewayRoute.identity]
+arn = "gatewayRouteArn"
+[operation.DescribeGatewayRoute.paginator]
+kind = "none"
+[operation.DescribeGatewayRoute.bind]
+"gatewayRouteArn" = { from = "ListGatewayRoutes", path = "gatewayRouteArn" }
+
+[operation.DescribeServiceDeployments]
+class = "defer"
+defer_reason = "serviceDeployments[].serviceDeploymentArn is stable, but required serviceDeploymentArns needs batches of at most 20 from ListServiceDeployments. That parent lacks complete callable service/cluster discovery; retain cluster and service references when enabling the chain."
+
+[operation.DescribeServiceRevisions]
+class = "defer"
+defer_reason = "serviceRevisions[].serviceRevisionArn is stable, but required serviceRevisionArns needs batches of at most 20 from deployment revision references. No callable ListServiceDeployments/DescribeServiceDeployments source exists; service, cluster, task definition and network relationships require shared reviewed mappings."
+
+[operation.DescribeServices]
+class = "defer"
+defer_reason = "services[].serviceArn is stable and include supports TAGS. ListServices is callable, but required services needs a list of at most 10 and the exact originating cluster; generic child bindings cannot correlate a scalar service row with an ancestor cluster. Existing subnet/security-group/task-definition/load-balancer relationships must survive generic mapping."
+
+[operation.DescribeTaskSets]
+class = "defer"
+defer_reason = "taskSets[].taskSetArn is stable and include supports TAGS, but required cluster and service must bind the same discovered service. No callable DescribeServices parent exists; independent parent collections cannot substitute a correlated cluster/service pair."
+
+[operation.GetTaskProtection]
+class = "defer"
+defer_reason = "protectedTasks[].taskArn is stable and cluster can bind ListClusters, but the pinned model does not specify whether omitting optional tasks enumerates every relevant task. Explicit tasks needs a complete RUNNING/STOPPED discovery source, same-cluster context and lists of at most 100. Use a distinct protection metadata kind rather than overwriting task configuration."
+
+[operation.ListAccountSettings]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListAttributes]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListClusters]
+class = "enumerate"
+scope = "region"
+[operation.ListClusters.identity]
+key = ["$"]
+
+[operation.ListContainerInstances]
+class = "enumerate"
+scope = "region"
+[operation.ListContainerInstances.identity]
+key = ["$"]
+
+[operation.ListDaemonDeployments]
+class = "expand"
+scope = "region"
+items = "daemonDeployments"
+[operation.ListDaemonDeployments.identity]
+arn = "daemonDeploymentArn"
+[operation.ListDaemonDeployments.paginator]
+kind = "token"
+input = "nextToken"
+output = "nextToken"
+[operation.ListDaemonDeployments.bind]
+"daemonArn" = { from = "ListDaemons", path = "daemonArn" }
+
+[operation.ListDaemonTaskDefinitions]
+class = "enumerate"
+scope = "region"
+items = "daemonTaskDefinitions"
+[operation.ListDaemonTaskDefinitions.identity]
+arn = "arn"
+[operation.ListDaemonTaskDefinitions.paginator]
+kind = "token"
+input = "nextToken"
+output = "nextToken"
+
+[operation.ListDaemons]
+class = "enumerate"
+scope = "region"
+items = "daemonSummariesList"
+[operation.ListDaemons.identity]
+arn = "daemonArn"
+[operation.ListDaemons.paginator]
+kind = "token"
+input = "nextToken"
+output = "nextToken"
+
+[operation.ListGatewayClusterAssociations]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListGatewayRoutes]
+class = "enumerate"
+scope = "region"
+[operation.ListGatewayRoutes.identity]
+arn = "gatewayRouteArn"
+
+[operation.ListGateways]
+class = "enumerate"
+scope = "region"
+[operation.ListGateways.identity]
+arn = "gatewayArn"
+
+[operation.ListServiceDeployments]
+class = "defer"
+defer_reason = "Paginated serviceDeployments[].serviceDeploymentArn is stable, but required service and optional cluster must come from the same discovered service; omitted cluster defaults to default. No callable cluster-preserving ListServices/DescribeServices discovery chain exists."
+
+[operation.ListServices]
+class = "enumerate"
+scope = "region"
+[operation.ListServices.identity]
+key = ["$"]
+
+[operation.ListServicesByNamespace]
+class = "defer"
+defer_reason = "Required namespace needs reviewed Cloud Map namespace discovery across services, but bindings name only same-service operations. Scalar serviceArns is now representable; namespace results can span clusters, and detail requests still need the matching cluster rather than a default or independent cluster collection."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Required resourceArn needs a reviewed heterogeneous resource source and output tags contains only key/value, without the resource ARN. Need parent-context identity/tag enrichment rather than treating tag keys as independent region-wide resources or overwriting the parent resource."
+
+[operation.ListTaskDefinitionFamilies]
+class = "enumerate"
+scope = "region"
+[operation.ListTaskDefinitionFamilies.identity]
+key = ["$"]
+
+[operation.ListTaskDefinitions]
+class = "defer"
+defer_reason = "Scalar taskDefinitionArns is now representable, but complete enumeration needs ACTIVE/INACTIVE/DELETE_IN_PROGRESS status fanout instead of default ACTIVE only. Current fixed inputs cannot express a status-product plan. DescribeTaskDefinition remains content-denied because it returns plaintext environment and container command content."
+
+[operation.ListTasks]
+class = "defer"
+defer_reason = "Scalar taskArns is now representable, but complete discovery needs RUNNING/STOPPED desiredStatus fanout and retained cluster context. Current fixed inputs cannot express a status-product plan; PENDING is modeled but never a desired status. DescribeTasks remains content-denied because overrides returns plaintext environment/command content."

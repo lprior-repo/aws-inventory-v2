@@ -1,0 +1,16 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeStream]
+class = "defer"
+defer_reason = "Requires StreamArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns information about a stream, including the current status of the stream, its Amazon Resource Name (ARN), the composition of its shards, and its corresponding DynamoDB table."
+
+[operation.ListStreams]
+class = "enumerate"
+scope = "region"
+items = "Streams"
+[operation.ListStreams.identity]
+arn = "StreamArn"
+[operation.ListStreams.paginator]
+kind = "none"

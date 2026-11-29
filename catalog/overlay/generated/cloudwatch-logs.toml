@@ -1,0 +1,206 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeAccountPolicies]
+class = "defer"
+defer_reason = "Model requires policyType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of all CloudWatch Logs account policies in the account. To use this operation, you must be signed on with the correct permissions depending on the type of policy that you are retrieving information for. To see data…"
+
+[operation.DescribeConfigurationTemplates]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is configurationTemplates; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Use this operation to return the valid and default values that are used when creating delivery sources, delivery destinations, and deliveries. For more information about deliveries, see CreateDelivery ."
+
+[operation.DescribeDeliveries]
+class = "enumerate"
+scope = "region"
+[operation.DescribeDeliveries.identity]
+arn = "arn"
+
+[operation.DescribeDeliveryDestinations]
+class = "enumerate"
+scope = "region"
+[operation.DescribeDeliveryDestinations.identity]
+arn = "arn"
+
+[operation.DescribeDeliverySources]
+class = "enumerate"
+scope = "region"
+[operation.DescribeDeliverySources.identity]
+arn = "arn"
+
+[operation.DescribeDestinations]
+class = "enumerate"
+scope = "region"
+[operation.DescribeDestinations.identity]
+arn = "arn"
+
+[operation.DescribeExportTasks]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeFieldIndexes]
+class = "defer"
+defer_reason = "Model requires logGroupIdentifiers. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of field indexes discovered in log data. By default, the response includes the DEFAULT , CUSTOM , and INACTIVE index categories. To return indexes from other categories, use the indexCategories parameter. For more…"
+
+[operation.DescribeImportTaskBatches]
+class = "defer"
+defer_reason = "Model requires importId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets detailed information about the individual batches within an import task, including their status and any error messages. For CloudTrail Event Data Store sources, a batch refers to a subset of stored events grouped by their…"
+
+[operation.DescribeImportTasks]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeIndexPolicies]
+class = "defer"
+defer_reason = "Model requires logGroupIdentifiers. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the field index policies of the specified log group. For more information about field index policies, see PutIndexPolicy . If a specified log group has a log-group level index policy, that policy is returned by this…"
+
+[operation.DescribeLogGroups]
+class = "enumerate"
+scope = "region"
+[operation.DescribeLogGroups.identity]
+arn = "arn"
+
+[operation.DescribeLogStreams]
+class = "enumerate"
+scope = "region"
+[operation.DescribeLogStreams.identity]
+arn = "arn"
+
+[operation.DescribeLookupTables]
+class = "enumerate"
+scope = "region"
+items = "lookupTables"
+[operation.DescribeLookupTables.identity]
+arn = "lookupTableArn"
+[operation.DescribeLookupTables.paginator]
+kind = "token"
+input = "nextToken"
+output = "nextToken"
+
+[operation.DescribeMetricFilters]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeQueries]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is queries; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns a list of CloudWatch Logs Insights queries that are scheduled, running, or have been run recently in this account. You can request all queries or limit it to queries of a specific log group or queries with a certain…"
+
+[operation.DescribeQueryDefinitions]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is queryDefinitions; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: This operation returns a paginated list of your saved CloudWatch Logs Insights query definitions. You can retrieve query definitions from the current account or from a source account that is linked to the current account. You can…"
+
+[operation.DescribeResourcePolicies]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeSubscriptionFilters]
+class = "defer"
+defer_reason = "Model requires logGroupName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the subscription filters for the specified log group. You can list all the subscription filters or filter the results by prefix. The results are ASCII-sorted by filter name."
+
+[operation.GetDataProtectionPolicy]
+class = "defer"
+defer_reason = "Model requires logGroupIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about a log group data protection policy."
+
+[operation.GetDelivery]
+class = "defer"
+defer_reason = "Model requires id. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns complete information about one logical delivery . A delivery is a connection between a delivery source and a delivery destination . A delivery source represents an Amazon Web Services resource that sends logs to an logs…"
+
+[operation.GetDeliveryDestination]
+class = "defer"
+defer_reason = "Model requires name. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves complete information about one delivery destination."
+
+[operation.GetDeliveryDestinationPolicy]
+class = "defer"
+defer_reason = "Model requires deliveryDestinationName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the delivery destination policy assigned to the delivery destination that you specify. For more information about delivery destinations and their policies, see PutDeliveryDestinationPolicy ."
+
+[operation.GetDeliverySource]
+class = "defer"
+defer_reason = "Model requires name. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves complete information about one delivery source."
+
+[operation.GetIntegration]
+class = "defer"
+defer_reason = "Model requires integrationName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about one integration between CloudWatch Logs and OpenSearch Service."
+
+[operation.GetLogAnomalyDetector]
+class = "defer"
+defer_reason = "Model requires anomalyDetectorArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves information about the log anomaly detector that you specify. The KMS key ARN detected is valid."
+
+[operation.GetLogFields]
+class = "defer"
+defer_reason = "Model requires dataSourceName, dataSourceType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Discovers available fields for a specific data source and type. The response includes any field modifications introduced through pipelines, such as new fields or changed field types."
+
+[operation.GetLogGroupFields]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is logGroupFields; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns a list of the fields that are included in log events in the specified log group. Includes the percentage of log events that contain each field. The search is limited to a time period that you specify. This operation is…"
+
+[operation.GetLogObject]
+class = "defer"
+defer_reason = "Model requires logObjectPointer. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a large logging object (LLO) and streams it back. This API is used to fetch the content of large portions of log events that have been ingested through the PutOpenTelemetryLogs API. When log events contain fields that…"
+
+[operation.GetLogRecord]
+class = "defer"
+defer_reason = "Model requires logRecordPointer. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves all of the fields and values of a single log event. All fields are retrieved, even if the original query that produced the logRecordPointer retrieved only a subset of fields. Fields are returned as field name/field…"
+
+[operation.GetLookupTable]
+class = "defer"
+defer_reason = "Model requires lookupTableArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the full content of a lookup table, including the CSV data."
+
+[operation.GetQueryResults]
+class = "defer"
+defer_reason = "Model requires queryId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the results from the specified query. Only the fields requested in the query are returned, along with a @ptr field, which is the identifier for the log record. You can use the value of @ptr in a GetLogRecord operation to…"
+
+[operation.GetScheduledQuery]
+class = "defer"
+defer_reason = "Model requires identifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves details about a specific scheduled query, including its configuration, execution status, and metadata."
+
+[operation.GetScheduledQueryHistory]
+class = "defer"
+defer_reason = "Model requires identifier, startTime, endTime. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the execution history of a scheduled query within a specified time range, including query results and destination processing status."
+
+[operation.GetStorageTierPolicy]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is storageTier, lastUpdatedTime; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns the storage tier policy for the account."
+
+[operation.GetTransformer]
+class = "defer"
+defer_reason = "Model requires logGroupIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the information about the log transformer associated with this log group. This operation returns data only for transformers created at the log group level. To get information for an account-level transformer, use…"
+
+[operation.ListAggregateLogGroupSummaries]
+class = "defer"
+defer_reason = "Model requires groupBy. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns an aggregate summary of all log groups in the Region grouped by specified data source characteristics. Supports optional filtering by log group class, name patterns, and data sources. If you perform this action in a…"
+
+[operation.ListIntegrations]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListLogAnomalyDetectors]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListLogGroups]
+class = "defer"
+defer_reason = "kind: another enumeration already produces this resource"
+
+[operation.ListLogGroupsForQuery]
+class = "defer"
+defer_reason = "Model requires queryId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of the log groups that were analyzed during a single CloudWatch Logs Insights query. This can be useful for queries that use log group name prefixes or the filterIndex command, because the log groups are…"
+
+[operation.ListScheduledQueries]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListSourcesForS3TableIntegration]
+class = "defer"
+defer_reason = "Model requires integrationArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of data source associations for a specified S3 Table Integration, showing which data sources are currently associated for query access."
+
+[operation.ListSyslogConfigurations]
+class = "defer"
+defer_reason = "Selected syslog configuration records have logGroupArn, sourceType, and optional vpcEndpointId but no configuration ARN. Without an optional-key identity encoding, omitting VPC endpoint context can collapse distinct configurations and requiring it can reject valid records."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires resourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Displays the tags associated with a CloudWatch Logs resource. Currently, log groups and destinations support tagging."
+
+[operation.ListTagsLogGroup]
+class = "defer"
+defer_reason = "Model requires logGroupName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: The ListTagsLogGroup operation is on the path to deprecation. We recommend that you use ListTagsForResource instead. Lists the tags for the specified log group."

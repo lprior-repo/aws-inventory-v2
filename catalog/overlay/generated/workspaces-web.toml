@@ -1,0 +1,135 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetBrowserSettings]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.GetDataProtectionSettings]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.GetIpAccessSettings]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.GetNetworkSettings]
+class = "expand"
+scope = "region"
+items = "networkSettings"
+[operation.GetNetworkSettings.identity]
+arn = "networkSettingsArn"
+[operation.GetNetworkSettings.paginator]
+kind = "none"
+
+[operation.GetPortal]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.GetPortalServiceProviderMetadata]
+class = "expand"
+scope = "region"
+items = "$"
+[operation.GetPortalServiceProviderMetadata.identity]
+arn = "portalArn"
+[operation.GetPortalServiceProviderMetadata.paginator]
+kind = "none"
+
+[operation.GetSession]
+class = "defer"
+defer_reason = "Missing executable inventory binding for portalId, sessionId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetSessionLogger]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.GetTrustStore]
+class = "expand"
+scope = "region"
+items = "trustStore"
+[operation.GetTrustStore.identity]
+arn = "trustStoreArn"
+[operation.GetTrustStore.paginator]
+kind = "none"
+
+[operation.GetTrustStoreCertificate]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.GetUserAccessLoggingSettings]
+class = "expand"
+scope = "region"
+items = "userAccessLoggingSettings"
+[operation.GetUserAccessLoggingSettings.identity]
+arn = "userAccessLoggingSettingsArn"
+[operation.GetUserAccessLoggingSettings.paginator]
+kind = "none"
+
+[operation.GetUserSettings]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListBrowserSettings]
+class = "enumerate"
+scope = "region"
+items = "browserSettings"
+[operation.ListBrowserSettings.identity]
+arn = "browserSettingsArn"
+
+[operation.ListDataProtectionSettings]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListIdentityProviders]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListIpAccessSettings]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListNetworkSettings]
+class = "enumerate"
+scope = "region"
+items = "networkSettings"
+[operation.ListNetworkSettings.identity]
+arn = "networkSettingsArn"
+
+[operation.ListPortals]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListSessionLoggers]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListSessions]
+class = "defer"
+defer_reason = "Missing executable inventory binding for portalId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListTrustStoreCertificates]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTrustStores]
+class = "enumerate"
+scope = "region"
+items = "trustStores"
+[operation.ListTrustStores.identity]
+arn = "trustStoreArn"
+
+[operation.ListUserAccessLoggingSettings]
+class = "enumerate"
+scope = "region"
+items = "userAccessLoggingSettings"
+[operation.ListUserAccessLoggingSettings.identity]
+arn = "userAccessLoggingSettingsArn"
+
+[operation.ListUserSettings]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"

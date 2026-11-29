@@ -1,0 +1,195 @@
+use inventory_fleet::{
+    AccountRunner, RunFailure,
+    core::{AccountReport, FleetPlan, Outcome, Shard, Target},
+};
+
+#[path = "orchestration/scoped_deadline.rs"]
+mod scoped_deadline;
+use std::{
+    collections::BTreeSet,
+    sync::{
+        Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::Duration,
+};
+use tokio_util::sync::CancellationToken;
+
+fn plan(
+    accounts: usize,
+    active: u16,
+    workers: u16,
+) -> Result<FleetPlan, Box<dyn std::error::Error>> {
+    let targets: Vec<_> = (0..accounts)
+        .map(|id| serde_json::json!({"account": format!("{id:012}"), "home_region": "us-east-1"}))
+        .collect();
+    Ok(FleetPlan::from_json(&serde_json::to_vec(
+        &serde_json::json!({ "version": 1, "budget": { "active_accounts": active, "execution_workers": workers, "account_timeout_seconds": 1, "shutdown_grace_seconds": 1 }, "targets": targets }),
+    )?)?)
+}
+
+fn success(target: &Target) -> AccountReport {
+    AccountReport {
+        account: target.account().to_owned(),
+        outcome: Outcome::Complete,
+        elapsed_ms: 0,
+        counts_complete: true,
+        rows: 1,
+        resource_writes: 1,
+        pages: 1,
+        scopes_complete: 1,
+        scopes_incomplete: 0,
+        work_remaining: 0,
+        api_attempts: 1,
+        api_retries: 0,
+        api_throttles: 0,
+        error_code: None,
+    }
+}
+
+#[derive(Default)]
+struct Recorder {
+    active: AtomicUsize,
+    peak: AtomicUsize,
+    started: AtomicUsize,
+    threads: Mutex<BTreeSet<String>>,
+    stall: bool,
+}
+
+struct Active<'a>(&'a AtomicUsize);
+impl Drop for Active<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+impl AccountRunner for Recorder {
+    async fn run(
+        &self,
+        target: &Target,
+        cancel: CancellationToken,
+    ) -> Result<AccountReport, RunFailure> {
+        self.started.fetch_add(1, Ordering::SeqCst);
+        let active = self.active.fetch_add(1, Ordering::SeqCst).saturating_add(1);
+        self.peak.fetch_max(active, Ordering::SeqCst);
+        let _guard = Active(&self.active);
+        self.threads
+            .lock()
+            .map_err(|_| RunFailure::failed("test_mutex"))?
+            .insert(format!("{:?}", std::thread::current().id()));
+        if self.stall {
+            cancel.cancelled().await;
+            Err(RunFailure {
+                outcome: Outcome::Cancelled,
+                code: "test_cancelled",
+            })
+        } else {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+            Ok(success(target))
+        }
+    }
+}
+
+#[tokio::test]
+async fn account_admission_is_bounded_and_each_target_completes_once()
+-> Result<(), Box<dyn std::error::Error>> {
+    let plan = plan(1000, 7, 4)?;
+    let runner = Recorder::default();
+    let report =
+        inventory_fleet::run(&plan, Shard::default(), &runner, CancellationToken::new()).await?;
+    assert!(report.complete);
+    assert_eq!(report.totals.accounts_complete, 1000);
+    assert_eq!(runner.started.load(Ordering::SeqCst), 1000);
+    assert!(runner.peak.load(Ordering::SeqCst) <= 7);
+    assert_eq!(runner.active.load(Ordering::SeqCst), 0);
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn deadline_cancels_and_drains_every_account() -> Result<(), Box<dyn std::error::Error>> {
+    let plan = plan(20, 7, 4)?;
+    let runner = Recorder {
+        stall: true,
+        ..Default::default()
+    };
+    let report =
+        inventory_fleet::run(&plan, Shard::default(), &runner, CancellationToken::new()).await?;
+    assert!(!report.complete);
+    assert_eq!(report.totals.accounts_timed_out, 20);
+    assert_eq!(runner.active.load(Ordering::SeqCst), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_cancelled_fleet_never_starts_credentials_or_collection()
+-> Result<(), Box<dyn std::error::Error>> {
+    let plan = plan(10_000, 32, 8)?;
+    let runner = Recorder::default();
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    let report = inventory_fleet::run(&plan, Shard::default(), &runner, cancel).await?;
+    assert_eq!(report.totals.accounts_cancelled, 10_000);
+    assert_eq!(runner.started.load(Ordering::SeqCst), 0);
+    assert!(!report.complete);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn scoped_workers_share_a_queue_and_use_multiple_cpu_threads()
+-> Result<(), Box<dyn std::error::Error>> {
+    let plan = plan(1000, 13, 4)?;
+    let runner = Recorder::default();
+    let report =
+        inventory_fleet::run_parallel(&plan, Shard::new(1, 3)?, &runner, CancellationToken::new())
+            .await?;
+    assert!(report.complete);
+    assert_eq!(report.accounts.len(), 333);
+    assert_eq!(runner.started.load(Ordering::SeqCst), 333);
+    assert!(runner.peak.load(Ordering::SeqCst) <= 13);
+    assert_eq!(runner.active.load(Ordering::SeqCst), 0);
+    assert!(runner.threads.lock().map_err(|_| "poisoned")?.len() > 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn parallel_entry_rejects_current_thread_runtime_without_panicking()
+-> Result<(), Box<dyn std::error::Error>> {
+    let plan = plan(1, 1, 1)?;
+    let result = inventory_fleet::run_parallel(
+        &plan,
+        Shard::default(),
+        &Recorder::default(),
+        CancellationToken::new(),
+    )
+    .await;
+    assert!(matches!(
+        result,
+        Err(inventory_fleet::ParallelError::Runtime)
+    ));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancellation_from_an_owned_sibling_task_unblocks_scoped_workers()
+-> Result<(), Box<dyn std::error::Error>> {
+    let plan = plan(100, 8, 4)?;
+    let runner = Recorder {
+        stall: true,
+        ..Default::default()
+    };
+    let cancel = CancellationToken::new();
+    let sibling = cancel.clone();
+    let mut tasks = tokio::task::JoinSet::new();
+    tasks.spawn(async move {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        sibling.cancel();
+    });
+    let report = inventory_fleet::run_parallel(&plan, Shard::default(), &runner, cancel).await?;
+    while let Some(result) = tasks.join_next().await {
+        result?;
+    }
+    assert_eq!(report.totals.accounts_cancelled, 100);
+    assert!(runner.started.load(Ordering::SeqCst) <= 8);
+    assert_eq!(runner.active.load(Ordering::SeqCst), 0);
+    Ok(())
+}

@@ -1,0 +1,38 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeClusters]
+class = "enumerate"
+scope = "region"
+items = "Clusters"
+[operation.DescribeClusters.identity]
+arn = "ClusterArn"
+[operation.DescribeClusters.paginator]
+kind = "token"
+input = "NextToken"
+output = "NextToken"
+
+[operation.DescribeDefaultParameters]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns the default system parameter information for the DAX caching software."
+
+[operation.DescribeEvents]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns events related to DAX clusters and parameter groups."
+
+[operation.DescribeParameterGroups]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeParameters]
+class = "defer"
+defer_reason = "Parameters lacks ParameterGroupName; parameter names repeat across groups. Requires parent-input identity, not name-only identity. Pinned operation: Returns the detailed parameter list for a particular parameter group."
+
+[operation.DescribeSubnetGroups]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTags]
+class = "defer"
+defer_reason = "Requires ResourceName; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: List all of the tags for a DAX cluster."

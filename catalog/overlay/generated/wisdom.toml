@@ -1,0 +1,66 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetAssistant]
+class = "expand"
+scope = "region"
+items = "assistant"
+[operation.GetAssistant.identity]
+arn = "assistantArn"
+[operation.GetAssistant.paginator]
+kind = "none"
+
+[operation.GetAssistantAssociation]
+class = "expand"
+scope = "region"
+items = "assistantAssociation"
+[operation.GetAssistantAssociation.identity]
+arn = "assistantAssociationArn"
+[operation.GetAssistantAssociation.paginator]
+kind = "none"
+
+[operation.GetImportJob]
+class = "defer"
+defer_reason = "Missing executable inventory binding for importJobId, knowledgeBaseId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetKnowledgeBase]
+class = "expand"
+scope = "region"
+items = "knowledgeBase"
+[operation.GetKnowledgeBase.identity]
+arn = "knowledgeBaseArn"
+[operation.GetKnowledgeBase.paginator]
+kind = "none"
+
+[operation.ListAssistantAssociations]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListAssistants]
+class = "enumerate"
+scope = "region"
+[operation.ListAssistants.identity]
+arn = "assistantArn"
+
+[operation.ListContents]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListImportJobs]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListKnowledgeBases]
+class = "enumerate"
+scope = "region"
+[operation.ListKnowledgeBases.identity]
+arn = "knowledgeBaseArn"
+
+[operation.ListQuickResponses]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"

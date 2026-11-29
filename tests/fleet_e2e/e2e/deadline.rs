@@ -1,0 +1,111 @@
+use super::*;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires INVENTORY_POSTGRES_URL; independently observed parallel account deadline"]
+async fn fleet_parallel_worker_deadline_releases_claims_and_preserves_resume_cursor() -> Result<()>
+{
+    let script = Script::new(Phase::Unchanged);
+    let mut session = Session::new(
+        &[FIRST.to_owned(), SECOND.to_owned()],
+        2,
+        3,
+        Behavior::Scripted(Arc::clone(&script)),
+    )
+    .await?;
+    let result = exercise(&mut session, &script).await;
+    script.release();
+    session.finish(result).await
+}
+
+async fn exercise(session: &mut Session, script: &Script) -> Result<()> {
+    let baseline = session
+        .fixture
+        .collect(&session.peer, session.database.url())
+        .await?;
+    ensure!(baseline.code == Some(0), "deadline baseline failed");
+    parallel_budget(session, 1)?;
+    script.set_phase(Phase::Blocked)?;
+    let started = Instant::now();
+    let (collected, checkpoint) = tokio::join!(
+        session
+            .fixture
+            .collect(&session.peer, session.database.url()),
+        async {
+            script.blocked().await?;
+            let before = assertions::checkpoint(session).await?;
+            ensure!(
+                before.1.is_some() && before.2 == 1 && before.4 > 0,
+                "deadline gate preceded its durable first page"
+            );
+            Ok::<_, anyhow::Error>(before)
+        }
+    );
+    let before = checkpoint?;
+    let collected = collected?;
+    ensure!(
+        started.elapsed() < Duration::from_secs(8),
+        "parallel deadline failed to cancel blocked work promptly"
+    );
+    ensure!(
+        collected.code == Some(2),
+        "deadline must make fleet incomplete"
+    );
+    ensure!(
+        fixture::outcome(&collected.report, FIRST)? == "timed_out",
+        "deadline outcome was lost: {}",
+        collected.report
+    );
+    ensure!(
+        fixture::outcome(&collected.report, SECOND)? == "complete",
+        "healthy sibling did not complete"
+    );
+    let checkpoint = assertions::checkpoint(session).await?;
+    ensure!(
+        checkpoint.0 == before.0
+            && checkpoint.1 == before.1
+            && checkpoint.2 == 0
+            && checkpoint.3 > before.3
+            && checkpoint.4 == 0
+            && checkpoint.5 == 0,
+        "deadline lost or falsely completed durable cursor"
+    );
+    ensure!(
+        assertions::missing(session).await? == Some(0),
+        "deadline authorized absence"
+    );
+    session.no_live_leases().await?;
+    script.release();
+    script.set_phase(Phase::Recovered)?;
+    parallel_budget(session, 40)?;
+    let directory = session.fixture.root.path().join("deadline-recovered-e2e");
+    let (output, _) = run(session, &directory).await?;
+    ensure!(
+        output.status.code() == Some(0),
+        "deadline recovery failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report = artifacts::receipt(&directory, &output).await?;
+    artifacts::status(&report, "complete", true, true, true)?;
+    let sweeps = assertions::settled(session, true).await?;
+    ensure!(
+        sweeps.first() == Some(&checkpoint.0),
+        "deadline recovery restarted interrupted sweep"
+    );
+    assertions::exact_resume(script)?;
+    artifacts::exports(session, &directory, &report, Image::Changed).await?;
+    Ok(())
+}
+
+fn parallel_budget(session: &mut Session, timeout_seconds: u32) -> Result<()> {
+    session.fixture.configure_probe(
+        1,
+        &json!({
+            "execution_workers":8,"active_accounts":2,"calls_per_account":8,
+            "account_execution_workers":4,"account_timeout_seconds":timeout_seconds,
+            "initial_rps":100,"max_rps_milli":100000
+        }),
+        None,
+        &json!({}),
+    )?;
+    Ok(())
+}

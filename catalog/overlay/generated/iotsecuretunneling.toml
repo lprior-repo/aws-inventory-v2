@@ -1,0 +1,18 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeTunnel]
+class = "defer"
+defer_reason = "Tunnel summaries omit source/destination access tokens and are approved. DescribeTunnel and other detail/capability paths are not approved; tunnel lifecycle mutations are denied."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Tunnel summaries omit source/destination access tokens and are approved. DescribeTunnel and other detail/capability paths are not approved; tunnel lifecycle mutations are denied."
+
+[operation.ListTunnels]
+class = "enumerate"
+scope = "region"
+items = "tunnelSummaries"
+[operation.ListTunnels.identity]
+arn = "tunnelArn"

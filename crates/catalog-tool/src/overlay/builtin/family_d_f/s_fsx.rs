@@ -1,0 +1,170 @@
+use super::support::{arn, inventory, key, queried, reviewed, tagged, token};
+use crate::overlay::{NameError, ServiceOverlay};
+
+pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
+    reviewed(
+        "fsx",
+        vec![
+            queried(
+                tagged(
+                    inventory(
+                        "DescribeBackups",
+                        "Backups",
+                        arn("ResourceARN")?,
+                        token("NextToken", "NextToken")?,
+                    )?,
+                    "Tags",
+                )?,
+                &[
+                    "ResourceARN",
+                    "BackupId",
+                    "Type",
+                    "KmsKeyId",
+                    "OwnerId",
+                    "SourceBackupId",
+                    "ResourceType",
+                ],
+            )?,
+            queried(
+                tagged(
+                    inventory(
+                        "DescribeDataRepositoryAssociations",
+                        "Associations",
+                        arn("ResourceARN")?,
+                        token("NextToken", "NextToken")?,
+                    )?,
+                    "Tags",
+                )?,
+                &[
+                    "ResourceARN",
+                    "AssociationId",
+                    "FileSystemId",
+                    "FileCacheId",
+                ],
+            )?,
+            queried(
+                inventory(
+                    "DescribeFileCaches",
+                    "FileCaches",
+                    arn("ResourceARN")?,
+                    token("NextToken", "NextToken")?,
+                )?,
+                &[
+                    "ResourceARN",
+                    "OwnerId",
+                    "FileCacheId",
+                    "FileCacheType",
+                    "FileCacheTypeVersion",
+                    "VpcId",
+                    "DNSName",
+                    "KmsKeyId",
+                ],
+            )?,
+            queried(
+                tagged(
+                    inventory(
+                        "DescribeFileSystems",
+                        "FileSystems",
+                        arn("ResourceARN")?,
+                        token("NextToken", "NextToken")?,
+                    )?,
+                    "Tags",
+                )?,
+                &[
+                    "ResourceARN",
+                    "OwnerId",
+                    "FileSystemId",
+                    "FileSystemType",
+                    "StorageType",
+                    "VpcId",
+                    "DNSName",
+                    "KmsKeyId",
+                    "FileSystemTypeVersion",
+                    "NetworkType",
+                ],
+            )?,
+            queried(
+                inventory(
+                    "DescribeS3AccessPointAttachments",
+                    "S3AccessPointAttachments",
+                    key(&["Name"])?,
+                    token("NextToken", "NextToken")?,
+                )?,
+                &["Name", "Type"],
+            )?,
+            queried(
+                tagged(
+                    inventory(
+                        "DescribeSnapshots",
+                        "Snapshots",
+                        arn("ResourceARN")?,
+                        token("NextToken", "NextToken")?,
+                    )?,
+                    "Tags",
+                )?,
+                &["ResourceARN", "SnapshotId", "Name", "VolumeId"],
+            )?,
+            queried(
+                tagged(
+                    inventory(
+                        "DescribeStorageVirtualMachines",
+                        "StorageVirtualMachines",
+                        arn("ResourceARN")?,
+                        token("NextToken", "NextToken")?,
+                    )?,
+                    "Tags",
+                )?,
+                &[
+                    "ResourceARN",
+                    "FileSystemId",
+                    "Name",
+                    "StorageVirtualMachineId",
+                    "Subtype",
+                    "UUID",
+                ],
+            )?,
+            queried(
+                tagged(
+                    inventory(
+                        "DescribeVolumes",
+                        "Volumes",
+                        arn("ResourceARN")?,
+                        token("NextToken", "NextToken")?,
+                    )?,
+                    "Tags",
+                )?,
+                &[
+                    "ResourceARN",
+                    "FileSystemId",
+                    "Name",
+                    "VolumeId",
+                    "VolumeType",
+                ],
+            )?,
+            queried(
+                tagged(
+                    inventory(
+                        "DescribeDataRepositoryTasks",
+                        "DataRepositoryTasks",
+                        arn("ResourceARN")?,
+                        token("NextToken", "NextToken")?,
+                    )?,
+                    "Tags",
+                )?,
+                &[
+                    "ResourceARN",
+                    "TaskId",
+                    "FileSystemId",
+                    "FileCacheId",
+                    "Lifecycle",
+                    "Type",
+                ],
+            )?,
+        ],
+        &[
+            super::s_fsx_decisions_0::ENTRIES,
+            super::s_fsx_decisions_1::ENTRIES,
+        ],
+        &[],
+    )
+}

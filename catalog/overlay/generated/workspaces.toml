@@ -1,0 +1,111 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeAccount]
+class = "defer"
+defer_reason = "The documented response is aggregate, reference, operational history, or a singleton without an exact returned resource identity; it is not an executable resource enumeration."
+
+[operation.DescribeAccountModifications]
+class = "defer"
+defer_reason = "The documented response is aggregate, reference, operational history, or a singleton without an exact returned resource identity; it is not an executable resource enumeration."
+
+[operation.DescribeApplicationAssociations]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeApplications]
+class = "defer"
+defer_reason = "input Owner needs a reviewed fixed value"
+
+[operation.DescribeBundleAssociations]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeClientBranding]
+class = "defer"
+defer_reason = "Missing executable inventory binding for ResourceId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.DescribeClientProperties]
+class = "defer"
+defer_reason = "Missing executable inventory binding for ResourceIds: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.DescribeConnectClientAddIns]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeConnectionAliasPermissions]
+class = "defer"
+defer_reason = "Missing executable inventory binding for AliasId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.DescribeConnectionAliases]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeCustomWorkspaceImageImport]
+class = "defer"
+defer_reason = "Missing executable inventory binding for ImageId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.DescribeImageAssociations]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeIpGroups]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeTags]
+class = "defer"
+defer_reason = "Tag-only response omits the resource identity; the runtime does not yet merge bound-parent identity into complete tag-only observations."
+
+[operation.DescribeWorkspaceAssociations]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeWorkspaceBundles]
+class = "defer"
+defer_reason = "input Owner needs a reviewed fixed value"
+
+[operation.DescribeWorkspaceDirectories]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeWorkspaceImagePermissions]
+class = "defer"
+defer_reason = "Missing executable inventory binding for ImageId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.DescribeWorkspaceImages]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeWorkspaceSnapshots]
+class = "defer"
+defer_reason = "Missing executable inventory binding for WorkspaceId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.DescribeWorkspaces]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeWorkspacesConnectionStatus]
+class = "defer"
+defer_reason = "The documented response is aggregate, reference, operational history, or a singleton without an exact returned resource identity; it is not an executable resource enumeration."
+
+[operation.DescribeWorkspacesPoolSessions]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeWorkspacesPools]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.GetAccountLink]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.ListAccountLinks]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListAvailableManagementCidrRanges]
+class = "defer"
+defer_reason = "Missing executable inventory binding for ManagementCidrRangeConstraint: required parent identifiers or request predicates are not present together in a reviewed enumeration item."

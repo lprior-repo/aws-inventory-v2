@@ -1,0 +1,103 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetCapacityTask]
+class = "defer"
+defer_reason = "Expansion requires request context (CapacityTaskId, OutpostIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetCatalogItem]
+class = "defer"
+defer_reason = "Expansion requires request context (CatalogItemId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetConnection]
+class = "defer"
+defer_reason = "Expansion requires request context (ConnectionId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetOrder]
+class = "defer"
+defer_reason = "Expansion requires request context (OrderId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetOutpost]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetOutpostBillingInformation]
+class = "defer"
+defer_reason = "Expansion requires request context (OutpostIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetOutpostInstanceTypes]
+class = "defer"
+defer_reason = "Expansion requires request context (OutpostId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetOutpostSupportedInstanceTypes]
+class = "defer"
+defer_reason = "Expansion requires request context (OutpostIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetPrivateConnectivityConfig]
+class = "defer"
+defer_reason = "Expansion requires request context (OutpostId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetQuote]
+class = "defer"
+defer_reason = "Expansion requires request context (QuoteIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetRenewalPricing]
+class = "defer"
+defer_reason = "Expansion requires request context (OutpostIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetSite]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetSiteAddress]
+class = "defer"
+defer_reason = "Expansion requires request context (SiteId, AddressType); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListAssetInstances]
+class = "defer"
+defer_reason = "Expansion requires request context (OutpostIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListAssets]
+class = "defer"
+defer_reason = "Expansion requires request context (OutpostIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListBlockingInstancesForCapacityTask]
+class = "defer"
+defer_reason = "Expansion requires request context (OutpostIdentifier, CapacityTaskId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListCapacityTasks]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListCatalogItems]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListOrderableInstanceTypes]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListOrders]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListOutposts]
+class = "enumerate"
+scope = "region"
+[operation.ListOutposts.identity]
+arn = "OutpostArn"
+
+[operation.ListQuotes]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListSites]
+class = "enumerate"
+scope = "region"
+[operation.ListSites.identity]
+arn = "SiteArn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."

@@ -1,0 +1,41 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeBatchLoadTask]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeDatabase]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.DescribeEndpoints]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeTable]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListBatchLoadTasks]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListDatabases]
+class = "enumerate"
+scope = "region"
+items = "Databases"
+[operation.ListDatabases.identity]
+arn = "Arn"
+
+[operation.ListTables]
+class = "enumerate"
+scope = "region"
+items = "Tables"
+[operation.ListTables.identity]
+arn = "Arn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"

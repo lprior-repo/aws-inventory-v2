@@ -1,0 +1,23 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetRelationship]
+class = "defer"
+defer_reason = "Relationship listing requires catalog selection not enumerated by the pinned model; do not guess a production or sandbox catalog."
+
+[operation.ListChannelHandshakes]
+class = "defer"
+defer_reason = "Relationship listing requires catalog selection not enumerated by the pinned model; do not guess a production or sandbox catalog."
+
+[operation.ListProgramManagementAccounts]
+class = "defer"
+defer_reason = "Relationship listing requires catalog selection not enumerated by the pinned model; do not guess a production or sandbox catalog."
+
+[operation.ListRelationships]
+class = "defer"
+defer_reason = "Relationship listing requires catalog selection not enumerated by the pinned model; do not guess a production or sandbox catalog."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Relationship listing requires catalog selection not enumerated by the pinned model; do not guess a production or sandbox catalog."

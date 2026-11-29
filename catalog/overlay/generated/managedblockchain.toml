@@ -1,0 +1,56 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetMember]
+class = "defer"
+defer_reason = "Expansion requires request context (NetworkId, MemberId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetNetwork]
+class = "defer"
+defer_reason = "Expansion requires request context (NetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetNode]
+class = "defer"
+defer_reason = "Expansion requires request context (NetworkId, NodeId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetProposal]
+class = "defer"
+defer_reason = "Expansion requires request context (NetworkId, ProposalId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListAccessors]
+class = "enumerate"
+scope = "region"
+[operation.ListAccessors.identity]
+arn = "Arn"
+
+[operation.ListInvitations]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListMembers]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListNetworks]
+class = "enumerate"
+scope = "region"
+items = "Networks"
+[operation.ListNetworks.identity]
+arn = "Arn"
+
+[operation.ListNodes]
+class = "defer"
+defer_reason = "Expansion requires request context (NetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListProposalVotes]
+class = "defer"
+defer_reason = "Expansion requires request context (NetworkId, ProposalId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListProposals]
+class = "defer"
+defer_reason = "Expansion requires request context (NetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."

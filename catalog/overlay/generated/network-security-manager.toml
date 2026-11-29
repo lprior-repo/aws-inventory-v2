@@ -1,0 +1,93 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetAdminAccount]
+class = "defer"
+defer_reason = "Expansion requires request context (accountId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetDeployment]
+class = "defer"
+defer_reason = "Expansion requires request context (deploymentIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetPolicy]
+class = "defer"
+defer_reason = "Expansion requires request context (policyIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetRule]
+class = "defer"
+defer_reason = "Expansion requires request context (ruleIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetScope]
+class = "defer"
+defer_reason = "Expansion requires request context (scopeIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetTemplate]
+class = "defer"
+defer_reason = "Expansion requires request context (templateIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListAdminAccounts]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListAggregateResourceSynchronizationStatuses]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListDeploymentSnapshots]
+class = "defer"
+defer_reason = "Expansion requires request context (deploymentIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListDeployments]
+class = "enumerate"
+scope = "region"
+[operation.ListDeployments.identity]
+arn = "deploymentArn"
+
+[operation.ListPolicies]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListPolicySnapshots]
+class = "defer"
+defer_reason = "Expansion requires request context (policyIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListResourceAssociations]
+class = "defer"
+defer_reason = "Expansion requires request context (resourceIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListResourceSynchronizationStatuses]
+class = "defer"
+defer_reason = "Expansion requires request context (deploymentIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListRuleSnapshots]
+class = "defer"
+defer_reason = "Expansion requires request context (ruleIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListRules]
+class = "enumerate"
+scope = "region"
+[operation.ListRules.identity]
+arn = "ruleArn"
+
+[operation.ListScopeSnapshots]
+class = "defer"
+defer_reason = "Expansion requires request context (scopeIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListScopes]
+class = "enumerate"
+scope = "region"
+[operation.ListScopes.identity]
+arn = "scopeArn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListTemplateSnapshots]
+class = "defer"
+defer_reason = "Expansion requires request context (templateIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListTemplates]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."

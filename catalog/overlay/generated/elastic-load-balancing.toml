@@ -1,0 +1,31 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeAccountLimits]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Describes the current Elastic Load Balancing resource limits for your AWS account."
+
+[operation.DescribeInstanceHealth]
+class = "defer"
+defer_reason = "Requires LoadBalancerName; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Describes the state of the specified instances with respect to the specified load balancer."
+
+[operation.DescribeLoadBalancerAttributes]
+class = "defer"
+defer_reason = "Requires LoadBalancerName; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Describes the attributes for the specified load balancer."
+
+[operation.DescribeLoadBalancerPolicies]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Describes the specified policies."
+
+[operation.DescribeLoadBalancerPolicyTypes]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Describes the specified load balancer policy types or all load balancer policy types."
+
+[operation.DescribeLoadBalancers]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeTags]
+class = "defer"
+defer_reason = "Requires LoadBalancerNames; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Describes the tags associated with the specified load balancers."

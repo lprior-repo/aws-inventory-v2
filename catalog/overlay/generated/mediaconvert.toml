@@ -1,0 +1,37 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeEndpoints]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.GetJobsQueryResults]
+class = "defer"
+defer_reason = "Expansion requires request context (Id); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetPolicy]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.GetQueue]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.ListQueues]
+class = "enumerate"
+scope = "region"
+[operation.ListQueues.identity]
+arn = "Arn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Expansion requires request context (Arn); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListVersions]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.SearchJobs]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."

@@ -1,0 +1,141 @@
+[workspace]
+members = ["crates/core", "crates/engine", "crates/aws", "crates/aws-wire", "crates/harness", "crates/catalog-tool", "crates/cmdb-bench", "crates/cmdb-ui", "crates/cmdb-view", "crates/sweep", "crates/graph-store", "crates/fleet-core", "crates/fleet", "crates/inventory-read", "crates/control", "crates/inventory-writer"]
+resolver = "3"
+
+[workspace.package]
+version = "0.6.0"
+edition = "2024"
+license = "MIT"
+rust-version = "1.100"
+
+[workspace.dependencies]
+inventory-core = { path = "crates/core" }
+inventory-engine = { path = "crates/engine" }
+inventory-graph = { path = "crates/graph-store" }
+inventory-fleet-core = { path = "crates/fleet-core" }
+inventory-control = { path = "crates/control" }
+inventory-read = { path = "crates/inventory-read" }
+inventory-writer = { path = "crates/inventory-writer" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "time", "sync", "signal", "net", "io-util", "fs", "test-util", "process"] }
+tokio-util = { version = "0.7.20", features = ["rt"] }
+futures-util = "0.3.34"
+tracing = "0.1.44"
+sha2 = "0.11.1"
+base16ct = "1.0.0"
+sqlx = { version = "0.9.1", default-features = false, features = ["sqlite", "postgres", "runtime-tokio", "tls-rustls-aws-lc-rs-native-roots"] }
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+toml = { version = "1.2.1", features = ["preserve_order"] }
+zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
+minicbor = { version = "2.3.1", features = ["std"] }
+blake3 = "1.8.7"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+indexing_slicing = "deny"
+arithmetic_side_effects = "deny"
+as_conversions = "deny"
+await_holding_lock = "deny"
+
+[package]
+name = "aws-inventory"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = []
+sweep = ["dep:inventory-aws", "dep:inventory-sweep", "inventory-aws/sweep-credentials"]
+aws = ["sweep", "inventory-aws/adapters"]
+fleet = ["sweep", "dep:inventory-fleet"]
+
+[dependencies]
+inventory-core.workspace = true
+sqlx.workspace = true
+base16ct = { workspace = true, features = ["alloc"] }
+inventory-engine.workspace = true
+inventory-graph.workspace = true
+inventory-fleet-core.workspace = true
+inventory-control.workspace = true
+inventory-read.workspace = true
+inventory-writer.workspace = true
+inventory-fleet = { path = "crates/fleet", optional = true }
+inventory-aws = { path = "crates/aws", optional = true, default-features = false }
+inventory-sweep = { path = "crates/sweep", optional = true }
+aws-wire = { path = "crates/aws-wire" }
+thiserror.workspace = true
+http = "1.5.0"
+bytes = "1.12.1"
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+futures-util.workspace = true
+tracing.workspace = true
+sha2.workspace = true
+clap = { version = "4.6.7", features = ["derive", "env"] }
+anyhow = "1.0.104"
+uuid = { version = "1.29.2", features = ["v4"] }
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
+
+[dev-dependencies]
+proptest.workspace = true
+minicbor.workspace = true
+tempfile = "3.27.0"
+inventory-harness = { path = "crates/harness" }
+cmdb-view = { path = "crates/cmdb-view" }
+catalog-tool = { path = "crates/catalog-tool" }
+tokio-rustls = "0.26.6"
+rustls-pki-types = { version = "1.16.0", features = ["std"] }
+rcgen = { version = "0.14.10", default-features = false, features = ["aws_lc_rs", "pem"] }
+sqlx.workspace = true
+
+[lints]
+workspace = true
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+[profile.dev]
+debug = 0
+
+[profile.test]
+debug = 0
+
+[profile.dev.package.inventory-core]
+opt-level = 2
+
+[profile.dev.package.regex]
+opt-level = 2
+
+[profile.dev.package.regex-automata]
+opt-level = 2
+
+[profile.dev.package.regex-syntax]
+opt-level = 2
+
+[profile.dev.package.minicbor]
+opt-level = 2
+
+[profile.dev.package.sha2]
+opt-level = 2
+
+[profile.dev.package.blake3]
+opt-level = 2
+

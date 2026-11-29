@@ -1,0 +1,47 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.BatchGetInvoiceProfile]
+class = "defer"
+defer_reason = "Account-scoped invoice-unit definitions and procurement preference summaries are approved. Full selectors contain only invoice-unit ARN and seller IDs; summary fields carry no shared secrets or invoice documents. Procurement details, PDFs, financial content and provider portal/supplier reference lists remain unapproved; mutations and validations stay denied."
+
+[operation.GetInvoicePDF]
+class = "defer"
+defer_reason = "Account-scoped invoice-unit definitions and procurement preference summaries are approved. Full selectors contain only invoice-unit ARN and seller IDs; summary fields carry no shared secrets or invoice documents. Procurement details, PDFs, financial content and provider portal/supplier reference lists remain unapproved; mutations and validations stay denied."
+
+[operation.GetInvoiceUnit]
+class = "defer"
+defer_reason = "Account-scoped invoice-unit definitions and procurement preference summaries are approved. Full selectors contain only invoice-unit ARN and seller IDs; summary fields carry no shared secrets or invoice documents. Procurement details, PDFs, financial content and provider portal/supplier reference lists remain unapproved; mutations and validations stay denied."
+
+[operation.GetProcurementPortalPreference]
+class = "defer"
+defer_reason = "Account-scoped invoice-unit definitions and procurement preference summaries are approved. Full selectors contain only invoice-unit ARN and seller IDs; summary fields carry no shared secrets or invoice documents. Procurement details, PDFs, financial content and provider portal/supplier reference lists remain unapproved; mutations and validations stay denied."
+
+[operation.ListInvoiceSummaries]
+class = "defer"
+defer_reason = "Account-scoped invoice-unit definitions and procurement preference summaries are approved. Full selectors contain only invoice-unit ARN and seller IDs; summary fields carry no shared secrets or invoice documents. Procurement details, PDFs, financial content and provider portal/supplier reference lists remain unapproved; mutations and validations stay denied."
+
+[operation.ListInvoiceUnits]
+class = "enumerate"
+scope = "account"
+[operation.ListInvoiceUnits.identity]
+arn = "InvoiceUnitArn"
+
+[operation.ListProcurementPortalPreferences]
+class = "enumerate"
+scope = "account"
+[operation.ListProcurementPortalPreferences.identity]
+arn = "ProcurementPortalPreferenceArn"
+
+[operation.ListProcurementPortalSuppliers]
+class = "defer"
+defer_reason = "Account-scoped invoice-unit definitions and procurement preference summaries are approved. Full selectors contain only invoice-unit ARN and seller IDs; summary fields carry no shared secrets or invoice documents. Procurement details, PDFs, financial content and provider portal/supplier reference lists remain unapproved; mutations and validations stay denied."
+
+[operation.ListProcurementPortals]
+class = "defer"
+defer_reason = "Account-scoped invoice-unit definitions and procurement preference summaries are approved. Full selectors contain only invoice-unit ARN and seller IDs; summary fields carry no shared secrets or invoice documents. Procurement details, PDFs, financial content and provider portal/supplier reference lists remain unapproved; mutations and validations stay denied."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Account-scoped invoice-unit definitions and procurement preference summaries are approved. Full selectors contain only invoice-unit ARN and seller IDs; summary fields carry no shared secrets or invoice documents. Procurement details, PDFs, financial content and provider portal/supplier reference lists remain unapproved; mutations and validations stay denied."

@@ -1,0 +1,217 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetDestination]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.GetDeviceProfile]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.GetEventConfigurationByResourceTypes]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.GetFuotaTask]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.GetLogLevelsByResourceTypes]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.GetMetricConfiguration]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.GetMetrics]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.GetMulticastGroup]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.GetMulticastGroupSession]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.GetNetworkAnalyzerConfiguration]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.GetPartnerAccount]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.GetPosition]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.GetPositionConfiguration]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.GetPositionEstimate]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.GetResourceEventConfiguration]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.GetResourceLogLevel]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.GetResourcePosition]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.GetServiceEndpoint]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.GetServiceProfile]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.GetWirelessDeviceImportTask]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.GetWirelessDeviceStatistics]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.GetWirelessGateway]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.GetWirelessGatewayCertificate]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.GetWirelessGatewayFirmwareInformation]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.GetWirelessGatewayStatistics]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.GetWirelessGatewayTask]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.GetWirelessGatewayTaskDefinition]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.ListDestinations]
+class = "enumerate"
+scope = "region"
+items = "DestinationList"
+[operation.ListDestinations.identity]
+arn = "Arn"
+
+[operation.ListDeviceProfiles]
+class = "enumerate"
+scope = "region"
+items = "DeviceProfileList"
+[operation.ListDeviceProfiles.identity]
+arn = "Arn"
+
+[operation.ListDevicesForWirelessDeviceImportTask]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.ListEventConfigurations]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.ListFuotaTasks]
+class = "enumerate"
+scope = "region"
+items = "FuotaTaskList"
+[operation.ListFuotaTasks.identity]
+arn = "Arn"
+
+[operation.ListMulticastGroups]
+class = "enumerate"
+scope = "region"
+items = "MulticastGroupList"
+[operation.ListMulticastGroups.identity]
+arn = "Arn"
+
+[operation.ListMulticastGroupsByFuotaTask]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.ListNetworkAnalyzerConfigurations]
+class = "enumerate"
+scope = "region"
+items = "NetworkAnalyzerConfigurationList"
+[operation.ListNetworkAnalyzerConfigurations.identity]
+arn = "Arn"
+
+[operation.ListPartnerAccounts]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.ListPositionConfigurations]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.ListQueuedMessages]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.ListServiceProfiles]
+class = "enumerate"
+scope = "region"
+items = "ServiceProfileList"
+[operation.ListServiceProfiles.identity]
+arn = "Arn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Approved lists expose device/gateway/profile/destination/multicast/FUOTA metadata. GetWirelessDevice returns application/network session keys and is denied in full. Other credentials, payloads and child families remain unapproved."
+
+[operation.ListWirelessDeviceImportTasks]
+class = "enumerate"
+scope = "region"
+items = "WirelessDeviceImportTaskList"
+[operation.ListWirelessDeviceImportTasks.identity]
+arn = "Arn"
+[operation.ListWirelessDeviceImportTasks.paginator]
+kind = "token"
+input = "NextToken"
+output = "NextToken"
+
+[operation.ListWirelessDevices]
+class = "enumerate"
+scope = "region"
+items = "WirelessDeviceList"
+[operation.ListWirelessDevices.identity]
+arn = "Arn"
+
+[operation.ListWirelessGatewayTaskDefinitions]
+class = "enumerate"
+scope = "region"
+items = "TaskDefinitions"
+[operation.ListWirelessGatewayTaskDefinitions.identity]
+arn = "Arn"
+[operation.ListWirelessGatewayTaskDefinitions.paginator]
+kind = "token"
+input = "NextToken"
+output = "NextToken"
+
+[operation.ListWirelessGateways]
+class = "enumerate"
+scope = "region"
+items = "WirelessGatewayList"
+[operation.ListWirelessGateways.identity]
+arn = "Arn"

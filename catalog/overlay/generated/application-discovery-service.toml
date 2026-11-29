@@ -1,0 +1,35 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeAgents]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.DescribeBatchDeleteConfigurationTask]
+class = "defer"
+defer_reason = "Model requires taskId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Takes a unique deletion task identifier as input and returns metadata about a configuration deletion task."
+
+[operation.DescribeConfigurations]
+class = "defer"
+defer_reason = "Model requires configurationIds. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves attributes for a list of configuration item IDs. All of the supplied IDs must be for the same asset type from one of the following: server application process connection Output fields are specific to the asset type…"
+
+[operation.DescribeContinuousExports]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeTags]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is tags; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves a list of configuration items that have tags as specified by the key-value pairs, name and value, passed to the optional parameter filters . There are three valid tag filter names: tagKey tagValue configurationId Also,…"
+
+[operation.GetDiscoverySummary]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is servers, applications, serversMappedToApplications, serversMappedtoTags, agentSummary, connectorSummary, meCollectorSummary, agentlessCollectorSummary; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves a short summary of discovered assets. This API operation takes no request parameters and is called as is at the command prompt as shown in the example."
+
+[operation.ListConfigurations]
+class = "defer"
+defer_reason = "Model requires configurationType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a list of configuration items as specified by the value passed to the required parameter configurationType . Optional filtering may be applied to refine search results."
+
+[operation.ListServerNeighbors]
+class = "defer"
+defer_reason = "Model requires configurationId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a list of servers that are one network hop away from a specified server."

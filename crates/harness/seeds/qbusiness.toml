@@ -1,0 +1,20 @@
+format = 1
+service = "qbusiness"
+
+[[step]]
+id = "resource"
+operation = "CreateApplication"
+kind = "AWS::QBusiness::Application"
+identity = "applicationId"
+[step.input]
+"displayName" = "inventory-thin-qbusiness"
+
+[[step]]
+id = "index"
+operation = "CreateIndex"
+kind = ""
+[step.input]
+applicationId = { from = "resource", path = "applicationId" }
+displayName = "inventory-thin-index"
+type = "STARTER"
+

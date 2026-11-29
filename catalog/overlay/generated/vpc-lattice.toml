@@ -1,0 +1,141 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetAccessLogSubscription]
+class = "defer"
+defer_reason = "Missing executable inventory binding for accessLogSubscriptionIdentifier: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetAuthPolicy]
+class = "defer"
+defer_reason = "Missing executable inventory binding for resourceIdentifier: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetDomainVerification]
+class = "defer"
+defer_reason = "required: domainVerificationIdentifier"
+
+[operation.GetListener]
+class = "defer"
+defer_reason = "Missing executable inventory binding for serviceIdentifier, listenerIdentifier: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetResourceConfiguration]
+class = "defer"
+defer_reason = "required: resourceConfigurationIdentifier"
+
+[operation.GetResourceGateway]
+class = "defer"
+defer_reason = "items: no single list member"
+
+[operation.GetResourcePolicy]
+class = "defer"
+defer_reason = "Missing executable inventory binding for resourceArn: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetRule]
+class = "defer"
+defer_reason = "Missing executable inventory binding for serviceIdentifier, listenerIdentifier, ruleIdentifier: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetService]
+class = "defer"
+defer_reason = "required: serviceIdentifier"
+
+[operation.GetServiceNetwork]
+class = "defer"
+defer_reason = "required: serviceNetworkIdentifier"
+
+[operation.GetServiceNetworkResourceAssociation]
+class = "defer"
+defer_reason = "required: serviceNetworkResourceAssociationIdentifier"
+
+[operation.GetServiceNetworkServiceAssociation]
+class = "defer"
+defer_reason = "required: serviceNetworkServiceAssociationIdentifier"
+
+[operation.GetServiceNetworkVpcAssociation]
+class = "defer"
+defer_reason = "required: serviceNetworkVpcAssociationIdentifier"
+
+[operation.GetTargetGroup]
+class = "defer"
+defer_reason = "required: targetGroupIdentifier"
+
+[operation.ListAccessLogSubscriptions]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListDomainVerifications]
+class = "enumerate"
+scope = "region"
+[operation.ListDomainVerifications.identity]
+arn = "arn"
+
+[operation.ListListeners]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListResourceConfigurations]
+class = "enumerate"
+scope = "region"
+[operation.ListResourceConfigurations.identity]
+arn = "arn"
+
+[operation.ListResourceEndpointAssociations]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListResourceGateways]
+class = "enumerate"
+scope = "region"
+[operation.ListResourceGateways.identity]
+arn = "arn"
+
+[operation.ListRules]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListServiceNetworkResourceAssociations]
+class = "enumerate"
+scope = "region"
+[operation.ListServiceNetworkResourceAssociations.identity]
+arn = "arn"
+
+[operation.ListServiceNetworkServiceAssociations]
+class = "enumerate"
+scope = "region"
+[operation.ListServiceNetworkServiceAssociations.identity]
+arn = "arn"
+
+[operation.ListServiceNetworkVpcAssociations]
+class = "enumerate"
+scope = "region"
+[operation.ListServiceNetworkVpcAssociations.identity]
+arn = "arn"
+
+[operation.ListServiceNetworkVpcEndpointAssociations]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListServiceNetworks]
+class = "enumerate"
+scope = "region"
+[operation.ListServiceNetworks.identity]
+arn = "arn"
+
+[operation.ListServices]
+class = "enumerate"
+scope = "region"
+[operation.ListServices.identity]
+arn = "arn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTargetGroups]
+class = "enumerate"
+scope = "region"
+[operation.ListTargetGroups.identity]
+arn = "arn"
+
+[operation.ListTargets]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"

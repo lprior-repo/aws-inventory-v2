@@ -1,0 +1,73 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.BatchGetServiceLevelObjectiveBudgetReport]
+class = "defer"
+defer_reason = "Model requires Timestamp, SloIds. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Use this operation to retrieve one or more service level objective (SLO) budget reports . An error budget is the amount of time or requests in an unhealthy state that your service can accumulate during an interval before your…"
+
+[operation.GetInstrumentationConfiguration]
+class = "defer"
+defer_reason = "Model requires InstrumentationType, Service, Environment, SignalType, LocationIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the details of a single instrumentation configuration identified by service, environment, signal type, and location. Use this to audit or display configuration details."
+
+[operation.GetInstrumentationConfigurationStatus]
+class = "defer"
+defer_reason = "Model requires InstrumentationType, Service, Environment, SignalType, LocationIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the status history for a single instrumentation configuration during a specified time range. The response lists when the configuration was ACTIVE, READY, ERROR, or DISABLED. If no status or time window is provided, the…"
+
+[operation.GetService]
+class = "defer"
+defer_reason = "Model requires StartTime, EndTime, KeyAttributes. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about a service discovered by Application Signals."
+
+[operation.GetServiceLevelObjective]
+class = "defer"
+defer_reason = "required: Id"
+
+[operation.ListAuditFindings]
+class = "defer"
+defer_reason = "Model requires StartTime, EndTime, AuditTargets. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of audit findings that provide automated analysis of service behavior and root cause analysis. These findings help identify the most significant observations about your services, including performance issues,…"
+
+[operation.ListEntityEvents]
+class = "defer"
+defer_reason = "Model requires Entity, StartTime, EndTime. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of change events for a specific entity, such as deployments, configuration changes, or other state-changing activities. This operation helps track the history of changes that may have affected service performance."
+
+[operation.ListGroupingAttributeDefinitions]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is GroupingAttributeDefinitions, UpdatedAt; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns the current grouping configuration for this account, including all custom grouping attribute definitions that have been configured. These definitions determine how services are logically grouped based on telemetry…"
+
+[operation.ListInstrumentationConfigurations]
+class = "defer"
+defer_reason = "Model requires Service, Environment, InstrumentationType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns all active instrumentation configurations for a service and environment. SDKs use this operation to sync configurations and apply client-side filters locally. Include the previous SyncedAt value to perform incremental…"
+
+[operation.ListServiceDependencies]
+class = "defer"
+defer_reason = "Model requires StartTime, EndTime, KeyAttributes. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of service dependencies of the service that you specify. A dependency is an infrastructure component that an operation of this service connects with. Dependencies can include Amazon Web Services services, Amazon…"
+
+[operation.ListServiceDependents]
+class = "defer"
+defer_reason = "Model requires StartTime, EndTime, KeyAttributes. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the list of dependents that invoked the specified service during the provided time range. Dependents include other services, CloudWatch Synthetics canaries, and clients that are instrumented with CloudWatch RUM app…"
+
+[operation.ListServiceLevelObjectiveExclusionWindows]
+class = "defer"
+defer_reason = "Model requires Id. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves all exclusion windows configured for a specific SLO."
+
+[operation.ListServiceLevelObjectives]
+class = "enumerate"
+scope = "region"
+[operation.ListServiceLevelObjectives.identity]
+arn = "Arn"
+
+[operation.ListServiceOperations]
+class = "defer"
+defer_reason = "Model requires StartTime, EndTime, KeyAttributes. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of the operations of this service that have been discovered by Application Signals. Only the operations that were invoked during the specified time range are returned."
+
+[operation.ListServiceStates]
+class = "defer"
+defer_reason = "Model requires StartTime, EndTime. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about the last deployment and other change states of services. This API provides visibility into recent changes that may have affected service performance, helping with troubleshooting and change correlation."
+
+[operation.ListServices]
+class = "defer"
+defer_reason = "Model requires StartTime, EndTime. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of services that have been discovered by Application Signals. A service represents a minimum logical and transactional unit that completes a business function. Services are discovered through Application Signals…"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires ResourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Displays the tags associated with a CloudWatch resource. Tags can be assigned to service level objectives."

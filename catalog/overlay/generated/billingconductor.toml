@@ -1,0 +1,55 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetBillingGroupCostReport]
+class = "defer"
+defer_reason = "Model requires Arn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the margin summary report, which includes the Amazon Web Services cost and charged amount (pro forma cost) by Amazon Web Services service for a specific billing group."
+
+[operation.GetBillingTransferPreference]
+class = "defer"
+defer_reason = "Model requires ResponsibilityTransferArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the auto billing group creation preference for a billing transfer."
+
+[operation.ListAccountAssociations]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is LinkedAccounts; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: This is a paginated call to list linked accounts that are linked to the payer account for the specified time period. If no information is provided, the current billing period is used. The response will optionally include the…"
+
+[operation.ListBillingGroupCostReports]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is BillingGroupCostReports; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: A paginated call to retrieve a summary report of actual Amazon Web Services charges and the calculated Amazon Web Services charges based on the associated pricing plan of a billing group."
+
+[operation.ListBillingGroups]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListCustomLineItemVersions]
+class = "defer"
+defer_reason = "Model requires Arn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: A paginated call to get a list of all custom line item versions."
+
+[operation.ListCustomLineItems]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListPricingPlans]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListPricingPlansAssociatedWithPricingRule]
+class = "defer"
+defer_reason = "Model requires PricingRuleArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: A list of the pricing plans that are associated with a pricing rule."
+
+[operation.ListPricingRules]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListPricingRulesAssociatedToPricingPlan]
+class = "defer"
+defer_reason = "Model requires PricingPlanArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the pricing rules that are associated with a pricing plan."
+
+[operation.ListResourcesAssociatedToCustomLineItem]
+class = "defer"
+defer_reason = "Model requires Arn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: List the resources that are associated to a custom line item."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires ResourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: A list the tags for a resource."

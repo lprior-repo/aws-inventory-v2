@@ -1,0 +1,38 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.BatchGetRumMetricDefinitions]
+class = "defer"
+defer_reason = "Required selectors AppMonitorName, Destination are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members MetricDefinitions, NextToken. Pinned purpose: Retrieves the list of metrics and dimensions that a RUM app monitor is sending to a single destination."
+
+[operation.GetAppMonitor]
+class = "expand"
+scope = "region"
+items = "AppMonitor"
+[operation.GetAppMonitor.identity]
+key = ["Name"]
+[operation.GetAppMonitor.paginator]
+kind = "none"
+
+[operation.GetAppMonitorData]
+class = "defer"
+defer_reason = "Required selectors Name, TimeRange are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Events, NextToken. Pinned purpose: Retrieves the raw performance events that RUM has collected from your web application, so that you can do your own processing or analysis of this data."
+
+[operation.GetResourcePolicy]
+class = "defer"
+defer_reason = "Required selectors Name are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members PolicyDocument, PolicyRevisionId. Pinned purpose: Use this operation to retrieve information about a resource-based policy that is attached to an app monitor."
+
+[operation.ListAppMonitors]
+class = "enumerate"
+scope = "region"
+[operation.ListAppMonitors.identity]
+key = ["Name"]
+
+[operation.ListRumMetricsDestinations]
+class = "defer"
+defer_reason = "Required selectors AppMonitorName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Destinations, NextToken. Pinned purpose: Returns a list of destinations that you have created to receive RUM extended metrics, for the specified app monitor. For more information about extended metrics, see AddRumMetrics ."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Tag-only observation must join the originating resource identity with complete-snapshot semantics, not be persisted as a separate resource. Required request members: ResourceArn. Pinned purpose: Displays the tags associated with a CloudWatch RUM resource."

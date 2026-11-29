@@ -1,0 +1,74 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetComponentType]
+class = "defer"
+defer_reason = "Workspace list, workspace-bound metadata detail, entity, scene and sync-job summaries are approved. Scene contentLocation is an s3:// reference, never scene bytes; nested SyncJobStatus contains state/error metadata only. Property values/history and query results are content and denied. ListComponentTypes remains deferred: pinned namespace filter documents membership only, not a customer-owner predicate; summaries lack an owner/isAWSComponentType field. Do not inventory AWS namespace templates as customer-created types."
+
+[operation.GetEntity]
+class = "defer"
+defer_reason = "Workspace list, workspace-bound metadata detail, entity, scene and sync-job summaries are approved. Scene contentLocation is an s3:// reference, never scene bytes; nested SyncJobStatus contains state/error metadata only. Property values/history and query results are content and denied. ListComponentTypes remains deferred: pinned namespace filter documents membership only, not a customer-owner predicate; summaries lack an owner/isAWSComponentType field. Do not inventory AWS namespace templates as customer-created types."
+
+[operation.GetMetadataTransferJob]
+class = "defer"
+defer_reason = "Workspace list, workspace-bound metadata detail, entity, scene and sync-job summaries are approved. Scene contentLocation is an s3:// reference, never scene bytes; nested SyncJobStatus contains state/error metadata only. Property values/history and query results are content and denied. ListComponentTypes remains deferred: pinned namespace filter documents membership only, not a customer-owner predicate; summaries lack an owner/isAWSComponentType field. Do not inventory AWS namespace templates as customer-created types."
+
+[operation.GetPricingPlan]
+class = "defer"
+defer_reason = "Workspace list, workspace-bound metadata detail, entity, scene and sync-job summaries are approved. Scene contentLocation is an s3:// reference, never scene bytes; nested SyncJobStatus contains state/error metadata only. Property values/history and query results are content and denied. ListComponentTypes remains deferred: pinned namespace filter documents membership only, not a customer-owner predicate; summaries lack an owner/isAWSComponentType field. Do not inventory AWS namespace templates as customer-created types."
+
+[operation.GetScene]
+class = "defer"
+defer_reason = "Workspace list, workspace-bound metadata detail, entity, scene and sync-job summaries are approved. Scene contentLocation is an s3:// reference, never scene bytes; nested SyncJobStatus contains state/error metadata only. Property values/history and query results are content and denied. ListComponentTypes remains deferred: pinned namespace filter documents membership only, not a customer-owner predicate; summaries lack an owner/isAWSComponentType field. Do not inventory AWS namespace templates as customer-created types."
+
+[operation.GetSyncJob]
+class = "defer"
+defer_reason = "Workspace list, workspace-bound metadata detail, entity, scene and sync-job summaries are approved. Scene contentLocation is an s3:// reference, never scene bytes; nested SyncJobStatus contains state/error metadata only. Property values/history and query results are content and denied. ListComponentTypes remains deferred: pinned namespace filter documents membership only, not a customer-owner predicate; summaries lack an owner/isAWSComponentType field. Do not inventory AWS namespace templates as customer-created types."
+
+[operation.GetWorkspace]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.ListComponentTypes]
+class = "defer"
+defer_reason = "Workspace list, workspace-bound metadata detail, entity, scene and sync-job summaries are approved. Scene contentLocation is an s3:// reference, never scene bytes; nested SyncJobStatus contains state/error metadata only. Property values/history and query results are content and denied. ListComponentTypes remains deferred: pinned namespace filter documents membership only, not a customer-owner predicate; summaries lack an owner/isAWSComponentType field. Do not inventory AWS namespace templates as customer-created types."
+
+[operation.ListComponents]
+class = "defer"
+defer_reason = "Workspace list, workspace-bound metadata detail, entity, scene and sync-job summaries are approved. Scene contentLocation is an s3:// reference, never scene bytes; nested SyncJobStatus contains state/error metadata only. Property values/history and query results are content and denied. ListComponentTypes remains deferred: pinned namespace filter documents membership only, not a customer-owner predicate; summaries lack an owner/isAWSComponentType field. Do not inventory AWS namespace templates as customer-created types."
+
+[operation.ListEntities]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListMetadataTransferJobs]
+class = "defer"
+defer_reason = "Workspace list, workspace-bound metadata detail, entity, scene and sync-job summaries are approved. Scene contentLocation is an s3:// reference, never scene bytes; nested SyncJobStatus contains state/error metadata only. Property values/history and query results are content and denied. ListComponentTypes remains deferred: pinned namespace filter documents membership only, not a customer-owner predicate; summaries lack an owner/isAWSComponentType field. Do not inventory AWS namespace templates as customer-created types."
+
+[operation.ListProperties]
+class = "defer"
+defer_reason = "Workspace list, workspace-bound metadata detail, entity, scene and sync-job summaries are approved. Scene contentLocation is an s3:// reference, never scene bytes; nested SyncJobStatus contains state/error metadata only. Property values/history and query results are content and denied. ListComponentTypes remains deferred: pinned namespace filter documents membership only, not a customer-owner predicate; summaries lack an owner/isAWSComponentType field. Do not inventory AWS namespace templates as customer-created types."
+
+[operation.ListScenes]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListSyncJobs]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListSyncResources]
+class = "defer"
+defer_reason = "Workspace list, workspace-bound metadata detail, entity, scene and sync-job summaries are approved. Scene contentLocation is an s3:// reference, never scene bytes; nested SyncJobStatus contains state/error metadata only. Property values/history and query results are content and denied. ListComponentTypes remains deferred: pinned namespace filter documents membership only, not a customer-owner predicate; summaries lack an owner/isAWSComponentType field. Do not inventory AWS namespace templates as customer-created types."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Workspace list, workspace-bound metadata detail, entity, scene and sync-job summaries are approved. Scene contentLocation is an s3:// reference, never scene bytes; nested SyncJobStatus contains state/error metadata only. Property values/history and query results are content and denied. ListComponentTypes remains deferred: pinned namespace filter documents membership only, not a customer-owner predicate; summaries lack an owner/isAWSComponentType field. Do not inventory AWS namespace templates as customer-created types."
+
+[operation.ListWorkspaces]
+class = "enumerate"
+scope = "region"
+items = "workspaceSummaries"
+[operation.ListWorkspaces.identity]
+arn = "arn"

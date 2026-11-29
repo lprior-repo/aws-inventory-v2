@@ -1,0 +1,27 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetApplication]
+class = "defer"
+defer_reason = "Required selectors ApplicationId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ApplicationId, Author, CreationTime, Description, HomePageUrl, IsVerifiedAuthor, Labels, LicenseUrl, Name, ReadmeUrl, SpdxLicenseId, VerifiedAuthorUrl, Version. Pinned purpose: Gets the specified application."
+
+[operation.GetApplicationPolicy]
+class = "defer"
+defer_reason = "Required selectors ApplicationId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Statements. Pinned purpose: Retrieves the policy for the application."
+
+[operation.GetCloudFormationTemplate]
+class = "defer"
+defer_reason = "Required selectors ApplicationId, TemplateId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ApplicationId, CreationTime, ExpirationTime, SemanticVersion, Status, TemplateId, TemplateUrl. Pinned purpose: Gets the specified AWS CloudFormation template."
+
+[operation.ListApplicationDependencies]
+class = "defer"
+defer_reason = "Required selectors ApplicationId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Dependencies, NextToken. Pinned purpose: Retrieves the list of applications nested in the containing application."
+
+[operation.ListApplicationVersions]
+class = "defer"
+defer_reason = "Required selectors ApplicationId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members NextToken, Versions. Pinned purpose: Lists versions for the specified application."
+
+[operation.ListApplications]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"

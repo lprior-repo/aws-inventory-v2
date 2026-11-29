@@ -1,0 +1,39 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeApplicationState]
+class = "defer"
+defer_reason = "Remaining migration-task detail requires progress-stream/task context; inventory emits stream and application-state summaries only."
+
+[operation.DescribeMigrationTask]
+class = "defer"
+defer_reason = "Remaining migration-task detail requires progress-stream/task context; inventory emits stream and application-state summaries only."
+
+[operation.ListApplicationStates]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListCreatedArtifacts]
+class = "defer"
+defer_reason = "Remaining migration-task detail requires progress-stream/task context; inventory emits stream and application-state summaries only."
+
+[operation.ListDiscoveredResources]
+class = "defer"
+defer_reason = "Remaining migration-task detail requires progress-stream/task context; inventory emits stream and application-state summaries only."
+
+[operation.ListMigrationTaskUpdates]
+class = "defer"
+defer_reason = "Remaining migration-task detail requires progress-stream/task context; inventory emits stream and application-state summaries only."
+
+[operation.ListMigrationTasks]
+class = "defer"
+defer_reason = "Remaining migration-task detail requires progress-stream/task context; inventory emits stream and application-state summaries only."
+
+[operation.ListProgressUpdateStreams]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListSourceResources]
+class = "defer"
+defer_reason = "Remaining migration-task detail requires progress-stream/task context; inventory emits stream and application-state summaries only."

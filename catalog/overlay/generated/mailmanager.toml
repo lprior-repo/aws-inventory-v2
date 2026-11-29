@@ -1,0 +1,108 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetAddonInstance]
+class = "defer"
+defer_reason = "Expansion requires request context (AddonInstanceId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetAddonSubscription]
+class = "defer"
+defer_reason = "Expansion requires request context (AddonSubscriptionId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetAddressList]
+class = "defer"
+defer_reason = "Expansion requires request context (AddressListId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetAddressListImportJob]
+class = "defer"
+defer_reason = "Expansion requires request context (JobId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetArchive]
+class = "expand"
+scope = "region"
+items = "$"
+[operation.GetArchive.identity]
+arn = "ArchiveArn"
+[operation.GetArchive.paginator]
+kind = "none"
+
+[operation.GetArchiveExport]
+class = "defer"
+defer_reason = "Expansion requires request context (ExportId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetArchiveSearch]
+class = "defer"
+defer_reason = "Expansion requires request context (SearchId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetMemberOfAddressList]
+class = "defer"
+defer_reason = "Expansion requires request context (AddressListId, Address); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetRuleSet]
+class = "defer"
+defer_reason = "Expansion requires request context (RuleSetId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetTrafficPolicy]
+class = "defer"
+defer_reason = "Expansion requires request context (TrafficPolicyId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListAddonInstances]
+class = "enumerate"
+scope = "region"
+[operation.ListAddonInstances.identity]
+arn = "AddonInstanceArn"
+
+[operation.ListAddonSubscriptions]
+class = "enumerate"
+scope = "region"
+[operation.ListAddonSubscriptions.identity]
+arn = "AddonSubscriptionArn"
+
+[operation.ListAddressLists]
+class = "enumerate"
+scope = "region"
+[operation.ListAddressLists.identity]
+arn = "AddressListArn"
+
+[operation.ListArchiveExports]
+class = "defer"
+defer_reason = "Expansion requires request context (ArchiveId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListArchiveSearches]
+class = "defer"
+defer_reason = "Expansion requires request context (ArchiveId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListArchives]
+class = "enumerate"
+scope = "region"
+[operation.ListArchives.identity]
+key = ["ArchiveId"]
+
+[operation.ListIngressPoints]
+class = "enumerate"
+scope = "region"
+[operation.ListIngressPoints.identity]
+key = ["IngressPointId"]
+
+[operation.ListRelays]
+class = "enumerate"
+scope = "region"
+[operation.ListRelays.identity]
+key = ["RelayId"]
+
+[operation.ListRuleSets]
+class = "enumerate"
+scope = "region"
+[operation.ListRuleSets.identity]
+key = ["RuleSetId"]
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListTrafficPolicies]
+class = "enumerate"
+scope = "region"
+[operation.ListTrafficPolicies.identity]
+key = ["TrafficPolicyId"]

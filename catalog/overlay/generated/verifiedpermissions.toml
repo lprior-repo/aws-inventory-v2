@@ -1,0 +1,62 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.BatchGetPolicy]
+class = "defer"
+defer_reason = "Missing executable inventory binding for requests: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetIdentitySource]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.GetPolicy]
+class = "defer"
+defer_reason = "Missing executable inventory binding for policyStoreId, policyId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetPolicyStore]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.GetPolicyStoreAlias]
+class = "expand"
+scope = "region"
+items = "$"
+[operation.GetPolicyStoreAlias.identity]
+key = ["aliasName"]
+[operation.GetPolicyStoreAlias.paginator]
+kind = "none"
+
+[operation.GetPolicyTemplate]
+class = "defer"
+defer_reason = "Missing executable inventory binding for policyStoreId, policyTemplateId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetSchema]
+class = "defer"
+defer_reason = "Missing executable inventory binding for policyStoreId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.ListIdentitySources]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListPolicies]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListPolicyStoreAliases]
+class = "enumerate"
+scope = "region"
+[operation.ListPolicyStoreAliases.identity]
+key = ["aliasName"]
+
+[operation.ListPolicyStores]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListPolicyTemplates]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"

@@ -1,0 +1,50 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeGroup]
+class = "defer"
+defer_reason = "Identity-store containers, network metadata and store-bound group metadata are approved. Group descriptions, external IDs and audit identifiers are configuration metadata, not user credentials or contact profiles. User profiles remain content-denied; membership traversal is separately reviewed."
+
+[operation.DescribeGroupMembership]
+class = "defer"
+defer_reason = "Identity-store containers, network metadata and store-bound group metadata are approved. Group descriptions, external IDs and audit identifiers are configuration metadata, not user credentials or contact profiles. User profiles remain content-denied; membership traversal is separately reviewed."
+
+[operation.DescribeIdentityStore]
+class = "expand"
+scope = "region"
+items = "$"
+[operation.DescribeIdentityStore.identity]
+arn = "IdentityStoreArn"
+[operation.DescribeIdentityStore.paginator]
+kind = "none"
+
+[operation.GetGroupId]
+class = "defer"
+defer_reason = "Identity-store containers, network metadata and store-bound group metadata are approved. Group descriptions, external IDs and audit identifiers are configuration metadata, not user credentials or contact profiles. User profiles remain content-denied; membership traversal is separately reviewed."
+
+[operation.GetGroupMembershipId]
+class = "defer"
+defer_reason = "Identity-store containers, network metadata and store-bound group metadata are approved. Group descriptions, external IDs and audit identifiers are configuration metadata, not user credentials or contact profiles. User profiles remain content-denied; membership traversal is separately reviewed."
+
+[operation.GetUserId]
+class = "defer"
+defer_reason = "Identity-store containers, network metadata and store-bound group metadata are approved. Group descriptions, external IDs and audit identifiers are configuration metadata, not user credentials or contact profiles. User profiles remain content-denied; membership traversal is separately reviewed."
+
+[operation.ListGroupMemberships]
+class = "defer"
+defer_reason = "Identity-store containers, network metadata and store-bound group metadata are approved. Group descriptions, external IDs and audit identifiers are configuration metadata, not user credentials or contact profiles. User profiles remain content-denied; membership traversal is separately reviewed."
+
+[operation.ListGroupMembershipsForMember]
+class = "defer"
+defer_reason = "Identity-store containers, network metadata and store-bound group metadata are approved. Group descriptions, external IDs and audit identifiers are configuration metadata, not user credentials or contact profiles. User profiles remain content-denied; membership traversal is separately reviewed."
+
+[operation.ListGroups]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListIdentityStores]
+class = "enumerate"
+scope = "region"
+[operation.ListIdentityStores.identity]
+arn = "IdentityStoreArn"

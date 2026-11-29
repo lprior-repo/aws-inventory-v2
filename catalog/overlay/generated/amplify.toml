@@ -1,0 +1,47 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetArtifactUrl]
+class = "defer"
+defer_reason = "Model requires artifactId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the artifact info that corresponds to an artifact id."
+
+[operation.GetBackendEnvironment]
+class = "defer"
+defer_reason = "Model requires appId, environmentName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a backend environment for an Amplify app. This API is available only to Amplify Gen 1 applications where the backend is created using Amplify Studio or the Amplify command line interface (CLI). This API isn’t available to…"
+
+[operation.GetDomainAssociation]
+class = "defer"
+defer_reason = "Model requires appId, domainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the domain information for an Amplify app."
+
+[operation.GetJob]
+class = "defer"
+defer_reason = "Model requires appId, branchName, jobId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a job for a branch of an Amplify app."
+
+[operation.GetWebhook]
+class = "defer"
+defer_reason = "Model requires webhookId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the webhook information that corresponds to a specified webhook ID."
+
+[operation.ListArtifacts]
+class = "defer"
+defer_reason = "Model requires appId, branchName, jobId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of end-to-end testing artifacts for a specified app, branch, and job. To return the build artifacts, use the GetJob API. For more information about Amplify testing support, see Setting up end-to-end Cypress tests…"
+
+[operation.ListBackendEnvironments]
+class = "defer"
+defer_reason = "Model requires appId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the backend environments for an Amplify app. This API is available only to Amplify Gen 1 applications where the backend is created using Amplify Studio or the Amplify command line interface (CLI). This API isn’t available…"
+
+[operation.ListDomainAssociations]
+class = "defer"
+defer_reason = "Model requires appId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the domain associations for an Amplify app."
+
+[operation.ListJobs]
+class = "defer"
+defer_reason = "Model requires appId, branchName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the jobs for a branch of an Amplify app."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires resourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of tags for a specified Amazon Resource Name (ARN)."
+
+[operation.ListWebhooks]
+class = "defer"
+defer_reason = "Model requires appId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of webhooks for an Amplify app."

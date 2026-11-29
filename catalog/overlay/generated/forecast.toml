@@ -1,0 +1,166 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeAutoPredictor]
+class = "defer"
+defer_reason = "Requires PredictorArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Describes a predictor created using the CreateAutoPredictor operation."
+
+[operation.DescribeDataset]
+class = "defer"
+defer_reason = "Requires DatasetArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Describes an Amazon Forecast dataset created using the CreateDataset operation."
+
+[operation.DescribeDatasetGroup]
+class = "expand"
+scope = "region"
+items = "$"
+[operation.DescribeDatasetGroup.identity]
+arn = "DatasetGroupArn"
+[operation.DescribeDatasetGroup.paginator]
+kind = "none"
+[operation.DescribeDatasetGroup.bind]
+"DatasetGroupArn" = { from = "ListDatasetGroups", path = "DatasetGroupArn" }
+
+[operation.DescribeDatasetImportJob]
+class = "defer"
+defer_reason = "Requires DatasetImportJobArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Describes a dataset import job created using the CreateDatasetImportJob operation."
+
+[operation.DescribeExplainability]
+class = "defer"
+defer_reason = "Requires ExplainabilityArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Describes an Explainability resource created using the CreateExplainability operation."
+
+[operation.DescribeExplainabilityExport]
+class = "defer"
+defer_reason = "Requires ExplainabilityExportArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Describes an Explainability export created using the CreateExplainabilityExport operation."
+
+[operation.DescribeForecast]
+class = "expand"
+scope = "region"
+items = "$"
+[operation.DescribeForecast.identity]
+arn = "ForecastArn"
+[operation.DescribeForecast.paginator]
+kind = "none"
+[operation.DescribeForecast.bind]
+"ForecastArn" = { from = "ListForecasts", path = "ForecastArn" }
+
+[operation.DescribeForecastExportJob]
+class = "defer"
+defer_reason = "Requires ForecastExportJobArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Describes a forecast export job created using the CreateForecastExportJob operation."
+
+[operation.DescribeMonitor]
+class = "defer"
+defer_reason = "Requires MonitorArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Describes a monitor resource."
+
+[operation.DescribePredictor]
+class = "defer"
+defer_reason = "Requires PredictorArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: This operation is only valid for legacy predictors created with CreatePredictor."
+
+[operation.DescribePredictorBacktestExportJob]
+class = "defer"
+defer_reason = "Requires PredictorBacktestExportJobArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Describes a predictor backtest export job created using the CreatePredictorBacktestExportJob operation."
+
+[operation.DescribeWhatIfAnalysis]
+class = "defer"
+defer_reason = "Requires WhatIfAnalysisArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Describes the what-if analysis created using the CreateWhatIfAnalysis operation."
+
+[operation.DescribeWhatIfForecast]
+class = "defer"
+defer_reason = "Requires WhatIfForecastArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Describes the what-if forecast created using the CreateWhatIfForecast operation."
+
+[operation.DescribeWhatIfForecastExport]
+class = "expand"
+scope = "region"
+items = "$"
+[operation.DescribeWhatIfForecastExport.identity]
+arn = "WhatIfForecastExportArn"
+[operation.DescribeWhatIfForecastExport.paginator]
+kind = "none"
+[operation.DescribeWhatIfForecastExport.bind]
+"WhatIfForecastExportArn" = { from = "ListWhatIfForecastExports", path = "WhatIfForecastExportArn" }
+
+[operation.GetAccuracyMetrics]
+class = "defer"
+defer_reason = "Requires PredictorArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Provides metrics on the accuracy of the models that were trained by the CreatePredictor operation."
+
+[operation.ListDatasetGroups]
+class = "enumerate"
+scope = "region"
+[operation.ListDatasetGroups.identity]
+arn = "DatasetGroupArn"
+
+[operation.ListDatasetImportJobs]
+class = "enumerate"
+scope = "region"
+[operation.ListDatasetImportJobs.identity]
+arn = "DatasetImportJobArn"
+
+[operation.ListDatasets]
+class = "enumerate"
+scope = "region"
+[operation.ListDatasets.identity]
+arn = "DatasetArn"
+
+[operation.ListExplainabilities]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListExplainabilityExports]
+class = "enumerate"
+scope = "region"
+[operation.ListExplainabilityExports.identity]
+arn = "ExplainabilityExportArn"
+
+[operation.ListForecastExportJobs]
+class = "enumerate"
+scope = "region"
+[operation.ListForecastExportJobs.identity]
+arn = "ForecastExportJobArn"
+
+[operation.ListForecasts]
+class = "enumerate"
+scope = "region"
+[operation.ListForecasts.identity]
+arn = "ForecastArn"
+
+[operation.ListMonitorEvaluations]
+class = "defer"
+defer_reason = "Requires MonitorArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns a list of the monitoring evaluation results and predictor events collected by the monitor resource during different windows of time."
+
+[operation.ListMonitors]
+class = "enumerate"
+scope = "region"
+[operation.ListMonitors.identity]
+arn = "MonitorArn"
+
+[operation.ListPredictorBacktestExportJobs]
+class = "enumerate"
+scope = "region"
+[operation.ListPredictorBacktestExportJobs.identity]
+arn = "PredictorBacktestExportJobArn"
+
+[operation.ListPredictors]
+class = "enumerate"
+scope = "region"
+[operation.ListPredictors.identity]
+arn = "PredictorArn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Requires ResourceArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists the tags for an Amazon Forecast resource."
+
+[operation.ListWhatIfAnalyses]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListWhatIfForecastExports]
+class = "enumerate"
+scope = "region"
+[operation.ListWhatIfForecastExports.identity]
+arn = "WhatIfForecastExportArn"
+
+[operation.ListWhatIfForecasts]
+class = "enumerate"
+scope = "region"
+[operation.ListWhatIfForecasts.identity]
+arn = "WhatIfForecastArn"

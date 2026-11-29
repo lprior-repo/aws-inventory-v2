@@ -1,0 +1,33 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetSearchJob]
+class = "defer"
+defer_reason = "Model requires SearchJobIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This operation retrieves metadata of a search job, including its progress."
+
+[operation.GetSearchResultExportJob]
+class = "defer"
+defer_reason = "Model requires ExportJobIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This operation retrieves the metadata of an export job. An export job is an operation that transmits the results of a search job to a specified S3 bucket in a .csv file. An export job allows you to retain results of a search…"
+
+[operation.ListSearchJobBackups]
+class = "defer"
+defer_reason = "Model requires SearchJobIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This operation returns a list of all backups (recovery points) in a paginated format that were included in the search job. If a search does not display an expected backup in the results, you can call this operation to display…"
+
+[operation.ListSearchJobResults]
+class = "defer"
+defer_reason = "Model requires SearchJobIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This operation returns a list of a specified search job."
+
+[operation.ListSearchJobs]
+class = "enumerate"
+scope = "region"
+[operation.ListSearchJobs.identity]
+arn = "SearchJobArn"
+
+[operation.ListSearchResultExportJobs]
+class = "defer"
+defer_reason = "Operation documentation says this operation exports search results, although its input/output look like metadata listing. Fail closed on the conflicting side-effect documentation; do not approve by the List prefix."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires ResourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This operation returns the tags for a resource type."

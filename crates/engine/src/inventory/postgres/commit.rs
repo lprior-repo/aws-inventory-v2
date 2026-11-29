@@ -1,0 +1,496 @@
+mod arrays;
+mod batching;
+mod facet_write;
+pub(super) mod facets;
+mod grants;
+pub(super) mod keys;
+pub(super) mod kind_rows;
+pub(super) mod lifecycle;
+mod locking;
+mod queue;
+pub(super) mod references;
+pub(super) mod resource_write;
+pub(super) mod resources;
+mod scope_members;
+mod tags;
+mod validation;
+
+use super::config::DirectCopy;
+use super::{PgStore, completion, outbox, references as reconciliation};
+use crate::inventory::relation_permissions::{SourceAuthority, page_authority};
+use crate::inventory::{
+    BatchCommit, ChangeStats, CommitResult, PageCommit, ScopeFinish, StoreError, WorkCommit,
+    WorkCommitResult, WorkLease,
+};
+use facets::Context;
+use grants::Grant;
+use inventory_core::inventory::{
+    Observation, ResourceId, ResourceKey, ScopeOutcome, UnresolvedReference,
+};
+use resources::State;
+use sqlx::{Acquire, Postgres, Transaction};
+use std::collections::{BTreeMap, BTreeSet};
+
+impl PgStore {
+    pub async fn commit_page(&self, page: PageCommit) -> Result<CommitResult, StoreError> {
+        Ok(self.commit(page, None).await?.0)
+    }
+
+    pub async fn commit_page_keeping(
+        &self,
+        page: PageCommit,
+        lease_ms: i64,
+    ) -> Result<(CommitResult, Option<WorkLease>), StoreError> {
+        let lease_ms = crate::inventory::work::keep_interval(lease_ms)?;
+        self.commit(page, Some(lease_ms)).await
+    }
+
+    async fn commit(
+        &self,
+        page: PageCommit,
+        keep_ms: Option<i64>,
+    ) -> Result<(CommitResult, Option<WorkLease>), StoreError> {
+        let item = BatchCommit { page, keep_ms };
+        let outcome = self
+            .execute::<batching::Single>(std::slice::from_ref(&item))
+            .await?;
+        Ok(outcome.owned(item.page))
+    }
+
+    /// Commits independently leased pages atomically, in input order. Every
+    /// lease is validated before page effects, and projection publication is
+    /// shared by the transaction. Completion counts belong to the last input
+    /// page of each sweep that becomes empty.
+    ///
+    /// Semantic rejection rolls back the entire batch. A SQL/transport error
+    /// can be an ambiguous COMMIT acknowledgement; this API is not a replay
+    /// receipt protocol. Do not retry that error by treating pages as uncommitted.
+    pub async fn commit_batch(
+        &self,
+        batch: &[BatchCommit],
+    ) -> Result<Vec<(CommitResult, Option<WorkLease>)>, StoreError> {
+        crate::inventory::batch::validate(batch)?;
+        let outcomes = self.execute::<batching::Many>(batch).await?;
+        Ok(outcomes
+            .into_iter()
+            .zip(batch)
+            .map(|(outcome, item)| outcome.borrowed(&item.page))
+            .collect())
+    }
+
+    /// Atomically commits mixed pages and terminal outcomes in input order.
+    /// Every work fence is checked before any effect. A draining sweep's change
+    /// counts belong to its last input, regardless of that input's kind.
+    /// SQLx errors retain the existing ambiguous-acknowledgement contract.
+    pub async fn commit_work_batch(
+        &self,
+        batch: &[WorkCommit],
+    ) -> Result<Vec<WorkCommitResult>, StoreError> {
+        crate::inventory::batch::validate_work(batch)?;
+        let prepared = batching::Prepared::work(&self.registry, batch)?;
+        let outcomes = self.execute_prepared::<batching::Many>(&prepared).await?;
+        Ok(outcomes
+            .into_iter()
+            .zip(batch)
+            .map(|(outcome, item)| outcome.work(item))
+            .collect())
+    }
+
+    pub async fn finish_scope(
+        &self,
+        lease: WorkLease,
+        outcome: ScopeOutcome,
+        observed_at_ms: i64,
+        detail: Option<&str>,
+    ) -> Result<ChangeStats, StoreError> {
+        crate::inventory::validation::validate_detail(detail)?;
+        let item = ScopeFinish {
+            lease,
+            outcome,
+            observed_at_ms,
+            detail: detail.map(str::to_owned),
+        };
+        let prepared = batching::Prepared::prepare(
+            &self.registry,
+            std::iter::once(batching::Item::Finish(&item)),
+        )?;
+        Ok(self
+            .execute_prepared::<batching::Single>(&prepared)
+            .await?
+            .stats)
+    }
+
+    pub async fn commit_pages(
+        &self,
+        pages: Vec<PageCommit>,
+    ) -> Result<Vec<CommitResult>, StoreError> {
+        let batch: Vec<_> = pages
+            .into_iter()
+            .map(|page| BatchCommit {
+                page,
+                keep_ms: None,
+            })
+            .collect();
+        crate::inventory::batch::validate(&batch)?;
+        let outcomes = self.execute::<batching::Many>(&batch).await?;
+        Ok(outcomes
+            .into_iter()
+            .zip(batch)
+            .map(|(outcome, item)| outcome.owned(item.page).0)
+            .collect())
+    }
+
+    pub async fn commit_pages_keeping(
+        &self,
+        pages: Vec<PageCommit>,
+        lease_ms: i64,
+    ) -> Result<Vec<(CommitResult, Option<WorkLease>)>, StoreError> {
+        let lease_ms = crate::inventory::work::keep_interval(lease_ms)?;
+        let batch: Vec<_> = pages
+            .into_iter()
+            .map(|page| BatchCommit {
+                page,
+                keep_ms: Some(lease_ms),
+            })
+            .collect();
+        crate::inventory::batch::validate(&batch)?;
+        let outcomes = self.execute::<batching::Many>(&batch).await?;
+        Ok(outcomes
+            .into_iter()
+            .zip(batch)
+            .map(|(outcome, item)| outcome.owned(item.page))
+            .collect())
+    }
+
+    async fn execute<C: batching::Collect>(
+        &self,
+        batch: &[BatchCommit],
+    ) -> Result<C::Output, StoreError> {
+        let prepared = batching::Prepared::new(&self.registry, batch)?;
+        self.execute_prepared::<C>(&prepared).await
+    }
+
+    async fn execute_prepared<C: batching::Collect>(
+        &self,
+        prepared: &batching::Prepared<'_>,
+    ) -> Result<C::Output, StoreError> {
+        if prepared.inputs.is_empty() {
+            return C::collect(Vec::new());
+        }
+        let mut plan = locking::Plan::new(prepared, self.registry.permissions.catalog().is_some());
+        for attempt in 0..locking::MAX_ATTEMPTS {
+            if attempt == locking::MAX_ATTEMPTS.saturating_sub(1) {
+                plan.fallback();
+            }
+            // The dependency reread must observe commits made during lock
+            // waits even if the database or role has a stronger default.
+            let mut tx = self
+                .pool
+                .begin_with("BEGIN ISOLATION LEVEL READ COMMITTED")
+                .await?;
+            let Some(drains) = plan.acquire(&mut tx, prepared).await? else {
+                tx.rollback().await?;
+                continue;
+            };
+            let mut pending = outbox::Pending::default();
+            let Some(mut outcomes) =
+                persist_batch(self, &mut tx, prepared, &mut plan, &mut pending).await?
+            else {
+                tx.rollback().await?;
+                continue;
+            };
+            for drain in drains {
+                let completed = completion::drain(
+                    self,
+                    &mut tx,
+                    drain.sweep,
+                    drain.account,
+                    drain.at,
+                    &mut pending,
+                )
+                .await?;
+                let outcome = outcomes
+                    .get_mut(drain.last_index)
+                    .ok_or(StoreError::Invalid(
+                        "completion result index exceeds batch bounds",
+                    ))?;
+                completion::add(&mut outcome.stats, completed)?;
+            }
+            pending.flush(&mut tx).await?;
+            // All fallible result shaping happens before COMMIT. Semantic errors
+            // therefore never masquerade as an uncertain acknowledgement.
+            let outcomes = C::collect(outcomes)?;
+            tx.commit().await?;
+            return Ok(outcomes);
+        }
+        Err(StoreError::Invalid("commit lock fallback was exhausted"))
+    }
+}
+
+async fn persist_batch(
+    store: &PgStore,
+    tx: &mut Transaction<'_, Postgres>,
+    prepared: &batching::Prepared<'_>,
+    plan: &mut locking::Plan,
+    pending: &mut outbox::Pending,
+) -> Result<Option<Vec<batching::Outcome>>, StoreError> {
+    let empty_terminal = prepared.empty_terminal();
+    let mut outcomes = Vec::with_capacity(prepared.inputs.len());
+    for input in &prepared.inputs {
+        let outcome = match input.item {
+            batching::Item::Page(item) => {
+                let Some(stats) =
+                    persist(store, tx, &item.page, &input.direct, plan, pending).await?
+                else {
+                    return Ok(None);
+                };
+                let (repeated_token, keep_until) = if empty_terminal {
+                    (false, None)
+                } else {
+                    advance(tx, &item.page, item.keep_ms).await?
+                };
+                batching::Outcome {
+                    stats,
+                    repeated_token,
+                    keep_until,
+                }
+            }
+            batching::Item::Finish(item) => {
+                if !empty_terminal {
+                    super::work::finish(
+                        tx,
+                        &item.lease,
+                        item.outcome,
+                        item.observed_at_ms,
+                        item.detail.as_deref(),
+                    )
+                    .await?;
+                }
+                batching::Outcome {
+                    stats: ChangeStats::default(),
+                    repeated_token: false,
+                    keep_until: None,
+                }
+            }
+        };
+        // Even an empty page retains Context/page_authority validation above.
+        // Only a wholly empty terminal batch can defer its queue transitions;
+        // mixed and continued pages keep their original persist/advance order.
+        outcomes.push(outcome);
+    }
+    if empty_terminal {
+        queue::advance_empty(tx, prepared).await?;
+    }
+    Ok(Some(outcomes))
+}
+
+async fn advance(
+    tx: &mut Transaction<'_, Postgres>,
+    page: &PageCommit,
+    keep_ms: Option<i64>,
+) -> Result<(bool, Option<i64>), StoreError> {
+    queue::children(tx, page).await?;
+    let deadline = keep_ms
+        .filter(|_| !page.done)
+        .map(|lease_ms| crate::inventory::work::kept_until(page, lease_ms));
+    let bound = deadline
+        .as_ref()
+        .and_then(|until| until.as_ref().ok().copied());
+    let repeated = queue::advance(tx, page, bound).await?;
+    let keep_until = match deadline {
+        Some(until) if !repeated => Some(until?),
+        _ => None,
+    };
+    Ok((repeated, keep_until))
+}
+
+async fn persist(
+    store: &PgStore,
+    tx: &mut Transaction<'_, Postgres>,
+    page: &PageCommit,
+    direct: &[(UnresolvedReference, ResourceId)],
+    plan: &mut locking::Plan,
+    pending: &mut outbox::Pending,
+) -> Result<Option<ChangeStats>, StoreError> {
+    let context = Context::new(&store.registry, page, direct)?;
+    let mut states = resources::states(page);
+    resources::load(tx, &mut states, &context).await?;
+    let grants = apply(&context, &mut states)?;
+    resources::load_changed(tx, &mut states, &context).await?;
+    for state in states.values_mut().filter(|state| state.facet_changed) {
+        resources::prepare(&store.registry, state, page.observed_at_ms)?;
+    }
+    if !plan.covers(&states) {
+        return Ok(None);
+    }
+    write(
+        tx,
+        &context,
+        &states,
+        &grants,
+        store.config.copy_min_rows(),
+        store.config.direct_copy(),
+    )
+    .await?;
+    let tags = tags::persist(tx, page).await?;
+    scope_members::persist(tx, page).await?;
+    pending.enqueue(&projection(&states, tags));
+    let changed: Vec<_> = states
+        .values()
+        .filter(|state| state.facet_changed)
+        .map(|state| state.key)
+        .collect();
+    let mut stats = stats(&states)?;
+    stats.edges_changed = reconciliation::reconcile(store, tx, &changed, pending).await?;
+    Ok(Some(stats))
+}
+
+fn apply<'a>(
+    context: &Context<'a>,
+    states: &mut BTreeMap<&'a ResourceKey, State<'a>>,
+) -> Result<Vec<Grant<'a>>, StoreError> {
+    let authority = page_authority(context.registry, &context.page.lease)?;
+    let mut grants = Vec::new();
+    for observation in &context.page.observations {
+        let source = authority
+            .as_ref()
+            .map(|auth| auth.source(observation))
+            .transpose()?;
+        let state = states
+            .get_mut(observation.key())
+            .ok_or(StoreError::Invalid("resource key is absent"))?;
+        observe(context, state, observation, source.as_ref(), &mut grants)?;
+    }
+    Ok(grants)
+}
+
+fn observe<'a>(
+    context: &Context<'a>,
+    state: &mut State<'a>,
+    observation: &'a Observation,
+    authority: Option<&SourceAuthority<'_, '_>>,
+    grants: &mut Vec<Grant<'a>>,
+) -> Result<(), StoreError> {
+    if facets::replace(&mut state.facets, context, observation, authority)? {
+        state.facet_changed = true;
+        if let Some(authority) = authority {
+            grants::collect(context, observation, authority, grants)?;
+        }
+    }
+    Ok(())
+}
+
+async fn write(
+    tx: &mut Transaction<'_, Postgres>,
+    context: &Context<'_>,
+    states: &BTreeMap<&ResourceKey, State<'_>>,
+    grants: &[Grant<'_>],
+    copy_min_rows: Option<std::num::NonZeroUsize>,
+    direct_copy: DirectCopy,
+) -> Result<(), StoreError> {
+    if states.is_empty() {
+        return Ok(());
+    }
+    let direct = if direct_copy == DirectCopy::Enabled
+        && copy_min_rows.is_some_and(|min| changed_rows(states) >= min.get())
+        && states.values().all(|state| state.old_hash.is_none())
+    {
+        try_direct(tx, context, states).await?
+    } else {
+        false
+    };
+    if !direct {
+        resource_write::persist(
+            tx,
+            states,
+            context.page,
+            &context.identity.source,
+            copy_min_rows,
+        )
+        .await?;
+        kind_rows::persist(tx, context.registry, states, copy_min_rows).await?;
+    }
+    facet_write::persist(tx, states, context).await?;
+    grants::persist(tx, grants, &context.identity.source).await?;
+    references::persist(tx, context.registry, states).await
+}
+
+fn changed_rows(states: &BTreeMap<&ResourceKey, State<'_>>) -> usize {
+    states
+        .values()
+        .filter_map(|state| state.prepared.as_ref())
+        .filter(|row| row.content_changed)
+        .count()
+}
+
+async fn try_direct(
+    tx: &mut Transaction<'_, Postgres>,
+    context: &Context<'_>,
+    states: &BTreeMap<&ResourceKey, State<'_>>,
+) -> Result<bool, StoreError> {
+    let mut savepoint = tx.begin().await?;
+    let direct = async {
+        let changed: Vec<_> = states
+            .values()
+            .filter_map(|state| state.prepared.as_ref())
+            .filter(|row| row.content_changed)
+            .collect();
+        resource_write::direct(
+            &mut savepoint,
+            &changed,
+            context.page,
+            &context.identity.source,
+        )
+        .await?;
+        kind_rows::direct(&mut savepoint, context.registry, states).await
+    }
+    .await;
+    match direct {
+        Ok(()) => {
+            savepoint.commit().await?;
+            Ok(true)
+        }
+        Err(error) => {
+            let unique = unique_violation(&error);
+            savepoint.rollback().await?;
+            if unique { Ok(false) } else { Err(error) }
+        }
+    }
+}
+
+fn unique_violation(error: &StoreError) -> bool {
+    matches!(
+        error,
+        StoreError::Sqlite(sqlx::Error::Database(database))
+            if database.code().as_deref() == Some("23505")
+    )
+}
+
+fn projection<'a>(
+    states: &BTreeMap<&'a ResourceKey, State<'a>>,
+    tags: BTreeSet<&'a ResourceKey>,
+) -> BTreeMap<&'a ResourceKey, bool> {
+    let mut entries: BTreeMap<_, _> = tags.into_iter().map(|key| (key, false)).collect();
+    for state in states.values().filter(|state| state.facet_changed) {
+        entries.insert(state.key, false);
+    }
+    entries
+}
+
+fn stats(states: &BTreeMap<&ResourceKey, State<'_>>) -> Result<ChangeStats, StoreError> {
+    states
+        .values()
+        .filter_map(|state| state.prepared.as_ref())
+        .filter(|row| row.content_changed)
+        .try_fold(ChangeStats::default(), |mut stats, row| {
+            let counter = if row.new {
+                &mut stats.resources_inserted
+            } else {
+                &mut stats.resources_changed
+            };
+            *counter = counter
+                .checked_add(1)
+                .ok_or(StoreError::Invalid("resource count overflow"))?;
+            Ok(stats)
+        })
+}

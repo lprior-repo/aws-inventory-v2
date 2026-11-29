@@ -1,0 +1,137 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeAccountAttributes]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.DescribeAccountLimits]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.DescribeConfigurationSets]
+class = "enumerate"
+scope = "region"
+[operation.DescribeConfigurationSets.identity]
+arn = "ConfigurationSetArn"
+
+[operation.DescribeKeywords]
+class = "defer"
+defer_reason = "Expansion requires request context (OriginationIdentity); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeNotifyConfigurations]
+class = "enumerate"
+scope = "region"
+[operation.DescribeNotifyConfigurations.identity]
+arn = "NotifyConfigurationArn"
+
+[operation.DescribeNotifyTemplates]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.DescribeOptOutLists]
+class = "defer"
+defer_reason = "input Owner needs a reviewed fixed value"
+
+[operation.DescribeOptedOutNumbers]
+class = "defer"
+defer_reason = "Expansion requires request context (OptOutListName); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribePhoneNumbers]
+class = "defer"
+defer_reason = "input Owner needs a reviewed fixed value"
+
+[operation.DescribePools]
+class = "defer"
+defer_reason = "input Owner needs a reviewed fixed value"
+
+[operation.DescribeProtectConfigurations]
+class = "enumerate"
+scope = "region"
+[operation.DescribeProtectConfigurations.identity]
+arn = "ProtectConfigurationArn"
+
+[operation.DescribeRcsAgentCountryLaunchStatus]
+class = "defer"
+defer_reason = "Expansion requires request context (RcsAgentId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeRcsAgents]
+class = "defer"
+defer_reason = "input Owner needs a reviewed fixed value"
+
+[operation.DescribeRegistrationAttachments]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.DescribeRegistrationFieldDefinitions]
+class = "defer"
+defer_reason = "Expansion requires request context (RegistrationType); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeRegistrationFieldValues]
+class = "defer"
+defer_reason = "Expansion requires request context (RegistrationId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeRegistrationSectionDefinitions]
+class = "defer"
+defer_reason = "Expansion requires request context (RegistrationType); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeRegistrationTypeDefinitions]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.DescribeRegistrationVersions]
+class = "defer"
+defer_reason = "Expansion requires request context (RegistrationId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeRegistrations]
+class = "enumerate"
+scope = "region"
+[operation.DescribeRegistrations.identity]
+arn = "RegistrationArn"
+
+[operation.DescribeSenderIds]
+class = "defer"
+defer_reason = "input Owner needs a reviewed fixed value"
+
+[operation.DescribeSpendLimits]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.DescribeVerifiedDestinationNumbers]
+class = "enumerate"
+scope = "region"
+[operation.DescribeVerifiedDestinationNumbers.identity]
+arn = "VerifiedDestinationNumberArn"
+
+[operation.GetProtectConfigurationCountryRuleSet]
+class = "defer"
+defer_reason = "Expansion requires request context (ProtectConfigurationId, NumberCapability); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetResourcePolicy]
+class = "defer"
+defer_reason = "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListAvailablePhoneNumbers]
+class = "defer"
+defer_reason = "Expansion requires request context (IsoCountryCode, NumberCapabilities, NumberType); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListNotifyCountries]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListPoolOriginationIdentities]
+class = "defer"
+defer_reason = "Expansion requires request context (PoolId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListProtectConfigurationRuleSetNumberOverrides]
+class = "defer"
+defer_reason = "Expansion requires request context (ProtectConfigurationId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListRegistrationAssociations]
+class = "defer"
+defer_reason = "Expansion requires request context (RegistrationId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."

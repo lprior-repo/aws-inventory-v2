@@ -1,0 +1,35 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetKeyspace]
+class = "defer"
+defer_reason = "Keyspace enumeration drives tables and keyspace-qualified scalar UDT names. Select permission on system metadata is not table-row collection. Type definition details and tags remain separately unapproved."
+
+[operation.GetTable]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetTableAutoScalingSettings]
+class = "defer"
+defer_reason = "Keyspace enumeration drives tables and keyspace-qualified scalar UDT names. Select permission on system metadata is not table-row collection. Type definition details and tags remain separately unapproved."
+
+[operation.GetType]
+class = "defer"
+defer_reason = "Keyspace enumeration drives tables and keyspace-qualified scalar UDT names. Select permission on system metadata is not table-row collection. Type definition details and tags remain separately unapproved."
+
+[operation.ListKeyspaces]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTables]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Keyspace enumeration drives tables and keyspace-qualified scalar UDT names. Select permission on system metadata is not table-row collection. Type definition details and tags remain separately unapproved."
+
+[operation.ListTypes]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"

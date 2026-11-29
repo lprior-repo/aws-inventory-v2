@@ -1,0 +1,125 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeQuery]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is QueryId, QueryString, QueryStatus, QueryStatistics, ErrorMessage, DeliveryS3Uri, DeliveryStatus, Prompt, EventDataStoreOwnerAccountId; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…"
+
+[operation.DescribeTrails]
+class = "enumerate"
+scope = "region"
+items = "trailList"
+[operation.DescribeTrails.identity]
+arn = "TrailARN"
+[operation.DescribeTrails.paginator]
+kind = "none"
+
+[operation.GetChannel]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetDashboard]
+class = "defer"
+defer_reason = "Model requires DashboardId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…"
+
+[operation.GetEventConfiguration]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is TrailARN, EventDataStoreArn, MaxEventSize, ContextKeySelectors, AggregationConfigurations; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves the current event configuration settings for the specified event data store or trail. The response includes maximum event size configuration, the context key selectors configured for the event data store, and any…"
+
+[operation.GetEventDataStore]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetEventSelectors]
+class = "defer"
+defer_reason = "Model requires TrailName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes the settings for the event selectors that you configured for your trail. The information returned for your event selectors includes the following: If your event selector includes read-only events, write-only events, or…"
+
+[operation.GetImport]
+class = "defer"
+defer_reason = "Model requires ImportId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…"
+
+[operation.GetInsightSelectors]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is TrailARN, InsightSelectors, EventDataStoreArn, InsightsDestination; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Describes the settings for the Insights event selectors that you configured for your trail or event data store. GetInsightSelectors shows if CloudTrail Insights logging is enabled and which Insights types are configured with…"
+
+[operation.GetQueryResults]
+class = "defer"
+defer_reason = "Model requires QueryId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…"
+
+[operation.GetResourcePolicy]
+class = "defer"
+defer_reason = "Model requires ResourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the JSON text of the resource-based policy document attached to the CloudTrail event data store, dashboard, or channel."
+
+[operation.GetTrail]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetTrailStatus]
+class = "defer"
+defer_reason = "Model requires Name. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a JSON-formatted list of information about the specified trail. Fields include information on delivery errors, Amazon SNS and Amazon S3 errors, and start and stop logging times for each trail. This operation returns trail…"
+
+[operation.ListChannels]
+class = "enumerate"
+scope = "region"
+items = "Channels"
+[operation.ListChannels.identity]
+arn = "ChannelArn"
+
+[operation.ListDashboards]
+class = "enumerate"
+scope = "region"
+items = "Dashboards"
+[operation.ListDashboards.identity]
+arn = "DashboardArn"
+[operation.ListDashboards.paginator]
+kind = "token"
+input = "NextToken"
+output = "NextToken"
+
+[operation.ListEventDataStores]
+class = "enumerate"
+scope = "region"
+items = "EventDataStores"
+[operation.ListEventDataStores.identity]
+arn = "EventDataStoreArn"
+
+[operation.ListImportFailures]
+class = "defer"
+defer_reason = "Model requires ImportId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…"
+
+[operation.ListImports]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListInsightsData]
+class = "defer"
+defer_reason = "Model requires InsightSource, DataType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns Insights events generated on a trail that logs data events. You can list Insights events that occurred in a Region within the last 90 days. ListInsightsData supports the following Dimensions for Insights events: Event ID…"
+
+[operation.ListInsightsMetricData]
+class = "defer"
+defer_reason = "Model requires EventSource, EventName, InsightType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns Insights metrics data for trails that have enabled Insights. The request must include the EventSource , EventName , and InsightType parameters. If the InsightType is set to ApiErrorRateInsight , the request must also…"
+
+[operation.ListPublicKeys]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is PublicKeyList; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns all public keys whose private keys were used to sign the digest files within the specified time range. The public key is needed to validate digest files that were signed with its corresponding private key. CloudTrail uses…"
+
+[operation.ListQueries]
+class = "defer"
+defer_reason = "Model requires EventDataStore. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…"
+
+[operation.ListTags]
+class = "defer"
+defer_reason = "Model requires ResourceIdList. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the tags for the specified trails, event data stores, dashboards, or channels in the current Region."
+
+[operation.ListTrails]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is Trails; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists trails that are in the current account."
+
+[operation.LookupEvents]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is Events; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Looks up management events or CloudTrail Insights events that are captured by CloudTrail. You can look up events that occurred in a Region within the last 90 days. LookupEvents returns recent Insights events for trails that…"
+
+[operation.SearchSampleQueries]
+class = "defer"
+defer_reason = "Model requires SearchPhrase. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…"

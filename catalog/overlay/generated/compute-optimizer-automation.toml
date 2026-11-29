@@ -1,0 +1,55 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetAutomationEvent]
+class = "defer"
+defer_reason = "Model requires eventId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves details about a specific automation event."
+
+[operation.GetAutomationRule]
+class = "defer"
+defer_reason = "Model requires ruleArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves details about a specific automation rule."
+
+[operation.GetEnrollmentConfiguration]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is status, statusReason, organizationRuleMode, lastUpdatedTimestamp; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves the current enrollment configuration for Compute Optimizer Automation."
+
+[operation.ListAccounts]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is accounts; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists the accounts in your organization that are enrolled in Compute Optimizer and whether they have enabled Automation. Only the management account or a delegated administrator can perform this action."
+
+[operation.ListAutomationEventSteps]
+class = "defer"
+defer_reason = "Model requires eventId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the steps for a specific automation event. You can only list steps for events created within the past year."
+
+[operation.ListAutomationEventSummaries]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is automationEventSummaries; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Provides a summary of automation events based on specified filters. Only events created within the past year will be included in the summary."
+
+[operation.ListAutomationEvents]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListAutomationRulePreview]
+class = "defer"
+defer_reason = "Model requires ruleType, recommendedActionTypes. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a preview of the recommended actions that match your Automation rule's configuration and criteria."
+
+[operation.ListAutomationRulePreviewSummaries]
+class = "defer"
+defer_reason = "Model requires ruleType, recommendedActionTypes. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a summary of the recommended actions that match your rule preview configuration and criteria."
+
+[operation.ListAutomationRules]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListRecommendedActionSummaries]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is recommendedActionSummaries; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Provides a summary of recommended actions based on specified filters. Management accounts and delegated administrators can retrieve recommended actions that include associated member accounts. You can associate a member account…"
+
+[operation.ListRecommendedActions]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is recommendedActions; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists the recommended actions based that match specified filters. Management accounts and delegated administrators can retrieve recommended actions that include associated member accounts. You can associate a member account using…"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires resourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the tags for a specified resource."

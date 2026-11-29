@@ -1,0 +1,67 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeEdgeConfiguration]
+class = "defer"
+defer_reason = "Stream and signaling-channel metadata are approved with NextToken. Media/edge configuration, endpoint/capability discovery and tags need separate scoped review; video contents are not collected."
+
+[operation.DescribeImageGenerationConfiguration]
+class = "defer"
+defer_reason = "Stream and signaling-channel metadata are approved with NextToken. Media/edge configuration, endpoint/capability discovery and tags need separate scoped review; video contents are not collected."
+
+[operation.DescribeMappedResourceConfiguration]
+class = "enumerate"
+scope = "region"
+[operation.DescribeMappedResourceConfiguration.identity]
+arn = "ARN"
+
+[operation.DescribeMediaStorageConfiguration]
+class = "defer"
+defer_reason = "Stream and signaling-channel metadata are approved with NextToken. Media/edge configuration, endpoint/capability discovery and tags need separate scoped review; video contents are not collected."
+
+[operation.DescribeNotificationConfiguration]
+class = "defer"
+defer_reason = "Stream and signaling-channel metadata are approved with NextToken. Media/edge configuration, endpoint/capability discovery and tags need separate scoped review; video contents are not collected."
+
+[operation.DescribeSignalingChannel]
+class = "defer"
+defer_reason = "Stream and signaling-channel metadata are approved with NextToken. Media/edge configuration, endpoint/capability discovery and tags need separate scoped review; video contents are not collected."
+
+[operation.DescribeStream]
+class = "defer"
+defer_reason = "Stream and signaling-channel metadata are approved with NextToken. Media/edge configuration, endpoint/capability discovery and tags need separate scoped review; video contents are not collected."
+
+[operation.DescribeStreamStorageConfiguration]
+class = "defer"
+defer_reason = "Stream and signaling-channel metadata are approved with NextToken. Media/edge configuration, endpoint/capability discovery and tags need separate scoped review; video contents are not collected."
+
+[operation.GetDataEndpoint]
+class = "defer"
+defer_reason = "Stream and signaling-channel metadata are approved with NextToken. Media/edge configuration, endpoint/capability discovery and tags need separate scoped review; video contents are not collected."
+
+[operation.GetSignalingChannelEndpoint]
+class = "defer"
+defer_reason = "Stream and signaling-channel metadata are approved with NextToken. Media/edge configuration, endpoint/capability discovery and tags need separate scoped review; video contents are not collected."
+
+[operation.ListEdgeAgentConfigurations]
+class = "defer"
+defer_reason = "Stream and signaling-channel metadata are approved with NextToken. Media/edge configuration, endpoint/capability discovery and tags need separate scoped review; video contents are not collected."
+
+[operation.ListSignalingChannels]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListStreams]
+class = "enumerate"
+scope = "region"
+[operation.ListStreams.identity]
+arn = "StreamARN"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Stream and signaling-channel metadata are approved with NextToken. Media/edge configuration, endpoint/capability discovery and tags need separate scoped review; video contents are not collected."
+
+[operation.ListTagsForStream]
+class = "defer"
+defer_reason = "Stream and signaling-channel metadata are approved with NextToken. Media/edge configuration, endpoint/capability discovery and tags need separate scoped review; video contents are not collected."

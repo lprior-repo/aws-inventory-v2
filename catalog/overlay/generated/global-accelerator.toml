@@ -1,0 +1,93 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeAccelerator]
+class = "defer"
+defer_reason = "expand: ambiguous identity sources"
+
+[operation.DescribeAcceleratorAttributes]
+class = "defer"
+defer_reason = "Account-scoped standard/custom accelerators, listeners, endpoint groups and cross-account attachments are metadata. Requests and signing use the service's us-west-2 control plane without changing global resource identity. Paginated child listeners and endpoint groups bind only the corresponding routing family's parent."
+
+[operation.DescribeCrossAccountAttachment]
+class = "defer"
+defer_reason = "Account-scoped standard/custom accelerators, listeners, endpoint groups and cross-account attachments are metadata. Requests and signing use the service's us-west-2 control plane without changing global resource identity. Paginated child listeners and endpoint groups bind only the corresponding routing family's parent."
+
+[operation.DescribeCustomRoutingAccelerator]
+class = "defer"
+defer_reason = "Account-scoped standard/custom accelerators, listeners, endpoint groups and cross-account attachments are metadata. Requests and signing use the service's us-west-2 control plane without changing global resource identity. Paginated child listeners and endpoint groups bind only the corresponding routing family's parent."
+
+[operation.DescribeCustomRoutingAcceleratorAttributes]
+class = "defer"
+defer_reason = "Account-scoped standard/custom accelerators, listeners, endpoint groups and cross-account attachments are metadata. Requests and signing use the service's us-west-2 control plane without changing global resource identity. Paginated child listeners and endpoint groups bind only the corresponding routing family's parent."
+
+[operation.DescribeCustomRoutingEndpointGroup]
+class = "defer"
+defer_reason = "Account-scoped standard/custom accelerators, listeners, endpoint groups and cross-account attachments are metadata. Requests and signing use the service's us-west-2 control plane without changing global resource identity. Paginated child listeners and endpoint groups bind only the corresponding routing family's parent."
+
+[operation.DescribeCustomRoutingListener]
+class = "defer"
+defer_reason = "Account-scoped standard/custom accelerators, listeners, endpoint groups and cross-account attachments are metadata. Requests and signing use the service's us-west-2 control plane without changing global resource identity. Paginated child listeners and endpoint groups bind only the corresponding routing family's parent."
+
+[operation.DescribeEndpointGroup]
+class = "defer"
+defer_reason = "Account-scoped standard/custom accelerators, listeners, endpoint groups and cross-account attachments are metadata. Requests and signing use the service's us-west-2 control plane without changing global resource identity. Paginated child listeners and endpoint groups bind only the corresponding routing family's parent."
+
+[operation.DescribeListener]
+class = "defer"
+defer_reason = "Account-scoped standard/custom accelerators, listeners, endpoint groups and cross-account attachments are metadata. Requests and signing use the service's us-west-2 control plane without changing global resource identity. Paginated child listeners and endpoint groups bind only the corresponding routing family's parent."
+
+[operation.ListAccelerators]
+class = "enumerate"
+scope = "region"
+[operation.ListAccelerators.identity]
+arn = "AcceleratorArn"
+
+[operation.ListByoipCidrs]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListCrossAccountAttachments]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListCrossAccountResourceAccounts]
+class = "defer"
+defer_reason = "Account-scoped standard/custom accelerators, listeners, endpoint groups and cross-account attachments are metadata. Requests and signing use the service's us-west-2 control plane without changing global resource identity. Paginated child listeners and endpoint groups bind only the corresponding routing family's parent."
+
+[operation.ListCrossAccountResources]
+class = "defer"
+defer_reason = "Account-scoped standard/custom accelerators, listeners, endpoint groups and cross-account attachments are metadata. Requests and signing use the service's us-west-2 control plane without changing global resource identity. Paginated child listeners and endpoint groups bind only the corresponding routing family's parent."
+
+[operation.ListCustomRoutingAccelerators]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListCustomRoutingEndpointGroups]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListCustomRoutingListeners]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListCustomRoutingPortMappings]
+class = "defer"
+defer_reason = "Account-scoped standard/custom accelerators, listeners, endpoint groups and cross-account attachments are metadata. Requests and signing use the service's us-west-2 control plane without changing global resource identity. Paginated child listeners and endpoint groups bind only the corresponding routing family's parent."
+
+[operation.ListCustomRoutingPortMappingsByDestination]
+class = "defer"
+defer_reason = "Account-scoped standard/custom accelerators, listeners, endpoint groups and cross-account attachments are metadata. Requests and signing use the service's us-west-2 control plane without changing global resource identity. Paginated child listeners and endpoint groups bind only the corresponding routing family's parent."
+
+[operation.ListEndpointGroups]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListListeners]
+class = "defer"
+defer_reason = "expand: ambiguous identity sources"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"

@@ -1,0 +1,103 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeDomainAutoTunes]
+class = "defer"
+defer_reason = "Requires DomainName; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Provides scheduled Auto-Tune action details for the Elasticsearch domain, such as Auto-Tune action type, description, severity, and scheduled date."
+
+[operation.DescribeDomainChangeProgress]
+class = "defer"
+defer_reason = "Requires DomainName; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns information about the current blue/green deployment happening on a domain, including a change ID, status, and progress stages."
+
+[operation.DescribeElasticsearchDomain]
+class = "defer"
+defer_reason = "Requires DomainName; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns domain configuration information about the specified Elasticsearch domain, including the domain ID, domain endpoint, and domain ARN."
+
+[operation.DescribeElasticsearchDomainConfig]
+class = "defer"
+defer_reason = "Requires DomainName; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Provides cluster configuration information about the specified Elasticsearch domain, such as the state, creation date, update version, and update date for cluster options."
+
+[operation.DescribeElasticsearchDomains]
+class = "defer"
+defer_reason = "Requires DomainNames; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns domain configuration information about the specified Elasticsearch domains, including the domain ID, domain endpoint, and domain ARN."
+
+[operation.DescribeElasticsearchInstanceTypeLimits]
+class = "defer"
+defer_reason = "Requires InstanceType, ElasticsearchVersion; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Describe Elasticsearch Limits for a given InstanceType and ElasticsearchVersion."
+
+[operation.DescribeInboundCrossClusterSearchConnections]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeOutboundCrossClusterSearchConnections]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribePackages]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeReservedElasticsearchInstanceOfferings]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Lists available reserved Elasticsearch instance offerings."
+
+[operation.DescribeReservedElasticsearchInstances]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeVpcEndpoints]
+class = "defer"
+defer_reason = "Requires VpcEndpointIds; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Describes one or more Amazon OpenSearch Service-managed VPC endpoints."
+
+[operation.GetCompatibleElasticsearchVersions]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns a list of upgrade compatible Elastisearch versions."
+
+[operation.GetPackageVersionHistory]
+class = "defer"
+defer_reason = "Requires PackageID; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns a list of versions of the package, along with their creation time and commit message."
+
+[operation.GetUpgradeHistory]
+class = "defer"
+defer_reason = "Requires DomainName; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves the complete history of the last 10 upgrades that were performed on the domain."
+
+[operation.GetUpgradeStatus]
+class = "defer"
+defer_reason = "Requires DomainName; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves the latest status of the last upgrade or upgrade eligibility check that was performed on the domain."
+
+[operation.ListDomainNames]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListDomainsForPackage]
+class = "defer"
+defer_reason = "Requires PackageID; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists all Amazon ES domains associated with the package."
+
+[operation.ListElasticsearchInstanceTypes]
+class = "defer"
+defer_reason = "Requires ElasticsearchVersion; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: List all Elasticsearch instance types that are supported for given ElasticsearchVersion"
+
+[operation.ListElasticsearchVersions]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: List all supported Elasticsearch versions"
+
+[operation.ListPackagesForDomain]
+class = "defer"
+defer_reason = "Requires DomainName; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists all packages associated with the Amazon ES domain."
+
+[operation.ListTags]
+class = "defer"
+defer_reason = "Requires ARN; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns all tags for the given Elasticsearch domain."
+
+[operation.ListVpcEndpointAccess]
+class = "defer"
+defer_reason = "Requires DomainName; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves information about each principal that is allowed to access a given Amazon OpenSearch Service domain through the use of an interface VPC endpoint."
+
+[operation.ListVpcEndpoints]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListVpcEndpointsForDomain]
+class = "defer"
+defer_reason = "Requires DomainName; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves all Amazon OpenSearch Service-managed VPC endpoints associated with a particular domain."

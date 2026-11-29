@@ -1,0 +1,269 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetAccessKeyLastUsed]
+class = "defer"
+defer_reason = "The output omits the required AccessKeyId identity. Bind AccessKeyId from ListAccessKeys.AccessKeyId after shared input-context identity and parent metadata merge are available; exclude AccessKeyLastUsed.LastUsedDate from configuration hashing."
+
+[operation.GetAccountAuthorizationDetails]
+class = "defer"
+defer_reason = "UserDetailList, GroupDetailList, RoleDetailList and Policies require multiple typed item selections and relationship extraction; embedded URL-encoded inline, managed and trust policies require bounded model-driven decoding and sanitization before adapter-equivalent publication."
+
+[operation.GetAccountPasswordPolicy]
+class = "defer"
+defer_reason = "PasswordPolicy contains safe account configuration but no account identifier. Requires context-account singleton identity and account-record enrichment, neither expressible by output-only identity paths."
+
+[operation.GetAccountProperties]
+class = "defer"
+defer_reason = "Properties is a map of Namespace/PropertyName to values, with no account identifier. Requires context-account singleton identity and preservation of map keys for typed account configuration."
+
+[operation.GetAccountSummary]
+class = "defer"
+defer_reason = "SummaryMap contains mutable usage counts and quotas, not an output account identifier. Requires context-account identity and per-counter hash exclusions before account metadata enrichment."
+
+[operation.GetContextKeysForPrincipalPolicy]
+class = "defer"
+defer_reason = "PolicySourceArn must fan in user, group and role ARN sources; ContextKeyNames is a scalar list requiring principal-qualified scalar identity. One-source bindings and output-only identity cannot encode that analysis result."
+
+[operation.GetDelegationRequest]
+class = "defer"
+defer_reason = "DelegationRequest includes RequestMessage, Notes and RejectionReason user-authored message content; no response projection exists to persist only delegation configuration metadata."
+
+[operation.GetGroup]
+class = "defer"
+defer_reason = "Group is sibling metadata and Users is a paginated member list. Requires group-user membership edges and preservation of the input/group identity on each selected user; selecting Users alone loses the membership relationship."
+
+[operation.GetGroupPolicy]
+class = "defer"
+defer_reason = "GroupName and PolicyName identify the inline configuration, but PolicyDocument is URL-encoded policy text. Requires bounded policy decoding and reviewed relation extraction rather than retaining opaque runtime JSON policy strings."
+
+[operation.GetInstanceProfile]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetLoginProfile]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetMFADevice]
+class = "defer"
+defer_reason = "GetMFADevice accepts only FIDO security-key ARNs, while ListMFADevices.SerialNumber also includes virtual-device ARNs and hardware serial numbers. Requires a generic device-kind eligibility predicate before binding SerialNumber and UserName from ListMFADevices; unfiltered expansion is invalid."
+
+[operation.GetOpenIDConnectProvider]
+class = "defer"
+defer_reason = "Url, ClientIDList, ThumbprintList and Tags are safe configuration, but the output omits OpenIDConnectProviderArn. Requires identity from bound input ListOpenIDConnectProviders.Arn and parent-record merge."
+
+[operation.GetOrganizationsAccessReport]
+class = "defer"
+defer_reason = "JobId is returned only by mutating GenerateOrganizationsAccessReport. No safe account enumeration discovers existing report jobs; report access history is not configurable-resource inventory."
+
+[operation.GetOutboundWebIdentityFederationInfo]
+class = "defer"
+defer_reason = "IssuerIdentifier and JwtVendingEnabled are account configuration, not a guaranteed account identity; disabled accounts may omit the issuer. Requires context-account singleton identity."
+
+[operation.GetPolicy]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetPolicyVersion]
+class = "defer"
+defer_reason = "PolicyVersion.VersionId is only policy-local and the output omits PolicyArn. Requires correlated parent PolicyArn plus Versions.VersionId lineage, parent-qualified identity and bounded decoding of URL-encoded PolicyVersion.Document."
+
+[operation.GetRole]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetRolePolicy]
+class = "defer"
+defer_reason = "RoleName and PolicyName identify inline configuration, but PolicyDocument is URL-encoded policy text. Requires bounded policy decoding and reviewed relation extraction rather than retaining opaque runtime JSON policy strings."
+
+[operation.GetRoleTemplateVersion]
+class = "defer"
+defer_reason = "TemplateArn can occur at Roles.SourceRoleTemplate.TemplateArn. RoleTemplateVersion embeds trust/inline policy templates; no approved omission or content-read capability exists."
+
+[operation.GetSAMLProvider]
+class = "defer"
+defer_reason = "Output omits SAMLProviderArn; requires parent input identity from ListSAMLProviders.Arn. SAMLMetadataDocument is uploaded XML configuration requiring reviewed bounded handling; PrivateKeyList contains KeyId and Timestamp metadata only, not private key bytes."
+
+[operation.GetServiceLastAccessedDetails]
+class = "defer"
+defer_reason = "Required JobId comes only from mutating GenerateServiceLastAccessedDetails, with report ownership tied to its generating session. No read-only resource enumeration discovers these asynchronous access-history jobs."
+
+[operation.GetServiceLastAccessedDetailsWithEntities]
+class = "defer"
+defer_reason = "Required JobId comes only from mutating GenerateServiceLastAccessedDetails and ServiceNamespace from that report. Requires session-correlated report job lineage; historical entity access is not configurable-resource enumeration."
+
+[operation.GetServiceLinkedRoleDeletionStatus]
+class = "defer"
+defer_reason = "DeletionTaskId comes only from mutating DeleteServiceLinkedRole. No read-only operation enumerates deletion tasks, so inventory cannot bind this deletion workflow input."
+
+[operation.GetUser]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetUserPolicy]
+class = "defer"
+defer_reason = "UserName and PolicyName identify inline configuration, but PolicyDocument is URL-encoded policy text. Requires bounded policy decoding and reviewed relation extraction rather than retaining opaque runtime JSON policy strings."
+
+[operation.ListAccessKeys]
+class = "defer"
+defer_reason = "output: secret-bearing member AccessKeyId"
+
+[operation.ListAccountAliases]
+class = "enumerate"
+scope = "account"
+[operation.ListAccountAliases.identity]
+key = ["$"]
+
+[operation.ListAttachedGroupPolicies]
+class = "defer"
+defer_reason = "AttachedPolicies contains PolicyArn and PolicyName but omits GroupName. Requires parent group-to-policy attachment edges and parent-context retention; independent policy records lose the attachment semantics."
+
+[operation.ListAttachedRolePolicies]
+class = "defer"
+defer_reason = "AttachedPolicies contains PolicyArn and PolicyName but omits RoleName. Requires parent role-to-policy attachment edge extraction; independent policy records lose the attachment semantics."
+
+[operation.ListAttachedUserPolicies]
+class = "defer"
+defer_reason = "AttachedPolicies contains PolicyArn and PolicyName but omits UserName. Requires parent user-to-policy attachment edges and parent-context retention; independent policy records lose the attachment semantics."
+
+[operation.ListDelegationRequests]
+class = "defer"
+defer_reason = "DelegationRequests uses full DelegationRequest values including RequestMessage, Notes and RejectionReason. Requires metadata-only response projection; overlay-only Marker pagination also needs compiler support and must honor lowercase isTruncated."
+
+[operation.ListEntitiesForPolicy]
+class = "defer"
+defer_reason = "PolicyGroups, PolicyUsers and PolicyRoles need three typed output selections and attachment-versus-permissions-boundary relationship semantics. Each child requires retained input PolicyArn; one item selector cannot represent this graph."
+
+[operation.ListGroupPolicies]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListGroups]
+class = "enumerate"
+scope = "account"
+[operation.ListGroups.identity]
+arn = "Arn"
+
+[operation.ListGroupsForUser]
+class = "defer"
+defer_reason = "Groups has valid group ARNs but omits the requested UserName. Requires membership edge extraction with input user context; independently storing groups discards the operation purpose."
+
+[operation.ListInstanceProfileTags]
+class = "defer"
+defer_reason = "Tags contains only Key and Value. Requires owner identity from ListInstanceProfiles.InstanceProfileName and paginated tag merge into the instance-profile record, not globally keyed tag resources."
+
+[operation.ListInstanceProfiles]
+class = "enumerate"
+scope = "account"
+[operation.ListInstanceProfiles.identity]
+arn = "Arn"
+
+[operation.ListInstanceProfilesForRole]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListMFADeviceTags]
+class = "defer"
+defer_reason = "Tags contains only Key and Value. Requires owner identity from ListMFADevices.SerialNumber and paginated parent-tag merge; the API applies to virtual devices, requiring device-kind discrimination before scheduling."
+
+[operation.ListMFADevices]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListOpenIDConnectProviderTags]
+class = "defer"
+defer_reason = "Tags contains only Key and Value. Requires input owner ARN from ListOpenIDConnectProviders.Arn and paginated parent-tag merge rather than tag resources with colliding Key identities."
+
+[operation.ListOpenIDConnectProviders]
+class = "enumerate"
+scope = "account"
+items = "OpenIDConnectProviderList"
+[operation.ListOpenIDConnectProviders.identity]
+arn = "Arn"
+[operation.ListOpenIDConnectProviders.paginator]
+kind = "none"
+
+[operation.ListOrganizationsFeatures]
+class = "defer"
+defer_reason = "EnabledFeatures is organization configuration and OrganizationId identifies the organization, but organization-scoped metadata merge is absent. Must preserve the organization/account relationship rather than create an unrelated feature resource."
+
+[operation.ListPolicies]
+class = "defer"
+defer_reason = "input Scope needs a reviewed fixed value"
+
+[operation.ListPoliciesGrantingServiceAccess]
+class = "defer"
+defer_reason = "Arn requires fan-in from users, groups and roles; required ServiceNamespaces has no read-only complete namespace discovery for this analysis. Nested PoliciesGrantingServiceAccess requires principal/service-qualified relationships and mixed inline/managed policy identities."
+
+[operation.ListPolicyTags]
+class = "defer"
+defer_reason = "Tags contains only Key and Value. Requires owner ARN from ListPolicies.Arn and paginated tag merge into the local managed-policy record."
+
+[operation.ListPolicyVersions]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListRolePolicies]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListRoleTags]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListRoles]
+class = "enumerate"
+scope = "account"
+[operation.ListRoles.identity]
+arn = "Arn"
+
+[operation.ListSAMLProviderTags]
+class = "defer"
+defer_reason = "Tags contains only Key and Value. Requires owner ARN from ListSAMLProviders.Arn and paginated parent-tag merge."
+
+[operation.ListSAMLProviders]
+class = "enumerate"
+scope = "account"
+items = "SAMLProviderList"
+[operation.ListSAMLProviders.identity]
+arn = "Arn"
+[operation.ListSAMLProviders.paginator]
+kind = "none"
+
+[operation.ListSSHPublicKeys]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListServerCertificateTags]
+class = "defer"
+defer_reason = "Tags contains only Key and Value. Requires owner identity from ListServerCertificates.ServerCertificateName and paginated tag merge into the certificate metadata record."
+
+[operation.ListServerCertificates]
+class = "enumerate"
+scope = "account"
+[operation.ListServerCertificates.identity]
+arn = "Arn"
+
+[operation.ListServiceSpecificCredentials]
+class = "defer"
+defer_reason = "output: secret-bearing member ServiceSpecificCredentials"
+
+[operation.ListUserPolicies]
+class = "expand"
+scope = "account"
+[operation.ListUserPolicies.identity]
+key = ["$"]
+[operation.ListUserPolicies.bind]
+"UserName" = { from = "ListServiceSpecificCredentials", path = "UserName" }
+
+[operation.ListUserTags]
+class = "defer"
+defer_reason = "Tags contains only Key and Value. Requires owner identity from ListUsers.UserName and paginated tag merge into that user."
+
+[operation.ListUsers]
+class = "enumerate"
+scope = "account"
+[operation.ListUsers.identity]
+arn = "Arn"

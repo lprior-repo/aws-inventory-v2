@@ -1,0 +1,133 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeAppBlockBuilderAppBlockAssociations]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is AppBlockBuilderAppBlockAssociations; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves a list that describes one or more app block builder associations."
+
+[operation.DescribeAppBlockBuilders]
+class = "enumerate"
+scope = "region"
+items = "AppBlockBuilders"
+[operation.DescribeAppBlockBuilders.identity]
+arn = "Arn"
+
+[operation.DescribeAppBlocks]
+class = "enumerate"
+scope = "region"
+items = "AppBlocks"
+[operation.DescribeAppBlocks.identity]
+arn = "Arn"
+[operation.DescribeAppBlocks.paginator]
+kind = "token"
+input = "NextToken"
+output = "NextToken"
+
+[operation.DescribeAppLicenseUsage]
+class = "defer"
+defer_reason = "Model requires BillingPeriod. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves license included application usage information."
+
+[operation.DescribeApplicationFleetAssociations]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is ApplicationFleetAssociations; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves a list that describes one or more application fleet associations. Either ApplicationArn or FleetName must be specified."
+
+[operation.DescribeApplications]
+class = "enumerate"
+scope = "region"
+items = "Applications"
+[operation.DescribeApplications.identity]
+arn = "Arn"
+[operation.DescribeApplications.paginator]
+kind = "token"
+input = "NextToken"
+output = "NextToken"
+
+[operation.DescribeEntitlements]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeFleets]
+class = "enumerate"
+scope = "region"
+items = "Fleets"
+[operation.DescribeFleets.identity]
+arn = "Arn"
+[operation.DescribeFleets.paginator]
+kind = "token"
+input = "NextToken"
+output = "NextToken"
+
+[operation.DescribeImageBuilders]
+class = "enumerate"
+scope = "region"
+items = "ImageBuilders"
+[operation.DescribeImageBuilders.identity]
+arn = "Arn"
+[operation.DescribeImageBuilders.paginator]
+kind = "token"
+input = "NextToken"
+output = "NextToken"
+
+[operation.DescribeImagePermissions]
+class = "defer"
+defer_reason = "Model requires Name. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a list that describes the permissions for shared AWS account IDs on a private image that you own."
+
+[operation.DescribeImages]
+class = "enumerate"
+scope = "region"
+items = "Images"
+[operation.DescribeImages.identity]
+arn = "Arn"
+
+[operation.DescribeSessions]
+class = "defer"
+defer_reason = "Model requires StackName, FleetName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a list that describes the streaming sessions for a specified stack and fleet. If a UserId is provided for the stack and fleet, only streaming sessions for that user are described. If an authentication type is not…"
+
+[operation.DescribeSoftwareAssociations]
+class = "defer"
+defer_reason = "Model requires AssociatedResource. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves license included application associations for a specified resource."
+
+[operation.DescribeStacks]
+class = "defer"
+defer_reason = "output: secret-bearing member REUSE_CREDENTIALS"
+
+[operation.DescribeThemeForStack]
+class = "defer"
+defer_reason = "Model requires StackName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a list that describes the theme for a specified stack. A theme is custom branding that customizes the appearance of the streaming application catalog page."
+
+[operation.DescribeUsageReportSubscriptions]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeUserStackAssociations]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is UserStackAssociations; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves a list that describes the UserStackAssociation objects. You must specify either or both of the following: The stack name The user name (email address of the user associated with the stack) and the authentication type…"
+
+[operation.DescribeUsers]
+class = "defer"
+defer_reason = "Model requires AuthenticationType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a list that describes one or more specified users in the user pool."
+
+[operation.GetExportImageTask]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is ExportImageTask; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves information about an export image task, including its current state, progress, and any error details."
+
+[operation.ListAssociatedFleets]
+class = "defer"
+defer_reason = "Model requires StackName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the name of the fleet that is associated with the specified stack."
+
+[operation.ListAssociatedStacks]
+class = "defer"
+defer_reason = "Model requires FleetName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the name of the stack with which the specified fleet is associated."
+
+[operation.ListEntitledApplications]
+class = "defer"
+defer_reason = "Model requires StackName, EntitlementName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a list of entitled applications."
+
+[operation.ListExportImageTasks]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires ResourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a list of all tags for the specified WorkSpaces Applications resource. You can tag WorkSpaces Applications image builders, images, fleets, and stacks. For more information about tags, see Tagging Your Resources in the…"

@@ -1,0 +1,67 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetAction]
+class = "defer"
+defer_reason = "Requires id; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Gets information about the specified FIS action."
+
+[operation.GetExperiment]
+class = "defer"
+defer_reason = "Requires id; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Gets information about the specified experiment."
+
+[operation.GetExperimentTargetAccountConfiguration]
+class = "defer"
+defer_reason = "Requires experimentId, accountId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Gets information about the specified target account configuration of the experiment."
+
+[operation.GetExperimentTemplate]
+class = "defer"
+defer_reason = "Requires id; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Gets information about the specified experiment template."
+
+[operation.GetSafetyLever]
+class = "defer"
+defer_reason = "Requires id; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Gets information about the specified safety lever."
+
+[operation.GetTargetAccountConfiguration]
+class = "defer"
+defer_reason = "Requires experimentTemplateId, accountId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Gets information about the specified target account configuration of the experiment template."
+
+[operation.GetTargetResourceType]
+class = "defer"
+defer_reason = "Requires resourceType; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Gets information about the specified resource type."
+
+[operation.ListActions]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Lists the available FIS actions."
+
+[operation.ListExperimentResolvedTargets]
+class = "defer"
+defer_reason = "Requires experimentId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists the resolved targets information of the specified experiment."
+
+[operation.ListExperimentTargetAccountConfigurations]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListExperimentTemplates]
+class = "enumerate"
+scope = "region"
+[operation.ListExperimentTemplates.identity]
+arn = "arn"
+
+[operation.ListExperiments]
+class = "enumerate"
+scope = "region"
+[operation.ListExperiments.identity]
+arn = "arn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Requires resourceArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists the tags for the specified resource."
+
+[operation.ListTargetAccountConfigurations]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTargetResourceTypes]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Lists the target resource types."

@@ -1,0 +1,45 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetApplication]
+class = "defer"
+defer_reason = "Requires applicationId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Displays detailed information about a specified application."
+
+[operation.GetDashboardForJobRun]
+class = "defer"
+defer_reason = "Requires applicationId, jobRunId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Creates and returns a URL that you can use to access the application UIs for a job run."
+
+[operation.GetJobRun]
+class = "defer"
+defer_reason = "Requires applicationId, jobRunId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Displays detailed information about a job run."
+
+[operation.GetResourceDashboard]
+class = "defer"
+defer_reason = "Requires applicationId, resourceId, resourceType; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns a URL that you can use to access the application UIs for a specified resource, such as a session."
+
+[operation.GetSession]
+class = "defer"
+defer_reason = "Requires applicationId, sessionId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Displays detailed information about a session."
+
+[operation.ListApplications]
+class = "enumerate"
+scope = "region"
+[operation.ListApplications.identity]
+arn = "arn"
+
+[operation.ListJobRunAttempts]
+class = "defer"
+defer_reason = "Selected arn identifies the job run, not an individual attempt; attempt is an integer. Current selected string identity cannot encode the distinct (job ARN, attempt number) key without collapsing attempts."
+
+[operation.ListJobRuns]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListSessions]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Requires resourceArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists the tags assigned to the resources."

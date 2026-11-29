@@ -1,0 +1,323 @@
+use super::policy::{Group, Id, Input, Resource, compile};
+use crate::overlay::{MemberPath, OperationName, Scope};
+use crate::{
+    classes::DenyReason,
+    overlay::{NameError, OverlayClass, ServiceOverlay},
+};
+
+const GROUPS: &[Group] = &[
+    Group {
+        operations: &[
+            "AddRoleToDBCluster",
+            "AddSourceIdentifierToSubscription",
+            "AddTagsToResource",
+            "ApplyPendingMaintenanceAction",
+            "CopyDBClusterParameterGroup",
+            "CopyDBClusterSnapshot",
+            "CopyDBParameterGroup",
+            "CreateDBCluster",
+            "CreateDBClusterEndpoint",
+            "CreateDBClusterParameterGroup",
+            "CreateDBClusterSnapshot",
+            "CreateDBInstance",
+            "CreateDBParameterGroup",
+            "CreateDBSubnetGroup",
+            "CreateEventSubscription",
+            "CreateGlobalCluster",
+            "DeleteDBCluster",
+            "DeleteDBClusterEndpoint",
+            "DeleteDBClusterParameterGroup",
+            "DeleteDBClusterSnapshot",
+            "DeleteDBInstance",
+            "DeleteDBParameterGroup",
+            "DeleteDBSubnetGroup",
+            "DeleteEventSubscription",
+            "DeleteGlobalCluster",
+            "FailoverDBCluster",
+            "FailoverGlobalCluster",
+            "ModifyDBCluster",
+            "ModifyDBClusterEndpoint",
+            "ModifyDBClusterParameterGroup",
+            "ModifyDBClusterSnapshotAttribute",
+            "ModifyDBInstance",
+            "ModifyDBParameterGroup",
+            "ModifyDBSubnetGroup",
+            "ModifyEventSubscription",
+            "ModifyGlobalCluster",
+            "PromoteReadReplicaDBCluster",
+            "RebootDBInstance",
+            "RemoveFromGlobalCluster",
+            "RemoveRoleFromDBCluster",
+            "RemoveSourceIdentifierFromSubscription",
+            "RemoveTagsFromResource",
+            "ResetDBClusterParameterGroup",
+            "ResetDBParameterGroup",
+            "RestoreDBClusterFromSnapshot",
+            "RestoreDBClusterToPointInTime",
+            "StartDBCluster",
+            "StopDBCluster",
+            "SwitchoverGlobalCluster",
+        ],
+        class: OverlayClass::Deny(DenyReason::Mutating),
+        reason: None,
+    },
+    Group {
+        operations: &["DescribeDBClusterParameters"],
+        class: OverlayClass::Defer,
+        reason: Some(
+            "Expansion requires request context (DBClusterParameterGroupName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        ),
+    },
+    Group {
+        operations: &["DescribeDBClusterSnapshotAttributes"],
+        class: OverlayClass::Defer,
+        reason: Some(
+            "Expansion requires request context (DBClusterSnapshotIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        ),
+    },
+    Group {
+        operations: &[
+            "DescribeDBEngineVersions",
+            "DescribeEventCategories",
+            "DescribeEvents",
+            "DescribePendingMaintenanceActions",
+        ],
+        class: OverlayClass::Defer,
+        reason: Some(
+            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
+        ),
+    },
+    Group {
+        operations: &["DescribeDBParameters"],
+        class: OverlayClass::Defer,
+        reason: Some(
+            "Expansion requires request context (DBParameterGroupName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        ),
+    },
+    Group {
+        operations: &[
+            "DescribeEngineDefaultClusterParameters",
+            "DescribeEngineDefaultParameters",
+        ],
+        class: OverlayClass::Defer,
+        reason: Some(
+            "Expansion requires request context (DBParameterGroupFamily); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        ),
+    },
+    Group {
+        operations: &["DescribeOrderableDBInstanceOptions"],
+        class: OverlayClass::Defer,
+        reason: Some(
+            "Expansion requires request context (Engine); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        ),
+    },
+    Group {
+        operations: &["DescribeValidDBInstanceModifications"],
+        class: OverlayClass::Defer,
+        reason: Some(
+            "Expansion requires request context (DBInstanceIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        ),
+    },
+    Group {
+        operations: &["ListTagsForResource"],
+        class: OverlayClass::Defer,
+        reason: Some(
+            "Expansion requires request context (ResourceName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        ),
+    },
+];
+
+const RESOURCES: &[Resource] = &[
+    Resource {
+        operation: "DescribeDBClusters",
+        items: "DBClusters",
+        id: Id::Arn("DBClusterArn"),
+        scope: Scope::Region,
+        tokens: Some(("Marker", "Marker")),
+        query: &[
+            "DBClusterArn",
+            "DBClusterIdentifier",
+            "Engine",
+            "CharacterSetName",
+            "DatabaseName",
+            "Status",
+            "MasterUsername",
+            "HostedZoneId",
+            "KmsKeyId",
+            "DbClusterResourceId",
+            "CloneGroupId",
+            "StorageType",
+            "NetworkType",
+        ],
+        tags: None,
+        bindings: &[],
+        fixed: &[Input::Filter("Filters", "engine", &["neptune"])],
+    },
+    Resource {
+        operation: "DescribeDBInstances",
+        items: "DBInstances",
+        id: Id::Key(&["DbiResourceId"]),
+        scope: Scope::Region,
+        tokens: Some(("Marker", "Marker")),
+        query: &[
+            "DBInstanceArn",
+            "DBInstanceIdentifier",
+            "DBInstanceClass",
+            "DBInstanceStatus",
+            "DBSubnetGroup",
+            "DbiResourceId",
+            "Endpoint",
+            "Engine",
+            "EngineVersion",
+            "KmsKeyId",
+            "MasterUsername",
+            "NetworkType",
+            "PerformanceInsightsEnabled",
+            "PerformanceInsightsKMSKeyId",
+            "PromotionTier",
+            "StorageEncrypted",
+            "StorageType",
+            "TdeCredentialArn",
+            "VpcSecurityGroups",
+        ],
+        tags: None,
+        bindings: &[],
+        fixed: &[Input::Filter("Filters", "engine", &["neptune"])],
+    },
+    Resource {
+        operation: "DescribeDBClusterEndpoints",
+        items: "DBClusterEndpoints",
+        id: Id::Arn("DBClusterEndpointArn"),
+        scope: Scope::Region,
+        tokens: Some(("Marker", "Marker")),
+        query: &[
+            "DBClusterEndpointArn",
+            "DBClusterIdentifier",
+            "Status",
+            "EndpointType",
+            "CustomEndpointType",
+        ],
+        tags: None,
+        bindings: &[(
+            "DBClusterIdentifier",
+            "DescribeDBClusters",
+            "DBClusterIdentifier",
+        )],
+        fixed: &[],
+    },
+    Resource {
+        operation: "DescribeDBClusterParameterGroups",
+        items: "DBClusterParameterGroups",
+        id: Id::Arn("DBClusterParameterGroupArn"),
+        scope: Scope::Region,
+        tokens: Some(("Marker", "Marker")),
+        query: &["DBClusterParameterGroupArn", "DBClusterParameterGroupName"],
+        tags: None,
+        bindings: &[],
+        fixed: &[],
+    },
+    Resource {
+        operation: "DescribeDBParameterGroups",
+        items: "DBParameterGroups",
+        id: Id::Arn("DBParameterGroupArn"),
+        scope: Scope::Region,
+        tokens: Some(("Marker", "Marker")),
+        query: &["DBParameterGroupArn", "DBParameterGroupName"],
+        tags: None,
+        bindings: &[],
+        fixed: &[],
+    },
+    Resource {
+        operation: "DescribeDBSubnetGroups",
+        items: "DBSubnetGroups",
+        id: Id::Arn("DBSubnetGroupArn"),
+        scope: Scope::Region,
+        tokens: Some(("Marker", "Marker")),
+        query: &[
+            "DBSubnetGroupArn",
+            "DBSubnetGroupName",
+            "VpcId",
+            "SubnetGroupStatus",
+        ],
+        tags: None,
+        bindings: &[],
+        fixed: &[],
+    },
+    Resource {
+        operation: "DescribeDBClusterSnapshots",
+        items: "DBClusterSnapshots",
+        id: Id::Arn("DBClusterSnapshotArn"),
+        scope: Scope::Region,
+        tokens: Some(("Marker", "Marker")),
+        query: &[
+            "DBClusterSnapshotArn",
+            "Status",
+            "VpcId",
+            "MasterUsername",
+            "SnapshotType",
+            "KmsKeyId",
+            "SourceDBClusterSnapshotArn",
+            "StorageType",
+        ],
+        tags: None,
+        bindings: &[],
+        fixed: &[],
+    },
+    Resource {
+        operation: "DescribeEventSubscriptions",
+        items: "EventSubscriptionsList",
+        id: Id::Arn("EventSubscriptionArn"),
+        scope: Scope::Region,
+        tokens: Some(("Marker", "Marker")),
+        query: &[
+            "EventSubscriptionArn",
+            "CustomerAwsId",
+            "CustSubscriptionId",
+            "SnsTopicArn",
+            "Status",
+            "SourceType",
+        ],
+        tags: None,
+        bindings: &[],
+        fixed: &[],
+    },
+    Resource {
+        operation: "DescribeGlobalClusters",
+        items: "GlobalClusters",
+        id: Id::Arn("GlobalClusterArn"),
+        scope: Scope::Region,
+        tokens: Some(("Marker", "Marker")),
+        query: &[
+            "GlobalClusterArn",
+            "GlobalClusterResourceId",
+            "Status",
+            "DatabaseName",
+        ],
+        tags: Some("TagList"),
+        bindings: &[],
+        fixed: &[],
+    },
+];
+
+pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
+    let mut service = compile("neptune", GROUPS, RESOURCES)?;
+    exclude_password(
+        &mut service,
+        "DescribeDBInstances",
+        "DBInstances.PendingModifiedValues.MasterUserPassword",
+    )?;
+    Ok(service)
+}
+
+fn exclude_password(
+    service: &mut ServiceOverlay,
+    operation: &str,
+    path: &str,
+) -> Result<(), NameError> {
+    let name = OperationName::new(operation)?;
+    let plan = service.operations.get_mut(&name).ok_or_else(|| NameError {
+        value: format!("neptune/{operation}: operation absent"),
+    })?;
+    plan.exclude_response_members = vec![MemberPath::selected(path)?];
+    Ok(())
+}

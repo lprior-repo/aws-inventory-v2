@@ -1,0 +1,31 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeGroups]
+class = "defer"
+defer_reason = "Administrative calls require an organization ID or user authentication token; this API has no account organization enumeration root."
+
+[operation.DescribeNotificationSubscriptions]
+class = "defer"
+defer_reason = "Administrative calls require an organization ID or user authentication token; this API has no account organization enumeration root."
+
+[operation.DescribeResourcePermissions]
+class = "defer"
+defer_reason = "Administrative calls require an organization ID or user authentication token; this API has no account organization enumeration root."
+
+[operation.DescribeRootFolders]
+class = "defer"
+defer_reason = "Administrative calls require an organization ID or user authentication token; this API has no account organization enumeration root."
+
+[operation.DescribeUsers]
+class = "defer"
+defer_reason = "Administrative calls require an organization ID or user authentication token; this API has no account organization enumeration root."
+
+[operation.GetCurrentUser]
+class = "defer"
+defer_reason = "Administrative calls require an organization ID or user authentication token; this API has no account organization enumeration root."
+
+[operation.GetFolder]
+class = "defer"
+defer_reason = "Administrative calls require an organization ID or user authentication token; this API has no account organization enumeration root."

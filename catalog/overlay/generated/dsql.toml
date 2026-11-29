@@ -1,0 +1,38 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetCluster]
+class = "expand"
+scope = "region"
+items = "$"
+[operation.GetCluster.identity]
+arn = "arn"
+[operation.GetCluster.paginator]
+kind = "none"
+
+[operation.GetClusterPolicy]
+class = "defer"
+defer_reason = "Requires identifier; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves the resource-based policy document attached to a cluster."
+
+[operation.GetStream]
+class = "defer"
+defer_reason = "Requires clusterIdentifier, streamIdentifier; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves information about a stream."
+
+[operation.GetVpcEndpointServiceName]
+class = "defer"
+defer_reason = "Requires identifier; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves the VPC endpoint service name."
+
+[operation.ListClusters]
+class = "enumerate"
+scope = "region"
+[operation.ListClusters.identity]
+arn = "arn"
+
+[operation.ListStreams]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Requires resourceArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists all of the tags for a resource."

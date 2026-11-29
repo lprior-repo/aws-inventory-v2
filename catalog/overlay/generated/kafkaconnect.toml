@@ -1,0 +1,52 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeConnector]
+class = "defer"
+defer_reason = "Connector/plugin/worker-configuration summaries and plugin metadata detail are approved. Worker detail returns sensitive propertiesFileContent and is denied, not projected away. Other detail/operation paths remain unapproved."
+
+[operation.DescribeConnectorOperation]
+class = "defer"
+defer_reason = "Connector/plugin/worker-configuration summaries and plugin metadata detail are approved. Worker detail returns sensitive propertiesFileContent and is denied, not projected away. Other detail/operation paths remain unapproved."
+
+[operation.DescribeCustomPlugin]
+class = "expand"
+scope = "region"
+items = "$"
+[operation.DescribeCustomPlugin.identity]
+arn = "customPluginArn"
+[operation.DescribeCustomPlugin.paginator]
+kind = "none"
+[operation.DescribeCustomPlugin.bind]
+"customPluginArn" = { from = "ListCustomPlugins", path = "customPluginArn" }
+
+[operation.ListConnectorOperations]
+class = "expand"
+scope = "region"
+[operation.ListConnectorOperations.identity]
+arn = "connectorOperationArn"
+[operation.ListConnectorOperations.bind]
+"connectorArn" = { from = "ListConnectors", path = "connectorArn" }
+
+[operation.ListConnectors]
+class = "enumerate"
+scope = "region"
+[operation.ListConnectors.identity]
+arn = "connectorArn"
+
+[operation.ListCustomPlugins]
+class = "enumerate"
+scope = "region"
+[operation.ListCustomPlugins.identity]
+arn = "customPluginArn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Connector/plugin/worker-configuration summaries and plugin metadata detail are approved. Worker detail returns sensitive propertiesFileContent and is denied, not projected away. Other detail/operation paths remain unapproved."
+
+[operation.ListWorkerConfigurations]
+class = "enumerate"
+scope = "region"
+[operation.ListWorkerConfigurations.identity]
+arn = "workerConfigurationArn"

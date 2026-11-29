@@ -1,0 +1,539 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeAccountCustomPermission]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members CustomPermissionsName, RequestId, Status. Pinned purpose: Describes the custom permissions profile that is applied to an account."
+
+[operation.DescribeAccountCustomization]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Arn, AwsAccountId, Namespace, AccountCustomization, RequestId, Status. Pinned purpose: Describes the customizations associated with the provided Amazon Web Services account and Amazon Quick Sight namespace. The Quick Sight console evaluates which customizations to apply by running this API operation with the Resolved flag included. To "
+
+[operation.DescribeAccountSettings]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members AccountSettings, RequestId, Status. Pinned purpose: Describes the settings that were used when your Quick Sight subscription was first created in this Amazon Web Services account."
+
+[operation.DescribeAccountSubscription]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members AccountInfo, Status, RequestId. Pinned purpose: Use the DescribeAccountSubscription operation to receive a description of an Quick Sight account's subscription. A successful API call returns an AccountInfo object that includes an account's name, subscription status, authentication type, edition, a"
+
+[operation.DescribeActionConnector]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, ActionConnectorId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ActionConnector, RequestId, Status. Pinned purpose: Retrieves detailed information about an action connector, including its configuration, authentication settings, enabled actions, and current status."
+
+[operation.DescribeActionConnectorPermissions]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, ActionConnectorId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Arn, ActionConnectorId, Permissions, RequestId, Status. Pinned purpose: Retrieves the permissions configuration for an action connector, showing which users, groups, and namespaces have access and what operations they can perform."
+
+[operation.DescribeAgent]
+class = "defer"
+defer_reason = "Required selectors AgentId, AwsAccountId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Agent, RequestId. Pinned purpose: Describes an agent."
+
+[operation.DescribeAgentPermissions]
+class = "defer"
+defer_reason = "Required selectors AgentId, AwsAccountId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Arn, AgentId, Permissions, RequestId. Pinned purpose: Describes the resource permissions for an agent."
+
+[operation.DescribeAnalysis]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, AnalysisId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Analysis, Status, RequestId. Pinned purpose: Provides a summary of the metadata for an analysis."
+
+[operation.DescribeAnalysisDefinition]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, AnalysisId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members AnalysisId, Name, Errors, ResourceStatus, ThemeArn, Definition, Status, RequestId. Pinned purpose: Provides a detailed description of the definition of an analysis. If you do not need to know details about the content of an Analysis, for instance if you are trying to check the status of a recently created or updated Analysis, use the DescribeAnaly"
+
+[operation.DescribeAnalysisPermissions]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, AnalysisId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members AnalysisId, AnalysisArn, Permissions, Status, RequestId. Pinned purpose: Provides the read and write permissions for an analysis."
+
+[operation.DescribeApp]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, AppId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members App, RequestId. Pinned purpose: Describes an app."
+
+[operation.DescribeAppPermissions]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, AppId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members AppId, Arn, Permissions, RequestId. Pinned purpose: Describes the resource permissions for an app."
+
+[operation.DescribeApprovalPolicy]
+class = "defer"
+defer_reason = "Required selectors PolicyId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Policy. Pinned purpose: Describes an approval policy in Quick Sight."
+
+[operation.DescribeAutomationJob]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, AutomationGroupId, AutomationId, JobId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Arn, CreatedAt, StartedAt, EndedAt, JobStatus, InputPayload, OutputPayload, RequestId. Pinned purpose: Retrieves the status and details of a specified automation job, including its status and outputs."
+
+[operation.DescribeBrand]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, BrandId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members RequestId, BrandDetail, BrandDefinition. Pinned purpose: Describes a brand."
+
+[operation.DescribeBrandAssignment]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members RequestId, BrandArn. Pinned purpose: Describes a brand assignment."
+
+[operation.DescribeBrandPublishedVersion]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, BrandId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members RequestId, BrandDetail, BrandDefinition. Pinned purpose: Describes the published version of the brand."
+
+[operation.DescribeCustomPermissions]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, CustomPermissionsName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Status, CustomPermissions, RequestId. Pinned purpose: Describes a custom permissions profile."
+
+[operation.DescribeDashboard]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, DashboardId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Dashboard, Status, RequestId. Pinned purpose: Provides a summary for a dashboard."
+
+[operation.DescribeDashboardDefinition]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, DashboardId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members DashboardId, Errors, Name, ResourceStatus, ThemeArn, Definition, Status, RequestId, DashboardPublishOptions. Pinned purpose: Provides a detailed description of the definition of a dashboard. If you do not need to know details about the content of a dashboard, for instance if you are trying to check the status of a recently created or updated dashboard, use the DescribeDash"
+
+[operation.DescribeDashboardPermissions]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, DashboardId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members DashboardId, DashboardArn, Permissions, Status, RequestId, LinkSharingConfiguration. Pinned purpose: Describes read and write permissions for a dashboard."
+
+[operation.DescribeDashboardSnapshotJob]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, DashboardId, SnapshotJobId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members AwsAccountId, DashboardId, SnapshotJobId, UserConfiguration, SnapshotConfiguration, Arn, JobStatus, CreatedTime, LastUpdatedTime, RequestId, Status. Pinned purpose: Describes an existing snapshot job. Poll job descriptions after a job starts to know the status of the job. For information on available status codes, see JobStatus . Registered user support This API can be called as before to get status of a job sta"
+
+[operation.DescribeDashboardSnapshotJobResult]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, DashboardId, SnapshotJobId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Arn, JobStatus, CreatedTime, LastUpdatedTime, Result, ErrorInfo, RequestId, Status. Pinned purpose: Describes the result of an existing snapshot job that has finished running. A finished snapshot job will return a COMPLETED or FAILED status when you poll the job with a DescribeDashboardSnapshotJob API call. If the job has not finished running, this"
+
+[operation.DescribeDashboardsQAConfiguration]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members DashboardsQAStatus, RequestId, Status. Pinned purpose: Describes an existing dashboard QA configuration."
+
+[operation.DescribeDataSet]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, DataSetId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members DataSet, RequestId, Status. Pinned purpose: Describes a dataset."
+
+[operation.DescribeDataSetPermissions]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, DataSetId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members DataSetArn, DataSetId, Permissions, RequestId, Status. Pinned purpose: Describes the permissions on a dataset. The permissions resource is arn:aws:quicksight:region:aws-account-id:dataset/data-set-id ."
+
+[operation.DescribeDataSetRefreshProperties]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, DataSetId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members RequestId, Status, DataSetRefreshProperties. Pinned purpose: Describes the refresh properties of a dataset."
+
+[operation.DescribeDataSource]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, DataSourceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members DataSource, RequestId, Status. Pinned purpose: Describes a data source."
+
+[operation.DescribeDataSourcePermissions]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, DataSourceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members DataSourceArn, DataSourceId, Permissions, RequestId, Status. Pinned purpose: Describes the resource permissions for a data source."
+
+[operation.DescribeDefaultQBusinessApplication]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members RequestId, Status, ApplicationId. Pinned purpose: Describes a Amazon Q Business application that is linked to an Quick Sight account."
+
+[operation.DescribeDlpSetting]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, DlpSettingId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members DlpSetting, RequestId. Pinned purpose: Describes the full configuration of a DLP setting in an Amazon Web Services account."
+
+[operation.DescribeFlow]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, FlowId, PublishState are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Flow, RequestId, Status. Pinned purpose: Returns the full details of a flow for the latest version of the requested publish state."
+
+[operation.DescribeFolder]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, FolderId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Status, Folder, RequestId. Pinned purpose: Describes a folder."
+
+[operation.DescribeFolderPermissions]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, FolderId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Status, FolderId, Arn, Permissions, RequestId, NextToken. Pinned purpose: Describes permissions for a folder."
+
+[operation.DescribeFolderResolvedPermissions]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, FolderId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Status, FolderId, Arn, Permissions, RequestId, NextToken. Pinned purpose: Describes the folder resolved permissions. Permissions consists of both folder direct permissions and the inherited permissions from the ancestor folders."
+
+[operation.DescribeGroup]
+class = "defer"
+defer_reason = "Required selectors GroupName, AwsAccountId, Namespace are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Group, RequestId, Status. Pinned purpose: Returns an Amazon Quick Sight group's description and Amazon Resource Name (ARN)."
+
+[operation.DescribeGroupMembership]
+class = "defer"
+defer_reason = "Required selectors MemberName, GroupName, AwsAccountId, Namespace are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members GroupMember, RequestId, Status. Pinned purpose: Use the DescribeGroupMembership operation to determine if a user is a member of the specified group. If the user exists and is a member of the specified group, an associated GroupMember object is returned."
+
+[operation.DescribeIAMPolicyAssignment]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, AssignmentName, Namespace are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members IAMPolicyAssignment, RequestId, Status. Pinned purpose: Describes an existing IAM policy assignment, as specified by the assignment name."
+
+[operation.DescribeIngestion]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, DataSetId, IngestionId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Ingestion, RequestId, Status. Pinned purpose: Describes a SPICE ingestion."
+
+[operation.DescribeIpRestriction]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members AwsAccountId, IpRestrictionRuleMap, VpcIdRestrictionRuleMap, VpcEndpointIdRestrictionRuleMap, Enabled, RequestId, Status. Pinned purpose: Provides a summary and status of IP rules."
+
+[operation.DescribeKeyRegistration]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members AwsAccountId, KeyRegistration, QDataKey, RequestId, Status. Pinned purpose: Describes all customer managed key registrations in a Quick Sight account."
+
+[operation.DescribeKnowledgeBase]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, KnowledgeBaseId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members KnowledgeBase, RequestId, Status. Pinned purpose: Describes a knowledge base."
+
+[operation.DescribeKnowledgeBasePermissions]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, KnowledgeBaseId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members KnowledgeBaseArn, KnowledgeBaseId, Permissions, RequestId, Status. Pinned purpose: Describes the resource permissions for a knowledge base."
+
+[operation.DescribeLimitsProfile]
+class = "defer"
+defer_reason = "Required selectors profileId, accountId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members profile. Pinned purpose: Describes the properties of an existing limits profile."
+
+[operation.DescribeNamespace]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, Namespace are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Namespace, RequestId, Status. Pinned purpose: Describes the current namespace."
+
+[operation.DescribeOAuthClientApplication]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, OAuthClientApplicationId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members OAuthClientApplication, RequestId, Status. Pinned purpose: Describes an OAuthClientApplication."
+
+[operation.DescribeQPersonalizationConfiguration]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members PersonalizationMode, RequestId, Status. Pinned purpose: Describes a personalization configuration."
+
+[operation.DescribeQuickSightQSearchConfiguration]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members QSearchStatus, RequestId, Status. Pinned purpose: Describes the state of a Quick Sight Q Search configuration."
+
+[operation.DescribeRefreshSchedule]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, DataSetId, ScheduleId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members RefreshSchedule, Status, RequestId, Arn. Pinned purpose: Provides a summary of a refresh schedule."
+
+[operation.DescribeResourcePermissions]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members RoleType, CustomerManagedRoleArn, RequestId, Status. Pinned purpose: Describes the service role configuration for your Amazon Quick Sight account. Call this operation in the Amazon Web Services Region where your Amazon Quick Sight account is registered (the home Region)."
+
+[operation.DescribeRoleCustomPermission]
+class = "defer"
+defer_reason = "Required selectors Role, AwsAccountId, Namespace are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members CustomPermissionsName, RequestId, Status. Pinned purpose: Describes all custom permissions that are mapped to a role."
+
+[operation.DescribeSelfUpgradeConfiguration]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, Namespace are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members SelfUpgradeConfiguration, RequestId, Status. Pinned purpose: Describes the self-upgrade configuration for a Quick account."
+
+[operation.DescribeSpace]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, SpaceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members spaceId, spaceArn, Space, Contributors, RequestId. Pinned purpose: Describes an Amazon QuickSight space."
+
+[operation.DescribeSpacePermissions]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, SpaceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members spaceId, spaceArn, Permissions, RequestId. Pinned purpose: Describes the permissions for an Amazon QuickSight space."
+
+[operation.DescribeTemplate]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, TemplateId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Template, Status, RequestId. Pinned purpose: Describes a template's metadata."
+
+[operation.DescribeTemplateAlias]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, TemplateId, AliasName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members TemplateAlias, Status, RequestId. Pinned purpose: Describes the template alias for a template."
+
+[operation.DescribeTemplateDefinition]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, TemplateId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Name, TemplateId, Errors, ResourceStatus, ThemeArn, Definition, Status, RequestId. Pinned purpose: Provides a detailed description of the definition of a template. If you do not need to know details about the content of a template, for instance if you are trying to check the status of a recently created or updated template, use the DescribeTemplat"
+
+[operation.DescribeTemplatePermissions]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, TemplateId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members TemplateId, TemplateArn, Permissions, RequestId, Status. Pinned purpose: Describes read and write permissions on a template."
+
+[operation.DescribeTheme]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, ThemeId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Theme, Status, RequestId. Pinned purpose: Describes a theme."
+
+[operation.DescribeThemeAlias]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, ThemeId, AliasName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ThemeAlias, Status, RequestId. Pinned purpose: Describes the alias for a theme."
+
+[operation.DescribeThemePermissions]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, ThemeId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ThemeId, ThemeArn, Permissions, RequestId, Status. Pinned purpose: Describes the read and write permissions for a theme."
+
+[operation.DescribeTopic]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, TopicId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Arn, TopicId, Topic, RequestId, Status, CustomInstructions. Pinned purpose: Describes a topic."
+
+[operation.DescribeTopicPermissions]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, TopicId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members TopicId, TopicArn, Permissions, Status, RequestId. Pinned purpose: Describes the permissions of a topic."
+
+[operation.DescribeTopicPermissionsV2]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, TopicId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members TopicId, TopicArn, Permissions, Status, RequestId. Pinned purpose: Describes the permissions of a topic."
+
+[operation.DescribeTopicRefresh]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, TopicId, RefreshId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members RefreshDetails, RequestId, Status. Pinned purpose: Describes the status of a topic refresh."
+
+[operation.DescribeTopicV2]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, TopicId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Arn, TopicId, Topic, CustomInstructions, Status, RequestId. Pinned purpose: Describes a Q topic."
+
+[operation.DescribeUser]
+class = "defer"
+defer_reason = "Required selectors UserName, AwsAccountId, Namespace are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members User, RequestId, Status. Pinned purpose: Returns information about a user, given the user name."
+
+[operation.DescribeVPCConnection]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, VPCConnectionId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members VPCConnection, RequestId, Status. Pinned purpose: Describes a VPC connection."
+
+[operation.GetFlowMetadata]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, FlowId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Arn, FlowId, Name, Description, PublishState, UserCount, RunCount, CreatedTime, LastUpdatedTime, RequestId, Status. Pinned purpose: Retrieves the metadata of a flow, not including its definition specifying the steps."
+
+[operation.GetFlowPermissions]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, FlowId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Arn, FlowId, Permissions, RequestId, Status. Pinned purpose: Get permissions for a flow."
+
+[operation.GetIdentityContext]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, UserIdentifier are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Status, RequestId, Context. Pinned purpose: Retrieves the identity context for a Quick Sight user in a specified namespace, allowing you to obtain identity tokens that can be used with identity-enhanced IAM role sessions to call identity-aware APIs. Currently, you can call the following APIs w"
+
+[operation.ListActionConnectors]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListAgents]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListAnalyses]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListApprovalPolicies]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListApps]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListAssetBundleExportJobs]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members AssetBundleExportJobSummaryList, NextToken, RequestId, Status. Pinned purpose: Lists all asset bundle export jobs that have been taken place in the last 14 days. Jobs created more than 14 days ago are deleted forever and are not returned. If you are using the same job ID for multiple jobs, ListAssetBundleExportJobs only returns"
+
+[operation.ListAssetBundleImportJobs]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members AssetBundleImportJobSummaryList, NextToken, RequestId, Status. Pinned purpose: Lists all asset bundle import jobs that have taken place in the last 14 days. Jobs created more than 14 days ago are deleted forever and are not returned. If you are using the same job ID for multiple jobs, ListAssetBundleImportJobs only returns the "
+
+[operation.ListBrands]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListCustomPermissions]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListDashboardVersions]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, DashboardId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members DashboardVersionSummaryList, NextToken, Status, RequestId. Pinned purpose: Lists all the versions of the dashboards in the Amazon Quick Sight subscription."
+
+[operation.ListDashboards]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListDataSets]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListDataSources]
+class = "defer"
+defer_reason = "output: secret-bearing member PASSWORD"
+
+[operation.ListDlpSettings]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListFlows]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListFolderMembers]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, FolderId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Status, FolderMemberList, NextToken, RequestId. Pinned purpose: List all assets ( DASHBOARD , ANALYSIS , and DATASET ) in a folder."
+
+[operation.ListFolders]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListFoldersForResource]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, ResourceArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Status, Folders, NextToken, RequestId. Pinned purpose: List all folders that a resource is a member of."
+
+[operation.ListGroupMemberships]
+class = "defer"
+defer_reason = "Required selectors GroupName, AwsAccountId, Namespace are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members GroupMemberList, NextToken, RequestId, Status. Pinned purpose: Lists member users in a group."
+
+[operation.ListGroups]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListIAMPolicyAssignments]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, Namespace are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members IAMPolicyAssignments, NextToken, RequestId, Status. Pinned purpose: Lists the IAM policy assignments in the current Amazon Quick Sight account."
+
+[operation.ListIAMPolicyAssignmentsForUser]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, UserName, Namespace are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ActiveAssignments, RequestId, NextToken, Status. Pinned purpose: Lists all of the IAM policy assignments, including the Amazon Resource Names (ARNs), for the IAM policies assigned to the specified user and group, or groups that the user belongs to."
+
+[operation.ListIdentityPropagationConfigs]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Services, NextToken, Status, RequestId. Pinned purpose: Lists all services and authorized targets that the Quick Sight IAM Identity Center application can access. This operation is only supported for Quick Sight accounts that use IAM Identity Center."
+
+[operation.ListIngestions]
+class = "defer"
+defer_reason = "Required selectors DataSetId, AwsAccountId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Ingestions, NextToken, RequestId, Status. Pinned purpose: Lists the history of SPICE ingestions for a dataset. Limited to 5 TPS per user and 25 TPS per account."
+
+[operation.ListKnowledgeBases]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members KnowledgeBaseSummaries, NextToken, RequestId, Status. Pinned purpose: Lists all knowledge bases in an Amazon QuickSight account."
+
+[operation.ListLimitsProfiles]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListNamespaces]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListOAuthClientApplications]
+class = "defer"
+defer_reason = "output: secret-bearing member TOKEN"
+
+[operation.ListRefreshSchedules]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListRoleMemberships]
+class = "defer"
+defer_reason = "Required selectors Role, AwsAccountId, Namespace are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members MembersList, NextToken, RequestId, Status. Pinned purpose: Lists all groups that are associated with a role."
+
+[operation.ListSelfUpgrades]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, Namespace are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members SelfUpgradeRequestDetails, NextToken, RequestId, Status. Pinned purpose: Lists all self-upgrade requests for a Quick account."
+
+[operation.ListSpaceResources]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, SpaceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members spaceId, spaceArn, SpaceResources, RequestId. Pinned purpose: Lists the resources in an Amazon QuickSight space."
+
+[operation.ListSpaces]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTemplateAliases]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, TemplateId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members TemplateAliasList, Status, RequestId, NextToken. Pinned purpose: Lists all the aliases of a template."
+
+[operation.ListTemplateVersions]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, TemplateId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members TemplateVersionSummaryList, NextToken, Status, RequestId. Pinned purpose: Lists all the versions of the templates in the current Amazon Quick Sight account."
+
+[operation.ListTemplates]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListThemeAliases]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, ThemeId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ThemeAliasList, Status, RequestId, NextToken. Pinned purpose: Lists all the aliases of a theme."
+
+[operation.ListThemeVersions]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, ThemeId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ThemeVersionSummaryList, NextToken, Status, RequestId. Pinned purpose: Lists all the versions of the themes in the current Amazon Web Services account."
+
+[operation.ListThemes]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListTopicRefreshSchedules]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, TopicId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members TopicId, TopicArn, RefreshSchedules, Status, RequestId. Pinned purpose: Lists all of the refresh schedules for a topic."
+
+[operation.ListTopicReviewedAnswers]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, TopicId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members TopicId, TopicArn, Answers, Status, RequestId. Pinned purpose: Lists all reviewed answers for a Q Topic."
+
+[operation.ListTopics]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListTopicsV2]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListUserGroups]
+class = "defer"
+defer_reason = "Required selectors UserName, AwsAccountId, Namespace are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members GroupList, NextToken, RequestId, Status. Pinned purpose: Lists the Amazon Quick Sight groups that an Amazon Quick Sight user is a member of."
+
+[operation.ListUsers]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, Namespace are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members UserList, NextToken, RequestId, Status. Pinned purpose: Returns a list of all of the Amazon Quick Sight users belonging to this account."
+
+[operation.ListUsersIndexCapacity]
+class = "defer"
+defer_reason = "Required selectors awsAccountId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members users, nextToken, requestId. Pinned purpose: Lists per-user index capacity consumption for an account."
+
+[operation.ListVPCConnections]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.SearchActionConnectors]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, Filters are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members NextToken, RequestId, Status, ActionConnectorSummaries. Pinned purpose: Searches for action connectors in the specified Amazon Web Services account using filters. You can search by connector name, type, or user permissions."
+
+[operation.SearchAgents]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, Filters are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members AgentSummaries, NextToken, RequestId. Pinned purpose: Searches for agents based on specified filters."
+
+[operation.SearchAnalyses]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, Filters are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members AnalysisSummaryList, NextToken, Status, RequestId. Pinned purpose: Searches for analyses that belong to the user specified in the filter. This operation is eventually consistent. The results are best effort and may not reflect very recent updates and changes."
+
+[operation.SearchApps]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, Filters are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members AppSummaryList, NextToken, RequestId. Pinned purpose: Searches for apps in an Amazon Web Services account using the specified filters. This operation is eventually consistent; the results might not reflect very recent updates. Results are paginated; use the NextToken parameter to retrieve additional res"
+
+[operation.SearchDashboards]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, Filters are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members DashboardSummaryList, NextToken, Status, RequestId. Pinned purpose: Searches for dashboards that belong to a user. This operation is eventually consistent. The results are best effort and may not reflect very recent updates and changes."
+
+[operation.SearchDataSets]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, Filters are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members DataSetSummaries, NextToken, Status, RequestId. Pinned purpose: Use the SearchDataSets operation to search for datasets that belong to an account."
+
+[operation.SearchDataSources]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, Filters are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members DataSourceSummaries, NextToken, Status, RequestId. Pinned purpose: Use the SearchDataSources operation to search for data sources that belong to an account."
+
+[operation.SearchFlows]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, Filters are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members FlowSummaryList, NextToken, RequestId, Status. Pinned purpose: Search for the flows in an Amazon Web Services account."
+
+[operation.SearchFolders]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, Filters are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Status, FolderSummaryList, NextToken, RequestId. Pinned purpose: Searches the subfolders in a folder."
+
+[operation.SearchGroups]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, Namespace, Filters are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members GroupList, NextToken, RequestId, Status. Pinned purpose: Use the SearchGroups operation to search groups in a specified Quick Sight namespace using the supplied filters."
+
+[operation.SearchKnowledgeBases]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members KnowledgeBaseSummaries, NextToken, RequestId, Status. Pinned purpose: Searches for a subset of knowledge bases based on specified filters."
+
+[operation.SearchSpaces]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, Filters are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members spaceId, spaceArn, SpaceSummaries, NextToken, RequestId. Pinned purpose: Searches for Amazon QuickSight spaces that match the specified filters."
+
+[operation.SearchTopics]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, Filters are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members TopicSummaryList, NextToken, Status, RequestId. Pinned purpose: Searches for any Q topic that exists in an Quick account."
+
+[operation.SearchTopicsV2]
+class = "defer"
+defer_reason = "Required selectors AwsAccountId, Filters are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members TopicSummaryList, NextToken, Status, RequestId. Pinned purpose: Searches for any Q topic that exists in an Amazon Web Services account."

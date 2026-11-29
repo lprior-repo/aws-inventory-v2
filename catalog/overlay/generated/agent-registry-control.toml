@@ -1,0 +1,19 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetRegistryRecord]
+class = "defer"
+defer_reason = "Model requires registryId, recordId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the details of a registry record"
+
+[operation.ListRegistries]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListRegistryRecords]
+class = "defer"
+defer_reason = "Model requires registryId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the registry records within a registry, with optional filtering by name, status, and record type"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires resourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the tags associated with the specified Amazon Web Services Agent Registry resource. Returns the current tag key-value pairs on the resource."

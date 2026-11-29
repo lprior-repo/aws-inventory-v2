@@ -1,0 +1,121 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetAppliedSchemaVersion]
+class = "defer"
+defer_reason = "Model requires SchemaArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns current applied schema version ARN, including the minor version in use."
+
+[operation.GetDirectory]
+class = "defer"
+defer_reason = "Model requires DirectoryArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves metadata about a directory."
+
+[operation.GetFacet]
+class = "defer"
+defer_reason = "Model requires SchemaArn, Name. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets details of the Facet , such as facet name, attributes, Rule s, or ObjectType . You can call this on all kinds of schema facets -- published, development, or applied."
+
+[operation.GetLinkAttributes]
+class = "defer"
+defer_reason = "Model requires DirectoryArn, TypedLinkSpecifier, AttributeNames. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves attributes that are associated with a typed link."
+
+[operation.GetObjectAttributes]
+class = "defer"
+defer_reason = "Model requires DirectoryArn, ObjectReference, SchemaFacet, AttributeNames. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves attributes within a facet that are associated with an object."
+
+[operation.GetObjectInformation]
+class = "defer"
+defer_reason = "Model requires DirectoryArn, ObjectReference. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves metadata about an object."
+
+[operation.GetSchemaAsJson]
+class = "defer"
+defer_reason = "Model requires SchemaArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a JSON representation of the schema. See JSON Schema Format for more information."
+
+[operation.GetTypedLinkFacetInformation]
+class = "defer"
+defer_reason = "Model requires SchemaArn, Name. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the identity attribute order for a specific TypedLinkFacet . For more information, see Typed Links ."
+
+[operation.ListAppliedSchemaArns]
+class = "defer"
+defer_reason = "Model requires DirectoryArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists schema major versions applied to a directory. If SchemaArn is provided, lists the minor version."
+
+[operation.ListAttachedIndices]
+class = "defer"
+defer_reason = "Model requires DirectoryArn, TargetReference. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists indices attached to the specified object."
+
+[operation.ListDevelopmentSchemaArns]
+class = "enumerate"
+scope = "region"
+items = "SchemaArns"
+[operation.ListDevelopmentSchemaArns.identity]
+key = ["$"]
+
+[operation.ListDirectories]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListFacetAttributes]
+class = "defer"
+defer_reason = "Model requires SchemaArn, Name. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves attributes attached to the facet."
+
+[operation.ListFacetNames]
+class = "defer"
+defer_reason = "Model requires SchemaArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the names of facets that exist in a schema."
+
+[operation.ListIncomingTypedLinks]
+class = "defer"
+defer_reason = "Model requires DirectoryArn, ObjectReference. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a paginated list of all the incoming TypedLinkSpecifier information for an object. It also supports filtering by typed link facet and identity attributes. For more information, see Typed Links ."
+
+[operation.ListIndex]
+class = "defer"
+defer_reason = "Model requires DirectoryArn, IndexReference. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists objects attached to the specified index."
+
+[operation.ListManagedSchemaArns]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is SchemaArns; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists the major version families of each managed schema. If a major version ARN is provided as SchemaArn, the minor version revisions in that family are listed instead."
+
+[operation.ListObjectChildren]
+class = "defer"
+defer_reason = "Model requires DirectoryArn, ObjectReference. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a paginated list of child objects that are associated with a given object."
+
+[operation.ListObjectParentPaths]
+class = "defer"
+defer_reason = "Model requires DirectoryArn, ObjectReference. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves all available parent paths for any object type such as node, leaf node, policy node, and index node objects. For more information about objects, see Directory Structure . Use this API to evaluate all parents for an…"
+
+[operation.ListObjectParents]
+class = "defer"
+defer_reason = "Model requires DirectoryArn, ObjectReference. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists parent objects that are associated with a given object in pagination fashion."
+
+[operation.ListObjectPolicies]
+class = "defer"
+defer_reason = "Model requires DirectoryArn, ObjectReference. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns policies attached to an object in pagination fashion."
+
+[operation.ListOutgoingTypedLinks]
+class = "defer"
+defer_reason = "Model requires DirectoryArn, ObjectReference. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a paginated list of all the outgoing TypedLinkSpecifier information for an object. It also supports filtering by typed link facet and identity attributes. For more information, see Typed Links ."
+
+[operation.ListPolicyAttachments]
+class = "defer"
+defer_reason = "Model requires DirectoryArn, PolicyReference. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns all of the ObjectIdentifiers to which a given policy is attached."
+
+[operation.ListPublishedSchemaArns]
+class = "enumerate"
+scope = "region"
+items = "SchemaArns"
+[operation.ListPublishedSchemaArns.identity]
+key = ["$"]
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires ResourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns tags for a resource. Tagging is currently supported only for directories with a limit of 50 tags per directory. All 50 tags are returned for a given directory with this API call."
+
+[operation.ListTypedLinkFacetAttributes]
+class = "defer"
+defer_reason = "Model requires SchemaArn, Name. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a paginated list of all attribute definitions for a particular TypedLinkFacet . For more information, see Typed Links ."
+
+[operation.ListTypedLinkFacetNames]
+class = "defer"
+defer_reason = "Model requires SchemaArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a paginated list of TypedLink facet names for a particular schema. For more information, see Typed Links ."
+
+[operation.LookupPolicy]
+class = "defer"
+defer_reason = "Model requires DirectoryArn, ObjectReference. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists all policies from the root of the Directory to the object specified. If there are no policies present, an empty list is returned. If policies are present, and if some objects don't have the policies attached, it returns the…"

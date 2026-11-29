@@ -1,0 +1,60 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetAlias]
+class = "expand"
+scope = "region"
+items = "Alias"
+[operation.GetAlias.identity]
+key = ["AliasName"]
+[operation.GetAlias.paginator]
+kind = "none"
+
+[operation.GetCertificateSigningRequest]
+class = "defer"
+defer_reason = "Expansion requires request context (KeyIdentifier, SigningAlgorithm, CertificateSubject); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetDefaultKeyReplicationRegions]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.GetKey]
+class = "defer"
+defer_reason = "Expansion requires request context (KeyIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetMpaTeamAssociation]
+class = "defer"
+defer_reason = "Expansion requires request context (Action); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetParametersForExport]
+class = "defer"
+defer_reason = "Expansion requires request context (KeyMaterialType, SigningKeyAlgorithm); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetParametersForImport]
+class = "defer"
+defer_reason = "Expansion requires request context (KeyMaterialType, WrappingKeyAlgorithm); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetPublicKeyCertificate]
+class = "defer"
+defer_reason = "Expansion requires request context (KeyIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetResourcePolicy]
+class = "defer"
+defer_reason = "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListAliases]
+class = "enumerate"
+scope = "region"
+[operation.ListAliases.identity]
+key = ["AliasName"]
+
+[operation.ListKeys]
+class = "enumerate"
+scope = "region"
+[operation.ListKeys.identity]
+arn = "KeyArn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."

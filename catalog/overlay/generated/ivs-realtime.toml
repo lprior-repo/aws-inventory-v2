@@ -1,0 +1,91 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetComposition]
+class = "defer"
+defer_reason = "Stage, encoder, storage, public-key, ingest and composition summaries are metadata. Composition destinations contain only lifecycle identifiers/times. Ingest configuration detail returns stream keys and is denied. Participant/session/token paths remain unapproved."
+
+[operation.GetEncoderConfiguration]
+class = "defer"
+defer_reason = "Stage, encoder, storage, public-key, ingest and composition summaries are metadata. Composition destinations contain only lifecycle identifiers/times. Ingest configuration detail returns stream keys and is denied. Participant/session/token paths remain unapproved."
+
+[operation.GetParticipant]
+class = "defer"
+defer_reason = "Stage, encoder, storage, public-key, ingest and composition summaries are metadata. Composition destinations contain only lifecycle identifiers/times. Ingest configuration detail returns stream keys and is denied. Participant/session/token paths remain unapproved."
+
+[operation.GetPublicKey]
+class = "defer"
+defer_reason = "Stage, encoder, storage, public-key, ingest and composition summaries are metadata. Composition destinations contain only lifecycle identifiers/times. Ingest configuration detail returns stream keys and is denied. Participant/session/token paths remain unapproved."
+
+[operation.GetStage]
+class = "defer"
+defer_reason = "Stage, encoder, storage, public-key, ingest and composition summaries are metadata. Composition destinations contain only lifecycle identifiers/times. Ingest configuration detail returns stream keys and is denied. Participant/session/token paths remain unapproved."
+
+[operation.GetStageSession]
+class = "defer"
+defer_reason = "Stage, encoder, storage, public-key, ingest and composition summaries are metadata. Composition destinations contain only lifecycle identifiers/times. Ingest configuration detail returns stream keys and is denied. Participant/session/token paths remain unapproved."
+
+[operation.GetStorageConfiguration]
+class = "defer"
+defer_reason = "Stage, encoder, storage, public-key, ingest and composition summaries are metadata. Composition destinations contain only lifecycle identifiers/times. Ingest configuration detail returns stream keys and is denied. Participant/session/token paths remain unapproved."
+
+[operation.ListCompositions]
+class = "enumerate"
+scope = "region"
+items = "compositions"
+[operation.ListCompositions.identity]
+arn = "arn"
+
+[operation.ListEncoderConfigurations]
+class = "enumerate"
+scope = "region"
+items = "encoderConfigurations"
+[operation.ListEncoderConfigurations.identity]
+arn = "arn"
+
+[operation.ListIngestConfigurations]
+class = "enumerate"
+scope = "region"
+[operation.ListIngestConfigurations.identity]
+arn = "arn"
+
+[operation.ListParticipantEvents]
+class = "defer"
+defer_reason = "Stage, encoder, storage, public-key, ingest and composition summaries are metadata. Composition destinations contain only lifecycle identifiers/times. Ingest configuration detail returns stream keys and is denied. Participant/session/token paths remain unapproved."
+
+[operation.ListParticipantReplicas]
+class = "defer"
+defer_reason = "Stage, encoder, storage, public-key, ingest and composition summaries are metadata. Composition destinations contain only lifecycle identifiers/times. Ingest configuration detail returns stream keys and is denied. Participant/session/token paths remain unapproved."
+
+[operation.ListParticipants]
+class = "defer"
+defer_reason = "Stage, encoder, storage, public-key, ingest and composition summaries are metadata. Composition destinations contain only lifecycle identifiers/times. Ingest configuration detail returns stream keys and is denied. Participant/session/token paths remain unapproved."
+
+[operation.ListPublicKeys]
+class = "enumerate"
+scope = "region"
+[operation.ListPublicKeys.identity]
+arn = "arn"
+
+[operation.ListStageSessions]
+class = "defer"
+defer_reason = "Stage, encoder, storage, public-key, ingest and composition summaries are metadata. Composition destinations contain only lifecycle identifiers/times. Ingest configuration detail returns stream keys and is denied. Participant/session/token paths remain unapproved."
+
+[operation.ListStages]
+class = "enumerate"
+scope = "region"
+items = "stages"
+[operation.ListStages.identity]
+arn = "arn"
+
+[operation.ListStorageConfigurations]
+class = "enumerate"
+scope = "region"
+items = "storageConfigurations"
+[operation.ListStorageConfigurations.identity]
+arn = "arn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Stage, encoder, storage, public-key, ingest and composition summaries are metadata. Composition destinations contain only lifecycle identifiers/times. Ingest configuration detail returns stream keys and is denied. Participant/session/token paths remain unapproved."

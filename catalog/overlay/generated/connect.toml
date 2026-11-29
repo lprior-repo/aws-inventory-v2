@@ -1,0 +1,621 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.BatchGetAttachedFileMetadata]
+class = "defer"
+defer_reason = "Model requires FileIds, InstanceId, AssociatedResourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Allows you to retrieve metadata about multiple attached files on an associated resource. Each attached file provided in the input list must be associated with the input AssociatedResourceArn."
+
+[operation.BatchGetFlowAssociation]
+class = "defer"
+defer_reason = "Model requires InstanceId, ResourceIds. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieve the flow associations for the given resources."
+
+[operation.DescribeAgentStatus]
+class = "defer"
+defer_reason = "Model requires InstanceId, AgentStatusId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes an agent status."
+
+[operation.DescribeAttachedFilesConfiguration]
+class = "defer"
+defer_reason = "Model requires InstanceId, AttachmentScope. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes the attached files configuration for the specified Connect Customer instance and attachment scope. If a custom configuration exists for the specified attachment scope, the custom configuration is returned. If no custom…"
+
+[operation.DescribeAuthenticationProfile]
+class = "defer"
+defer_reason = "Model requires AuthenticationProfileId, InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This API is in preview release for Connect Customer and is subject to change. To request access to this API, contact Amazon Web Services Support. Describes the target authentication profile."
+
+[operation.DescribeContact]
+class = "defer"
+defer_reason = "Model requires InstanceId, ContactId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This API is in preview release for Connect Customer and is subject to change. Describes the specified contact. Use cases Following are common uses cases for this API: Retrieve contact information such as the caller's phone number…"
+
+[operation.DescribeContactEvaluation]
+class = "defer"
+defer_reason = "Model requires InstanceId, EvaluationId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes a contact evaluation in the specified Connect Customer instance."
+
+[operation.DescribeContactFlow]
+class = "defer"
+defer_reason = "Model requires InstanceId, ContactFlowId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes the specified flow. You can also create and update flows using the Connect Customer Flow language . Use the $SAVED alias in the request to describe the SAVED content of a Flow. For example,…"
+
+[operation.DescribeContactFlowAlias]
+class = "defer"
+defer_reason = "Model requires InstanceId, ContactFlowId, AliasId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about a specific flow alias, including the version that it points to."
+
+[operation.DescribeContactFlowModule]
+class = "defer"
+defer_reason = "Model requires InstanceId, ContactFlowModuleId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes the specified flow module. Use the $SAVED alias in the request to describe the SAVED content of a Flow. For example, arn:aws:.../contact-flow/{id}:$SAVED . After a flow is published, $SAVED needs to be supplied to view…"
+
+[operation.DescribeContactFlowModuleAlias]
+class = "defer"
+defer_reason = "Model requires InstanceId, ContactFlowModuleId, AliasId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves detailed information about a specific alias, including which version it currently points to and its metadata."
+
+[operation.DescribeDataTable]
+class = "defer"
+defer_reason = "Model requires InstanceId, DataTableId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns all properties for a data table except for attributes and values. All properties from CreateDataTable are returned as well as properties for region replication, versioning, and system tables. \"Describe\" is a deprecated…"
+
+[operation.DescribeDataTableAttribute]
+class = "defer"
+defer_reason = "Model requires InstanceId, DataTableId, AttributeName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns detailed information for a specific data table attribute including its configuration, validation rules, and metadata. \"Describe\" is a deprecated term but is allowed to maintain consistency with existing operations."
+
+[operation.DescribeEmailAddress]
+class = "defer"
+defer_reason = "Model requires InstanceId, EmailAddressId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describe email address form the specified Connect Customer instance."
+
+[operation.DescribeEvaluationForm]
+class = "defer"
+defer_reason = "Model requires InstanceId, EvaluationFormId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes an evaluation form in the specified Connect Customer instance. If the version property is not provided, the latest version of the evaluation form is described."
+
+[operation.DescribeExtractionDefinition]
+class = "defer"
+defer_reason = "Model requires InstanceId, ExtractionDefinitionId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes an extraction definition in the specified Connect Customer instance."
+
+[operation.DescribeHoursOfOperation]
+class = "defer"
+defer_reason = "Model requires InstanceId, HoursOfOperationId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes the hours of operation."
+
+[operation.DescribeHoursOfOperationOverride]
+class = "defer"
+defer_reason = "Model requires InstanceId, HoursOfOperationId, HoursOfOperationOverrideId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes the hours of operation override."
+
+[operation.DescribeInstance]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.DescribeInstanceAttribute]
+class = "defer"
+defer_reason = "Model requires InstanceId, AttributeType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This API is in preview release for Connect Customer and is subject to change. Describes the specified instance attribute."
+
+[operation.DescribeInstanceStorageConfig]
+class = "defer"
+defer_reason = "Model requires InstanceId, AssociationId, ResourceType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This API is in preview release for Connect Customer and is subject to change. Retrieves the current storage configurations for the specified resource type, association ID, and instance ID."
+
+[operation.DescribeMetric]
+class = "defer"
+defer_reason = "Model requires InstanceId, MetricId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the full definition of an existing metric from the specified Connect Customer instance."
+
+[operation.DescribeNotification]
+class = "defer"
+defer_reason = "Model requires InstanceId, NotificationId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves detailed information about a specific notification, including its content, priority, recipients, and metadata."
+
+[operation.DescribePhoneNumber]
+class = "defer"
+defer_reason = "Model requires PhoneNumberId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets details and status of a phone number that’s claimed to your Connect Customer instance or traffic distribution group. If the number is claimed to a traffic distribution group, and you are calling in the Amazon Web Services…"
+
+[operation.DescribePredefinedAttribute]
+class = "defer"
+defer_reason = "Model requires InstanceId, Name. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes a predefined attribute for the specified Connect Customer instance. A predefined attribute is made up of a name and a value. You can use predefined attributes for: Routing proficiency (for example, agent certification)…"
+
+[operation.DescribePrompt]
+class = "defer"
+defer_reason = "Model requires InstanceId, PromptId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes the prompt."
+
+[operation.DescribeQueue]
+class = "defer"
+defer_reason = "Model requires InstanceId, QueueId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes the specified queue."
+
+[operation.DescribeQuickConnect]
+class = "defer"
+defer_reason = "Model requires InstanceId, QuickConnectId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes the quick connect."
+
+[operation.DescribeRoutingProfile]
+class = "defer"
+defer_reason = "Model requires InstanceId, RoutingProfileId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes the specified routing profile. DescribeRoutingProfile does not populate AssociatedQueueIds in its response. The example Response Syntax shown on this page is incorrect; we are working to update it. SearchRoutingProfiles…"
+
+[operation.DescribeRule]
+class = "defer"
+defer_reason = "Model requires InstanceId, RuleId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes a rule for the specified Connect Customer instance."
+
+[operation.DescribeSecurityProfile]
+class = "defer"
+defer_reason = "Model requires SecurityProfileId, InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets basic information about the security profile. For information about security profiles, see Security Profiles in the Connect Customer Administrator Guide . For a mapping of the API name and user interface name of the security…"
+
+[operation.DescribeTestCase]
+class = "defer"
+defer_reason = "Model requires InstanceId, TestCaseId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes the specified test case and allows you to get the content and metadata of the test case for the specified Amazon Connect instance."
+
+[operation.DescribeTrafficDistributionGroup]
+class = "defer"
+defer_reason = "Model requires TrafficDistributionGroupId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets details and status of a traffic distribution group."
+
+[operation.DescribeUser]
+class = "defer"
+defer_reason = "Model requires UserId, InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes the specified user. You can find the instance ID in the Connect Customer console (it’s the final part of the ARN). The console does not display the user IDs. Instead, list the users and note the IDs provided in the…"
+
+[operation.DescribeUserHierarchyGroup]
+class = "defer"
+defer_reason = "Model requires HierarchyGroupId, InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes the specified hierarchy group."
+
+[operation.DescribeUserHierarchyStructure]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes the hierarchy structure of the specified Connect Customer instance."
+
+[operation.DescribeView]
+class = "defer"
+defer_reason = "Model requires InstanceId, ViewId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the view for the specified Connect Customer instance and view identifier. The view identifier can be supplied as a ViewId or ARN. $SAVED needs to be supplied if a view is unpublished. The view identifier can contain an…"
+
+[operation.DescribeVocabulary]
+class = "defer"
+defer_reason = "Model requires InstanceId, VocabularyId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes the specified vocabulary."
+
+[operation.DescribeWorkspace]
+class = "defer"
+defer_reason = "Model requires InstanceId, WorkspaceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves details about a workspace, including its configuration and metadata."
+
+[operation.GetAttachedFile]
+class = "defer"
+defer_reason = "Model requires InstanceId, FileId, AssociatedResourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Provides a pre-signed URL for download of an approved attached file. This API also returns metadata about the attached file. It will only return a downloadURL if the status of the attached file is APPROVED ."
+
+[operation.GetContactAttributes]
+class = "defer"
+defer_reason = "Model requires InstanceId, InitialContactId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the contact attributes for the specified contact."
+
+[operation.GetContactMetrics]
+class = "defer"
+defer_reason = "Model requires InstanceId, ContactId, Metrics. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves contact metric data for a specified contact. Use cases Following are common use cases for position in queue and estimated wait time: Customer-Facing Wait Time Announcements - Display or announce the estimated wait time…"
+
+[operation.GetCrossRegionRouting]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the current cross-region routing configuration for an Amazon Connect Global Resiliency instance enabled for global routing. This operation returns whether cross-region routing is currently enabled or disabled (isolated)…"
+
+[operation.GetCurrentMetricData]
+class = "defer"
+defer_reason = "Model requires InstanceId, Filters, CurrentMetrics. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets the real-time metric data from the specified Connect Customer instance. For a description of each metric, see Metrics definitions in the Connect Customer Administrator Guide . When you make a successful API request, you can…"
+
+[operation.GetCurrentUserData]
+class = "defer"
+defer_reason = "Model requires InstanceId, Filters. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets the real-time active user data from the specified Connect Customer instance."
+
+[operation.GetEffectiveHoursOfOperations]
+class = "defer"
+defer_reason = "Model requires InstanceId, HoursOfOperationId, FromDate, ToDate. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Get the hours of operations with the effective override applied."
+
+[operation.GetEvaluationFormValidation]
+class = "defer"
+defer_reason = "Model requires InstanceId, EvaluationFormId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the status and results of a validation process started by StartEvaluationFormValidation . Returns the current execution status ( IN_PROGRESS , COMPLETED , or FAILED ), the validated form version, and when completed, a…"
+
+[operation.GetFederationToken]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Supports SAML sign-in for Connect Customer. Retrieves a token for federation. The token is for the Connect Customer user which corresponds to the IAM credentials that were used to invoke this action. For more information about…"
+
+[operation.GetFlowAssociation]
+class = "defer"
+defer_reason = "Model requires InstanceId, ResourceId, ResourceType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the flow associated for a given resource."
+
+[operation.GetMetricDataV2]
+class = "defer"
+defer_reason = "Model requires ResourceArn, StartTime, EndTime, Filters, Metrics. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets metric data from the specified Connect Customer instance. GetMetricDataV2 offers more features than GetMetricData , the previous version of this API. It has new metrics, offers filtering at a metric level, and offers the…"
+
+[operation.GetPromptFile]
+class = "defer"
+defer_reason = "Model requires InstanceId, PromptId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets the prompt file."
+
+[operation.GetTaskTemplate]
+class = "defer"
+defer_reason = "Model requires InstanceId, TaskTemplateId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets details about a specific task template in the specified Connect Customer instance."
+
+[operation.GetTestCaseExecutionSummary]
+class = "defer"
+defer_reason = "Model requires InstanceId, TestCaseId, TestCaseExecutionId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves an overview of a test execution that includes the status of the execution, start and end time, and observation summary."
+
+[operation.GetTrafficDistribution]
+class = "defer"
+defer_reason = "Model requires Id. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the current traffic distribution for a given traffic distribution group."
+
+[operation.ListAgentStatuses]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListAnalyticsDataAssociations]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the association status of requested dataset ID for a given Connect Customer instance."
+
+[operation.ListAnalyticsDataLakeDataSets]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the data lake datasets available to associate with for a given Connect Customer instance."
+
+[operation.ListApprovedOrigins]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This API is in preview release for Connect Customer and is subject to change. Returns a paginated list of all approved origins associated with the instance."
+
+[operation.ListAssociatedContacts]
+class = "defer"
+defer_reason = "Model requires InstanceId, ContactId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Provides information about contact tree, a list of associated contacts with a unique identifier."
+
+[operation.ListAttachedFilesConfigurations]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Provides summary information about the attached files configurations for the specified Connect Customer instance. This API returns effective configurations (custom overrides or defaults) for each attachment scope. If no custom…"
+
+[operation.ListAuthenticationProfiles]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This API is in preview release for Connect Customer and is subject to change. To request access to this API, contact Amazon Web Services Support. Provides summary information about the authentication profiles in a specified…"
+
+[operation.ListBots]
+class = "defer"
+defer_reason = "Model requires InstanceId, LexVersion. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This API is in preview release for Connect Customer and is subject to change. For the specified version of Amazon Lex, returns a paginated list of all the Amazon Lex bots currently associated with the instance. Use this API to…"
+
+[operation.ListChildHoursOfOperations]
+class = "defer"
+defer_reason = "Model requires InstanceId, HoursOfOperationId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Provides information about the child hours of operations for the specified parent hours of operation. For more information about child hours of operations, see Link overrides from different hours of operation in the Administrator…"
+
+[operation.ListContactEvaluations]
+class = "defer"
+defer_reason = "Model requires InstanceId, ContactId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists contact evaluations in the specified Connect Customer instance."
+
+[operation.ListContactFlowAliases]
+class = "defer"
+defer_reason = "Model requires InstanceId, ContactFlowId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the aliases associated with a flow, including the version that each alias points to."
+
+[operation.ListContactFlowModuleAliases]
+class = "defer"
+defer_reason = "Model requires InstanceId, ContactFlowModuleId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists all aliases associated with a contact flow module, showing their current version mappings and metadata."
+
+[operation.ListContactFlowModuleVersions]
+class = "defer"
+defer_reason = "Model requires InstanceId, ContactFlowModuleId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a paginated list of all versions for a specific contact flow module."
+
+[operation.ListContactFlowModules]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListContactFlowVersions]
+class = "defer"
+defer_reason = "Model requires InstanceId, ContactFlowId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns all the available versions for the specified Connect Customer instance and flow identifier."
+
+[operation.ListContactFlows]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListContactReferences]
+class = "defer"
+defer_reason = "Model requires InstanceId, ContactId, ReferenceTypes. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This API is in preview release for Connect Customer and is subject to change. For the specified referenceTypes , returns a list of references associated with the contact. References are links to documents that are related to a…"
+
+[operation.ListDataTableAttributes]
+class = "defer"
+defer_reason = "Model requires InstanceId, DataTableId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns all attributes for a specified data table. A maximum of 100 attributes per data table is allowed. Customers can request an increase by using Amazon Web Services Service Quotas. The response can be filtered by specific…"
+
+[operation.ListDataTables]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists all data tables for the specified Amazon Connect instance. Returns summary information for each table including basic metadata and modification details."
+
+[operation.ListDefaultVocabularies]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the default vocabularies for the specified Connect Customer instance."
+
+[operation.ListEntitySecurityProfiles]
+class = "defer"
+defer_reason = "Model requires InstanceId, EntityType, EntityArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists all security profiles attached to a Q in Connect AIAgent Entity in an Amazon Connect instance."
+
+[operation.ListEvaluationFormAIVersions]
+class = "defer"
+defer_reason = "Model requires InstanceId, ContactInteractionType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the available AI versions for evaluation forms in the specified Connect Customer instance."
+
+[operation.ListEvaluationFormVersions]
+class = "defer"
+defer_reason = "Model requires InstanceId, EvaluationFormId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists versions of an evaluation form in the specified Connect Customer instance."
+
+[operation.ListEvaluationForms]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists evaluation forms in the specified Connect Customer instance."
+
+[operation.ListExtractionDefinitions]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists extraction definitions in the specified Connect Customer instance."
+
+[operation.ListFlowAssociations]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: List the flow association based on the filters."
+
+[operation.ListHoursOfOperationOverrides]
+class = "defer"
+defer_reason = "Model requires InstanceId, HoursOfOperationId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: List the hours of operation overrides."
+
+[operation.ListHoursOfOperations]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListInstanceAttributes]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This API is in preview release for Connect Customer and is subject to change. Returns a paginated list of all attribute types for the given instance."
+
+[operation.ListInstanceStorageConfigs]
+class = "defer"
+defer_reason = "Model requires InstanceId, ResourceType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This API is in preview release for Connect Customer and is subject to change. Returns a paginated list of storage configs for the identified instance and resource type."
+
+[operation.ListInstances]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListIntegrationAssociations]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Provides summary information about the Amazon Web Services resource associations for the specified Connect Customer instance."
+
+[operation.ListLambdaFunctions]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This API is in preview release for Connect Customer and is subject to change. Returns a paginated list of all Lambda functions that display in the dropdown options in the relevant flow blocks."
+
+[operation.ListLexBots]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This API is in preview release for Connect Customer and is subject to change. Returns a paginated list of all the Amazon Lex V1 bots currently associated with the instance. To return both Amazon Lex V1 and V2 bots, use the…"
+
+[operation.ListMetrics]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a paginated list of metric summaries for the specified Connect Customer instance. Use pagination to ensure that the operation returns quickly and successfully."
+
+[operation.ListNotifications]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a paginated list of all notifications in the Amazon Connect instance."
+
+[operation.ListPhoneNumbers]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Provides information about the phone numbers for the specified Connect Customer instance. For more information about phone numbers, see Set Up Phone Numbers for Your Contact Center in the Connect Customer Administrator Guide . We…"
+
+[operation.ListPhoneNumbersV2]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListPredefinedAttributes]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists predefined attributes for the specified Connect Customer instance. A predefined attribute is made up of a name and a value. You can use predefined attributes for: Routing proficiency (for example, agent certification) that…"
+
+[operation.ListPrompts]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListQueueEmailAddresses]
+class = "defer"
+defer_reason = "Model requires InstanceId, QueueId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists all email addresses that are currently associated with a specific queue, providing details about which \"From\" email addresses agents can select when handling email contacts. This helps administrators manage agent email…"
+
+[operation.ListQueueQuickConnects]
+class = "defer"
+defer_reason = "Model requires InstanceId, QueueId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the quick connects associated with a queue."
+
+[operation.ListQueues]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListQuickConnects]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListReplicationFindings]
+class = "defer"
+defer_reason = "Model requires InstanceId, ResourceType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists replication findings for resources of a specified resource type in a specified Connect Customer instance. A replication finding describes a single resource whose replication to one or more Regions is incomplete or has…"
+
+[operation.ListRoutingProfileManualAssignmentQueues]
+class = "defer"
+defer_reason = "Model requires InstanceId, RoutingProfileId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the manual assignment queues associated with a routing profile. Use cases Following are common uses cases for this API: This API returns list of queues where contacts can be manually assigned or picked by an agent who has…"
+
+[operation.ListRoutingProfileQueues]
+class = "defer"
+defer_reason = "Model requires InstanceId, RoutingProfileId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the queues associated with a routing profile."
+
+[operation.ListRoutingProfiles]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListRules]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: List all rules for the specified Connect Customer instance."
+
+[operation.ListSecurityKeys]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This API is in preview release for Connect Customer and is subject to change. Returns a paginated list of all security keys associated with the instance."
+
+[operation.ListSecurityProfileAIAgents]
+class = "defer"
+defer_reason = "Model requires SecurityProfileId, InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of the allowed AI agents in a specific security profile."
+
+[operation.ListSecurityProfileApplications]
+class = "defer"
+defer_reason = "Model requires SecurityProfileId, InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of third-party applications or MCP Servers in a specific security profile."
+
+[operation.ListSecurityProfileFlowModules]
+class = "defer"
+defer_reason = "Model requires SecurityProfileId, InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: A list of Flow Modules an AI Agent can invoke as a tool"
+
+[operation.ListSecurityProfilePermissions]
+class = "defer"
+defer_reason = "Model requires SecurityProfileId, InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the permissions granted to a security profile. For information about security profiles, see Security Profiles in the Connect Customer Administrator Guide . For a mapping of the API name and user interface name of the…"
+
+[operation.ListSecurityProfiles]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires resourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the tags for the specified resource. For sample policies that use tags, see Connect Customer Identity-Based Policy Examples in the Connect Customer Administrator Guide ."
+
+[operation.ListTaskTemplates]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists task templates for the specified Connect Customer instance."
+
+[operation.ListTestCaseExecutionRecords]
+class = "defer"
+defer_reason = "Model requires InstanceId, TestCaseId, TestCaseExecutionId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists detailed steps of test case execution that includes all observations along with actions taken and data associated in the specified Amazon Connect instance."
+
+[operation.ListTestCaseExecutions]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists all test case executions and allows filtering by test case id, test case name, start time, end time or status of the execution for the specified Amazon Connect instance."
+
+[operation.ListTestCases]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the test cases present in the specific Amazon Connect instance."
+
+[operation.ListTrafficDistributionGroupUsers]
+class = "defer"
+defer_reason = "Model requires TrafficDistributionGroupId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists traffic distribution group users."
+
+[operation.ListTrafficDistributionGroups]
+class = "enumerate"
+scope = "region"
+[operation.ListTrafficDistributionGroups.identity]
+arn = "Arn"
+
+[operation.ListUseCases]
+class = "defer"
+defer_reason = "Model requires InstanceId, IntegrationAssociationId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the use cases for the integration association."
+
+[operation.ListUserHierarchyGroups]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListUserNotifications]
+class = "defer"
+defer_reason = "Model requires InstanceId, UserId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a paginated list of notifications for a specific user, including the notification status for that user."
+
+[operation.ListUserProficiencies]
+class = "defer"
+defer_reason = "Model requires InstanceId, UserId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists proficiencies associated with a user."
+
+[operation.ListUsers]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListViewVersions]
+class = "defer"
+defer_reason = "Model requires InstanceId, ViewId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns all the available versions for the specified Connect Customer instance and view identifier. Results will be sorted from highest to lowest."
+
+[operation.ListViews]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListWorkspaceMedia]
+class = "defer"
+defer_reason = "Model requires InstanceId, WorkspaceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists media assets (such as logos) associated with a workspace."
+
+[operation.ListWorkspacePages]
+class = "defer"
+defer_reason = "Model requires InstanceId, WorkspaceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the page configurations in a workspace, including the views assigned to each page."
+
+[operation.ListWorkspaces]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the workspaces in an Amazon Connect instance."
+
+[operation.SearchAgentStatuses]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches AgentStatuses in an Connect Customer instance, with optional filtering."
+
+[operation.SearchAvailablePhoneNumbers]
+class = "defer"
+defer_reason = "Model requires PhoneNumberCountryCode, PhoneNumberType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches for available phone numbers that you can claim to your Connect Customer instance or traffic distribution group. If the provided TargetArn is a traffic distribution group, you can call this API in both Amazon Web Services…"
+
+[operation.SearchContactEvaluations]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches contact evaluations in an Connect Customer instance, with optional filtering. Use cases Following are common uses cases for this API: Find contact evaluations by using specific search criteria. Find contact evaluations…"
+
+[operation.SearchContactFlowModules]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches the flow modules in an Connect Customer instance, with optional filtering."
+
+[operation.SearchContactFlows]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches the flows in an Connect Customer instance, with optional filtering."
+
+[operation.SearchContacts]
+class = "defer"
+defer_reason = "Model requires InstanceId, TimeRange. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches contacts in an Connect Customer instance."
+
+[operation.SearchDataTables]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches for data tables based on the table's ID, name, and description. In the future, this operation can support searching on attribute names and possibly primary values. Follows other search operations closely and supports…"
+
+[operation.SearchEmailAddresses]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches email address in an instance, with optional filtering."
+
+[operation.SearchEvaluationForms]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches evaluation forms in an Connect Customer instance, with optional filtering. Use cases Following are common uses cases for this API: List all evaluation forms in an instance. Find all evaluation forms that meet specific…"
+
+[operation.SearchHoursOfOperationOverrides]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches the hours of operation overrides."
+
+[operation.SearchHoursOfOperations]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches the hours of operation in an Connect Customer instance, with optional filtering."
+
+[operation.SearchMetrics]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches for metrics in the specified Connect Customer instance using search criteria and optional tag-based filters. Use pagination to ensure that the operation returns quickly and successfully."
+
+[operation.SearchNotifications]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches for notifications based on specified criteria and filters. Returns a paginated list of notifications matching the search parameters, ordered by descending creation time. Supports filtering by content and tags."
+
+[operation.SearchPredefinedAttributes]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches predefined attributes that meet certain criteria. A predefined attribute is made up of a name and a value. You can use predefined attributes for: Routing proficiency (for example, agent certification) that has predefined…"
+
+[operation.SearchPrompts]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches prompts in an Connect Customer instance, with optional filtering."
+
+[operation.SearchQueues]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches queues in an Connect Customer instance, with optional filtering."
+
+[operation.SearchQuickConnects]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches quick connects in an Connect Customer instance, with optional filtering."
+
+[operation.SearchResourceTags]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches tags used in an Connect Customer instance using optional search criteria."
+
+[operation.SearchRoutingProfiles]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches routing profiles in an Connect Customer instance, with optional filtering. SearchRoutingProfiles does not populate LastModifiedRegion, LastModifiedTime, MediaConcurrencies.CrossChannelBehavior, and AgentAvailabilityTimer…"
+
+[operation.SearchRules]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches rules in an Connect Customer instance, with optional filtering."
+
+[operation.SearchSecurityProfiles]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches security profiles in an Connect Customer instance, with optional filtering. For information about security profiles, see Security Profiles in the Connect Customer Administrator Guide . For a mapping of the API name and…"
+
+[operation.SearchTestCases]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches for test cases in the specified Amazon Connect instance, with optional filtering."
+
+[operation.SearchUserHierarchyGroups]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches UserHierarchyGroups in an Connect Customer instance, with optional filtering. The UserHierarchyGroup with \"LevelId\": \"0\" is the foundation for building levels on top of an instance. It is not user-definable, nor is it…"
+
+[operation.SearchUsers]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches users in an Connect Customer instance, with optional filtering. AfterContactWorkTimeLimit is returned in milliseconds."
+
+[operation.SearchViews]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches views based on name, description, or tags."
+
+[operation.SearchVocabularies]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches for vocabularies within a specific Connect Customer instance using State , NameStartsWith , and LanguageCode ."
+
+[operation.SearchWorkspaceAssociations]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches for workspace associations with users or routing profiles based on various criteria."
+
+[operation.SearchWorkspaces]
+class = "defer"
+defer_reason = "Model requires InstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches workspaces based on name, description, visibility, or tags."

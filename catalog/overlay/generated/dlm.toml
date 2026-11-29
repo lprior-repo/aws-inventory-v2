@@ -1,0 +1,15 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetLifecyclePolicies]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetLifecyclePolicy]
+class = "defer"
+defer_reason = "Policy singleton enrichment shares identity with summary enumeration; no merge/enrichment policy is registered. Summary resource inventory remains callable. Pinned operation: Gets detailed information about the specified lifecycle policy."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Requires ResourceArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists the tags for the specified resource."

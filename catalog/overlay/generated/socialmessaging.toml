@@ -1,0 +1,57 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetLinkedWhatsAppBusinessAccount]
+class = "defer"
+defer_reason = "Required selectors id are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members account. Pinned purpose: Get the details of your linked WhatsApp Business Account."
+
+[operation.GetLinkedWhatsAppBusinessAccountPhoneNumber]
+class = "defer"
+defer_reason = "Required selectors id are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members phoneNumber, linkedWhatsAppBusinessAccountId, callSettings. Pinned purpose: Retrieve the WABA account id and phone number details of a WhatsApp business account phone number."
+
+[operation.GetWhatsAppBusinessPublicKey]
+class = "defer"
+defer_reason = "Required selectors originationPhoneNumberId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members businessPublicKey, businessPublicKeySignatureStatus. Pinned purpose: Retrieves the business public key for a phone number and its signature status."
+
+[operation.GetWhatsAppCallPermission]
+class = "defer"
+defer_reason = "Required selectors originationPhoneNumberId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members permission, actions. Pinned purpose: Retrieves the current calling permission for a WhatsApp end user, along with the calling actions the business is allowed to take with that user. Provide the destination phone number or the business-scoped user ID to identify the end user."
+
+[operation.GetWhatsAppFlow]
+class = "defer"
+defer_reason = "Required selectors id, flowId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members flowId, flowName, flowStatus, categories, validationErrors, jsonVersion, dataApiVersion, endpointUri, preview, whatsAppBusinessAccount, application, healthStatus. Pinned purpose: Retrieves the metadata and status of a WhatsApp Flow, including validation errors, preview information, and health status."
+
+[operation.GetWhatsAppFlowPreview]
+class = "defer"
+defer_reason = "Required selectors id, flowId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members flowId, preview. Pinned purpose: Generates a web preview URL for testing a WhatsApp Flow before publishing. Preview URLs expire in 30 days and can be shared with stakeholders for review."
+
+[operation.GetWhatsAppMessageMedia]
+class = "defer"
+defer_reason = "Required selectors mediaId, originationPhoneNumberId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members mimeType, fileSize. Pinned purpose: Get a media file from the WhatsApp service. On successful completion the media file is retrieved from Meta and stored in the specified Amazon S3 bucket. Use either destinationS3File or destinationS3PresignedUrl for the destination. If both are used t"
+
+[operation.GetWhatsAppMessageTemplate]
+class = "defer"
+defer_reason = "Required selectors id are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members template. Pinned purpose: Retrieves a specific WhatsApp message template."
+
+[operation.ListLinkedWhatsAppBusinessAccounts]
+class = "enumerate"
+scope = "region"
+[operation.ListLinkedWhatsAppBusinessAccounts.identity]
+arn = "arn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListWhatsAppFlows]
+class = "defer"
+defer_reason = "Required selectors id are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members flows, nextToken. Pinned purpose: Lists all WhatsApp Flows for a WhatsApp Business Account. Returns summary information including Flow ID, name, status, and categories."
+
+[operation.ListWhatsAppMessageTemplates]
+class = "defer"
+defer_reason = "Required selectors id are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members templates, nextToken. Pinned purpose: Lists WhatsApp message templates for a specific WhatsApp Business Account."
+
+[operation.ListWhatsAppTemplateLibrary]
+class = "defer"
+defer_reason = "Required selectors id are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members metaLibraryTemplates, nextToken. Pinned purpose: Lists templates available in Meta's template library for WhatsApp messaging."

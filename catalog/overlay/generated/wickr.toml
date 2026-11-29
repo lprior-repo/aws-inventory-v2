@@ -1,0 +1,73 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetBot]
+class = "defer"
+defer_reason = "Missing executable inventory binding for networkId, botId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetBotsCount]
+class = "defer"
+defer_reason = "Missing executable inventory binding for networkId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetDataRetentionBot]
+class = "defer"
+defer_reason = "Missing executable inventory binding for networkId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetGuestUserHistoryCount]
+class = "defer"
+defer_reason = "Missing executable inventory binding for networkId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetNetwork]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.GetNetworkSettings]
+class = "defer"
+defer_reason = "Missing executable inventory binding for networkId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetSecurityGroup]
+class = "defer"
+defer_reason = "Missing executable inventory binding for networkId, groupId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetUser]
+class = "defer"
+defer_reason = "Missing executable inventory binding for networkId, userId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetUsersCount]
+class = "defer"
+defer_reason = "Missing executable inventory binding for networkId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.ListBlockedGuestUsers]
+class = "defer"
+defer_reason = "Missing executable inventory binding for networkId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.ListBots]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListDevicesForUser]
+class = "defer"
+defer_reason = "Missing executable inventory binding for networkId, userId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.ListGuestUsers]
+class = "defer"
+defer_reason = "Missing executable inventory binding for networkId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.ListNetworks]
+class = "enumerate"
+scope = "region"
+[operation.ListNetworks.identity]
+arn = "networkArn"
+
+[operation.ListSecurityGroupUsers]
+class = "defer"
+defer_reason = "Missing executable inventory binding for networkId, groupId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.ListSecurityGroups]
+class = "defer"
+defer_reason = "Missing executable inventory binding for networkId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.ListUsers]
+class = "defer"
+defer_reason = "Missing executable inventory binding for networkId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."

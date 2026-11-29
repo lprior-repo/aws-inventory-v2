@@ -1,0 +1,153 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetAutonomousDatabase]
+class = "defer"
+defer_reason = "Expansion requires request context (autonomousDatabaseId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetAutonomousDatabaseBackup]
+class = "defer"
+defer_reason = "Expansion requires request context (autonomousDatabaseBackupId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetCloudAutonomousVmCluster]
+class = "defer"
+defer_reason = "Expansion requires request context (cloudAutonomousVmClusterId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetCloudExadataInfrastructure]
+class = "defer"
+defer_reason = "Expansion requires request context (cloudExadataInfrastructureId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetCloudExadataInfrastructureUnallocatedResources]
+class = "defer"
+defer_reason = "Expansion requires request context (cloudExadataInfrastructureId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetCloudVmCluster]
+class = "defer"
+defer_reason = "Expansion requires request context (cloudVmClusterId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetDbNode]
+class = "defer"
+defer_reason = "Expansion requires request context (dbNodeId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetDbServer]
+class = "defer"
+defer_reason = "Expansion requires request context (cloudExadataInfrastructureId, dbServerId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetExadbVmCluster]
+class = "defer"
+defer_reason = "Expansion requires request context (exadbVmClusterId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetExascaleDbStorageVault]
+class = "defer"
+defer_reason = "Expansion requires request context (exascaleDbStorageVaultId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetOciOnboardingStatus]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.GetOdbNetwork]
+class = "defer"
+defer_reason = "Expansion requires request context (odbNetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetOdbPeeringConnection]
+class = "defer"
+defer_reason = "Expansion requires request context (odbPeeringConnectionId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListAutonomousDatabaseBackups]
+class = "defer"
+defer_reason = "Expansion requires request context (autonomousDatabaseId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListAutonomousDatabaseCharacterSets]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListAutonomousDatabaseClones]
+class = "defer"
+defer_reason = "Expansion requires request context (autonomousDatabaseId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListAutonomousDatabasePeers]
+class = "defer"
+defer_reason = "Expansion requires request context (autonomousDatabaseId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListAutonomousDatabaseVersions]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListAutonomousDatabases]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListAutonomousVirtualMachines]
+class = "defer"
+defer_reason = "Expansion requires request context (cloudAutonomousVmClusterId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListCloudAutonomousVmClusters]
+class = "enumerate"
+scope = "region"
+[operation.ListCloudAutonomousVmClusters.identity]
+arn = "cloudAutonomousVmClusterArn"
+
+[operation.ListCloudExadataInfrastructures]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListCloudVmClusters]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListDbNodes]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListDbServers]
+class = "defer"
+defer_reason = "Expansion requires request context (cloudExadataInfrastructureId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListDbSystemShapes]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListExadbVmClusters]
+class = "enumerate"
+scope = "region"
+[operation.ListExadbVmClusters.identity]
+arn = "exadbVmClusterArn"
+
+[operation.ListExascaleDbStorageVaults]
+class = "enumerate"
+scope = "region"
+[operation.ListExascaleDbStorageVaults.identity]
+arn = "exascaleDbStorageVaultArn"
+
+[operation.ListFlexComponents]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListGiMinorVersions]
+class = "defer"
+defer_reason = "Expansion requires request context (giVersion); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListGiVersions]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListOdbNetworks]
+class = "enumerate"
+scope = "region"
+[operation.ListOdbNetworks.identity]
+arn = "odbNetworkArn"
+
+[operation.ListOdbPeeringConnections]
+class = "enumerate"
+scope = "region"
+[operation.ListOdbPeeringConnections.identity]
+arn = "odbPeeringConnectionArn"
+
+[operation.ListSystemVersions]
+class = "defer"
+defer_reason = "Expansion requires request context (giVersion, shape); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."

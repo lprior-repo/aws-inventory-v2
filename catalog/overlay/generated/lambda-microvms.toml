@@ -1,0 +1,39 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetMicrovm]
+class = "defer"
+defer_reason = "Image builds and versions require image identity/version context; microvm and customer-image summaries are the authorized resources."
+
+[operation.GetMicrovmImage]
+class = "defer"
+defer_reason = "Image builds and versions require image identity/version context; microvm and customer-image summaries are the authorized resources."
+
+[operation.GetMicrovmImageBuild]
+class = "defer"
+defer_reason = "Image builds and versions require image identity/version context; microvm and customer-image summaries are the authorized resources."
+
+[operation.GetMicrovmImageVersion]
+class = "defer"
+defer_reason = "Image builds and versions require image identity/version context; microvm and customer-image summaries are the authorized resources."
+
+[operation.ListMicrovmImageBuilds]
+class = "defer"
+defer_reason = "Image builds and versions require image identity/version context; microvm and customer-image summaries are the authorized resources."
+
+[operation.ListMicrovmImageVersions]
+class = "defer"
+defer_reason = "Image builds and versions require image identity/version context; microvm and customer-image summaries are the authorized resources."
+
+[operation.ListMicrovmImages]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListMicrovms]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTags]
+class = "defer"
+defer_reason = "Image builds and versions require image identity/version context; microvm and customer-image summaries are the authorized resources."

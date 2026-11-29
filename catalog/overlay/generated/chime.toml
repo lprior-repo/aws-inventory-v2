@@ -1,0 +1,87 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetAccount]
+class = "defer"
+defer_reason = "Model requires AccountId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves details for the specified Amazon Chime account, such as account type and supported licenses."
+
+[operation.GetAccountSettings]
+class = "defer"
+defer_reason = "Model requires AccountId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves account settings for the specified Amazon Chime account ID, such as remote control and dialout settings. For more information about these settings, see Use the Policies Page in the Amazon Chime Administration Guide ."
+
+[operation.GetBot]
+class = "defer"
+defer_reason = "Model requires AccountId, BotId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves details for the specified bot, such as bot email address, bot type, status, and display name."
+
+[operation.GetEventsConfiguration]
+class = "defer"
+defer_reason = "Model requires AccountId, BotId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets details for an events configuration that allows a bot to receive outgoing events, such as an HTTPS endpoint or Lambda function ARN."
+
+[operation.GetGlobalSettings]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is BusinessCalling, VoiceConnector; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves global settings for the administrator's AWS account, such as Amazon Chime Business Calling and Amazon Chime Voice Connector settings."
+
+[operation.GetPhoneNumber]
+class = "defer"
+defer_reason = "Model requires PhoneNumberId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves details for the specified phone number ID, such as associations, capabilities, and product type."
+
+[operation.GetPhoneNumberOrder]
+class = "defer"
+defer_reason = "Model requires PhoneNumberOrderId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves details for the specified phone number order, such as the order creation timestamp, phone numbers in E.164 format, product type, and order status."
+
+[operation.GetPhoneNumberSettings]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is CallingName, CallingNameUpdatedTimestamp; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves the phone number settings for the administrator's AWS account, such as the default outbound calling name."
+
+[operation.GetRetentionSettings]
+class = "defer"
+defer_reason = "Model requires AccountId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets the retention settings for the specified Amazon Chime Enterprise account. For more information about retention settings, see Managing Chat Retention Policies in the Amazon Chime Administration Guide ."
+
+[operation.GetRoom]
+class = "defer"
+defer_reason = "Model requires AccountId, RoomId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves room details, such as the room name, for a room in an Amazon Chime Enterprise account."
+
+[operation.GetUser]
+class = "defer"
+defer_reason = "Model requires AccountId, UserId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves details for the specified user ID, such as primary email address, license type,and personal meeting PIN. To retrieve user details with an email address instead of a user ID, use the ListUsers action, and then filter by…"
+
+[operation.GetUserSettings]
+class = "defer"
+defer_reason = "Model requires AccountId, UserId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves settings for the specified user ID, such as any associated phone number settings."
+
+[operation.ListAccounts]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListBots]
+class = "defer"
+defer_reason = "Model requires AccountId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the bots associated with the administrator's Amazon Chime Enterprise account ID."
+
+[operation.ListPhoneNumberOrders]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is PhoneNumberOrders; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists the phone number orders for the administrator's Amazon Chime account."
+
+[operation.ListPhoneNumbers]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is PhoneNumbers; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists the phone numbers for the specified Amazon Chime account, Amazon Chime user, Amazon Chime Voice Connector, or Amazon Chime Voice Connector group."
+
+[operation.ListRoomMemberships]
+class = "defer"
+defer_reason = "Model requires AccountId, RoomId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the membership details for the specified room in an Amazon Chime Enterprise account, such as the members' IDs, email addresses, and names."
+
+[operation.ListRooms]
+class = "defer"
+defer_reason = "Model requires AccountId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the room details for the specified Amazon Chime Enterprise account. Optionally, filter the results by a member ID (user ID or bot ID) to see a list of rooms that the member belongs to."
+
+[operation.ListSupportedPhoneNumberCountries]
+class = "defer"
+defer_reason = "Model requires ProductType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists supported phone number countries."
+
+[operation.ListUsers]
+class = "defer"
+defer_reason = "Model requires AccountId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the users that belong to the specified Amazon Chime account. You can specify an email address to list only the user that the email address belongs to."
+
+[operation.SearchAvailablePhoneNumbers]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is E164PhoneNumbers; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Searches for phone numbers that can be ordered. For US numbers, provide at least one of the following search filters: AreaCode , City , State , or TollFreePrefix . If you provide City , you must also provide State . Numbers…"

@@ -1,0 +1,23 @@
+format = 1
+service = "inspector2"
+
+[[step]]
+id = "resource"
+operation = "CreateFilter"
+kind = "AWS::InspectorV2::Filter"
+identity = "arn"
+[step.input]
+action = "NONE"
+filterCriteria = {}
+name = "inventory-thin-inspector2"
+
+[[step]]
+id = "cis_scan_configuration"
+operation = "CreateCisScanConfiguration"
+kind = "AWS::InspectorV2::CisScanConfiguration"
+identity = "scanConfigurationArn"
+[step.input]
+scanName = "inventory-seed-scan"
+securityLevel = "LEVEL_1"
+schedule = { oneTime = {} }
+targets = { accountIds = ["SELF"], targetResourceTags = { "inventory-cis-fixture" = ["seed"] } }

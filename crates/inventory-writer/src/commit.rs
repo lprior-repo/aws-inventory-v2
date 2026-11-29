@@ -1,0 +1,169 @@
+use std::sync::Arc;
+
+use futures_util::{TryStreamExt, stream};
+use inventory_engine::inventory::{StoreError, WorkCommit, WorkCommitResult};
+
+use crate::{
+    backend::Backend,
+    batch::Batch,
+    error,
+    producer::{Delivery, Shared},
+    stats::{self, Kind},
+};
+
+pub(crate) async fn commit<B: Backend>(
+    backend: &B,
+    batch: Batch,
+    shared: &Arc<Shared>,
+) -> Result<(), &'static str> {
+    let pages = batch
+        .items
+        .iter()
+        .filter(|item| matches!(item, WorkCommit::Page(_)))
+        .count();
+    stats::maximum(&shared.counters.max_pages, pages);
+    stats::maximum(&shared.counters.max_items, batch.items.len());
+    stats::maximum(&shared.counters.max_bytes, batch.bytes());
+    stats::add(&shared.counters.attempts, 1);
+    if batch.items.len() == 1 {
+        stats::add(&shared.counters.singletons, 1);
+    }
+    let result = Box::pin(backend.commit(&batch.items)).await;
+    match result {
+        Ok(results)
+            if results.len() == batch.items.len()
+                && batch
+                    .items
+                    .iter()
+                    .zip(&results)
+                    .all(|(item, result)| matches_kind(Kind::of(item), result)) =>
+        {
+            stats::add(&shared.counters.batches, 1);
+            success(batch, results, shared);
+            Ok(())
+        }
+        Ok(_) => {
+            ambiguous(batch, shared);
+            shared.closing.cancel();
+            shared.bytes.close();
+            Err("backend returned a mismatched acknowledgement count or kind")
+        }
+        Err(error) if error::definitely_rejected(&error) => {
+            if batch.items.len() == 1 {
+                reject_single(batch, error, shared);
+                Ok(())
+            } else {
+                isolate(backend, batch, shared).await
+            }
+        }
+        Err(error) => {
+            report(&error, batch.items.len());
+            ambiguous(batch, shared);
+            Ok(())
+        }
+    }
+}
+
+fn success(batch: Batch, results: Vec<WorkCommitResult>, shared: &Shared) {
+    for ((item, delivery), result) in batch.items.into_iter().zip(batch.deliveries).zip(results) {
+        let kind = Kind::of(&item);
+        drop(item);
+        stats::add(&shared.counters.outcomes(kind).committed, 1);
+        delivery.send(Ok(result), &shared.counters);
+    }
+}
+
+fn reject_single(batch: Batch, error: StoreError, shared: &Shared) {
+    let mut pending = batch.items.into_iter().zip(batch.deliveries);
+    if let Some((item, delivery)) = pending.next() {
+        let kind = Kind::of(&item);
+        drop(item);
+        stats::add(&shared.counters.outcomes(kind).rejected, 1);
+        delivery.send(Err(error), &shared.counters);
+    }
+}
+
+fn ambiguous(batch: Batch, shared: &Shared) {
+    for (item, delivery) in batch.items.into_iter().zip(batch.deliveries) {
+        let kind = Kind::of(&item);
+        drop(item);
+        stats::add(&shared.counters.outcomes(kind).ambiguous, 1);
+        delivery.send(Err(error::unknown()), &shared.counters);
+    }
+}
+
+async fn isolate<B: Backend>(
+    backend: &B,
+    batch: Batch,
+    shared: &Shared,
+) -> Result<(), &'static str> {
+    stats::add(&shared.counters.fallback, 1);
+    stream::iter(batch.items.into_iter().zip(batch.deliveries).map(Ok))
+        .try_for_each(|(item, delivery)| isolate_one(backend, item, delivery, shared))
+        .await
+}
+
+async fn isolate_one<B: Backend>(
+    backend: &B,
+    item: WorkCommit,
+    delivery: Delivery,
+    shared: &Shared,
+) -> Result<(), &'static str> {
+    stats::add(&shared.counters.attempts, 1);
+    stats::add(&shared.counters.singletons, 1);
+    let result = Box::pin(backend.commit(std::slice::from_ref(&item))).await;
+    let kind = Kind::of(&item);
+    drop(item);
+    match result {
+        Ok(mut results)
+            if results.len() == 1
+                && results
+                    .first()
+                    .is_some_and(|result| matches_kind(kind, result)) =>
+        {
+            if let Some(result) = results.pop() {
+                stats::add(&shared.counters.batches, 1);
+                stats::add(&shared.counters.outcomes(kind).committed, 1);
+                delivery.send(Ok(result), &shared.counters);
+            }
+            Ok(())
+        }
+        Ok(_) => {
+            stats::add(&shared.counters.outcomes(kind).ambiguous, 1);
+            delivery.send(Err(error::unknown()), &shared.counters);
+            shared.closing.cancel();
+            shared.bytes.close();
+            Err("backend returned a mismatched singleton acknowledgement count or kind")
+        }
+        Err(error) if error::definitely_rejected(&error) => {
+            stats::add(&shared.counters.outcomes(kind).rejected, 1);
+            delivery.send(Err(error), &shared.counters);
+            Ok(())
+        }
+        Err(error) => {
+            report(&error, 1);
+            stats::add(&shared.counters.outcomes(kind).ambiguous, 1);
+            delivery.send(Err(error::unknown()), &shared.counters);
+            Ok(())
+        }
+    }
+}
+
+fn matches_kind(kind: Kind, result: &WorkCommitResult) -> bool {
+    matches!(
+        (kind, result),
+        (Kind::Page, WorkCommitResult::Page { .. }) | (Kind::Finish, WorkCommitResult::Finish(_))
+    )
+}
+
+fn report(error: &StoreError, pages: usize) {
+    let code = match error {
+        StoreError::Sqlite(error) => error.as_database_error().and_then(|error| error.code()),
+        _ => None,
+    };
+    tracing::warn!(
+        pages,
+        sqlstate = code.as_deref(),
+        "group commit outcome is uncertain; no automatic replay"
+    );
+}

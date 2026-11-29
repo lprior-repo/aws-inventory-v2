@@ -1,0 +1,184 @@
+//! Queue emptiness is decided under the same lifecycle fence as every admission,
+//! resume, child insertion, and terminal transition. Claims/release only move
+//! between pending states and cannot invalidate this predicate.
+
+use super::batching::Prepared;
+use crate::inventory::postgres::lease;
+use crate::inventory::work::transitions::encode_scope;
+use crate::inventory::{StoreError, SweepId};
+use inventory_core::inventory::AccountId;
+use sqlx::{Postgres, Transaction};
+use std::collections::BTreeMap;
+
+pub(super) struct Drain<'a> {
+    pub sweep: &'a SweepId,
+    pub account: &'a AccountId,
+    pub at: i64,
+    pub last_index: usize,
+}
+
+const TERMINAL: &str = "SELECT done OR EXISTS(SELECT 1 FROM work_tokens t \
+    WHERE t.sweep_id=i.sweep AND t.scope_key=i.scope AND t.digest=i.digest) \
+    FROM UNNEST($1::text[],$2::bytea[],$3::bytea[],$4::boolean[]) \
+    WITH ORDINALITY i(sweep,scope,digest,done,ordinal) ORDER BY ordinal";
+
+const DRAINS: &str = "WITH terminal AS MATERIALIZED (\
+    SELECT * FROM UNNEST($2::text[],$3::bytea[]) t(sweep,scope)), \
+    children AS MATERIALIZED (SELECT * FROM UNNEST($4::text[],$5::bytea[]) c(sweep,scope)) \
+    SELECT sweep FROM UNNEST($1::text[]) s(sweep) \
+    WHERE NOT EXISTS(SELECT 1 FROM work_queue w WHERE w.sweep_id=s.sweep AND w.state<>2 \
+        AND NOT EXISTS(SELECT 1 FROM terminal t WHERE t.sweep=w.sweep_id AND t.scope=w.scope_key)) \
+    AND NOT EXISTS(SELECT 1 FROM children c WHERE c.sweep=s.sweep \
+        AND NOT EXISTS(SELECT 1 FROM work_queue w WHERE w.sweep_id=c.sweep AND w.scope_key=c.scope))";
+
+struct Transitions<'a> {
+    candidates: BTreeMap<&'a str, Drain<'a>>,
+    terminal_sweeps: Vec<&'a str>,
+    terminal_scopes: Vec<&'a [u8]>,
+    child_sweeps: Vec<&'a str>,
+    child_scopes: Vec<Vec<u8>>,
+}
+
+impl<'a> Transitions<'a> {
+    fn new(prepared: &'a Prepared<'_>, terminal: Vec<bool>) -> Result<Self, StoreError> {
+        if terminal.len() != prepared.inputs.len() {
+            return Err(StoreError::Invalid(
+                "terminal predicate count differs from input count",
+            ));
+        }
+        let mut transitions = Self {
+            candidates: BTreeMap::new(),
+            terminal_sweeps: Vec::new(),
+            terminal_scopes: Vec::new(),
+            child_sweeps: Vec::new(),
+            child_scopes: Vec::new(),
+        };
+        for (index, (input, terminal)) in prepared.inputs.iter().zip(terminal).enumerate() {
+            let lease = input.item.lease();
+            if terminal {
+                transitions.terminal_sweeps.push(lease.sweep().as_str());
+                transitions.terminal_scopes.push(input.scope.as_slice());
+                transitions.candidates.insert(
+                    lease.sweep().as_str(),
+                    Drain {
+                        sweep: lease.sweep(),
+                        account: lease.scope().account(),
+                        at: input.item.observed_at(),
+                        last_index: index,
+                    },
+                );
+            }
+            for child in input
+                .item
+                .page()
+                .into_iter()
+                .flat_map(|page| &page.children)
+            {
+                transitions.child_sweeps.push(child.sweep().as_str());
+                transitions.child_scopes.push(encode_scope(child.scope())?);
+            }
+        }
+        for (index, input) in prepared.inputs.iter().enumerate() {
+            if let Some(candidate) = transitions
+                .candidates
+                .get_mut(input.item.lease().sweep().as_str())
+            {
+                candidate.at = input.item.observed_at();
+                candidate.last_index = index;
+            }
+        }
+        Ok(transitions)
+    }
+
+    async fn draining(
+        mut self,
+        tx: &mut Transaction<'_, Postgres>,
+    ) -> Result<Vec<Drain<'a>>, StoreError> {
+        if self.candidates.is_empty() {
+            return Ok(Vec::new());
+        }
+        let sweeps: Vec<_> = self.candidates.keys().copied().collect();
+        let drained: Vec<String> = sqlx::query_scalar(DRAINS)
+            .bind(sweeps)
+            .bind(self.terminal_sweeps)
+            .bind(self.terminal_scopes)
+            .bind(self.child_sweeps)
+            .bind(self.child_scopes)
+            .fetch_all(&mut **tx)
+            .await?;
+        drained
+            .iter()
+            .map(|sweep| {
+                self.candidates
+                    .remove(sweep.as_str())
+                    .ok_or(StoreError::Invalid(
+                        "draining sweep is absent from commit batch",
+                    ))
+            })
+            .collect()
+    }
+}
+
+/// Empty means no completion can run. Any nonempty result requires the caller
+/// to own the exclusive reference gate before touching resource state.
+pub(super) async fn acquire<'a>(
+    tx: &mut Transaction<'_, Postgres>,
+    prepared: &'a Prepared<'_>,
+) -> Result<Vec<Drain<'a>>, StoreError> {
+    let definite_transition = prepared.inputs.iter().any(|input| {
+        input.item.done()
+            || input
+                .item
+                .page()
+                .is_some_and(|page| !page.children.is_empty())
+    });
+    if !definite_transition && !terminal(tx, prepared).await?.iter().any(|done| *done) {
+        return Ok(Vec::new());
+    }
+    lease::lock(tx).await?;
+    // Fresh flags after the lifecycle wait include competing terminal commits.
+    let transitions = Transitions::new(prepared, terminal(tx, prepared).await?)?;
+    transitions.draining(tx).await
+}
+
+async fn terminal(
+    tx: &mut Transaction<'_, Postgres>,
+    prepared: &Prepared<'_>,
+) -> Result<Vec<bool>, StoreError> {
+    if prepared.inputs.iter().all(|input| input.item.done()) {
+        return Ok(vec![true; prepared.inputs.len()]);
+    }
+    let sweeps: Vec<_> = prepared
+        .inputs
+        .iter()
+        .map(|input| input.item.lease().sweep().as_str())
+        .collect();
+    let scopes: Vec<_> = prepared
+        .inputs
+        .iter()
+        .map(|input| input.scope.as_slice())
+        .collect();
+    let digests: Vec<_> = prepared
+        .inputs
+        .iter()
+        .map(|input| {
+            input
+                .item
+                .page()
+                .and_then(|page| page.continuation_digest.as_ref())
+                .map(|digest| digest.as_slice())
+        })
+        .collect();
+    let done: Vec<_> = prepared
+        .inputs
+        .iter()
+        .map(|input| input.item.done())
+        .collect();
+    Ok(sqlx::query_scalar(TERMINAL)
+        .bind(sweeps)
+        .bind(scopes)
+        .bind(digests)
+        .bind(done)
+        .fetch_all(&mut **tx)
+        .await?)
+}

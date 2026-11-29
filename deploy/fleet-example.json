@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "services": ["ec2:DescribeInstances", "s3:ListBuckets"],
+  "budget": {
+    "execution_workers": 8,
+    "active_accounts": 32,
+    "calls_per_account": 16,
+    "global_calls": 512,
+    "page_memory_bytes": 17179869184
+  },
+  "targets": [
+    {
+      "account": "111111111111",
+      "home_region": "us-east-1",
+      "partition": "aws",
+      "regions": ["us-east-1", "us-west-2"],
+      "credentials": {
+        "kind": "role",
+        "arn": "arn:aws:iam::111111111111:role/InventoryReadOnly",
+        "session_name": "inventory-fleet",
+        "duration_seconds": 3600
+      }
+    },
+    {
+      "account": "222222222222",
+      "home_region": "us-east-1",
+      "partition": "aws",
+      "regions": ["us-east-1", "us-west-2"],
+      "credentials": {
+        "kind": "role",
+        "arn": "arn:aws:iam::222222222222:role/InventoryReadOnly",
+        "session_name": "inventory-fleet",
+        "duration_seconds": 3600
+      }
+    }
+  ]
+}

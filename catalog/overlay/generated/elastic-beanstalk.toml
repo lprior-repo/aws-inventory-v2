@@ -1,0 +1,90 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeAccountAttributes]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns attributes related to Elastic Beanstalk that are associated with the calling Amazon Web Services account."
+
+[operation.DescribeApplicationVersions]
+class = "enumerate"
+scope = "region"
+items = "ApplicationVersions"
+[operation.DescribeApplicationVersions.identity]
+arn = "ApplicationVersionArn"
+[operation.DescribeApplicationVersions.paginator]
+kind = "token"
+input = "NextToken"
+output = "NextToken"
+
+[operation.DescribeApplications]
+class = "enumerate"
+scope = "region"
+items = "Applications"
+[operation.DescribeApplications.identity]
+arn = "ApplicationArn"
+[operation.DescribeApplications.paginator]
+kind = "none"
+
+[operation.DescribeConfigurationOptions]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Describes the configuration options that are used in a particular configuration template or environment, or that a specified solution stack defines."
+
+[operation.DescribeConfigurationSettings]
+class = "defer"
+defer_reason = "Requires ApplicationName; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns a description of the settings for the specified configuration set, that is, either a configuration template or the configuration set associated with a running environment."
+
+[operation.DescribeEnvironmentHealth]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns information about the overall health of the specified environment."
+
+[operation.DescribeEnvironmentManagedActionHistory]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Lists an environment's completed and failed managed actions."
+
+[operation.DescribeEnvironmentManagedActions]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Lists an environment's upcoming and in-progress managed actions."
+
+[operation.DescribeEnvironmentResources]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns Amazon Web Services resources for this environment."
+
+[operation.DescribeEnvironments]
+class = "enumerate"
+scope = "region"
+items = "Environments"
+[operation.DescribeEnvironments.identity]
+arn = "EnvironmentArn"
+[operation.DescribeEnvironments.paginator]
+kind = "token"
+input = "NextToken"
+output = "NextToken"
+
+[operation.DescribeEvents]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns list of event descriptions matching criteria up to the last 6 weeks."
+
+[operation.DescribeInstancesHealth]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Retrieves detailed information about the health of instances in your Elastic Beanstalk environments."
+
+[operation.DescribePlatformVersion]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Describes a platform version."
+
+[operation.ListAvailableSolutionStacks]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns a list of the available solution stack names, with the public version first and then in reverse chronological order."
+
+[operation.ListPlatformBranches]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Lists the platform branches available for your account in an Amazon Web Services Region."
+
+[operation.ListPlatformVersions]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Lists the platform versions available for your account in an Amazon Web Services Region."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Requires ResourceArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Return the tags applied to an Elastic Beanstalk resource."

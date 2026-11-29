@@ -1,0 +1,47 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeBudget]
+class = "defer"
+defer_reason = "Model requires AccountId, BudgetName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes a budget. The Request Syntax section shows the BudgetLimit syntax. For PlannedBudgetLimits , see the Examples section."
+
+[operation.DescribeBudgetAction]
+class = "defer"
+defer_reason = "Model requires AccountId, BudgetName, ActionId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes a budget action detail."
+
+[operation.DescribeBudgetActionHistories]
+class = "defer"
+defer_reason = "Model requires AccountId, BudgetName, ActionId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes a budget action history detail."
+
+[operation.DescribeBudgetActionsForAccount]
+class = "defer"
+defer_reason = "Model requires AccountId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes all of the budget actions for an account."
+
+[operation.DescribeBudgetActionsForBudget]
+class = "defer"
+defer_reason = "Model requires AccountId, BudgetName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes all of the budget actions for a budget."
+
+[operation.DescribeBudgetNotificationsForAccount]
+class = "defer"
+defer_reason = "Model requires AccountId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the budget names and notifications that are associated with an account."
+
+[operation.DescribeBudgetPerformanceHistory]
+class = "defer"
+defer_reason = "Model requires AccountId, BudgetName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes the history for DAILY , MONTHLY , and QUARTERLY budgets. Budget history isn't available for ANNUAL budgets."
+
+[operation.DescribeBudgets]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeNotificationsForBudget]
+class = "defer"
+defer_reason = "Model requires AccountId, BudgetName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the notifications that are associated with a budget."
+
+[operation.DescribeSubscribersForNotification]
+class = "defer"
+defer_reason = "Model requires AccountId, BudgetName, Notification. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the subscribers that are associated with a notification."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires ResourceARN. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists tags associated with a budget or budget action resource."

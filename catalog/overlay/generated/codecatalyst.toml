@@ -1,0 +1,79 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetDevEnvironment]
+class = "defer"
+defer_reason = "CodeCatalyst requires AWS Builder ID bearer authentication and a space/project context; the current SigV4 inventory runtime has no reviewed bearer-auth credential source. Model: Returns information about a Dev Environment for a source repository in a project. Dev Environments are specific to the user who creates them."
+
+[operation.GetProject]
+class = "defer"
+defer_reason = "CodeCatalyst requires AWS Builder ID bearer authentication and a space/project context; the current SigV4 inventory runtime has no reviewed bearer-auth credential source. Model: Returns information about a project."
+
+[operation.GetSourceRepository]
+class = "defer"
+defer_reason = "CodeCatalyst requires AWS Builder ID bearer authentication and a space/project context; the current SigV4 inventory runtime has no reviewed bearer-auth credential source. Model: Returns information about a source repository."
+
+[operation.GetSourceRepositoryCloneUrls]
+class = "defer"
+defer_reason = "CodeCatalyst requires AWS Builder ID bearer authentication and a space/project context; the current SigV4 inventory runtime has no reviewed bearer-auth credential source. Model: Returns information about the URLs that can be used with a Git client to clone a source repository."
+
+[operation.GetSpace]
+class = "defer"
+defer_reason = "CodeCatalyst requires AWS Builder ID bearer authentication and a space/project context; the current SigV4 inventory runtime has no reviewed bearer-auth credential source. Model: Returns information about an space."
+
+[operation.GetSubscription]
+class = "defer"
+defer_reason = "CodeCatalyst requires AWS Builder ID bearer authentication and a space/project context; the current SigV4 inventory runtime has no reviewed bearer-auth credential source. Model: Returns information about the Amazon Web Services account used for billing purposes and the billing plan for the space."
+
+[operation.GetUserDetails]
+class = "defer"
+defer_reason = "CodeCatalyst requires AWS Builder ID bearer authentication and a space/project context; the current SigV4 inventory runtime has no reviewed bearer-auth credential source. Model: Returns information about a user."
+
+[operation.GetWorkflow]
+class = "defer"
+defer_reason = "CodeCatalyst requires AWS Builder ID bearer authentication and a space/project context; the current SigV4 inventory runtime has no reviewed bearer-auth credential source. Model: Returns information about a workflow."
+
+[operation.GetWorkflowRun]
+class = "defer"
+defer_reason = "CodeCatalyst requires AWS Builder ID bearer authentication and a space/project context; the current SigV4 inventory runtime has no reviewed bearer-auth credential source. Model: Returns information about a specified run of a workflow."
+
+[operation.ListAccessTokens]
+class = "defer"
+defer_reason = "CodeCatalyst requires AWS Builder ID bearer authentication and a space/project context; the current SigV4 inventory runtime has no reviewed bearer-auth credential source. Model: Lists all personal access tokens (PATs) associated with the user who calls the API. You can only list PATs associated with your Amazon Web Services Builder ID."
+
+[operation.ListDevEnvironmentSessions]
+class = "defer"
+defer_reason = "CodeCatalyst requires AWS Builder ID bearer authentication and a space/project context; the current SigV4 inventory runtime has no reviewed bearer-auth credential source. Model: Retrieves a list of active sessions for a Dev Environment in a project."
+
+[operation.ListDevEnvironments]
+class = "defer"
+defer_reason = "CodeCatalyst requires AWS Builder ID bearer authentication and a space/project context; the current SigV4 inventory runtime has no reviewed bearer-auth credential source. Model: Retrieves a list of Dev Environments in a project."
+
+[operation.ListEventLogs]
+class = "defer"
+defer_reason = "CodeCatalyst requires AWS Builder ID bearer authentication and a space/project context; the current SigV4 inventory runtime has no reviewed bearer-auth credential source. Model: Retrieves a list of events that occurred during a specific time in a space. You can use these events to audit user and system activity in a space. For more information, see Monitoring in the Amazon CodeCatalyst User Guide .…"
+
+[operation.ListProjects]
+class = "defer"
+defer_reason = "CodeCatalyst requires AWS Builder ID bearer authentication and a space/project context; the current SigV4 inventory runtime has no reviewed bearer-auth credential source. Model: Retrieves a list of projects."
+
+[operation.ListSourceRepositories]
+class = "defer"
+defer_reason = "CodeCatalyst requires AWS Builder ID bearer authentication and a space/project context; the current SigV4 inventory runtime has no reviewed bearer-auth credential source. Model: Retrieves a list of source repositories in a project."
+
+[operation.ListSourceRepositoryBranches]
+class = "defer"
+defer_reason = "CodeCatalyst requires AWS Builder ID bearer authentication and a space/project context; the current SigV4 inventory runtime has no reviewed bearer-auth credential source. Model: Retrieves a list of branches in a specified source repository."
+
+[operation.ListSpaces]
+class = "defer"
+defer_reason = "CodeCatalyst requires AWS Builder ID bearer authentication and a space/project context; the current SigV4 inventory runtime has no reviewed bearer-auth credential source. Model: Retrieves a list of spaces."
+
+[operation.ListWorkflowRuns]
+class = "defer"
+defer_reason = "CodeCatalyst requires AWS Builder ID bearer authentication and a space/project context; the current SigV4 inventory runtime has no reviewed bearer-auth credential source. Model: Retrieves a list of workflow runs of a specified workflow."
+
+[operation.ListWorkflows]
+class = "defer"
+defer_reason = "CodeCatalyst requires AWS Builder ID bearer authentication and a space/project context; the current SigV4 inventory runtime has no reviewed bearer-auth credential source. Model: Retrieves a list of workflows in a specified project."

@@ -1,0 +1,49 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetAccountSettings]
+class = "defer"
+defer_reason = "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members AccountSettings. Pinned request/ownership contract: Retrieves the current status of optional features in Resource Groups."
+
+[operation.GetGroup]
+class = "defer"
+defer_reason = "Requires one of Group (ARN/name) or deprecated GroupName despite neither being a Smithy required member; unrestricted empty request is invalid. ListGroups supplies the complete root."
+
+[operation.GetGroupConfiguration]
+class = "defer"
+defer_reason = "Group selects a single resource group and is optional only in Smithy, not a complete root selector. Group-configuration detail needs a reviewed parent ARN binding."
+
+[operation.GetGroupQuery]
+class = "defer"
+defer_reason = "Returns the group query expression, not resource metadata. A Group selector is semantically required despite optional modeling."
+
+[operation.GetTagSyncTask]
+class = "defer"
+defer_reason = "Required selectors TaskArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members GroupArn, GroupName, TaskArn, TagKey, TagValue, ResourceQuery, RoleArn, Status, ErrorMessage, CreatedAt. Pinned purpose: Returns information about a specified tag-sync task. Minimum permissions To run this command, you must have the following permissions: resource-groups:GetTagSyncTask on the application group"
+
+[operation.GetTags]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.ListGroupResources]
+class = "defer"
+defer_reason = "Heterogeneous group member ARNs need dynamic canonical kind dispatch; no single static resource kind can represent the memberships without an explicit parent-group association identity."
+
+[operation.ListGroupingStatuses]
+class = "defer"
+defer_reason = "Required selectors Group are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Group, GroupingStatuses, NextToken. Pinned purpose: Returns the status of the last grouping or ungrouping action for each resource in the specified application group."
+
+[operation.ListGroups]
+class = "enumerate"
+scope = "region"
+[operation.ListGroups.identity]
+arn = "GroupArn"
+
+[operation.ListTagSyncTasks]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.SearchResources]
+class = "defer"
+defer_reason = "Required selectors ResourceQuery are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ResourceIdentifiers, NextToken, QueryErrors. Pinned purpose: Returns a list of Amazon Web Services resource identifiers that matches the specified query. The query uses the same format as a resource query in a CreateGroup or UpdateGroupQuery operation. Minimum permissions To run this command, you must have the"

@@ -1,0 +1,13 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetSubscription]
+class = "defer"
+defer_reason = "Expansion requires request context (arn); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListSubscriptions]
+class = "enumerate"
+scope = "account"
+[operation.ListSubscriptions.identity]
+arn = "arn"

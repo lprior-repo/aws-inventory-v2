@@ -1,0 +1,23 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeAffectedAccountsForOrganization]
+class = "defer"
+defer_reason = "Event descriptions and affected-entity data are customer operational content; event types/lifecycle tables are reference data. Remaining organization/aggregate calls are not resource inventory and no callable policy is approved."
+
+[operation.DescribeEntityAggregates]
+class = "defer"
+defer_reason = "Event descriptions and affected-entity data are customer operational content; event types/lifecycle tables are reference data. Remaining organization/aggregate calls are not resource inventory and no callable policy is approved."
+
+[operation.DescribeEntityAggregatesForOrganization]
+class = "defer"
+defer_reason = "Event descriptions and affected-entity data are customer operational content; event types/lifecycle tables are reference data. Remaining organization/aggregate calls are not resource inventory and no callable policy is approved."
+
+[operation.DescribeEventAggregates]
+class = "defer"
+defer_reason = "Event descriptions and affected-entity data are customer operational content; event types/lifecycle tables are reference data. Remaining organization/aggregate calls are not resource inventory and no callable policy is approved."
+
+[operation.DescribeHealthServiceStatusForOrganization]
+class = "defer"
+defer_reason = "Event descriptions and affected-entity data are customer operational content; event types/lifecycle tables are reference data. Remaining organization/aggregate calls are not resource inventory and no callable policy is approved."

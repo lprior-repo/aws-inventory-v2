@@ -1,0 +1,161 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeGlobalNetworks]
+class = "enumerate"
+scope = "account"
+[operation.DescribeGlobalNetworks.identity]
+arn = "GlobalNetworkArn"
+
+[operation.GetConnectAttachment]
+class = "defer"
+defer_reason = "Expansion requires request context (AttachmentId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetConnectPeer]
+class = "defer"
+defer_reason = "Expansion requires request context (ConnectPeerId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetConnectPeerAssociations]
+class = "defer"
+defer_reason = "Expansion requires request context (GlobalNetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetConnections]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetCoreNetwork]
+class = "defer"
+defer_reason = "Expansion requires request context (CoreNetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetCoreNetworkChangeEvents]
+class = "defer"
+defer_reason = "Expansion requires request context (CoreNetworkId, PolicyVersionId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetCoreNetworkChangeSet]
+class = "defer"
+defer_reason = "Expansion requires request context (CoreNetworkId, PolicyVersionId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetCoreNetworkPolicy]
+class = "defer"
+defer_reason = "Expansion requires request context (CoreNetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetCustomerGatewayAssociations]
+class = "defer"
+defer_reason = "Expansion requires request context (GlobalNetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetDevices]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetDirectConnectGatewayAttachment]
+class = "defer"
+defer_reason = "Expansion requires request context (AttachmentId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetLinkAssociations]
+class = "defer"
+defer_reason = "Expansion requires request context (GlobalNetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetLinks]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetNetworkResourceCounts]
+class = "defer"
+defer_reason = "Expansion requires request context (GlobalNetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetNetworkResourceRelationships]
+class = "defer"
+defer_reason = "Expansion requires request context (GlobalNetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetNetworkResources]
+class = "defer"
+defer_reason = "Expansion requires request context (GlobalNetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetNetworkRoutes]
+class = "defer"
+defer_reason = "Expansion requires request context (GlobalNetworkId, RouteTableIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetNetworkTelemetry]
+class = "defer"
+defer_reason = "Expansion requires request context (GlobalNetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetResourcePolicy]
+class = "defer"
+defer_reason = "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetRouteAnalysis]
+class = "defer"
+defer_reason = "Expansion requires request context (GlobalNetworkId, RouteAnalysisId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetSiteToSiteVpnAttachment]
+class = "defer"
+defer_reason = "Expansion requires request context (AttachmentId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetSites]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetTransitGatewayConnectPeerAssociations]
+class = "defer"
+defer_reason = "Expansion requires request context (GlobalNetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetTransitGatewayPeering]
+class = "defer"
+defer_reason = "Expansion requires request context (PeeringId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetTransitGatewayRegistrations]
+class = "defer"
+defer_reason = "Expansion requires request context (GlobalNetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetTransitGatewayRouteTableAttachment]
+class = "defer"
+defer_reason = "Expansion requires request context (AttachmentId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetVpcAttachment]
+class = "defer"
+defer_reason = "Expansion requires request context (AttachmentId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListAttachmentNatConfigurations]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListAttachmentRoutingPolicyAssociations]
+class = "defer"
+defer_reason = "Expansion requires request context (CoreNetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListAttachments]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListConnectPeers]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListCoreNetworkPolicyVersions]
+class = "defer"
+defer_reason = "Expansion requires request context (CoreNetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListCoreNetworkPrefixListAssociations]
+class = "defer"
+defer_reason = "Expansion requires request context (CoreNetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListCoreNetworkRoutingInformation]
+class = "defer"
+defer_reason = "Expansion requires request context (CoreNetworkId, SegmentName, EdgeLocation); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListCoreNetworks]
+class = "defer"
+defer_reason = "The modeled collection includes owned and shared core networks without an account-owner request filter; no owned-only selector is available."
+
+[operation.ListOrganizationServiceAccessStatus]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListPeerings]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."

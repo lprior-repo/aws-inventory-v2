@@ -1,0 +1,7 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetTaxInheritance]
+class = "defer"
+defer_reason = "Tax account configuration has no independently identifiable inventory resource; tax registration documents and financial records are excluded."

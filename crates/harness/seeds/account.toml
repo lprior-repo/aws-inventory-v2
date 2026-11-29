@@ -1,0 +1,9 @@
+format = 1
+service = "account"
+
+[[step]]
+id = "rename"
+operation = "PutAccountName"
+kind = ""
+[step.input]
+AccountName = "000000000000"

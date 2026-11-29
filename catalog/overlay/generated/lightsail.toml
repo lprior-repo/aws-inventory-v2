@@ -1,0 +1,235 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetActiveNames]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.GetAlarms]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetAutoSnapshots]
+class = "defer"
+defer_reason = "Expansion requires request context (resourceName); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetBlueprints]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.GetBucketBundles]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.GetBucketMetricData]
+class = "defer"
+defer_reason = "Expansion requires request context (bucketName, metricName, startTime, endTime, period, statistics, unit); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetBuckets]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetBundles]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.GetCertificates]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetCloudFormationStackRecords]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.GetContactMethods]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.GetContainerAPIMetadata]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.GetContainerImages]
+class = "defer"
+defer_reason = "Expansion requires request context (serviceName); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetContainerServiceMetricData]
+class = "defer"
+defer_reason = "Expansion requires request context (serviceName, metricName, startTime, endTime, period, statistics); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetContainerServicePowers]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.GetCostEstimate]
+class = "defer"
+defer_reason = "Expansion requires request context (resourceName, startTime, endTime); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetDisk]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetDiskSnapshot]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetDiskSnapshots]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetDisks]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetDistributionBundles]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.GetDistributionLatestCacheReset]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.GetDistributionMetricData]
+class = "defer"
+defer_reason = "Expansion requires request context (distributionName, metricName, startTime, endTime, period, unit, statistics); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetDistributions]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetDomain]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetDomains]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetExportSnapshotRecords]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.GetInstance]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetInstanceMetricData]
+class = "defer"
+defer_reason = "Expansion requires request context (instanceName, metricName, period, startTime, endTime, unit, statistics); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetInstancePortStates]
+class = "defer"
+defer_reason = "Expansion requires request context (instanceName); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetInstanceSnapshot]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetInstanceSnapshots]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetInstanceState]
+class = "defer"
+defer_reason = "Expansion requires request context (instanceName); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetInstances]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetKeyPair]
+class = "defer"
+defer_reason = "Expansion requires request context (keyPairName); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetKeyPairs]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.GetLoadBalancer]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetLoadBalancerMetricData]
+class = "defer"
+defer_reason = "Expansion requires request context (loadBalancerName, metricName, period, startTime, endTime, unit, statistics); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetLoadBalancerTlsCertificates]
+class = "defer"
+defer_reason = "Expansion requires request context (loadBalancerName); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetLoadBalancerTlsPolicies]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.GetLoadBalancers]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetOperation]
+class = "defer"
+defer_reason = "Expansion requires request context (operationId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetOperations]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.GetOperationsForResource]
+class = "defer"
+defer_reason = "Expansion requires request context (resourceName); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetProfile]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.GetRegions]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.GetRelationalDatabaseBlueprints]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.GetRelationalDatabaseBundles]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.GetRelationalDatabaseEvents]
+class = "defer"
+defer_reason = "Expansion requires request context (relationalDatabaseName); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetRelationalDatabaseLogStreams]
+class = "defer"
+defer_reason = "Expansion requires request context (relationalDatabaseName); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetRelationalDatabaseMetricData]
+class = "defer"
+defer_reason = "Expansion requires request context (relationalDatabaseName, metricName, period, startTime, endTime, unit, statistics); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetRelationalDatabaseParameters]
+class = "defer"
+defer_reason = "Expansion requires request context (relationalDatabaseName); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetRelationalDatabaseSnapshot]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetRelationalDatabaseSnapshots]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetSetupHistory]
+class = "defer"
+defer_reason = "Expansion requires request context (resourceName); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetStaticIp]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetStaticIps]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetSubdomains]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."

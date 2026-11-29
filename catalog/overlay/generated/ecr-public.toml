@@ -1,0 +1,31 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeImageTags]
+class = "defer"
+defer_reason = "Requires repositoryName; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns the image tag details for a repository in a public registry."
+
+[operation.DescribeImages]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeRegistries]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeRepositories]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.GetRegistryCatalogData]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Retrieves catalog metadata for a public registry."
+
+[operation.GetRepositoryPolicy]
+class = "defer"
+defer_reason = "Requires repositoryName; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves the repository policy for the specified repository."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Requires resourceArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: List the tags for an Amazon ECR Public resource."

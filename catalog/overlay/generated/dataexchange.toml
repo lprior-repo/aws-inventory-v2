@@ -1,0 +1,63 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetAsset]
+class = "defer"
+defer_reason = "Requires AssetId, DataSetId, RevisionId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: This operation returns information about an asset."
+
+[operation.GetDataGrant]
+class = "defer"
+defer_reason = "Requires DataGrantId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: This operation returns information about a data grant."
+
+[operation.GetDataSet]
+class = "defer"
+defer_reason = "Requires DataSetId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: This operation returns information about a data set."
+
+[operation.GetEventAction]
+class = "defer"
+defer_reason = "Requires EventActionId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: This operation retrieves information about an event action."
+
+[operation.GetJob]
+class = "defer"
+defer_reason = "Requires JobId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: This operation returns information about a job."
+
+[operation.GetReceivedDataGrant]
+class = "defer"
+defer_reason = "Requires DataGrantArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: This operation returns information about a received data grant."
+
+[operation.GetRevision]
+class = "defer"
+defer_reason = "Requires DataSetId, RevisionId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: This operation returns information about a revision."
+
+[operation.ListDataGrants]
+class = "enumerate"
+scope = "region"
+[operation.ListDataGrants.identity]
+arn = "Arn"
+
+[operation.ListDataSetRevisions]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListDataSets]
+class = "enumerate"
+scope = "region"
+[operation.ListDataSets.identity]
+arn = "Arn"
+
+[operation.ListEventActions]
+class = "enumerate"
+scope = "region"
+[operation.ListEventActions.identity]
+arn = "Arn"
+
+[operation.ListReceivedDataGrants]
+class = "enumerate"
+scope = "region"
+[operation.ListReceivedDataGrants.identity]
+arn = "Arn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Requires ResourceArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: This operation lists the tags on the resource."

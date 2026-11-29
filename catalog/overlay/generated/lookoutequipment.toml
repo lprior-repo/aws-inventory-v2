@@ -1,0 +1,91 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeDataIngestionJob]
+class = "defer"
+defer_reason = "Expansion requires request context (JobId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeDataset]
+class = "defer"
+defer_reason = "Expansion requires request context (DatasetName); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeInferenceScheduler]
+class = "defer"
+defer_reason = "Expansion requires request context (InferenceSchedulerName); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeLabelGroup]
+class = "defer"
+defer_reason = "Expansion requires request context (LabelGroupName); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeModel]
+class = "defer"
+defer_reason = "Expansion requires request context (ModelName); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeModelVersion]
+class = "defer"
+defer_reason = "Expansion requires request context (ModelName, ModelVersion); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeResourcePolicy]
+class = "defer"
+defer_reason = "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeRetrainingScheduler]
+class = "defer"
+defer_reason = "Expansion requires request context (ModelName); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListDataIngestionJobs]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListDatasets]
+class = "enumerate"
+scope = "region"
+items = "DatasetSummaries"
+[operation.ListDatasets.identity]
+arn = "DatasetArn"
+
+[operation.ListInferenceEvents]
+class = "defer"
+defer_reason = "Expansion requires request context (InferenceSchedulerName, IntervalStartTime, IntervalEndTime); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListInferenceExecutions]
+class = "defer"
+defer_reason = "Expansion requires request context (InferenceSchedulerName); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListInferenceSchedulers]
+class = "enumerate"
+scope = "region"
+items = "InferenceSchedulerSummaries"
+[operation.ListInferenceSchedulers.identity]
+arn = "InferenceSchedulerArn"
+
+[operation.ListLabelGroups]
+class = "enumerate"
+scope = "region"
+items = "LabelGroupSummaries"
+[operation.ListLabelGroups.identity]
+arn = "LabelGroupArn"
+
+[operation.ListModelVersions]
+class = "defer"
+defer_reason = "Expansion requires request context (ModelName); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListModels]
+class = "enumerate"
+scope = "region"
+items = "ModelSummaries"
+[operation.ListModels.identity]
+arn = "ModelArn"
+
+[operation.ListRetrainingSchedulers]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListSensorStatistics]
+class = "defer"
+defer_reason = "Expansion requires request context (DatasetName); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."

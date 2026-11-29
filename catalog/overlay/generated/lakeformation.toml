@@ -1,0 +1,113 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeLakeFormationIdentityCenterConfiguration]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.DescribeResource]
+class = "expand"
+scope = "region"
+items = "ResourceInfo"
+[operation.DescribeResource.identity]
+arn = "ResourceArn"
+[operation.DescribeResource.paginator]
+kind = "none"
+[operation.DescribeResource.bind]
+"ResourceArn" = { from = "ListResources", path = "ResourceArn" }
+
+[operation.DescribeTransaction]
+class = "defer"
+defer_reason = "Expansion requires request context (TransactionId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetDataCellsFilter]
+class = "defer"
+defer_reason = "Expansion requires request context (TableCatalogId, DatabaseName, TableName, Name); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetDataLakePrincipal]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.GetDataLakeSettings]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.GetEffectivePermissionsForPath]
+class = "defer"
+defer_reason = "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetLFTag]
+class = "defer"
+defer_reason = "Expansion requires request context (TagKey); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetLFTagExpression]
+class = "defer"
+defer_reason = "Expansion requires request context (Name); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetQueryState]
+class = "defer"
+defer_reason = "Expansion requires request context (QueryId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetQueryStatistics]
+class = "defer"
+defer_reason = "Expansion requires request context (QueryId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetRLSPolicy]
+class = "defer"
+defer_reason = "Expansion requires request context (Name); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetResourceLFTags]
+class = "defer"
+defer_reason = "Expansion requires request context (Resource); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListDataCellsFilter]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListLFTagExpressions]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListLFTags]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListLakeFormationOptIns]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListPermissions]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListRLSPolicies]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListRLSPolicyAttachments]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListResources]
+class = "enumerate"
+scope = "region"
+items = "ResourceInfoList"
+[operation.ListResources.identity]
+arn = "ResourceArn"
+
+[operation.ListTableStorageOptimizers]
+class = "defer"
+defer_reason = "Expansion requires request context (DatabaseName, TableName); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListTransactions]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.SearchDatabasesByLFTags]
+class = "defer"
+defer_reason = "Expansion requires request context (Expression); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.SearchTablesByLFTags]
+class = "defer"
+defer_reason = "Expansion requires request context (Expression); this operation has no complete metadata-only dependency/output contract in the embedded planner."

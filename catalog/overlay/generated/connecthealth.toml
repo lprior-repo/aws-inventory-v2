@@ -1,0 +1,33 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetDomain]
+class = "defer"
+defer_reason = "Model requires domainId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves information about a Domain."
+
+[operation.GetMedicalScribeListeningSession]
+class = "defer"
+defer_reason = "Model requires sessionId, domainId, subscriptionId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves details about an existing Medical Scribe listening session"
+
+[operation.GetPatientInsightsJob]
+class = "defer"
+defer_reason = "Model requires domainId, jobId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Get details of a started patient insights job."
+
+[operation.GetSubscription]
+class = "defer"
+defer_reason = "Model requires domainId, subscriptionId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves information about a Subscription."
+
+[operation.ListDomains]
+class = "enumerate"
+scope = "region"
+[operation.ListDomains.identity]
+arn = "arn"
+
+[operation.ListSubscriptions]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires resourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the tags associated with the specified resource"

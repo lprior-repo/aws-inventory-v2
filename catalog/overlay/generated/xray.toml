@@ -1,0 +1,43 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetEncryptionConfig]
+class = "defer"
+defer_reason = "The documented response is aggregate, reference, operational history, or a singleton without an exact returned resource identity; it is not an executable resource enumeration."
+
+[operation.GetGroup]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetGroups]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetIndexingRules]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetSamplingRules]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetSamplingStatisticSummaries]
+class = "defer"
+defer_reason = "The documented response is aggregate, reference, operational history, or a singleton without an exact returned resource identity; it is not an executable resource enumeration."
+
+[operation.GetSamplingTargets]
+class = "defer"
+defer_reason = "Missing executable inventory binding for SamplingStatisticsDocuments: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetTraceSegmentDestination]
+class = "defer"
+defer_reason = "The documented response is aggregate, reference, operational history, or a singleton without an exact returned resource identity; it is not an executable resource enumeration."
+
+[operation.ListResourcePolicies]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"

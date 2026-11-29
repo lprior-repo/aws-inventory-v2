@@ -1,0 +1,11 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.ListDeliveryStreams]
+class = "defer"
+defer_reason = "paginator: TruncationFlag"
+
+[operation.ListTagsForDeliveryStream]
+class = "defer"
+defer_reason = "Stream enumeration is supported, but the stream-bound tag request and tag endpoint have not been reviewed. Pinned operation: Lists the tags for the specified Firehose stream."

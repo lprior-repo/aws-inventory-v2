@@ -1,0 +1,77 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetAccount]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.GetBlacklistReports]
+class = "defer"
+defer_reason = "Expansion requires request context (BlacklistItemNames); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetConfigurationSet]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetConfigurationSetEventDestinations]
+class = "defer"
+defer_reason = "Expansion requires request context (ConfigurationSetName); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetDedicatedIp]
+class = "defer"
+defer_reason = "Expansion requires request context (Ip); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetDedicatedIps]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.GetDeliverabilityDashboardOptions]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.GetDeliverabilityTestReport]
+class = "defer"
+defer_reason = "Expansion requires request context (ReportId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetDomainDeliverabilityCampaign]
+class = "defer"
+defer_reason = "Expansion requires request context (CampaignId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetDomainStatisticsReport]
+class = "defer"
+defer_reason = "Expansion requires request context (Domain, StartDate, EndDate); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetEmailIdentity]
+class = "defer"
+defer_reason = "Expansion requires request context (EmailIdentity); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListConfigurationSets]
+class = "enumerate"
+scope = "region"
+items = "ConfigurationSets"
+[operation.ListConfigurationSets.identity]
+key = ["$"]
+
+[operation.ListDedicatedIpPools]
+class = "enumerate"
+scope = "region"
+items = "DedicatedIpPools"
+[operation.ListDedicatedIpPools.identity]
+key = ["$"]
+
+[operation.ListDeliverabilityTestReports]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListDomainDeliverabilityCampaigns]
+class = "defer"
+defer_reason = "Expansion requires request context (StartDate, EndDate, SubscribedDomain); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListEmailIdentities]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."

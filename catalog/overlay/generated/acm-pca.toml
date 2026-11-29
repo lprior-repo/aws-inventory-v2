@@ -1,0 +1,41 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeCertificateAuthority]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.DescribeCertificateAuthorityAuditReport]
+class = "defer"
+defer_reason = "Model requires CertificateAuthorityArn, AuditReportId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists information about a specific audit report created by calling the CreateCertificateAuthorityAuditReport action. Audit information is created every time the certificate authority (CA) private key is used. The private key is…"
+
+[operation.GetCertificate]
+class = "defer"
+defer_reason = "Model requires CertificateAuthorityArn, CertificateArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a certificate from your private CA or one that has been shared with you. The ARN of the certificate is returned when you call the IssueCertificate action. You must specify both the ARN of your private CA and the ARN of…"
+
+[operation.GetCertificateAuthorityCertificate]
+class = "defer"
+defer_reason = "Model requires CertificateAuthorityArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the certificate and certificate chain for your private certificate authority (CA) or one that has been shared with you. Both the certificate and the chain are base64 PEM-encoded. The chain does not include the CA…"
+
+[operation.GetCertificateAuthorityCsr]
+class = "defer"
+defer_reason = "Model requires CertificateAuthorityArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the certificate signing request (CSR) for your private certificate authority (CA). The CSR is created when you call the CreateCertificateAuthority action. Sign the CSR with your Amazon Web Services Private CA-hosted or…"
+
+[operation.GetPolicy]
+class = "defer"
+defer_reason = "Model requires ResourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the resource-based policy attached to a private CA. If either the private CA resource or the policy cannot be found, this action returns a ResourceNotFoundException . The policy can be attached or updated with PutPolicy…"
+
+[operation.ListCertificateAuthorities]
+class = "enumerate"
+scope = "region"
+[operation.ListCertificateAuthorities.identity]
+arn = "Arn"
+
+[operation.ListPermissions]
+class = "defer"
+defer_reason = "Model requires CertificateAuthorityArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: List all permissions on a private CA, if any, granted to the Certificate Manager (ACM) service principal (acm.amazonaws.com). These permissions allow ACM to issue and renew ACM certificates that reside in the same Amazon Web…"
+
+[operation.ListTags]
+class = "defer"
+defer_reason = "Model requires CertificateAuthorityArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the tags, if any, that are associated with your private CA or one that has been shared with you. Tags are labels that you can use to identify and organize your CAs. Each tag consists of a key and an optional value. Call the…"

@@ -1,0 +1,7 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetBuyerDashboard]
+class = "defer"
+defer_reason = "Buyer dashboard is an embedded commerce-report URL, not resource inventory."

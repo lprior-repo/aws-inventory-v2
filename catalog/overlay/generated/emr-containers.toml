@@ -1,0 +1,43 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeJobRun]
+class = "defer"
+defer_reason = "Requires id, virtualClusterId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Displays detailed information about a job run."
+
+[operation.DescribeJobTemplate]
+class = "defer"
+defer_reason = "Requires id; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Displays detailed information about a specified job template."
+
+[operation.DescribeManagedEndpoint]
+class = "defer"
+defer_reason = "Requires id, virtualClusterId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Displays detailed information about a managed endpoint."
+
+[operation.DescribeSecurityConfiguration]
+class = "defer"
+defer_reason = "Requires id; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Displays detailed information about a specified security configuration."
+
+[operation.DescribeVirtualCluster]
+class = "defer"
+defer_reason = "Requires id; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Displays detailed information about a specified virtual cluster."
+
+[operation.GetManagedEndpointSessionCredentials]
+class = "defer"
+defer_reason = "Requires endpointIdentifier, virtualClusterIdentifier, executionRoleArn, credentialType; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Generate a session token to connect to a managed endpoint."
+
+[operation.ListSecurityConfigurations]
+class = "enumerate"
+scope = "region"
+[operation.ListSecurityConfigurations.identity]
+arn = "arn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Requires resourceArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists the tags assigned to the resources."
+
+[operation.ListVirtualClusters]
+class = "enumerate"
+scope = "region"
+[operation.ListVirtualClusters.identity]
+arn = "arn"

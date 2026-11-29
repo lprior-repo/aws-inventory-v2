@@ -1,0 +1,61 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeComponent]
+class = "defer"
+defer_reason = "items: no single list member"
+
+[operation.GetConnectivityInfo]
+class = "defer"
+defer_reason = "Private component containers, their versions, metadata-only descriptions, core-device registrations and deployment summaries are approved. Recipes and artifact URLs are denied; configuration payload expansion is not approved."
+
+[operation.GetCoreDevice]
+class = "defer"
+defer_reason = "Private component containers, their versions, metadata-only descriptions, core-device registrations and deployment summaries are approved. Recipes and artifact URLs are denied; configuration payload expansion is not approved."
+
+[operation.GetDeployment]
+class = "defer"
+defer_reason = "Private component containers, their versions, metadata-only descriptions, core-device registrations and deployment summaries are approved. Recipes and artifact URLs are denied; configuration payload expansion is not approved."
+
+[operation.GetServiceRoleForAccount]
+class = "defer"
+defer_reason = "Private component containers, their versions, metadata-only descriptions, core-device registrations and deployment summaries are approved. Recipes and artifact URLs are denied; configuration payload expansion is not approved."
+
+[operation.ListClientDevicesAssociatedWithCoreDevice]
+class = "defer"
+defer_reason = "Private component containers, their versions, metadata-only descriptions, core-device registrations and deployment summaries are approved. Recipes and artifact URLs are denied; configuration payload expansion is not approved."
+
+[operation.ListComponentVersions]
+class = "expand"
+scope = "region"
+[operation.ListComponentVersions.identity]
+arn = "arn"
+[operation.ListComponentVersions.bind]
+"arn" = { from = "ListComponents", path = "arn" }
+
+[operation.ListComponents]
+class = "enumerate"
+scope = "region"
+[operation.ListComponents.identity]
+arn = "arn"
+
+[operation.ListCoreDevices]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListDeployments]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListEffectiveDeployments]
+class = "defer"
+defer_reason = "Private component containers, their versions, metadata-only descriptions, core-device registrations and deployment summaries are approved. Recipes and artifact URLs are denied; configuration payload expansion is not approved."
+
+[operation.ListInstalledComponents]
+class = "defer"
+defer_reason = "Private component containers, their versions, metadata-only descriptions, core-device registrations and deployment summaries are approved. Recipes and artifact URLs are denied; configuration payload expansion is not approved."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Private component containers, their versions, metadata-only descriptions, core-device registrations and deployment summaries are approved. Recipes and artifact URLs are denied; configuration payload expansion is not approved."

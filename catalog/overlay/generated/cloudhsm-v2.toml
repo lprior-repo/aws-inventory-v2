@@ -1,0 +1,18 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeBackups]
+class = "enumerate"
+scope = "region"
+items = "Backups"
+[operation.DescribeBackups.identity]
+arn = "BackupArn"
+
+[operation.GetResourcePolicy]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is Policy; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves the resource policy document attached to a given resource. Cross-account use: No. You cannot perform this operation on an CloudHSM resource in a different Amazon Web Services account."
+
+[operation.ListTags]
+class = "defer"
+defer_reason = "Model requires ResourceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets a list of tags for the specified CloudHSM cluster. This is a paginated operation, which means that each response might contain only a subset of all the tags. When the response contains only a subset of tags, it includes a…"

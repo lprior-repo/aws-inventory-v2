@@ -1,0 +1,38 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeSigningJob]
+class = "defer"
+defer_reason = "Required selectors jobId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members jobId, source, signingMaterial, platformId, platformDisplayName, profileName, profileVersion, overrides, signingParameters, createdAt, completedAt, signatureExpiresAt, requestedBy, status, statusReason, revocationRecord, signedObject, jobOwner, jobInvoker. Pinned purpose: Returns information about a specific code signing job. You specify the job by using the jobId value that is returned by the StartSigningJob operation."
+
+[operation.GetRevocationStatus]
+class = "defer"
+defer_reason = "Required selectors signatureTimestamp, platformId, profileVersionArn, jobArn, certificateHashes are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members revokedEntities. Pinned purpose: Retrieves the revocation status of one or more of the signing profile, signing job, and signing certificate."
+
+[operation.GetSigningPlatform]
+class = "defer"
+defer_reason = "Required selectors platformId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members platformId, displayName, partner, target, category, signingConfiguration, signingImageFormat, maxSizeInMB, revocationSupported. Pinned purpose: Returns information on a specific signing platform."
+
+[operation.GetSigningProfile]
+class = "defer"
+defer_reason = "Required selectors profileName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members profileName, profileVersion, profileVersionArn, revocationRecord, signingMaterial, platformId, platformDisplayName, signatureValidityPeriod, overrides, signingParameters, status, statusReason, arn, tags. Pinned purpose: Returns information on a specific signing profile."
+
+[operation.ListProfilePermissions]
+class = "defer"
+defer_reason = "Required selectors profileName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members revisionId, policySizeBytes, permissions, nextToken. Pinned purpose: Lists the cross-account permissions associated with a signing profile."
+
+[operation.ListSigningJobs]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListSigningProfiles]
+class = "enumerate"
+scope = "region"
+items = "profiles"
+[operation.ListSigningProfiles.identity]
+arn = "arn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"

@@ -1,0 +1,15 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetConnection]
+class = "defer"
+defer_reason = "Shadow/retained-message payloads are content and retained-message enumeration documents messaging charges. Connection/subscription/shadow-name APIs need explicit device endpoint and identity review; none is approved."
+
+[operation.ListNamedShadowsForThing]
+class = "defer"
+defer_reason = "Shadow/retained-message payloads are content and retained-message enumeration documents messaging charges. Connection/subscription/shadow-name APIs need explicit device endpoint and identity review; none is approved."
+
+[operation.ListSubscriptions]
+class = "defer"
+defer_reason = "Shadow/retained-message payloads are content and retained-message enumeration documents messaging charges. Connection/subscription/shadow-name APIs need explicit device endpoint and identity review; none is approved."

@@ -1,0 +1,11 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetSamplingOperationResult]
+class = "defer"
+defer_reason = "Required selectors trainingSessionName, operationId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members status, operationResult, errorDetails. Pinned purpose: Retrieves the current status and result of a previously submitted sampling operation. Poll this operation until the status reaches a terminal state (Completed or Failed)."
+
+[operation.GetTrainingOperationResult]
+class = "defer"
+defer_reason = "Required selectors trainingSessionName, operationId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members status, operationResult, errorDetails, tokenUsage. Pinned purpose: Retrieves the current status and result of a previously submitted training operation. Poll this operation until the status reaches a terminal state (Completed, Failed, or Skipped)."

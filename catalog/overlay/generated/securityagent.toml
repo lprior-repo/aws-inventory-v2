@@ -1,0 +1,185 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.BatchGetAgentSpaces]
+class = "defer"
+defer_reason = "Required selectors agentSpaceIds are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members agentSpaces, notFound. Pinned purpose: Retrieves information about one or more agent spaces."
+
+[operation.BatchGetArtifactMetadata]
+class = "defer"
+defer_reason = "Required selectors agentSpaceId, artifactIds are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members artifactMetadataList. Pinned purpose: Retrieves metadata for one or more artifacts in an agent space."
+
+[operation.BatchGetCodeReviewJobTasks]
+class = "defer"
+defer_reason = "Required selectors agentSpaceId, codeReviewJobTaskIds are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members codeReviewJobTasks, notFound. Pinned purpose: Retrieves information about one or more tasks within a code review job."
+
+[operation.BatchGetCodeReviewJobs]
+class = "defer"
+defer_reason = "Required selectors codeReviewJobIds, agentSpaceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members codeReviewJobs, notFound. Pinned purpose: Retrieves information about one or more code review jobs in an agent space."
+
+[operation.BatchGetCodeReviews]
+class = "defer"
+defer_reason = "Required selectors codeReviewIds, agentSpaceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members codeReviews, notFound. Pinned purpose: Retrieves information about one or more code reviews in an agent space."
+
+[operation.BatchGetFindings]
+class = "defer"
+defer_reason = "Required selectors findingIds, agentSpaceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members findings, notFound. Pinned purpose: Retrieves information about one or more security findings in an agent space."
+
+[operation.BatchGetPentestJobTasks]
+class = "defer"
+defer_reason = "Required selectors agentSpaceId, taskIds are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members tasks, notFound. Pinned purpose: Retrieves information about one or more tasks within a pentest job."
+
+[operation.BatchGetPentestJobs]
+class = "defer"
+defer_reason = "Required selectors pentestJobIds, agentSpaceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members pentestJobs, notFound. Pinned purpose: Retrieves information about one or more pentest jobs in an agent space."
+
+[operation.BatchGetPentests]
+class = "defer"
+defer_reason = "Required selectors pentestIds, agentSpaceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members pentests, notFound. Pinned purpose: Retrieves information about one or more pentests in an agent space."
+
+[operation.BatchGetSecurityRequirements]
+class = "defer"
+defer_reason = "Required selectors packId, securityRequirementNames are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members securityRequirements, errors. Pinned purpose: Batch retrieves security requirements from a pack."
+
+[operation.BatchGetTargetDomains]
+class = "defer"
+defer_reason = "Required selectors targetDomainIds are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members targetDomains, notFound. Pinned purpose: Retrieves information about one or more target domains."
+
+[operation.BatchGetThreatModelJobTasks]
+class = "defer"
+defer_reason = "Required selectors agentSpaceId, threatModelJobTaskIds are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members threatModelJobTasks, notFound. Pinned purpose: Retrieves information about one or more tasks within a threat model job."
+
+[operation.BatchGetThreatModelJobs]
+class = "defer"
+defer_reason = "Required selectors threatModelJobIds, agentSpaceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members threatModelJobs, notFound. Pinned purpose: Retrieves information about one or more threat model jobs in an agent space."
+
+[operation.BatchGetThreatModels]
+class = "defer"
+defer_reason = "Required selectors threatModelIds, agentSpaceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members threatModels, notFound. Pinned purpose: Retrieves information about one or more threat models in an agent space."
+
+[operation.BatchGetThreats]
+class = "defer"
+defer_reason = "Required selectors threatIds, agentSpaceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members threats, notFound. Pinned purpose: Retrieves information about one or more threats."
+
+[operation.DescribePrivateConnection]
+class = "defer"
+defer_reason = "Required selectors privateConnectionName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members name, type, status, resourceGatewayId, hostAddress, vpcId, resourceConfigurationId, certificateExpiryTime, dnsResolution, failureMessage, tags. Pinned purpose: Retrieves the details of a private connection."
+
+[operation.GetApplication]
+class = "defer"
+defer_reason = "Required selectors applicationId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members applicationId, domain, applicationName, idcConfiguration, roleArn, defaultKmsKeyId. Pinned purpose: Retrieves information about an application."
+
+[operation.GetArtifact]
+class = "defer"
+defer_reason = "Required selectors agentSpaceId, artifactId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members agentSpaceId, artifactId, artifact, fileName, updatedAt. Pinned purpose: Retrieves an artifact from an agent space."
+
+[operation.GetIntegration]
+class = "defer"
+defer_reason = "Required selectors integrationId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members integrationId, installationId, provider, providerType, displayName, kmsKeyId, targetUrl, siteUrl, webhookUrl, privateConnectionName. Pinned purpose: Retrieves information about an integration."
+
+[operation.GetSecurityRequirementPack]
+class = "defer"
+defer_reason = "Required selectors packId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members packId, name, description, vendorName, managementType, status, importStatus, createdAt, updatedAt, kmsKeyId. Pinned purpose: Retrieves information about a security requirement pack."
+
+[operation.ListAgentSpaces]
+class = "enumerate"
+scope = "region"
+[operation.ListAgentSpaces.identity]
+key = ["agentSpaceId"]
+
+[operation.ListApplications]
+class = "enumerate"
+scope = "region"
+[operation.ListApplications.identity]
+key = ["applicationId"]
+
+[operation.ListArtifacts]
+class = "defer"
+defer_reason = "Required selectors agentSpaceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members artifactSummaries, nextToken. Pinned purpose: Returns a paginated list of artifact summaries for the specified agent space."
+
+[operation.ListCodeReviewJobTasks]
+class = "defer"
+defer_reason = "Required selectors agentSpaceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members codeReviewJobTaskSummaries, nextToken. Pinned purpose: Returns a paginated list of task summaries for the specified code review job, optionally filtered by step name or category."
+
+[operation.ListCodeReviewJobsForCodeReview]
+class = "defer"
+defer_reason = "Required selectors codeReviewId, agentSpaceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members codeReviewJobSummaries, nextToken. Pinned purpose: Returns a paginated list of code review job summaries for the specified code review configuration."
+
+[operation.ListCodeReviews]
+class = "defer"
+defer_reason = "Required selectors agentSpaceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members codeReviewSummaries, nextToken. Pinned purpose: Returns a paginated list of code review summaries for the specified agent space."
+
+[operation.ListDiscoveredEndpoints]
+class = "defer"
+defer_reason = "Required selectors pentestJobId, agentSpaceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members discoveredEndpoints, nextToken. Pinned purpose: Returns a paginated list of endpoints discovered during a pentest job execution."
+
+[operation.ListFindings]
+class = "defer"
+defer_reason = "Required selectors agentSpaceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members findingsSummaries, nextToken. Pinned purpose: Lists the security findings for a pentest job."
+
+[operation.ListIntegratedResources]
+class = "defer"
+defer_reason = "Required selectors agentSpaceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members integratedResourceSummaries, nextToken. Pinned purpose: Lists the integrated resources for an agent space, optionally filtered by integration or resource type."
+
+[operation.ListIntegrations]
+class = "enumerate"
+scope = "region"
+[operation.ListIntegrations.identity]
+key = ["integrationId"]
+
+[operation.ListMemberships]
+class = "defer"
+defer_reason = "Required selectors applicationId, agentSpaceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members membershipSummaries, nextToken. Pinned purpose: Returns a paginated list of membership summaries for the specified agent space within an application."
+
+[operation.ListPentestJobTasks]
+class = "defer"
+defer_reason = "Required selectors agentSpaceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members taskSummaries, nextToken. Pinned purpose: Returns a paginated list of task summaries for the specified pentest job, optionally filtered by step name or category."
+
+[operation.ListPentestJobsForPentest]
+class = "defer"
+defer_reason = "Required selectors pentestId, agentSpaceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members pentestJobSummaries, nextToken. Pinned purpose: Returns a paginated list of pentest job summaries for the specified pentest configuration."
+
+[operation.ListPentests]
+class = "defer"
+defer_reason = "Required selectors agentSpaceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members pentestSummaries, nextToken. Pinned purpose: Returns a paginated list of pentest summaries for the specified agent space."
+
+[operation.ListPrivateConnections]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListSecurityRequirementPacks]
+class = "enumerate"
+scope = "region"
+[operation.ListSecurityRequirementPacks.identity]
+key = ["packId"]
+
+[operation.ListSecurityRequirements]
+class = "defer"
+defer_reason = "Required selectors packId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members securityRequirementSummaries, nextToken. Pinned purpose: Lists security requirements within a pack."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Tag-only observation must join the originating resource identity with complete-snapshot semantics, not be persisted as a separate resource. Required request members: resourceArn. Pinned purpose: Returns the tags associated with the specified resource."
+
+[operation.ListTargetDomains]
+class = "enumerate"
+scope = "region"
+[operation.ListTargetDomains.identity]
+key = ["targetDomainId"]
+
+[operation.ListThreatModelJobTasks]
+class = "defer"
+defer_reason = "Required selectors agentSpaceId, threatModelJobId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members threatModelJobTaskSummaries, nextToken. Pinned purpose: Returns a paginated list of task summaries for the specified threat model job."
+
+[operation.ListThreatModelJobs]
+class = "defer"
+defer_reason = "Required selectors threatModelId, agentSpaceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members threatModelJobSummaries, nextToken. Pinned purpose: Returns a paginated list of threat model job summaries for the specified threat model."
+
+[operation.ListThreatModels]
+class = "defer"
+defer_reason = "Required selectors agentSpaceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members threatModelSummaries, nextToken. Pinned purpose: Returns a paginated list of threat model summaries for the specified agent space."
+
+[operation.ListThreats]
+class = "defer"
+defer_reason = "Required selectors threatJobId, agentSpaceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members threats, nextToken. Pinned purpose: Returns a paginated list of threats for a threat model job."

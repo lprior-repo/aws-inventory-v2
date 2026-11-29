@@ -1,0 +1,13 @@
+{
+  "queue_capacity": 64,
+  "retained_jobs": 512,
+  "max_attempts": 3,
+  "report_bytes": 67108864,
+  "connections": 4,
+  "clients": 32,
+  "request_timeout_ms": 10000,
+  "database_timeout_ms": 5000,
+  "lease_ms": 60000,
+  "poll_ms": 100,
+  "queue_poll_ms": 1000
+}

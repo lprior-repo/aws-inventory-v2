@@ -1,0 +1,41 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetResourcePolicy]
+class = "defer"
+defer_reason = "Revision/endpoint detail requires function context; function summaries do not authorize code or revision content reads."
+
+[operation.GetWebAccountSettings]
+class = "defer"
+defer_reason = "Revision/endpoint detail requires function context; function summaries do not authorize code or revision content reads."
+
+[operation.GetWebFunction]
+class = "defer"
+defer_reason = "Revision/endpoint detail requires function context; function summaries do not authorize code or revision content reads."
+
+[operation.GetWebFunctionEndpoint]
+class = "defer"
+defer_reason = "Revision/endpoint detail requires function context; function summaries do not authorize code or revision content reads."
+
+[operation.GetWebFunctionRevision]
+class = "defer"
+defer_reason = "Revision/endpoint detail requires function context; function summaries do not authorize code or revision content reads."
+
+[operation.ListTags]
+class = "defer"
+defer_reason = "Revision/endpoint detail requires function context; function summaries do not authorize code or revision content reads."
+
+[operation.ListWebFunctionEndpoints]
+class = "defer"
+defer_reason = "Revision/endpoint detail requires function context; function summaries do not authorize code or revision content reads."
+
+[operation.ListWebFunctionRevisions]
+class = "defer"
+defer_reason = "Revision/endpoint detail requires function context; function summaries do not authorize code or revision content reads."
+
+[operation.ListWebFunctions]
+class = "enumerate"
+scope = "region"
+[operation.ListWebFunctions.identity]
+key = ["functionName"]

@@ -1,0 +1,61 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetTemplate]
+class = "defer"
+defer_reason = "Expansion requires request context (id); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetTemplateStep]
+class = "defer"
+defer_reason = "Expansion requires request context (id, templateId, stepGroupId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetTemplateStepGroup]
+class = "defer"
+defer_reason = "Expansion requires request context (templateId, id); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetWorkflow]
+class = "defer"
+defer_reason = "Expansion requires request context (id); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetWorkflowStep]
+class = "defer"
+defer_reason = "Expansion requires request context (workflowId, stepGroupId, id); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetWorkflowStepGroup]
+class = "defer"
+defer_reason = "Expansion requires request context (id, workflowId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListPlugins]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListTemplateStepGroups]
+class = "defer"
+defer_reason = "Expansion requires request context (templateId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListTemplateSteps]
+class = "defer"
+defer_reason = "Expansion requires request context (templateId, stepGroupId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListTemplates]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListWorkflowStepGroups]
+class = "defer"
+defer_reason = "Expansion requires request context (workflowId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListWorkflowSteps]
+class = "defer"
+defer_reason = "Expansion requires request context (workflowId, stepGroupId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListWorkflows]
+class = "enumerate"
+scope = "region"
+[operation.ListWorkflows.identity]
+key = ["id"]

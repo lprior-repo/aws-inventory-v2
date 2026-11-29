@@ -1,0 +1,373 @@
+mod credentials;
+mod lease;
+mod quota;
+
+use std::time::{Duration, Instant};
+
+use inventory_core::{
+    catalog::runtime::RuntimeCatalog,
+    inventory::{AccountId, RegionId},
+};
+use inventory_engine::inventory::{FleetOwner, InventoryStore, PgStore, StoreError};
+use inventory_fleet_core::{AccountReport, FleetPlan, Outcome, Shard, Target};
+use inventory_sweep::{
+    AccountSweepSummary, ResumeMode, SharedSweep, SharedSweepConfig, SweepConfig, SweepControl,
+    SweepTarget,
+};
+use sha2::{Digest, Sha256};
+use tokio_util::sync::CancellationToken;
+
+use crate::{AccountRunner, CredentialGate, GateStats, RunFailure, TransportReport};
+
+#[derive(Clone, Debug)]
+pub struct RunnerOptions {
+    pub resume: ResumeMode,
+    pub shard: Shard,
+    /// HTTPS loopback override for fixtures; validated by the sweep engine.
+    pub endpoint: Option<String>,
+    pub ca_bundle: Option<std::path::PathBuf>,
+    /// Retain credential providers for this many lowest target ordinals across
+    /// successive jobs. Zero keeps the one-shot active-window behavior.
+    pub retain_target_credentials: usize,
+    /// Optional owned writer service. Its store identity is checked in `new`.
+    pub writer: Option<inventory_writer::WriterHandle>,
+    /// Aggregate retained service/region admission keys across this runner.
+    pub quota_state_entries: usize,
+}
+
+impl Default for RunnerOptions {
+    fn default() -> Self {
+        Self {
+            resume: ResumeMode::default(),
+            shard: Shard::default(),
+            endpoint: None,
+            ca_bundle: None,
+            retain_target_credentials: 0,
+            writer: None,
+            quota_state_entries: 4_194_304,
+        }
+    }
+}
+
+pub struct PgRunner<'a, 'catalog> {
+    plan: &'a FleetPlan,
+    store: &'a PgStore,
+    shared: SharedSweep<'a, 'catalog>,
+    options: RunnerOptions,
+    owner: FleetOwner,
+    catalog_hash: [u8; 32],
+    credentials: credentials::Sources,
+    gate: CredentialGate,
+    quotas: quota::States,
+    account_execution_workers: usize,
+}
+
+impl<'a, 'catalog> PgRunner<'a, 'catalog> {
+    pub fn new(
+        plan: &'a FleetPlan,
+        catalog: &'a RuntimeCatalog<'catalog>,
+        store: &'a PgStore,
+        options: RunnerOptions,
+    ) -> Result<Self, RunFailure> {
+        if options
+            .writer
+            .as_ref()
+            .is_some_and(|writer| !writer.uses_store(store))
+        {
+            return Err(RunFailure::failed("writer_store_mismatch"));
+        }
+        let budget = plan.budget();
+        let spec = budget.spec();
+        let shared = SharedSweep::new(
+            catalog,
+            SharedSweepConfig {
+                page_slots: budget.effective_global_calls(),
+                response_body_limit: usize::try_from(spec.response_bytes)
+                    .map_err(|_| RunFailure::failed("response_size_overflow"))?,
+                idle_timeout: Duration::from_secs(u64::from(spec.max_connection_idle_seconds)),
+                idle_per_host: usize::from(spec.idle_connections_per_host),
+                ca_bundle: options.ca_bundle.clone(),
+            },
+        )
+        .map_err(|error| {
+            tracing::error!(%error, "shared fleet initialization failed");
+            RunFailure::failed("fleet_initialization")
+        })?;
+        let gate = CredentialGate::new(
+            spec.credential_resolutions,
+            budget
+                .per_shard_sts_milli_rps(options.shard)
+                .map_err(|_| RunFailure::failed("shard_sts_budget"))?,
+        )?;
+        let owner = FleetOwner::parse(&uuid::Uuid::new_v4().to_string()).map_err(store_failure)?;
+        let catalog_hash = Sha256::digest(catalog.raw_bytes()).into();
+        let credentials = credentials::Sources::new(
+            usize::from(spec.active_accounts),
+            options.retain_target_credentials.min(plan.targets().len()),
+        )?;
+        let quotas = quota::States::new(plan.targets().len(), options.quota_state_entries)?;
+        let account_execution_workers =
+            budget.effective_account_execution_workers(plan.selected_count(options.shard));
+        Ok(Self {
+            plan,
+            store,
+            shared,
+            options,
+            owner,
+            catalog_hash,
+            credentials,
+            gate,
+            quotas,
+            account_execution_workers,
+        })
+    }
+
+    pub fn transport(&self) -> TransportReport {
+        self.shared.statistics().into()
+    }
+    pub fn credential_statistics(&self) -> GateStats {
+        self.gate.statistics()
+    }
+
+    pub fn quota_statistics(&self) -> crate::QuotaReport {
+        self.quotas.statistics()
+    }
+
+    pub fn writer_statistics(&self) -> Option<inventory_writer::WriterStats> {
+        self.options
+            .writer
+            .as_ref()
+            .map(inventory_writer::WriterHandle::statistics)
+    }
+
+    pub async fn flush_writer(&self) -> Result<(), RunFailure> {
+        if let Some(writer) = &self.options.writer {
+            writer.flush().await.map_err(store_failure)?;
+        }
+        Ok(())
+    }
+
+    pub async fn projection(&self) -> Result<crate::ProjectionReport, RunFailure> {
+        let state = self.store.projection_state().await.map_err(store_failure)?;
+        Ok(crate::ProjectionReport {
+            pending: state.pending,
+            rebuild_required: state.rebuild_required,
+        })
+    }
+
+    async fn collect(
+        &self,
+        target: &Target,
+        store: &impl InventoryStore,
+        cancel: CancellationToken,
+    ) -> Result<AccountReport, RunFailure> {
+        let started = Instant::now();
+        let credentials = self.credentials.target(target, &self.gate, &cancel).await?;
+        let account = AccountId::parse(target.account())
+            .map_err(|_| RunFailure::failed("account_identity"))?;
+        let regions = target
+            .regions()
+            .map(|values| {
+                values
+                    .iter()
+                    .map(|value| RegionId::parse(value))
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .transpose()
+            .map_err(|_| RunFailure::failed("region_identity"))?;
+        let scope = SweepTarget {
+            account: &account,
+            regions: regions.as_deref(),
+            resume: self.options.resume,
+        };
+        let control = SweepControl {
+            cancel,
+            progress: None,
+            attempts: None,
+            shutdown_grace: Some(Duration::from_secs(u64::from(
+                self.plan.budget().spec().shutdown_grace_seconds,
+            ))),
+        };
+        let config = self.sweep_config();
+        let quota = self.quotas.target(target, &account, &config).await?;
+        let summary = self
+            .shared
+            .run_with_quota(store, config, &credentials, scope, control, quota)
+            .await
+            .map_err(|error| {
+                tracing::warn!(account = target.account(), %error, "account sweep failed");
+                if error.is_cancelled() {
+                    RunFailure {
+                        outcome: Outcome::Cancelled,
+                        code: "sweep_cancelled",
+                    }
+                } else {
+                    match error {
+                        inventory_sweep::SweepError::WorkerPanicked => {
+                            RunFailure::failed("account_worker_panicked")
+                        }
+                        inventory_sweep::SweepError::WorkerStart(_) => {
+                            RunFailure::failed("account_worker_start_failed")
+                        }
+                        inventory_sweep::SweepError::ShutdownIncomplete { .. } => {
+                            RunFailure::failed("shutdown_deadline_leases_may_remain")
+                        }
+                        _ => RunFailure::failed("sweep_failed"),
+                    }
+                }
+            })?;
+        report(target, summary, started)
+    }
+
+    fn sweep_config(&self) -> SweepConfig {
+        let budget = self.plan.budget().spec();
+        SweepConfig {
+            region: None,
+            max_pages: budget.max_pages,
+            concurrency: usize::from(budget.calls_per_account),
+            account_execution_workers: self.account_execution_workers,
+            resume: false,
+            endpoint: self.options.endpoint.clone(),
+            ca_bundle: self.options.ca_bundle.clone(),
+            idle_timeout: None,
+            pool_idle_per_host: None,
+            slice_timeout_secs: None,
+            max_rps: budget
+                .max_rps_milli
+                .filter(|value| value.is_multiple_of(1000))
+                .map(|value| value / 1000),
+            max_rps_milli: budget
+                .max_rps_milli
+                .filter(|value| !value.is_multiple_of(1000)),
+            max_page_size: budget.max_page_size,
+            initial_rps: budget.initial_rps,
+            per_bucket_concurrency: budget.per_bucket_concurrency.map(usize::from),
+        }
+    }
+}
+
+impl AccountRunner for PgRunner<'_, '_> {
+    async fn run(
+        &self,
+        target: &Target,
+        cancel: CancellationToken,
+    ) -> Result<AccountReport, RunFailure> {
+        if self
+            .plan
+            .target(target.id())
+            .is_none_or(|registered| !std::ptr::eq(registered, target))
+            || !self.options.shard.contains(target)
+        {
+            return Err(RunFailure::failed("target_not_in_runner_plan_or_shard"));
+        }
+        let account = AccountId::parse(target.account())
+            .map_err(|_| RunFailure::failed("account_identity"))?;
+        let contract = self
+            .plan
+            .account_contract(target.id(), &self.catalog_hash)
+            .map_err(|_| RunFailure::failed("account_contract"))?;
+        let lease_ms = i64::from(self.plan.budget().spec().lease_seconds)
+            .checked_mul(1000)
+            .ok_or(RunFailure::failed("lease_duration"))?;
+        let lease = self
+            .store
+            .claim_fleet(&account, &self.owner, &contract, lease_ms)
+            .await
+            .map_err(store_failure)?
+            .ok_or(RunFailure {
+                outcome: Outcome::Busy,
+                code: "account_owned_by_another_worker",
+            })?;
+        let work_cancel = cancel.clone();
+        let work = async {
+            let result = match &self.options.writer {
+                Some(writer) => {
+                    let store = writer.fleet_store(&lease);
+                    Box::pin(self.collect(target, &store, work_cancel.clone())).await
+                }
+                None => {
+                    let store = self.store.fleet_store(&lease);
+                    Box::pin(self.collect(target, &store, work_cancel.clone())).await
+                }
+            };
+            // An accepted page outlives a cancelled ticket. Settle the lane
+            // before releasing this account's coordinator lease.
+            if let Some(writer) = &self.options.writer {
+                writer.flush_account(&account).await.map_err(|error| {
+                    tracing::warn!(account = target.account(), %error,
+                            "writer flush did not establish that accepted account pages settled");
+                    RunFailure::failed("shutdown_deadline_leases_may_remain")
+                })?;
+            }
+            result
+        };
+        // The collector/renewal frame is large. One allocation per admitted
+        // account keeps it out of the scheduler's inline future storage.
+        let grace =
+            Duration::from_secs(u64::from(self.plan.budget().spec().shutdown_grace_seconds));
+        if self.account_execution_workers > 1 {
+            Box::pin(lease::maintain_scoped(
+                self.store, &lease, lease_ms, work, cancel, grace,
+            ))
+            .await
+        } else {
+            Box::pin(lease::maintain(
+                self.store, &lease, lease_ms, work, cancel, grace,
+            ))
+            .await
+        }
+    }
+}
+
+fn store_failure(error: StoreError) -> RunFailure {
+    match error {
+        StoreError::FleetLeaseLost => RunFailure::failed("fleet_lease_lost"),
+        StoreError::FleetContractMismatch => RunFailure {
+            outcome: Outcome::ContractMismatch,
+            code: "pending_account_contract_changed",
+        },
+        _ => {
+            tracing::warn!(%error, "fleet store operation failed");
+            RunFailure::failed("fleet_store")
+        }
+    }
+}
+
+fn report(
+    target: &Target,
+    summary: AccountSweepSummary,
+    started: Instant,
+) -> Result<AccountReport, RunFailure> {
+    let outcomes = summary.outcomes;
+    let incomplete = [
+        outcomes.partial,
+        outcomes.inaccessible,
+        outcomes.unsupported,
+        outcomes.failed,
+        outcomes.unobserved,
+    ]
+    .into_iter()
+    .try_fold(0_u64, |total, value| total.checked_add(value))
+    .ok_or(RunFailure::failed("scope_count_overflow"))?;
+    let complete = incomplete == 0 && summary.work_remaining == 0;
+    Ok(AccountReport {
+        account: target.account().to_owned(),
+        outcome: if complete {
+            Outcome::Complete
+        } else {
+            Outcome::Partial
+        },
+        elapsed_ms: crate::report::elapsed(started),
+        counts_complete: true,
+        rows: summary.rows,
+        resource_writes: summary.resource_writes,
+        pages: summary.metrics.pages,
+        scopes_complete: outcomes.complete,
+        scopes_incomplete: incomplete,
+        work_remaining: summary.work_remaining,
+        api_attempts: summary.metrics.api_attempts,
+        api_retries: summary.metrics.api_retries,
+        api_throttles: summary.metrics.api_throttles,
+        error_code: (!complete).then(|| "incomplete_scopes".to_owned()),
+    })
+}

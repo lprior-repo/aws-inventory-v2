@@ -1,0 +1,37 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetIndex]
+class = "defer"
+defer_reason = "Requires either indexArn or vectorBucketName/vectorBucketArn plus indexName, a semantic union not encoded as required fields. ListIndexes provides complete per-vector-bucket metadata."
+
+[operation.GetVectorBucket]
+class = "defer"
+defer_reason = "Requires either vectorBucketName or vectorBucketArn despite optional model members. ListVectorBuckets is the complete root."
+
+[operation.GetVectorBucketPolicy]
+class = "defer"
+defer_reason = "Caller must select vectorBucketName or vectorBucketArn. The policy JSON is authorization content rather than a distinct resource root."
+
+[operation.GetVectors]
+class = "defer"
+defer_reason = "Required selectors keys are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members vectors. Pinned purpose: Returns vector attributes. To specify the vector index, you can either use both the vector bucket name and the vector index name, or use the vector index Amazon Resource Name (ARN). Permissions You must have the s3vectors:GetVectors permission to use"
+
+[operation.ListIndexes]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListVectorBuckets]
+class = "enumerate"
+scope = "region"
+[operation.ListVectorBuckets.identity]
+arn = "vectorBucketArn"
+
+[operation.QueryVectors]
+class = "defer"
+defer_reason = "Required selectors topK, queryVector are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members vectors, distanceMetric, nextToken. Pinned purpose: Performs an approximate nearest neighbor search query in a vector index using a query vector. By default, it returns the keys of approximate nearest neighbors. You can optionally include the computed distance (between the query vector and each vector"

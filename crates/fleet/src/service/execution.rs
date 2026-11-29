@@ -1,0 +1,159 @@
+use inventory_control::{
+    Claim, ControlStore, Error, JobState, Lease, Report, Result, ServerSignals,
+};
+use inventory_fleet_core::{FleetPlan, Shard};
+use serde::Serialize;
+use tokio::task::JoinSet;
+use tokio_util::sync::CancellationToken;
+
+use super::{ServiceSummary, monitor};
+use crate::PgRunner;
+
+#[derive(Serialize)]
+struct JobReport<'a> {
+    version: u16,
+    job_id: &'a inventory_control::Id,
+    attempt: u8,
+    fleet: &'a crate::FleetReport,
+    transport_cumulative_before: crate::TransportReport,
+    transport_cumulative_after: crate::TransportReport,
+    credential_gate_cumulative: crate::GateStats,
+    writer_cumulative_before: Option<inventory_writer::WriterStats>,
+    writer_cumulative_after: Option<inventory_writer::WriterStats>,
+}
+
+pub(super) async fn jobs(
+    plan: &FleetPlan,
+    shard: Shard,
+    runner: &PgRunner<'_, '_>,
+    store: &ControlStore,
+    lease: &Lease,
+    signals: &ServerSignals,
+    abort: &CancellationToken,
+) -> Result<ServiceSummary> {
+    let mut summary = ServiceSummary::default();
+    loop {
+        if abort.is_cancelled() || signals.draining.is_cancelled() {
+            return Ok(summary);
+        }
+        let claim = match monitor::bounded(store, store.claim(lease)).await {
+            Ok(value) => value,
+            Err(Error::Draining) => return Ok(summary),
+            Err(error) => return Err(error),
+        };
+        let Some(claim) = claim else {
+            tokio::select! {
+                biased;
+                ()=abort.cancelled()=>return Ok(summary),
+                ()=signals.draining.cancelled()=>return Ok(summary),
+                ()=signals.wake.notified()=>{},
+                ()=tokio::time::sleep(store.options().queue_poll_interval())=>{},
+            }
+            continue;
+        };
+        let state = execute(plan, shard, runner, store, lease, &claim, abort).await?;
+        summary.jobs_finished = increment(summary.jobs_finished)?;
+        let counter = match state {
+            JobState::Complete => &mut summary.jobs_complete,
+            JobState::Partial => &mut summary.jobs_partial,
+            JobState::Cancelled => &mut summary.jobs_cancelled,
+            JobState::Failed => &mut summary.jobs_failed,
+            JobState::Queued | JobState::Running => return Err(Error::Protocol("unfinished job")),
+        };
+        *counter = increment(*counter)?;
+    }
+}
+
+async fn execute(
+    plan: &FleetPlan,
+    shard: Shard,
+    runner: &PgRunner<'_, '_>,
+    store: &ControlStore,
+    lease: &Lease,
+    claim: &Claim,
+    abort: &CancellationToken,
+) -> Result<JobState> {
+    let cancel = CancellationToken::new();
+    let done = CancellationToken::new();
+    let mut tasks = JoinSet::new();
+    tasks.spawn(monitor::job(
+        store.clone(),
+        claim.clone(),
+        done.clone(),
+        abort.clone(),
+        cancel.clone(),
+    ));
+    // Transport counters are cumulative over the daemon lifetime. Their field
+    // names explicitly identify this; account counters in the report are per-job.
+    let transport_before = runner.transport();
+    let writer_before = runner.writer_statistics();
+    let result = crate::run_parallel(plan, shard, runner, cancel.clone()).await;
+    let flushed = runner.flush_writer().await;
+    done.cancel();
+    let mut monitor_error = None;
+    while let Some(joined) = tasks.join_next().await {
+        match joined {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => monitor_error = Some(error),
+            Err(_) => monitor_error = Some(Error::Task),
+        }
+    }
+    if let Some(error) = monitor_error {
+        return Err(error);
+    }
+    if let Err(error) = flushed {
+        tracing::error!(%error, "warm writer barrier failed");
+        abort.cancel();
+        return Err(Error::Protocol("database writer barrier failed"));
+    }
+    let (state, code, report) = match result {
+        Ok(mut fleet) => {
+            let state = if cancel.is_cancelled() {
+                JobState::Cancelled
+            } else if fleet.complete {
+                JobState::Complete
+            } else {
+                JobState::Partial
+            };
+            fleet.transport = None;
+            fleet.quota = Some(runner.quota_statistics());
+            let report = Report::encode(
+                &JobReport {
+                    version: 1,
+                    job_id: &claim.job.id,
+                    attempt: claim.job.attempt,
+                    fleet: &fleet,
+                    transport_cumulative_before: transport_before,
+                    transport_cumulative_after: runner.transport(),
+                    credential_gate_cumulative: runner.credential_statistics(),
+                    writer_cumulative_before: writer_before,
+                    writer_cumulative_after: runner.writer_statistics(),
+                },
+                store.options().spec().report_bytes,
+            );
+            match report {
+                Ok(report) => (state, None, Some(report)),
+                Err(error) => {
+                    tracing::warn!(code = error.code(), "fleet report encoding failed");
+                    (JobState::Failed, Some("report_encoding"), None)
+                }
+            }
+        }
+        Err(error) => {
+            tracing::warn!(%error,"warm fleet execution failed");
+            (JobState::Failed, Some("fleet_execution"), None)
+        }
+    };
+    Ok(monitor::bounded(
+        store,
+        store.finish(lease, claim, state, code, report.as_ref()),
+    )
+    .await?
+    .state)
+}
+
+fn increment(value: u64) -> Result<u64> {
+    value
+        .checked_add(1)
+        .ok_or(Error::Invalid("service counter overflow"))
+}

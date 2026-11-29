@@ -1,0 +1,27 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeScalableTargets]
+class = "defer"
+defer_reason = "Required ServiceNamespace is an enum; complete collection needs one request stream per modeled namespace. Current policy runtime has one fixed-input plan per operation and no enum-product fan-out. Selecting only ECS would silently omit other resources."
+
+[operation.DescribeScalingActivities]
+class = "defer"
+defer_reason = "Model requires ServiceNamespace. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Provides descriptive information about the scaling activities in the specified namespace from the previous six weeks. You can filter the results using ResourceId and ScalableDimension . For information about viewing scaling…"
+
+[operation.DescribeScalingPolicies]
+class = "defer"
+defer_reason = "Required ServiceNamespace is an enum; complete collection needs one request stream per modeled namespace. Current policy runtime has one fixed-input plan per operation and no enum-product fan-out. Selecting only ECS would silently omit other resources."
+
+[operation.DescribeScheduledActions]
+class = "defer"
+defer_reason = "Required ServiceNamespace is an enum; complete collection needs one request stream per modeled namespace. Current policy runtime has one fixed-input plan per operation and no enum-product fan-out. Selecting only ECS would silently omit other resources."
+
+[operation.GetPredictiveScalingForecast]
+class = "defer"
+defer_reason = "Model requires ServiceNamespace, ResourceId, ScalableDimension, PolicyName, StartTime, EndTime. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the forecast data for a predictive scaling policy. Load forecasts are predictions of the hourly load values using historical load data from CloudWatch and an analysis of historical trends. Capacity forecasts are…"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires ResourceARN. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns all the tags on the specified Application Auto Scaling scalable target. For general information about tags, including the format and syntax, see Tagging your Amazon Web Services resources in the Amazon Web Services…"

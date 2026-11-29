@@ -1,0 +1,101 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeDBClusterEndpoints]
+class = "enumerate"
+scope = "region"
+[operation.DescribeDBClusterEndpoints.identity]
+arn = "DBClusterEndpointArn"
+
+[operation.DescribeDBClusterParameterGroups]
+class = "enumerate"
+scope = "region"
+[operation.DescribeDBClusterParameterGroups.identity]
+arn = "DBClusterParameterGroupArn"
+
+[operation.DescribeDBClusterParameters]
+class = "defer"
+defer_reason = "Expansion requires request context (DBClusterParameterGroupName); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeDBClusterSnapshotAttributes]
+class = "defer"
+defer_reason = "Expansion requires request context (DBClusterSnapshotIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeDBClusterSnapshots]
+class = "defer"
+defer_reason = "input IncludePublic needs a reviewed fixed value"
+
+[operation.DescribeDBClusters]
+class = "enumerate"
+scope = "region"
+[operation.DescribeDBClusters.identity]
+arn = "DBClusterArn"
+
+[operation.DescribeDBEngineVersions]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.DescribeDBInstances]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.DescribeDBParameterGroups]
+class = "enumerate"
+scope = "region"
+[operation.DescribeDBParameterGroups.identity]
+arn = "DBParameterGroupArn"
+
+[operation.DescribeDBParameters]
+class = "defer"
+defer_reason = "Expansion requires request context (DBParameterGroupName); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeDBSubnetGroups]
+class = "enumerate"
+scope = "region"
+[operation.DescribeDBSubnetGroups.identity]
+arn = "DBSubnetGroupArn"
+
+[operation.DescribeEngineDefaultClusterParameters]
+class = "defer"
+defer_reason = "Expansion requires request context (DBParameterGroupFamily); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeEngineDefaultParameters]
+class = "defer"
+defer_reason = "Expansion requires request context (DBParameterGroupFamily); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeEventCategories]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.DescribeEventSubscriptions]
+class = "enumerate"
+scope = "region"
+[operation.DescribeEventSubscriptions.identity]
+arn = "EventSubscriptionArn"
+
+[operation.DescribeEvents]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.DescribeGlobalClusters]
+class = "enumerate"
+scope = "region"
+[operation.DescribeGlobalClusters.identity]
+arn = "GlobalClusterArn"
+
+[operation.DescribeOrderableDBInstanceOptions]
+class = "defer"
+defer_reason = "Expansion requires request context (Engine); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribePendingMaintenanceActions]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.DescribeValidDBInstanceModifications]
+class = "defer"
+defer_reason = "Expansion requires request context (DBInstanceIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Expansion requires request context (ResourceName); this operation has no complete metadata-only dependency/output contract in the embedded planner."

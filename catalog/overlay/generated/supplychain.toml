@@ -1,0 +1,37 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetBillOfMaterialsImportJob]
+class = "defer"
+defer_reason = "Required selectors instanceId, jobId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members job. Pinned purpose: Get status and details of a BillOfMaterialsImportJob."
+
+[operation.GetDataIntegrationFlowExecution]
+class = "defer"
+defer_reason = "Required selectors instanceId, flowName, executionId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members flowExecution. Pinned purpose: Get the flow execution."
+
+[operation.ListDataIntegrationFlowExecutions]
+class = "defer"
+defer_reason = "Required selectors instanceId, flowName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members flowExecutions, nextToken. Pinned purpose: List flow executions."
+
+[operation.ListDataLakeDatasets]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListDataLakeNamespaces]
+class = "expand"
+scope = "region"
+[operation.ListDataLakeNamespaces.identity]
+arn = "arn"
+[operation.ListDataLakeNamespaces.bind]
+"instanceId" = { from = "ListInstances", path = "instanceId" }
+
+[operation.ListInstances]
+class = "enumerate"
+scope = "region"
+[operation.ListInstances.identity]
+key = ["instanceId"]
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"

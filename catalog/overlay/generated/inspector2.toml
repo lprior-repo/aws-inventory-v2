@@ -1,0 +1,157 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.BatchGetAccountStatus]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.BatchGetFindingDetails]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.BatchGetFreeTrialInfo]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.BatchGetMemberEc2DeepInspectionStatus]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.DescribeOrganizationConfiguration]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.GetCisScanReport]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.GetCisScanResultDetails]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.GetClustersForImage]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.GetCodeSecurityIntegration]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.GetCodeSecurityScan]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.GetCodeSecurityScanConfiguration]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.GetConfiguration]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.GetDelegatedAdminAccount]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.GetEc2DeepInspectionConfiguration]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.GetEncryptionKey]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.GetMember]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.GetOnDemandScanStatus]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.ListAccountPermissions]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.ListCisScanConfigurations]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListCisScanResultsAggregatedByChecks]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.ListCisScanResultsAggregatedByTargetResource]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.ListCisScans]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.ListCodeSecurityIntegrations]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListCodeSecurityScanConfigurationAssociations]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.ListCodeSecurityScanConfigurations]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListConnectorScanConfigurations]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListConnectors]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListCoverage]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.ListCoverageStatistics]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.ListDelegatedAdminAccounts]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.ListFilters]
+class = "enumerate"
+scope = "region"
+[operation.ListFilters.identity]
+arn = "arn"
+
+[operation.ListFindingAggregations]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.ListFindings]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.ListMembers]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.ListOnDemandScans]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.ListUsageTotals]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."
+
+[operation.SearchVulnerabilities]
+class = "defer"
+defer_reason = "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved."

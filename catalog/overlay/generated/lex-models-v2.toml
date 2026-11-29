@@ -1,0 +1,199 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeBot]
+class = "defer"
+defer_reason = "Expansion requires request context (botId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeBotAlias]
+class = "defer"
+defer_reason = "Expansion requires request context (botAliasId, botId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeBotAnalyzerRecommendation]
+class = "defer"
+defer_reason = "Expansion requires request context (botId, botAnalyzerRequestId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeBotLocale]
+class = "defer"
+defer_reason = "Expansion requires request context (botId, botVersion, localeId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeBotReplica]
+class = "defer"
+defer_reason = "Expansion requires request context (botId, replicaRegion); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeBotResourceGeneration]
+class = "defer"
+defer_reason = "Expansion requires request context (botId, botVersion, localeId, generationId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeBotVersion]
+class = "defer"
+defer_reason = "Expansion requires request context (botId, botVersion); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeCustomVocabularyMetadata]
+class = "defer"
+defer_reason = "Expansion requires request context (botId, botVersion, localeId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeImport]
+class = "defer"
+defer_reason = "Expansion requires request context (importId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeIntent]
+class = "defer"
+defer_reason = "Expansion requires request context (intentId, botId, botVersion, localeId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeResourcePolicy]
+class = "defer"
+defer_reason = "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeSlot]
+class = "defer"
+defer_reason = "Expansion requires request context (slotId, botId, botVersion, localeId, intentId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeSlotType]
+class = "defer"
+defer_reason = "Expansion requires request context (slotTypeId, botId, botVersion, localeId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeTestExecution]
+class = "defer"
+defer_reason = "Expansion requires request context (testExecutionId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeTestSet]
+class = "defer"
+defer_reason = "Expansion requires request context (testSetId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeTestSetGeneration]
+class = "defer"
+defer_reason = "Expansion requires request context (testSetGenerationId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetTestExecutionArtifactsUrl]
+class = "defer"
+defer_reason = "Expansion requires request context (testExecutionId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListAggregatedUtterances]
+class = "defer"
+defer_reason = "Expansion requires request context (botId, localeId, aggregationDuration); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListBotAliasReplicas]
+class = "defer"
+defer_reason = "Expansion requires request context (botId, replicaRegion); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListBotAliases]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListBotAnalyzerHistory]
+class = "defer"
+defer_reason = "Expansion requires request context (botId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListBotLocales]
+class = "defer"
+defer_reason = "Expansion requires request context (botId, botVersion); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListBotRecommendations]
+class = "defer"
+defer_reason = "Expansion requires request context (botId, botVersion, localeId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListBotReplicas]
+class = "defer"
+defer_reason = "Expansion requires request context (botId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListBotResourceGenerations]
+class = "defer"
+defer_reason = "Expansion requires request context (botId, botVersion, localeId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListBotVersionReplicas]
+class = "defer"
+defer_reason = "Expansion requires request context (botId, replicaRegion); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListBotVersions]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListBots]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListBuiltInIntents]
+class = "defer"
+defer_reason = "Expansion requires request context (localeId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListBuiltInSlotTypes]
+class = "defer"
+defer_reason = "Expansion requires request context (localeId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListCustomVocabularyItems]
+class = "defer"
+defer_reason = "Expansion requires request context (botId, botVersion, localeId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListExports]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListImports]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListIntentMetrics]
+class = "defer"
+defer_reason = "Expansion requires request context (botId, startDateTime, endDateTime, metrics); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListIntentPaths]
+class = "defer"
+defer_reason = "Expansion requires request context (botId, startDateTime, endDateTime, intentPath); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListIntentStageMetrics]
+class = "defer"
+defer_reason = "Expansion requires request context (botId, startDateTime, endDateTime, metrics); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListIntents]
+class = "defer"
+defer_reason = "Expansion requires request context (botId, botVersion, localeId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListRecommendedIntents]
+class = "defer"
+defer_reason = "Expansion requires request context (botId, botVersion, localeId, botRecommendationId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListSessionAnalyticsData]
+class = "defer"
+defer_reason = "Expansion requires request context (botId, startDateTime, endDateTime); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListSessionMetrics]
+class = "defer"
+defer_reason = "Expansion requires request context (botId, startDateTime, endDateTime, metrics); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListSlotTypes]
+class = "defer"
+defer_reason = "Expansion requires request context (botId, botVersion, localeId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListSlots]
+class = "defer"
+defer_reason = "Expansion requires request context (botId, botVersion, localeId, intentId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Expansion requires request context (resourceARN); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListTestExecutionResultItems]
+class = "defer"
+defer_reason = "Expansion requires request context (testExecutionId, resultFilterBy); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListTestExecutions]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListTestSetRecords]
+class = "defer"
+defer_reason = "Expansion requires request context (testSetId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListTestSets]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListUtteranceMetrics]
+class = "defer"
+defer_reason = "Expansion requires request context (botId, startDateTime, endDateTime, metrics); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.SearchAssociatedTranscripts]
+class = "defer"
+defer_reason = "Expansion requires request context (botId, botVersion, localeId, botRecommendationId, filters); this operation has no complete metadata-only dependency/output contract in the embedded planner."

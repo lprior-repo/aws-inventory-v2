@@ -1,0 +1,163 @@
+use super::{ApiExecutor, SweepError, SweepSummary};
+use std::sync::Mutex;
+use tokio::sync::Notify;
+
+struct State {
+    active: usize,
+    done: bool,
+}
+
+pub(in crate::execution::draining) struct Activity {
+    state: Mutex<State>,
+    changed: Notify,
+    capacity: usize,
+}
+
+impl Activity {
+    pub(super) fn new(workers: usize) -> Self {
+        Self {
+            state: Mutex::new(State {
+                active: workers,
+                done: false,
+            }),
+            changed: Notify::new(),
+            capacity: workers,
+        }
+    }
+
+    pub(in crate::execution::draining) fn page_committed(&self) {
+        self.changed.notify_waiters();
+    }
+
+    pub(super) async fn settle(
+        &self,
+        executor: &ApiExecutor,
+        work: impl Future<Output = Result<SweepSummary, SweepError>>,
+    ) -> Result<(SweepSummary, bool), SweepError> {
+        let changed = self.changed.notified();
+        tokio::pin!(changed);
+        changed.as_mut().enable();
+        // Register before the final queue lookup. Otherwise a sibling could
+        // commit children between an empty lookup and registering this waiter.
+        let summary = work.await?;
+        if self.leave()? {
+            self.changed.notify_waiters();
+            return Ok((summary, false));
+        }
+        tokio::select! {
+            biased;
+            () = executor.cancelled() => return Err(inventory_engine::limiter::ApiError::Cancelled.into()),
+            () = &mut changed => {},
+        }
+        self.reenter().map(|again| (summary, again))
+    }
+
+    #[cfg(test)]
+    async fn wait_for_work(&self, executor: &ApiExecutor) -> Result<bool, SweepError> {
+        self.settle(executor, std::future::ready(Ok(SweepSummary::default())))
+            .await
+            .map(|(_, again)| again)
+    }
+
+    fn leave(&self) -> Result<bool, SweepError> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| SweepError::Operation("account worker activity lock poisoned"))?;
+        state.active = state
+            .active
+            .checked_sub(1)
+            .ok_or(SweepError::Operation("account worker activity underflow"))?;
+        state.done = state.active == 0;
+        Ok(state.done)
+    }
+
+    fn reenter(&self) -> Result<bool, SweepError> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| SweepError::Operation("account worker activity lock poisoned"))?;
+        if state.done {
+            return Ok(false);
+        }
+        state.active = state
+            .active
+            .checked_add(1)
+            .filter(|active| *active <= self.capacity)
+            .ok_or(SweepError::Operation("account worker activity overflow"))?;
+        Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use inventory_engine::limiter::ExecutorConfig;
+    use std::task::Poll;
+
+    #[tokio::test]
+    async fn idle_workers_rejoin_when_one_parent_releases_children()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let activity = Activity::new(4);
+        let executor = ApiExecutor::new(ExecutorConfig::default())?;
+        let first = activity.wait_for_work(&executor);
+        let second = activity.wait_for_work(&executor);
+        let third = activity.wait_for_work(&executor);
+        tokio::pin!(first, second, third);
+        assert!(matches!(futures_util::poll!(&mut first), Poll::Pending));
+        assert!(matches!(futures_util::poll!(&mut second), Poll::Pending));
+        assert!(matches!(futures_util::poll!(&mut third), Poll::Pending));
+        activity.page_committed();
+        assert!(first.await?);
+        assert!(second.await?);
+        assert!(third.await?);
+        let state = activity.state.lock().map_err(|_| "activity poisoned")?;
+        assert_eq!(state.active, 4);
+        assert!(!state.done);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn collective_quiescence_releases_all_idle_workers()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let activity = Activity::new(2);
+        let executor = ApiExecutor::new(ExecutorConfig::default())?;
+        let first = activity.wait_for_work(&executor);
+        tokio::pin!(first);
+        assert!(matches!(futures_util::poll!(&mut first), Poll::Pending));
+        assert!(!activity.wait_for_work(&executor).await?);
+        assert!(!first.await?);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn cancellation_releases_idle_workers_without_a_page_notification()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let activity = Activity::new(2);
+        let executor = ApiExecutor::new(ExecutorConfig::default())?;
+        let idle = activity.wait_for_work(&executor);
+        tokio::pin!(idle);
+        assert!(matches!(futures_util::poll!(&mut idle), Poll::Pending));
+        executor.cancel();
+        assert!(idle.await.is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn child_commit_during_the_last_empty_claim_is_not_lost()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let activity = Activity::new(2);
+        let executor = ApiExecutor::new(ExecutorConfig::default())?;
+        let work = async {
+            activity.page_committed();
+            Ok(SweepSummary::default())
+        };
+        let next = activity.settle(&executor, work);
+        tokio::pin!(next);
+        assert!(matches!(
+            futures_util::poll!(&mut next),
+            Poll::Ready(Ok((_, true)))
+        ));
+        Ok(())
+    }
+}

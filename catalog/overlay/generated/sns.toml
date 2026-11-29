@@ -1,0 +1,57 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetDataProtectionPolicy]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetPlatformApplicationAttributes]
+class = "defer"
+defer_reason = "ListPlatformApplications now safely discovers parent ARNs by omitting Attributes. This detail output contains only the open Attributes map: whole-member omission would leave no metadata, while selective map-key allowlisting and request-bound identity/parent enrichment remain unsupported. Arbitrary attribute values are not proven safe."
+
+[operation.GetSMSAttributes]
+class = "defer"
+defer_reason = "Safe SMS settings return an attributes map with no stable identity. Needs account-region singleton identity and regional settings kind; runtime compiler rejects Identity::Template. Future request can explicitly select MonthlySpendLimit, DeliveryStatusIAMRole, DeliveryStatusSuccessSamplingRate, DefaultSenderID, DefaultSMSType and UsageReportS3Bucket; bucket names do not authorize reading usage-report content."
+
+[operation.GetSMSSandboxAccountStatus]
+class = "defer"
+defer_reason = "Read-only regional account status returns only IsInSandbox. Needs account-region singleton identity and settings kind; IsInSandbox is mutable status, not identity, and runtime compiler rejects Identity::Template."
+
+[operation.GetSubscriptionAttributes]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetTopicAttributes]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.ListOriginationNumbers]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListPlatformApplications]
+class = "enumerate"
+scope = "region"
+[operation.ListPlatformApplications.identity]
+arn = "PlatformApplicationArn"
+
+[operation.ListSubscriptions]
+class = "enumerate"
+scope = "region"
+[operation.ListSubscriptions.identity]
+arn = "SubscriptionArn"
+
+[operation.ListSubscriptionsByTopic]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTopics]
+class = "enumerate"
+scope = "region"
+[operation.ListTopics.identity]
+arn = "TopicArn"

@@ -1,0 +1,11 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeKeyValueStore]
+class = "defer"
+defer_reason = "Model requires KvsARN. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns metadata information about Key Value Store."
+
+[operation.GetKey]
+class = "defer"
+defer_reason = "Model requires KvsARN, Key. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a key value pair."

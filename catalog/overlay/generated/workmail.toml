@@ -1,0 +1,154 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeEmailMonitoringConfiguration]
+class = "defer"
+defer_reason = "Missing executable inventory binding for OrganizationId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.DescribeEntity]
+class = "defer"
+defer_reason = "Missing executable inventory binding for OrganizationId, Email: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.DescribeGroup]
+class = "defer"
+defer_reason = "Missing executable inventory binding for OrganizationId, GroupId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.DescribeIdentityProviderConfiguration]
+class = "defer"
+defer_reason = "Missing executable inventory binding for OrganizationId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.DescribeInboundDmarcSettings]
+class = "defer"
+defer_reason = "Missing executable inventory binding for OrganizationId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.DescribeMailboxExportJob]
+class = "defer"
+defer_reason = "Missing executable inventory binding for JobId, OrganizationId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.DescribeOrganization]
+class = "expand"
+scope = "region"
+items = "$"
+[operation.DescribeOrganization.identity]
+arn = "ARN"
+[operation.DescribeOrganization.paginator]
+kind = "none"
+[operation.DescribeOrganization.bind]
+"OrganizationId" = { from = "ListOrganizations", path = "OrganizationId" }
+
+[operation.DescribeResource]
+class = "defer"
+defer_reason = "Missing executable inventory binding for OrganizationId, ResourceId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.DescribeUser]
+class = "defer"
+defer_reason = "Missing executable inventory binding for OrganizationId, UserId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetAccessControlEffect]
+class = "defer"
+defer_reason = "Missing executable inventory binding for OrganizationId, IpAddress, Action: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetDefaultRetentionPolicy]
+class = "defer"
+defer_reason = "Missing executable inventory binding for OrganizationId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetImpersonationRole]
+class = "defer"
+defer_reason = "Missing executable inventory binding for OrganizationId, ImpersonationRoleId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetImpersonationRoleEffect]
+class = "defer"
+defer_reason = "Missing executable inventory binding for OrganizationId, ImpersonationRoleId, TargetUser: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetMailDomain]
+class = "defer"
+defer_reason = "Missing executable inventory binding for OrganizationId, DomainName: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetMailboxDetails]
+class = "defer"
+defer_reason = "Missing executable inventory binding for OrganizationId, UserId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetMobileDeviceAccessEffect]
+class = "defer"
+defer_reason = "Missing executable inventory binding for OrganizationId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetMobileDeviceAccessOverride]
+class = "defer"
+defer_reason = "Missing executable inventory binding for OrganizationId, UserId, DeviceId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetPersonalAccessTokenMetadata]
+class = "defer"
+defer_reason = "Missing executable inventory binding for OrganizationId, PersonalAccessTokenId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.ListAccessControlRules]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListAliases]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListAvailabilityConfigurations]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListGroupMembers]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListGroups]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListGroupsForEntity]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListImpersonationRoles]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListMailDomains]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListMailboxExportJobs]
+class = "defer"
+defer_reason = "Missing executable inventory binding for OrganizationId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.ListMailboxPermissions]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListMobileDeviceAccessOverrides]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListMobileDeviceAccessRules]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListOrganizations]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListPersonalAccessTokens]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListResourceDelegates]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListResources]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Tag-only response omits the resource identity; the runtime does not yet merge bound-parent identity into complete tag-only observations."
+
+[operation.ListUsers]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"

@@ -1,0 +1,77 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetContact]
+class = "defer"
+defer_reason = "Required selectors ContactId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ContactArn, Alias, DisplayName, Type, Plan. Pinned purpose: Retrieves information about the specified contact or escalation plan."
+
+[operation.GetContactChannel]
+class = "defer"
+defer_reason = "Required selectors ContactChannelId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ContactArn, ContactChannelArn, Name, Type, DeliveryAddress, ActivationStatus. Pinned purpose: List details about a specific contact channel."
+
+[operation.GetContactPolicy]
+class = "defer"
+defer_reason = "Required selectors ContactArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ContactArn, Policy. Pinned purpose: Retrieves the resource policies attached to the specified contact or escalation plan."
+
+[operation.GetRotation]
+class = "defer"
+defer_reason = "Required selectors RotationId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members RotationArn, Name, ContactIds, StartTime, TimeZoneId, Recurrence. Pinned purpose: Retrieves information about an on-call rotation."
+
+[operation.GetRotationOverride]
+class = "defer"
+defer_reason = "Required selectors RotationId, RotationOverrideId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members RotationOverrideId, RotationArn, NewContactIds, StartTime, EndTime, CreateTime. Pinned purpose: Retrieves information about an override to an on-call rotation."
+
+[operation.ListContactChannels]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListContacts]
+class = "enumerate"
+scope = "region"
+[operation.ListContacts.identity]
+arn = "ContactArn"
+
+[operation.ListEngagements]
+class = "enumerate"
+scope = "region"
+[operation.ListEngagements.identity]
+arn = "EngagementArn"
+
+[operation.ListPageReceipts]
+class = "defer"
+defer_reason = "receipt identity requires ReceiptTime; timestamp identity representation is unsupported"
+
+[operation.ListPageResolutions]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListPagesByContact]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListPagesByEngagement]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListPreviewRotationShifts]
+class = "defer"
+defer_reason = "Required selectors EndTime, Members, TimeZoneId, Recurrence are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members RotationShifts, NextToken. Pinned purpose: Returns a list of shifts based on rotation configuration parameters. The Incident Manager primarily uses this operation to populate the Preview calendar. It is not typically run by end users."
+
+[operation.ListRotationOverrides]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListRotationShifts]
+class = "defer"
+defer_reason = "Computed shifts over a supplied time range are not stored inventory; the shift type alone does not identify a shift."
+
+[operation.ListRotations]
+class = "enumerate"
+scope = "region"
+[operation.ListRotations.identity]
+arn = "RotationArn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"

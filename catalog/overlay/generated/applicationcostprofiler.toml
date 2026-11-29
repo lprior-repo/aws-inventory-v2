@@ -1,0 +1,11 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetReportDefinition]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.ListReportDefinitions]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"

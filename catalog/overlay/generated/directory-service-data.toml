@@ -1,0 +1,35 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeGroup]
+class = "defer"
+defer_reason = "These APIs operate on directory users/groups and memberships (directory content), not AWS resource metadata. No directory object content is authorized. Pinned operation: Returns information about a specific group."
+
+[operation.DescribeUser]
+class = "defer"
+defer_reason = "These APIs operate on directory users/groups and memberships (directory content), not AWS resource metadata. No directory object content is authorized. Pinned operation: Returns information about a specific user."
+
+[operation.ListGroupMembers]
+class = "defer"
+defer_reason = "These APIs operate on directory users/groups and memberships (directory content), not AWS resource metadata. No directory object content is authorized. Pinned operation: Returns member information for the specified group."
+
+[operation.ListGroups]
+class = "defer"
+defer_reason = "These APIs operate on directory users/groups and memberships (directory content), not AWS resource metadata. No directory object content is authorized. Pinned operation: Returns group information for the specified directory."
+
+[operation.ListGroupsForMember]
+class = "defer"
+defer_reason = "These APIs operate on directory users/groups and memberships (directory content), not AWS resource metadata. No directory object content is authorized. Pinned operation: Returns group information for the specified member."
+
+[operation.ListUsers]
+class = "defer"
+defer_reason = "These APIs operate on directory users/groups and memberships (directory content), not AWS resource metadata. No directory object content is authorized. Pinned operation: Returns user information for the specified directory."
+
+[operation.SearchGroups]
+class = "defer"
+defer_reason = "These APIs operate on directory users/groups and memberships (directory content), not AWS resource metadata. No directory object content is authorized. Pinned operation: Searches the specified directory for a group."
+
+[operation.SearchUsers]
+class = "defer"
+defer_reason = "These APIs operate on directory users/groups and memberships (directory content), not AWS resource metadata. No directory object content is authorized. Pinned operation: Searches the specified directory for a user."

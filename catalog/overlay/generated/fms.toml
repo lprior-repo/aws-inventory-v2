@@ -1,0 +1,95 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetAdminAccount]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns the Organizations account that is associated with Firewall Manager as the Firewall Manager default administrator."
+
+[operation.GetAdminScope]
+class = "defer"
+defer_reason = "Requires AdminAccount; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns information about the specified account's administrative scope."
+
+[operation.GetAppsList]
+class = "defer"
+defer_reason = "Requires ListId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns information about the specified Firewall Manager applications list."
+
+[operation.GetComplianceDetail]
+class = "defer"
+defer_reason = "Requires PolicyId, MemberAccount; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns detailed compliance information about the specified member account."
+
+[operation.GetNotificationChannel]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetPolicy]
+class = "defer"
+defer_reason = "Requires PolicyId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns information about the specified Firewall Manager policy."
+
+[operation.GetProtectionStatus]
+class = "defer"
+defer_reason = "Requires PolicyId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: If you created a Shield Advanced policy, returns policy-level attack summary information in the event of a potential DDoS attack."
+
+[operation.GetProtocolsList]
+class = "defer"
+defer_reason = "Requires ListId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns information about the specified Firewall Manager protocols list."
+
+[operation.GetResourceSet]
+class = "defer"
+defer_reason = "Requires Identifier; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Gets information about a specific resource set."
+
+[operation.GetThirdPartyFirewallAssociationStatus]
+class = "defer"
+defer_reason = "Requires ThirdPartyFirewall; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: The onboarding status of a Firewall Manager admin account to third-party firewall vendor tenant."
+
+[operation.GetViolationDetails]
+class = "defer"
+defer_reason = "Requires PolicyId, MemberAccount, ResourceId, ResourceType; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves violations for a resource based on the specified Firewall Manager policy and Amazon Web Services account."
+
+[operation.ListAdminAccountsForOrganization]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns a AdminAccounts object that lists the Firewall Manager administrators within the organization that are onboarded to Firewall Manager by AssociateAdminAccount ."
+
+[operation.ListAdminsManagingAccount]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Lists the accounts that are managing the specified Organizations member account."
+
+[operation.ListAppsLists]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListComplianceStatus]
+class = "defer"
+defer_reason = "Requires PolicyId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns an array of PolicyComplianceStatus objects."
+
+[operation.ListDiscoveredResources]
+class = "defer"
+defer_reason = "Requires MemberAccountIds, ResourceType; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns an array of resources in the organization's accounts that are available to be associated with a resource set."
+
+[operation.ListMemberAccounts]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns a MemberAccounts object that lists the member accounts in the administrator's Amazon Web Services organization."
+
+[operation.ListPolicies]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListProtocolsLists]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListResourceSetResources]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListResourceSets]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Requires ResourceArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves the list of tags for the specified Amazon Web Services resource."
+
+[operation.ListThirdPartyFirewallFirewallPolicies]
+class = "defer"
+defer_reason = "Requires ThirdPartyFirewall, MaxResults; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves a list of all of the third-party firewall policies that are associated with the third-party firewall administrator's account."

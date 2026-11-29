@@ -1,0 +1,810 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeAIBenchmarkJob]
+class = "defer"
+defer_reason = "Required selectors AIBenchmarkJobName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members AIBenchmarkJobName, AIBenchmarkJobArn, AIBenchmarkJobStatus, FailureReason, BenchmarkTarget, OutputConfig, AIWorkloadConfigIdentifier, RoleArn, NetworkConfig, CreationTime, StartTime, EndTime, Tags. Pinned purpose: Returns details of an AI benchmark job, including its status, configuration, target endpoint, and timing information."
+
+[operation.DescribeAIWorkloadConfig]
+class = "defer"
+defer_reason = "Required selectors AIWorkloadConfigName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members AIWorkloadConfigName, AIWorkloadConfigArn, DatasetConfig, AIWorkloadConfigs, Tags, CreationTime. Pinned purpose: Returns details of an AI workload configuration, including the dataset configuration, benchmark tool settings, tags, and creation time."
+
+[operation.DescribeAction]
+class = "defer"
+defer_reason = "Required selectors ActionName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ActionName, ActionArn, Source, ActionType, Description, Status, Properties, CreationTime, CreatedBy, LastModifiedTime, LastModifiedBy, MetadataProperties, LineageGroupArn. Pinned purpose: Describes an action."
+
+[operation.DescribeAlgorithm]
+class = "defer"
+defer_reason = "Required selectors AlgorithmName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members AlgorithmName, AlgorithmArn, AlgorithmDescription, CreationTime, TrainingSpecification, InferenceSpecification, ValidationSpecification, AlgorithmStatus, AlgorithmStatusDetails, ProductId, CertifyForMarketplace. Pinned purpose: Returns a description of the specified algorithm that is in your account."
+
+[operation.DescribeApp]
+class = "defer"
+defer_reason = "Required selectors DomainId, AppType, AppName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members AppArn, AppType, AppName, DomainId, UserProfileName, SpaceName, Status, EffectiveTrustedIdentityPropagationStatus, RecoveryMode, LastHealthCheckTimestamp, LastUserActivityTimestamp, CreationTime, FailureReason, ResourceSpec, BuiltInLifecycleConfigArn. Pinned purpose: Describes the app."
+
+[operation.DescribeAppImageConfig]
+class = "defer"
+defer_reason = "Required selectors AppImageConfigName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members AppImageConfigArn, AppImageConfigName, CreationTime, LastModifiedTime, KernelGatewayImageConfig, JupyterLabAppImageConfig, CodeEditorAppImageConfig. Pinned purpose: Describes an AppImageConfig."
+
+[operation.DescribeArtifact]
+class = "defer"
+defer_reason = "Required selectors ArtifactArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ArtifactName, ArtifactArn, Source, ArtifactType, Properties, CreationTime, CreatedBy, LastModifiedTime, LastModifiedBy, MetadataProperties, LineageGroupArn. Pinned purpose: Describes an artifact."
+
+[operation.DescribeAutoMLJob]
+class = "defer"
+defer_reason = "Required selectors AutoMLJobName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members AutoMLJobName, AutoMLJobArn, InputDataConfig, OutputDataConfig, RoleArn, AutoMLJobObjective, ProblemType, AutoMLJobConfig, CreationTime, EndTime, LastModifiedTime, FailureReason, PartialFailureReasons, BestCandidate, AutoMLJobStatus, AutoMLJobSecondaryStatus, GenerateCandidateDefinitionsOnly, AutoMLJobArtifacts, ResolvedAttributes, ModelDeployConfig, ModelDeployResult. Pinned purpose: Returns information about an AutoML job created by calling CreateAutoMLJob . AutoML jobs created by calling CreateAutoMLJobV2 cannot be described by DescribeAutoMLJob ."
+
+[operation.DescribeAutoMLJobV2]
+class = "defer"
+defer_reason = "Required selectors AutoMLJobName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members AutoMLJobName, AutoMLJobArn, AutoMLJobInputDataConfig, OutputDataConfig, RoleArn, AutoMLJobObjective, AutoMLProblemTypeConfig, AutoMLProblemTypeConfigName, CreationTime, EndTime, LastModifiedTime, FailureReason, PartialFailureReasons, BestCandidate, AutoMLJobStatus, AutoMLJobSecondaryStatus, AutoMLJobArtifacts, ResolvedAttributes, ModelDeployConfig, ModelDeployResult, DataSplitConfig, SecurityConfig, AutoMLComputeConfig. Pinned purpose: Returns information about an AutoML job created by calling CreateAutoMLJobV2 or CreateAutoMLJob ."
+
+[operation.DescribeCluster]
+class = "defer"
+defer_reason = "Required selectors ClusterName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ClusterArn, ClusterName, ClusterStatus, CreationTime, FailureMessage, InstanceGroups, RestrictedInstanceGroups, RestrictedInstanceGroupsConfig, VpcConfig, Orchestrator, TieredStorageConfig, NodeRecovery, NodeProvisioningMode, ClusterRole, AutoScaling. Pinned purpose: Retrieves information of a SageMaker HyperPod cluster."
+
+[operation.DescribeClusterEvent]
+class = "defer"
+defer_reason = "Required selectors EventId, ClusterName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members EventDetails. Pinned purpose: Retrieves detailed information about a specific event for a given HyperPod cluster. This functionality is only supported when the NodeProvisioningMode is set to Continuous ."
+
+[operation.DescribeClusterExtension]
+class = "defer"
+defer_reason = "Required selectors ClusterArn, ExtensionArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ExtensionDetails, NodeSummary, Health. Pinned purpose: Retrieves information about an extension installed on a SageMaker HyperPod cluster. The information includes the extension's version, configuration, and status, and a summary of how many cluster nodes are running the current version and configuration"
+
+[operation.DescribeClusterNode]
+class = "defer"
+defer_reason = "Required selectors ClusterName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members NodeDetails. Pinned purpose: Retrieves information of a node (also called a instance interchangeably) of a SageMaker HyperPod cluster."
+
+[operation.DescribeClusterOperation]
+class = "defer"
+defer_reason = "Required selectors ClusterName, OperationId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members OperationId, ClusterArn, Type, Status, CreationTime, ScalingDetails, DeepHealthCheckDetails. Pinned purpose: Retrieves detailed information about a specific operation for a given HyperPod cluster, such as a scaling operation or a deep health check. Use the OperationId returned by the ListClusterOperations operation to identify the operation to describe."
+
+[operation.DescribeClusterSchedulerConfig]
+class = "defer"
+defer_reason = "Required selectors ClusterSchedulerConfigId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ClusterSchedulerConfigArn, ClusterSchedulerConfigId, Name, ClusterSchedulerConfigVersion, Status, FailureReason, StatusDetails, ClusterArn, SchedulerConfig, Description, CreationTime, CreatedBy, LastModifiedTime, LastModifiedBy. Pinned purpose: Description of the cluster policy. This policy is used for task prioritization and fair-share allocation. This helps prioritize critical workloads and distributes idle compute across entities."
+
+[operation.DescribeCodeRepository]
+class = "defer"
+defer_reason = "Required selectors CodeRepositoryName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members CodeRepositoryName, CodeRepositoryArn, CreationTime, LastModifiedTime, GitConfig. Pinned purpose: Gets details about the specified Git repository."
+
+[operation.DescribeCompilationJob]
+class = "defer"
+defer_reason = "Required selectors CompilationJobName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members CompilationJobName, CompilationJobArn, CompilationJobStatus, CompilationStartTime, CompilationEndTime, StoppingCondition, InferenceImage, ModelPackageVersionArn, CreationTime, LastModifiedTime, FailureReason, ModelArtifacts, ModelDigests, RoleArn, InputConfig, OutputConfig, VpcConfig, DerivedInformation. Pinned purpose: Returns information about a model compilation job. To create a model compilation job, use CreateCompilationJob . To get information about multiple model compilation jobs, use ListCompilationJobs ."
+
+[operation.DescribeComputeQuota]
+class = "defer"
+defer_reason = "Required selectors ComputeQuotaId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ComputeQuotaArn, ComputeQuotaId, Name, Description, ComputeQuotaVersion, Status, FailureReason, ClusterArn, ComputeQuotaConfig, ComputeQuotaTarget, ActivationState, CreationTime, CreatedBy, LastModifiedTime, LastModifiedBy. Pinned purpose: Description of the compute allocation definition."
+
+[operation.DescribeContext]
+class = "defer"
+defer_reason = "Required selectors ContextName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ContextName, ContextArn, Source, ContextType, Description, Properties, CreationTime, CreatedBy, LastModifiedTime, LastModifiedBy, LineageGroupArn. Pinned purpose: Describes a context."
+
+[operation.DescribeDataQualityJobDefinition]
+class = "defer"
+defer_reason = "Required selectors JobDefinitionName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members JobDefinitionArn, JobDefinitionName, CreationTime, DataQualityBaselineConfig, DataQualityAppSpecification, DataQualityJobInput, DataQualityJobOutputConfig, JobResources, NetworkConfig, RoleArn, StoppingCondition. Pinned purpose: Gets the details of a data quality monitoring job definition."
+
+[operation.DescribeDevice]
+class = "defer"
+defer_reason = "Required selectors DeviceName, DeviceFleetName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members DeviceArn, DeviceName, Description, DeviceFleetName, IotThingName, RegistrationTime, LatestHeartbeat, Models, MaxModels, NextToken, AgentVersion. Pinned purpose: Describes the device."
+
+[operation.DescribeDeviceFleet]
+class = "defer"
+defer_reason = "Required selectors DeviceFleetName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members DeviceFleetName, DeviceFleetArn, OutputConfig, Description, CreationTime, LastModifiedTime, RoleArn, IotRoleAlias. Pinned purpose: A description of the fleet the device belongs to."
+
+[operation.DescribeDomain]
+class = "defer"
+defer_reason = "Required selectors DomainId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members DomainArn, DomainId, DomainName, HomeEfsFileSystemId, SingleSignOnManagedApplicationInstanceId, SingleSignOnApplicationArn, Status, CreationTime, LastModifiedTime, FailureReason, SecurityGroupIdForDomainBoundary, AuthMode, DefaultUserSettings, DomainSettings, AppNetworkAccessType, HomeEfsFileSystemKmsKeyId, SubnetIds, Url, VpcId, KmsKeyId, AppSecurityGroupManagement, HomeEfsFileSystemCreation, TagPropagation, DefaultSpaceSettings. Pinned purpose: The description of the domain."
+
+[operation.DescribeEdgeDeploymentPlan]
+class = "defer"
+defer_reason = "Required selectors EdgeDeploymentPlanName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members EdgeDeploymentPlanArn, EdgeDeploymentPlanName, ModelConfigs, DeviceFleetName, EdgeDeploymentSuccess, EdgeDeploymentPending, EdgeDeploymentFailed, Stages, NextToken, CreationTime, LastModifiedTime. Pinned purpose: Describes an edge deployment plan with deployment status per stage."
+
+[operation.DescribeEdgePackagingJob]
+class = "defer"
+defer_reason = "Required selectors EdgePackagingJobName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members EdgePackagingJobArn, EdgePackagingJobName, CompilationJobName, ModelName, ModelVersion, RoleArn, OutputConfig, ResourceKey, EdgePackagingJobStatus, EdgePackagingJobStatusMessage, CreationTime, LastModifiedTime, ModelArtifact, ModelSignature, PresetDeploymentOutput. Pinned purpose: A description of edge packaging jobs."
+
+[operation.DescribeEndpoint]
+class = "defer"
+defer_reason = "Required selectors EndpointName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members EndpointName, EndpointArn, EndpointConfigName, ProductionVariants, DataCaptureConfig, EndpointStatus, FailureReason, CreationTime, LastModifiedTime, LastDeploymentConfig, AsyncInferenceConfig, PendingDeploymentSummary, ExplainerConfig, ShadowProductionVariants, MetricsConfig. Pinned purpose: Returns the description of an endpoint."
+
+[operation.DescribeEndpointConfig]
+class = "defer"
+defer_reason = "Required selectors EndpointConfigName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members EndpointConfigName, EndpointConfigArn, ProductionVariants, DataCaptureConfig, KmsKeyId, CreationTime, AsyncInferenceConfig, ExplainerConfig, ShadowProductionVariants, ExecutionRoleArn, VpcConfig, EnableNetworkIsolation, MetricsConfig. Pinned purpose: Returns the description of an endpoint configuration created using the CreateEndpointConfig API."
+
+[operation.DescribeExperiment]
+class = "defer"
+defer_reason = "Required selectors ExperimentName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ExperimentName, ExperimentArn, DisplayName, Source, Description, CreationTime, CreatedBy, LastModifiedTime, LastModifiedBy. Pinned purpose: Provides a list of an experiment's properties."
+
+[operation.DescribeFeatureGroup]
+class = "defer"
+defer_reason = "Required selectors FeatureGroupName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members FeatureGroupArn, FeatureGroupName, RecordIdentifierFeatureName, EventTimeFeatureName, FeatureDefinitions, CreationTime, LastModifiedTime, OnlineStoreConfig, OfflineStoreConfig, ThroughputConfig, RoleArn, FeatureGroupStatus, OfflineStoreStatus, LastUpdateStatus, FailureReason, Description, NextToken, OnlineStoreTotalSizeBytes. Pinned purpose: Use this operation to describe a FeatureGroup . The response includes information on the creation time, FeatureGroup name, the unique identifier for each FeatureGroup , and more."
+
+[operation.DescribeFeatureMetadata]
+class = "defer"
+defer_reason = "Required selectors FeatureGroupName, FeatureName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members FeatureGroupArn, FeatureGroupName, FeatureName, FeatureType, CreationTime, LastModifiedTime, Description, Parameters. Pinned purpose: Shows the metadata for a feature within a feature group."
+
+[operation.DescribeFlowDefinition]
+class = "defer"
+defer_reason = "Required selectors FlowDefinitionName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members FlowDefinitionArn, FlowDefinitionName, FlowDefinitionStatus, CreationTime, HumanLoopRequestSource, HumanLoopActivationConfig, HumanLoopConfig, OutputConfig, RoleArn, FailureReason. Pinned purpose: Returns information about the specified flow definition."
+
+[operation.DescribeHub]
+class = "defer"
+defer_reason = "Required selectors HubName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members HubName, HubArn, HubDisplayName, HubDescription, HubSearchKeywords, S3StorageConfig, HubStatus, FailureReason, CreationTime, LastModifiedTime, CreatedBy, LastModifiedBy. Pinned purpose: Describes a hub."
+
+[operation.DescribeHubContent]
+class = "defer"
+defer_reason = "Required selectors HubName, HubContentType, HubContentName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members HubContentName, HubContentArn, HubContentVersion, HubContentType, DocumentSchemaVersion, HubName, HubArn, HubContentDisplayName, HubContentDescription, HubContentMarkdown, HubContentDocument, SageMakerPublicHubContentArn, ReferenceMinVersion, SupportStatus, HubContentSearchKeywords, HubContentDependencies, HubContentStatus, FailureReason, CreationTime, LastModifiedTime, CreatedBy, LastModifiedBy. Pinned purpose: Describe the content of a hub."
+
+[operation.DescribeHumanTaskUi]
+class = "defer"
+defer_reason = "Required selectors HumanTaskUiName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members HumanTaskUiArn, HumanTaskUiName, HumanTaskUiStatus, CreationTime, UiTemplate. Pinned purpose: Returns information about the requested human task user interface (worker task template)."
+
+[operation.DescribeHyperParameterTuningJob]
+class = "defer"
+defer_reason = "Required selectors HyperParameterTuningJobName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members HyperParameterTuningJobName, HyperParameterTuningJobArn, HyperParameterTuningJobConfig, TrainingJobDefinition, TrainingJobDefinitions, HyperParameterTuningJobStatus, CreationTime, HyperParameterTuningEndTime, LastModifiedTime, TrainingJobStatusCounters, ObjectiveStatusCounters, BestTrainingJob, OverallBestTrainingJob, WarmStartConfig, Autotune, FailureReason, TuningJobCompletionDetails, ConsumedResources. Pinned purpose: Returns a description of a hyperparameter tuning job, depending on the fields selected. These fields can include the name, Amazon Resource Name (ARN), job status of your tuning job and more."
+
+[operation.DescribeImage]
+class = "defer"
+defer_reason = "Required selectors ImageName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members CreationTime, Description, DisplayName, FailureReason, ImageArn, ImageName, ImageStatus, LastModifiedTime, RoleArn. Pinned purpose: Describes a SageMaker AI image."
+
+[operation.DescribeImageVersion]
+class = "defer"
+defer_reason = "Required selectors ImageName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members BaseImage, ContainerImage, CreationTime, FailureReason, ImageArn, ImageVersionArn, ImageVersionStatus, LastModifiedTime, Version, VendorGuidance, JobType, MLFramework, ProgrammingLang, Processor, Horovod, ReleaseNotes. Pinned purpose: Describes a version of a SageMaker AI image."
+
+[operation.DescribeInferenceComponent]
+class = "defer"
+defer_reason = "Required selectors InferenceComponentName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members InferenceComponentName, InferenceComponentArn, EndpointName, EndpointArn, VariantName, FailureReason, Specification, Specifications, RuntimeConfig, CreationTime, LastModifiedTime, InferenceComponentStatus, LastDeploymentConfig. Pinned purpose: Returns information about an inference component."
+
+[operation.DescribeInferenceExperiment]
+class = "defer"
+defer_reason = "Required selectors Name are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Arn, Name, Type, Schedule, Status, StatusReason, Description, CreationTime, CompletionTime, LastModifiedTime, RoleArn, EndpointMetadata, ModelVariants, DataStorageConfig, ShadowModeConfig, KmsKey. Pinned purpose: Returns details about an inference experiment."
+
+[operation.DescribeInferenceRecommendationsJob]
+class = "defer"
+defer_reason = "Required selectors JobName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members JobName, JobDescription, JobType, JobArn, RoleArn, Status, CreationTime, CompletionTime, LastModifiedTime, FailureReason, InputConfig, StoppingConditions, InferenceRecommendations, EndpointPerformances. Pinned purpose: Provides the results of the Inference Recommender job. One or more recommendation jobs are returned."
+
+[operation.DescribeJob]
+class = "defer"
+defer_reason = "Required selectors JobName, JobCategory are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members JobName, JobArn, RoleArn, JobCategory, JobConfigSchemaVersion, JobConfigDocument, CreationTime, LastModifiedTime, EndTime, JobStatus, SecondaryStatus, SecondaryStatusTransitions, FailureReason, Tags. Pinned purpose: Returns detailed information about a job, including its current status, secondary status, configuration, and timestamps. Use SecondaryStatus for granular progress tracking and SecondaryStatusTransitions to see the full history of status changes with "
+
+[operation.DescribeJobSchemaVersion]
+class = "defer"
+defer_reason = "Required selectors JobCategory are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members JobCategory, JobConfigSchemaVersion, JobConfigSchema. Pinned purpose: Returns the JSON schema for a specified job category and schema version. Use this schema to validate your JobConfigDocument before calling CreateJob . If you don't specify a schema version, the latest version is returned. The schema defines required "
+
+[operation.DescribeLabelingJob]
+class = "defer"
+defer_reason = "Required selectors LabelingJobName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members LabelingJobStatus, LabelCounters, FailureReason, CreationTime, LastModifiedTime, JobReferenceCode, LabelingJobName, LabelingJobArn, LabelAttributeName, InputConfig, OutputConfig, RoleArn, LabelCategoryConfigS3Uri, StoppingConditions, LabelingJobAlgorithmsConfig, HumanTaskConfig, Tags, LabelingJobOutput. Pinned purpose: Gets information about a labeling job."
+
+[operation.DescribeLineageGroup]
+class = "defer"
+defer_reason = "Required selectors LineageGroupName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members LineageGroupName, LineageGroupArn, DisplayName, Description, CreationTime, CreatedBy, LastModifiedTime, LastModifiedBy. Pinned purpose: Provides a list of properties for the requested lineage group. For more information, see Cross-Account Lineage Tracking in the Amazon SageMaker Developer Guide ."
+
+[operation.DescribeMlflowApp]
+class = "defer"
+defer_reason = "Required selectors Arn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Arn, Name, ArtifactStoreUri, MlflowVersion, RoleArn, KmsKeyId, Status, ModelRegistrationMode, AccountDefaultStatus, DefaultDomainIdList, CreationTime, CreatedBy, LastModifiedTime, LastModifiedBy, WeeklyMaintenanceWindowStart, MaintenanceStatus. Pinned purpose: Returns information about an MLflow App."
+
+[operation.DescribeMlflowTrackingServer]
+class = "defer"
+defer_reason = "Required selectors TrackingServerName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members TrackingServerArn, TrackingServerName, ArtifactStoreUri, TrackingServerSize, MlflowVersion, RoleArn, TrackingServerStatus, TrackingServerMaintenanceStatus, IsActive, TrackingServerUrl, WeeklyMaintenanceWindowStart, AutomaticModelRegistration, CreationTime, CreatedBy, LastModifiedTime, LastModifiedBy, S3BucketOwnerAccountId, S3BucketOwnerVerification. Pinned purpose: Returns information about an MLflow Tracking Server."
+
+[operation.DescribeModel]
+class = "defer"
+defer_reason = "Required selectors ModelName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ModelName, PrimaryContainer, Containers, InferenceExecutionConfig, ExecutionRoleArn, VpcConfig, CreationTime, ModelArn, EnableNetworkIsolation, DeploymentRecommendation. Pinned purpose: Describes a model that you created using the CreateModel API."
+
+[operation.DescribeModelBiasJobDefinition]
+class = "defer"
+defer_reason = "Required selectors JobDefinitionName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members JobDefinitionArn, JobDefinitionName, CreationTime, ModelBiasBaselineConfig, ModelBiasAppSpecification, ModelBiasJobInput, ModelBiasJobOutputConfig, JobResources, NetworkConfig, RoleArn, StoppingCondition. Pinned purpose: Returns a description of a model bias job definition."
+
+[operation.DescribeModelCardExportJob]
+class = "defer"
+defer_reason = "Required selectors ModelCardExportJobArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ModelCardExportJobName, ModelCardExportJobArn, Status, ModelCardName, ModelCardVersion, OutputConfig, CreatedAt, LastModifiedAt, FailureReason, ExportArtifacts. Pinned purpose: Describes an Amazon SageMaker Model Card export job."
+
+[operation.DescribeModelExplainabilityJobDefinition]
+class = "defer"
+defer_reason = "Required selectors JobDefinitionName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members JobDefinitionArn, JobDefinitionName, CreationTime, ModelExplainabilityBaselineConfig, ModelExplainabilityAppSpecification, ModelExplainabilityJobInput, ModelExplainabilityJobOutputConfig, JobResources, NetworkConfig, RoleArn, StoppingCondition. Pinned purpose: Returns a description of a model explainability job definition."
+
+[operation.DescribeModelPackage]
+class = "defer"
+defer_reason = "Required selectors ModelPackageName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ModelPackageName, ModelPackageGroupName, ModelPackageVersion, ModelPackageRegistrationType, ModelPackageArn, ModelPackageDescription, CreationTime, InferenceSpecification, SourceAlgorithmSpecification, ValidationSpecification, ModelPackageStatus, ModelPackageStatusDetails, CertifyForMarketplace, ModelApprovalStatus, CreatedBy, MetadataProperties, ModelMetrics, LastModifiedTime, LastModifiedBy, ApprovalDescription, Domain, Task, SamplePayloadUrl, CustomerMetadataProperties, DriftCheckBaselines, AdditionalInferenceSpecifications, SkipModelValidation, SourceUri, SecurityConfig, ModelCard, ModelLifeCycle, ManagedStorageType. Pinned purpose: Returns a description of the specified model package, which is used to create SageMaker models or list them on Amazon Web Services Marketplace. If you provided a KMS Key ID when you created your model package, you will see the KMS Decrypt API call in"
+
+[operation.DescribeModelPackageGroup]
+class = "defer"
+defer_reason = "Required selectors ModelPackageGroupName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ModelPackageGroupName, ModelPackageGroupArn, ModelPackageGroupDescription, CreationTime, CreatedBy, ModelPackageGroupStatus, ManagedConfiguration. Pinned purpose: Gets a description for the specified model group."
+
+[operation.DescribeModelQualityJobDefinition]
+class = "defer"
+defer_reason = "Required selectors JobDefinitionName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members JobDefinitionArn, JobDefinitionName, CreationTime, ModelQualityBaselineConfig, ModelQualityAppSpecification, ModelQualityJobInput, ModelQualityJobOutputConfig, JobResources, NetworkConfig, RoleArn, StoppingCondition. Pinned purpose: Returns a description of a model quality job definition."
+
+[operation.DescribeMonitoringSchedule]
+class = "defer"
+defer_reason = "Required selectors MonitoringScheduleName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members MonitoringScheduleArn, MonitoringScheduleName, MonitoringScheduleStatus, MonitoringType, FailureReason, CreationTime, LastModifiedTime, MonitoringScheduleConfig, EndpointName, LastMonitoringExecutionSummary. Pinned purpose: Describes the schedule for a monitoring job."
+
+[operation.DescribeNotebookInstance]
+class = "defer"
+defer_reason = "Required selectors NotebookInstanceName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members NotebookInstanceArn, NotebookInstanceName, NotebookInstanceStatus, FailureReason, Url, InstanceType, IpAddressType, SubnetId, SecurityGroups, RoleArn, KmsKeyId, NetworkInterfaceId, LastModifiedTime, CreationTime, NotebookInstanceLifecycleConfigName, DirectInternetAccess, VolumeSizeInGB, AcceleratorTypes, DefaultCodeRepository, AdditionalCodeRepositories, RootAccess, PlatformIdentifier, InstanceMetadataServiceConfiguration. Pinned purpose: Returns information about a notebook instance."
+
+[operation.DescribeNotebookInstanceLifecycleConfig]
+class = "defer"
+defer_reason = "Required selectors NotebookInstanceLifecycleConfigName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members NotebookInstanceLifecycleConfigArn, NotebookInstanceLifecycleConfigName, OnCreate, OnStart, LastModifiedTime, CreationTime. Pinned purpose: Returns a description of a notebook instance lifecycle configuration. For information about notebook instance lifestyle configurations, see Step 2.1: (Optional) Customize a Notebook Instance ."
+
+[operation.DescribeOptimizationJob]
+class = "defer"
+defer_reason = "Required selectors OptimizationJobName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members OptimizationJobArn, OptimizationJobStatus, OptimizationStartTime, OptimizationEndTime, CreationTime, LastModifiedTime, FailureReason, OptimizationJobName, ModelSource, OptimizationEnvironment, DeploymentInstanceType, MaxInstanceCount, OptimizationConfigs, OutputConfig, OptimizationOutput, RoleArn, StoppingCondition, VpcConfig, TrainingPlanArns. Pinned purpose: Provides the properties of the specified optimization job."
+
+[operation.DescribePartnerApp]
+class = "defer"
+defer_reason = "Required selectors Arn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Arn, Name, Type, Status, CreationTime, LastModifiedTime, ExecutionRoleArn, KmsKeyId, BaseUrl, MaintenanceConfig, Tier, Version, ApplicationConfig, AuthType, EnableIamSessionBasedIdentity, Error, EnableAutoMinorVersionUpgrade, CurrentVersionEolDate, AvailableUpgrade, IdcConfig. Pinned purpose: Gets information about a SageMaker Partner AI App."
+
+[operation.DescribePipeline]
+class = "defer"
+defer_reason = "Required selectors PipelineName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members PipelineArn, PipelineName, PipelineDisplayName, PipelineDefinition, PipelineDescription, RoleArn, PipelineStatus, CreationTime, LastModifiedTime, LastRunTime, CreatedBy, LastModifiedBy, ParallelismConfiguration, PipelineVersionDisplayName, PipelineVersionDescription, PipelineVersionAliases. Pinned purpose: Describes the details of a pipeline."
+
+[operation.DescribePipelineDefinitionForExecution]
+class = "defer"
+defer_reason = "Required selectors PipelineExecutionArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members PipelineDefinition, CreationTime. Pinned purpose: Describes the details of an execution's pipeline definition."
+
+[operation.DescribePipelineExecution]
+class = "defer"
+defer_reason = "Required selectors PipelineExecutionArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members PipelineArn, PipelineExecutionArn, PipelineExecutionDisplayName, PipelineExecutionStatus, PipelineExecutionDescription, PipelineExperimentConfig, FailureReason, CreationTime, LastModifiedTime, CreatedBy, LastModifiedBy, ParallelismConfiguration, SelectiveExecutionConfig, PipelineVersionId, MLflowConfig, PipelineVersionAliases, RoleArn. Pinned purpose: Describes the details of a pipeline execution."
+
+[operation.DescribeProcessingJob]
+class = "defer"
+defer_reason = "Required selectors ProcessingJobName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ProcessingInputs, ProcessingOutputConfig, ProcessingJobName, ProcessingResources, StoppingCondition, AppSpecification, Environment, NetworkConfig, RoleArn, ExperimentConfig, ProcessingJobArn, ProcessingJobStatus, ExitMessage, FailureReason, ProcessingEndTime, ProcessingStartTime, LastModifiedTime, CreationTime, MonitoringScheduleArn, AutoMLJobArn, TrainingJobArn. Pinned purpose: Returns a description of a processing job."
+
+[operation.DescribeProject]
+class = "defer"
+defer_reason = "Required selectors ProjectName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ProjectArn, ProjectName, ProjectId, ProjectDescription, ServiceCatalogProvisioningDetails, ServiceCatalogProvisionedProductDetails, ProjectStatus, TemplateProviderDetails, CreatedBy, CreationTime, LastModifiedTime, LastModifiedBy. Pinned purpose: Describes the details of a project."
+
+[operation.DescribeReservedCapacity]
+class = "defer"
+defer_reason = "Required selectors ReservedCapacityArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ReservedCapacityArn, ReservedCapacityType, Status, AvailabilityZone, DurationHours, DurationMinutes, StartTime, EndTime, InstanceType, TotalInstanceCount, AvailableInstanceCount, InUseInstanceCount, UltraServerSummary. Pinned purpose: Retrieves details about a reserved capacity."
+
+[operation.DescribeSpace]
+class = "defer"
+defer_reason = "Required selectors DomainId, SpaceName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members DomainId, SpaceArn, SpaceName, HomeEfsFileSystemUid, Status, LastModifiedTime, CreationTime, FailureReason, SpaceSettings, OwnershipSettings, SpaceSharingSettings, SpaceDisplayName, Url. Pinned purpose: Describes the space."
+
+[operation.DescribeStudioLifecycleConfig]
+class = "defer"
+defer_reason = "Required selectors StudioLifecycleConfigName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members StudioLifecycleConfigArn, StudioLifecycleConfigName, CreationTime, LastModifiedTime, StudioLifecycleConfigContent, StudioLifecycleConfigAppType. Pinned purpose: Describes the Amazon SageMaker AI Studio Lifecycle Configuration."
+
+[operation.DescribeSubscribedWorkteam]
+class = "defer"
+defer_reason = "Required selectors WorkteamArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members SubscribedWorkteam. Pinned purpose: Gets information about a work team provided by a vendor. It returns details about the subscription with a vendor in the Amazon Web Services Marketplace."
+
+[operation.DescribeTrainingJob]
+class = "defer"
+defer_reason = "Required selectors TrainingJobName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members TrainingJobName, TrainingJobArn, TuningJobArn, LabelingJobArn, AutoMLJobArn, ModelArtifacts, TrainingJobStatus, SecondaryStatus, FailureReason, HyperParameters, AlgorithmSpecification, RoleArn, InputDataConfig, OutputDataConfig, ResourceConfig, WarmPoolStatus, VpcConfig, StoppingCondition, CreationTime, TrainingStartTime, TrainingEndTime, LastModifiedTime, SecondaryStatusTransitions, FinalMetricDataList, EnableNetworkIsolation, EnableInterContainerTrafficEncryption, EnableManagedSpotTraining, CheckpointConfig, TrainingTimeInSeconds, BillableTimeInSeconds, BillableTokenCount, DebugHookConfig, ExperimentConfig, DebugRuleConfigurations, TensorBoardOutputConfig, DebugRuleEvaluationStatuses, ProfilerConfig, ProfilerRuleConfigurations, ProfilerRuleEvaluationStatuses, ProfilingStatus, Environment, RetryStrategy, RemoteDebugConfig, InfraCheckConfig, ServerlessJobConfig, MlflowConfig, ModelPackageConfig, MlflowDetails, ProgressInfo, OutputModelPackageArn. Pinned purpose: Returns information about a training job. Some of the attributes below only appear if the training job successfully starts. If the training job fails, TrainingJobStatus is Failed and, depending on the FailureReason , attributes like TrainingStartTime"
+
+[operation.DescribeTrainingPlan]
+class = "defer"
+defer_reason = "Required selectors TrainingPlanName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members TrainingPlanArn, TrainingPlanName, Status, StatusMessage, DurationHours, DurationMinutes, StartTime, EndTime, UpfrontFee, CurrencyCode, TotalInstanceCount, AvailableInstanceCount, InUseInstanceCount, UnhealthyInstanceCount, AvailableSpareInstanceCount, TotalUltraServerCount, TargetResources, ReservedCapacitySummaries. Pinned purpose: Retrieves detailed information about a specific training plan."
+
+[operation.DescribeTrainingPlanExtensionHistory]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeTrainingSession]
+class = "defer"
+defer_reason = "Required selectors TrainingSessionName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members TrainingSessionDetail. Pinned purpose: Retrieves detailed information about a training session, including its current status, model configuration, Low-Rank Adaptation (LoRA) parameters, and timestamps. The following operations are related to DescribeTrainingSession : CreateTrainingSession"
+
+[operation.DescribeTransformJob]
+class = "defer"
+defer_reason = "Required selectors TransformJobName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members TransformJobName, TransformJobArn, TransformJobStatus, FailureReason, ModelName, MaxConcurrentTransforms, ModelClientConfig, MaxPayloadInMB, BatchStrategy, Environment, TransformInput, TransformOutput, DataCaptureConfig, TransformResources, CreationTime, TransformStartTime, TransformEndTime, LabelingJobArn, AutoMLJobArn, DataProcessing, ExperimentConfig. Pinned purpose: Returns information about a transform job."
+
+[operation.DescribeTrial]
+class = "defer"
+defer_reason = "Required selectors TrialName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members TrialName, TrialArn, DisplayName, ExperimentName, Source, CreationTime, CreatedBy, LastModifiedTime, LastModifiedBy, MetadataProperties. Pinned purpose: Provides a list of a trial's properties."
+
+[operation.DescribeTrialComponent]
+class = "defer"
+defer_reason = "Required selectors TrialComponentName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members TrialComponentName, TrialComponentArn, DisplayName, Source, Status, StartTime, EndTime, CreationTime, CreatedBy, LastModifiedTime, LastModifiedBy, Parameters, InputArtifacts, OutputArtifacts, MetadataProperties, Metrics, LineageGroupArn, Sources. Pinned purpose: Provides a list of a trials component's properties."
+
+[operation.DescribeUserProfile]
+class = "defer"
+defer_reason = "Required selectors DomainId, UserProfileName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members DomainId, UserProfileArn, UserProfileName, HomeEfsFileSystemUid, Status, LastModifiedTime, CreationTime, FailureReason, SingleSignOnUserIdentifier, SingleSignOnUserValue, UserSettings. Pinned purpose: Describes a user profile. For more information, see CreateUserProfile ."
+
+[operation.DescribeWorkforce]
+class = "defer"
+defer_reason = "Required selectors WorkforceName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Workforce. Pinned purpose: Lists private workforce information, including workforce name, Amazon Resource Name (ARN), and, if applicable, allowed IP address ranges ( CIDRs ). Allowable IP address ranges are the IP addresses that workers can use to access tasks. This operation "
+
+[operation.DescribeWorkteam]
+class = "defer"
+defer_reason = "Required selectors WorkteamName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Workteam. Pinned purpose: Gets information about a specific work team. You can see information such as the creation date, the last updated date, membership information, and the work team's Amazon Resource Name (ARN)."
+
+[operation.GetDeviceFleetReport]
+class = "defer"
+defer_reason = "Required selectors DeviceFleetName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members DeviceFleetArn, DeviceFleetName, OutputConfig, Description, ReportGenerated, DeviceStats, AgentVersions, ModelStats. Pinned purpose: Describes a fleet."
+
+[operation.GetLineageGroupPolicy]
+class = "defer"
+defer_reason = "Required selectors LineageGroupName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members LineageGroupArn, ResourcePolicy. Pinned purpose: The resource policy for the lineage group."
+
+[operation.GetModelPackageGroupPolicy]
+class = "defer"
+defer_reason = "Required selectors ModelPackageGroupName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ResourcePolicy. Pinned purpose: Gets a resource policy that manages access for a model group. For information about resource policies, see Identity-based policies and resource-based policies in the Amazon Web Services Identity and Access Management User Guide. ."
+
+[operation.GetSagemakerServicecatalogPortfolioStatus]
+class = "defer"
+defer_reason = "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members Status. Pinned request/ownership contract: Gets the status of Service Catalog in SageMaker. Service Catalog is used to create SageMaker projects."
+
+[operation.GetSearchSuggestions]
+class = "defer"
+defer_reason = "Required selectors Resource are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members PropertyNameSuggestions. Pinned purpose: An auto-complete API for the search functionality in the SageMaker console. It returns suggestions of possible matches for the property name to use in Search queries. Provides suggestions for HyperParameters , Tags , and Metrics ."
+
+[operation.ListAIBenchmarkJobs]
+class = "enumerate"
+scope = "region"
+[operation.ListAIBenchmarkJobs.identity]
+arn = "AIBenchmarkJobArn"
+
+[operation.ListAIRecommendationJobs]
+class = "enumerate"
+scope = "region"
+[operation.ListAIRecommendationJobs.identity]
+arn = "AIRecommendationJobArn"
+
+[operation.ListAIWorkloadConfigs]
+class = "enumerate"
+scope = "region"
+[operation.ListAIWorkloadConfigs.identity]
+arn = "AIWorkloadConfigArn"
+
+[operation.ListActions]
+class = "enumerate"
+scope = "region"
+[operation.ListActions.identity]
+arn = "ActionArn"
+
+[operation.ListAlgorithms]
+class = "enumerate"
+scope = "region"
+[operation.ListAlgorithms.identity]
+arn = "AlgorithmArn"
+
+[operation.ListAliases]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListApps]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListArtifacts]
+class = "enumerate"
+scope = "region"
+[operation.ListArtifacts.identity]
+arn = "ArtifactArn"
+
+[operation.ListAssociations]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListAutoMLJobs]
+class = "enumerate"
+scope = "region"
+[operation.ListAutoMLJobs.identity]
+arn = "AutoMLJobArn"
+
+[operation.ListCandidatesForAutoMLJob]
+class = "defer"
+defer_reason = "output: secret-bearing member Environment"
+
+[operation.ListClusterEvents]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListClusterExtensionVersions]
+class = "defer"
+defer_reason = "Required selectors ExtensionName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ExtensionVersions, NextToken. Pinned purpose: Lists the versions of an extension that you can install on a SageMaker HyperPod cluster, from the highest version to the lowest. Use a version from this list as the ExtensionVersion in CreateClusterExtension or UpdateClusterExtension . The list conta"
+
+[operation.ListClusterExtensions]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListClusterNodes]
+class = "defer"
+defer_reason = "Required selectors ClusterName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members NextToken, ClusterNodeSummaries. Pinned purpose: Retrieves the list of instances (also called nodes interchangeably) in a SageMaker HyperPod cluster."
+
+[operation.ListClusterOperations]
+class = "defer"
+defer_reason = "Required selectors ClusterName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members NextToken, ClusterOperationSummaries. Pinned purpose: Retrieves a list of operation summaries for a specified HyperPod cluster, such as scaling operations and deep health checks. The operation supports filtering, sorting, and pagination of results."
+
+[operation.ListClusterSchedulerConfigs]
+class = "enumerate"
+scope = "region"
+[operation.ListClusterSchedulerConfigs.identity]
+arn = "ClusterSchedulerConfigArn"
+
+[operation.ListClusters]
+class = "enumerate"
+scope = "region"
+[operation.ListClusters.identity]
+arn = "ClusterArn"
+
+[operation.ListCodeRepositories]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListCompilationJobs]
+class = "enumerate"
+scope = "region"
+[operation.ListCompilationJobs.identity]
+arn = "CompilationJobArn"
+
+[operation.ListComputeQuotas]
+class = "enumerate"
+scope = "region"
+[operation.ListComputeQuotas.identity]
+arn = "ComputeQuotaArn"
+
+[operation.ListContexts]
+class = "enumerate"
+scope = "region"
+[operation.ListContexts.identity]
+arn = "ContextArn"
+
+[operation.ListDataQualityJobDefinitions]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListDeviceFleets]
+class = "enumerate"
+scope = "region"
+[operation.ListDeviceFleets.identity]
+arn = "DeviceFleetArn"
+
+[operation.ListDevices]
+class = "enumerate"
+scope = "region"
+[operation.ListDevices.identity]
+arn = "DeviceArn"
+
+[operation.ListDomains]
+class = "enumerate"
+scope = "region"
+[operation.ListDomains.identity]
+arn = "DomainArn"
+
+[operation.ListEdgeDeploymentPlans]
+class = "enumerate"
+scope = "region"
+[operation.ListEdgeDeploymentPlans.identity]
+arn = "EdgeDeploymentPlanArn"
+
+[operation.ListEdgePackagingJobs]
+class = "enumerate"
+scope = "region"
+[operation.ListEdgePackagingJobs.identity]
+arn = "EdgePackagingJobArn"
+
+[operation.ListEndpointConfigs]
+class = "enumerate"
+scope = "region"
+[operation.ListEndpointConfigs.identity]
+arn = "EndpointConfigArn"
+
+[operation.ListEndpoints]
+class = "enumerate"
+scope = "region"
+[operation.ListEndpoints.identity]
+arn = "EndpointArn"
+
+[operation.ListExperiments]
+class = "enumerate"
+scope = "region"
+[operation.ListExperiments.identity]
+arn = "ExperimentArn"
+
+[operation.ListFeatureGroups]
+class = "enumerate"
+scope = "region"
+[operation.ListFeatureGroups.identity]
+arn = "FeatureGroupArn"
+
+[operation.ListFlowDefinitions]
+class = "enumerate"
+scope = "region"
+[operation.ListFlowDefinitions.identity]
+arn = "FlowDefinitionArn"
+
+[operation.ListHubContentVersions]
+class = "defer"
+defer_reason = "Required selectors HubName, HubContentType, HubContentName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members HubContentSummaries, NextToken. Pinned purpose: List hub content versions."
+
+[operation.ListHubContents]
+class = "defer"
+defer_reason = "Required selectors HubName, HubContentType are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members HubContentSummaries, NextToken. Pinned purpose: List the contents of a hub."
+
+[operation.ListHubs]
+class = "enumerate"
+scope = "region"
+items = "HubSummaries"
+[operation.ListHubs.identity]
+arn = "HubArn"
+[operation.ListHubs.paginator]
+kind = "token"
+input = "NextToken"
+output = "NextToken"
+
+[operation.ListHumanTaskUis]
+class = "enumerate"
+scope = "region"
+[operation.ListHumanTaskUis.identity]
+arn = "HumanTaskUiArn"
+
+[operation.ListHyperParameterTuningJobs]
+class = "enumerate"
+scope = "region"
+[operation.ListHyperParameterTuningJobs.identity]
+arn = "HyperParameterTuningJobArn"
+
+[operation.ListImageVersions]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListImages]
+class = "enumerate"
+scope = "region"
+[operation.ListImages.identity]
+arn = "ImageArn"
+
+[operation.ListInferenceComponents]
+class = "enumerate"
+scope = "region"
+[operation.ListInferenceComponents.identity]
+arn = "InferenceComponentArn"
+
+[operation.ListInferenceExperiments]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListInferenceRecommendationsJobSteps]
+class = "defer"
+defer_reason = "Required selectors JobName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Steps, NextToken. Pinned purpose: Returns a list of the subtasks for an Inference Recommender job. The supported subtasks are benchmarks, which evaluate the performance of your model on different instance types."
+
+[operation.ListInferenceRecommendationsJobs]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListJobSchemaVersions]
+class = "defer"
+defer_reason = "Required selectors JobCategory are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members NextToken, JobConfigSchemas. Pinned purpose: Lists available configuration schema versions for a specified job category. Use the schema versions with DescribeJobSchemaVersion to retrieve the full schema document. The following operations are related to ListJobSchemaVersions : DescribeJobSchemaV"
+
+[operation.ListJobs]
+class = "defer"
+defer_reason = "Required selectors JobCategory are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members NextToken, JobSummaries. Pinned purpose: Lists jobs in a specified category. You can filter results by creation time, last modified time, name, and status. Results are sorted by the field you specify in SortBy . Use pagination to retrieve large result sets efficiently. The following operati"
+
+[operation.ListLabelingJobs]
+class = "enumerate"
+scope = "region"
+[operation.ListLabelingJobs.identity]
+arn = "LabelingJobArn"
+
+[operation.ListLabelingJobsForWorkteam]
+class = "defer"
+defer_reason = "Required selectors WorkteamArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members LabelingJobSummaryList, NextToken. Pinned purpose: Gets a list of labeling jobs assigned to a specified work team."
+
+[operation.ListMlflowApps]
+class = "enumerate"
+scope = "region"
+[operation.ListMlflowApps.identity]
+arn = "Arn"
+
+[operation.ListMlflowTrackingServers]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListModelBiasJobDefinitions]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListModelCardExportJobs]
+class = "defer"
+defer_reason = "Required selectors ModelCardName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ModelCardExportJobSummaries, NextToken. Pinned purpose: List the export jobs for the Amazon SageMaker Model Card."
+
+[operation.ListModelCardVersions]
+class = "defer"
+defer_reason = "Required selectors ModelCardName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ModelCardVersionSummaryList, NextToken. Pinned purpose: List existing versions of an Amazon SageMaker Model Card."
+
+[operation.ListModelCards]
+class = "enumerate"
+scope = "region"
+[operation.ListModelCards.identity]
+arn = "ModelCardArn"
+
+[operation.ListModelExplainabilityJobDefinitions]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListModelPackageGroups]
+class = "enumerate"
+scope = "region"
+[operation.ListModelPackageGroups.identity]
+arn = "ModelPackageGroupArn"
+
+[operation.ListModelPackages]
+class = "enumerate"
+scope = "region"
+[operation.ListModelPackages.identity]
+arn = "ModelPackageArn"
+
+[operation.ListModelQualityJobDefinitions]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListModels]
+class = "enumerate"
+scope = "region"
+[operation.ListModels.identity]
+arn = "ModelArn"
+
+[operation.ListMonitoringAlertHistory]
+class = "defer"
+defer_reason = "Returns alert history observations rather than independently identified configuration resources; event identity needs a documented schedule/alert/timestamp compound contract."
+
+[operation.ListMonitoringAlerts]
+class = "defer"
+defer_reason = "Required selectors MonitoringScheduleName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members MonitoringAlertSummaries, NextToken. Pinned purpose: Gets the alerts for a single monitoring schedule."
+
+[operation.ListMonitoringExecutions]
+class = "defer"
+defer_reason = "Summary identity depends on schedule name and execution ScheduledTime; ProcessingJobArn is absent before a job starts. Requires an explicit timestamp-stable execution identity rather than treating an optional processing job ARN as universal."
+
+[operation.ListMonitoringSchedules]
+class = "enumerate"
+scope = "region"
+[operation.ListMonitoringSchedules.identity]
+arn = "MonitoringScheduleArn"
+
+[operation.ListNotebookInstanceLifecycleConfigs]
+class = "enumerate"
+scope = "region"
+[operation.ListNotebookInstanceLifecycleConfigs.identity]
+arn = "NotebookInstanceLifecycleConfigArn"
+
+[operation.ListNotebookInstances]
+class = "enumerate"
+scope = "region"
+[operation.ListNotebookInstances.identity]
+arn = "NotebookInstanceArn"
+
+[operation.ListOptimizationJobs]
+class = "enumerate"
+scope = "region"
+[operation.ListOptimizationJobs.identity]
+arn = "OptimizationJobArn"
+
+[operation.ListPartnerApps]
+class = "enumerate"
+scope = "region"
+[operation.ListPartnerApps.identity]
+arn = "Arn"
+
+[operation.ListPipelineExecutionSteps]
+class = "defer"
+defer_reason = "Requires a PipelineExecutionArn selector semantically even though optional in the pinned input. Returns execution step metadata, not complete pipeline root inventory."
+
+[operation.ListPipelineExecutions]
+class = "defer"
+defer_reason = "Required selectors PipelineName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members PipelineExecutionSummaries, NextToken. Pinned purpose: Gets a list of the pipeline executions."
+
+[operation.ListPipelineParametersForExecution]
+class = "defer"
+defer_reason = "Required selectors PipelineExecutionArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members PipelineParameters, NextToken. Pinned purpose: Gets a list of parameters for a pipeline execution."
+
+[operation.ListPipelineVersions]
+class = "defer"
+defer_reason = "Required selectors PipelineName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members PipelineVersionSummaries, NextToken. Pinned purpose: Gets a list of all versions of the pipeline."
+
+[operation.ListPipelines]
+class = "enumerate"
+scope = "region"
+[operation.ListPipelines.identity]
+arn = "PipelineArn"
+
+[operation.ListProcessingJobs]
+class = "enumerate"
+scope = "region"
+[operation.ListProcessingJobs.identity]
+arn = "ProcessingJobArn"
+
+[operation.ListProjects]
+class = "enumerate"
+scope = "region"
+[operation.ListProjects.identity]
+arn = "ProjectArn"
+
+[operation.ListResourceCatalogs]
+class = "enumerate"
+scope = "region"
+[operation.ListResourceCatalogs.identity]
+arn = "ResourceCatalogArn"
+
+[operation.ListSpaces]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListStageDevices]
+class = "defer"
+defer_reason = "Required selectors EdgeDeploymentPlanName, StageName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members DeviceDeploymentSummaries, NextToken. Pinned purpose: Lists devices allocated to the stage, containing detailed device information and deployment status."
+
+[operation.ListStudioLifecycleConfigs]
+class = "enumerate"
+scope = "region"
+[operation.ListStudioLifecycleConfigs.identity]
+arn = "StudioLifecycleConfigArn"
+
+[operation.ListTags]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTrainingJobs]
+class = "enumerate"
+scope = "region"
+[operation.ListTrainingJobs.identity]
+arn = "TrainingJobArn"
+
+[operation.ListTrainingJobsForHyperParameterTuningJob]
+class = "defer"
+defer_reason = "Required selectors HyperParameterTuningJobName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members TrainingJobSummaries, NextToken. Pinned purpose: Gets a list of TrainingJobSummary objects that describe the training jobs that a hyperparameter tuning job launched."
+
+[operation.ListTrainingPlans]
+class = "enumerate"
+scope = "region"
+[operation.ListTrainingPlans.identity]
+arn = "TrainingPlanArn"
+
+[operation.ListTrainingSessions]
+class = "enumerate"
+scope = "region"
+[operation.ListTrainingSessions.identity]
+arn = "TrainingSessionArn"
+
+[operation.ListTransformJobs]
+class = "enumerate"
+scope = "region"
+[operation.ListTransformJobs.identity]
+arn = "TransformJobArn"
+
+[operation.ListTrialComponents]
+class = "enumerate"
+scope = "region"
+[operation.ListTrialComponents.identity]
+arn = "TrialComponentArn"
+
+[operation.ListTrials]
+class = "enumerate"
+scope = "region"
+[operation.ListTrials.identity]
+arn = "TrialArn"
+
+[operation.ListUltraServersByReservedCapacity]
+class = "defer"
+defer_reason = "Required selectors ReservedCapacityArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members NextToken, UltraServers. Pinned purpose: Lists all UltraServers that are part of a specified reserved capacity."
+
+[operation.ListUserProfiles]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListWorkforces]
+class = "enumerate"
+scope = "region"
+[operation.ListWorkforces.identity]
+arn = "WorkforceArn"
+
+[operation.ListWorkteams]
+class = "enumerate"
+scope = "region"
+[operation.ListWorkteams.identity]
+arn = "WorkteamArn"
+
+[operation.QueryLineage]
+class = "defer"
+defer_reason = "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members Vertices, Edges, NextToken. Pinned request/ownership contract: Use this action to inspect your lineage and discover relationships between entities. For more information, see Querying Lineage Entities in the Amazon SageMaker Developer Guide ."
+
+[operation.Search]
+class = "defer"
+defer_reason = "Required selectors Resource are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Results, NextToken, TotalHits. Pinned purpose: Finds SageMaker resources that match a search query. Matching resources are returned as a list of SearchRecord objects in the response. You can sort the search results by any resource property in a ascending or descending order. You can query against"
+
+[operation.SearchTrainingPlanOfferings]
+class = "defer"
+defer_reason = "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members TrainingPlanOfferings, TrainingPlanExtensionOfferings. Pinned request/ownership contract: Searches for available training plan offerings based on specified criteria. Users search for available plan offerings based on their requirements (e.g., instance type, count, start time, duration). And then, they create a plan that best matches their needs using the ID of the plan offering they want to use. For more information about how to reserve GPU capacity for your SageMaker training jobs or SageMaker HyperPod clusters using Amazon SageMaker"

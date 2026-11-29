@@ -1,0 +1,87 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeACLs]
+class = "enumerate"
+scope = "region"
+[operation.DescribeACLs.identity]
+arn = "ARN"
+
+[operation.DescribeClusters]
+class = "enumerate"
+scope = "region"
+[operation.DescribeClusters.identity]
+arn = "ARN"
+
+[operation.DescribeEngineVersions]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.DescribeEvents]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.DescribeMultiRegionClusters]
+class = "enumerate"
+scope = "region"
+[operation.DescribeMultiRegionClusters.identity]
+arn = "ARN"
+
+[operation.DescribeMultiRegionParameterGroups]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.DescribeMultiRegionParameters]
+class = "defer"
+defer_reason = "Expansion requires request context (MultiRegionParameterGroupName); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeParameterGroups]
+class = "enumerate"
+scope = "region"
+[operation.DescribeParameterGroups.identity]
+arn = "ARN"
+
+[operation.DescribeParameters]
+class = "defer"
+defer_reason = "Expansion requires request context (ParameterGroupName); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeReservedNodes]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.DescribeReservedNodesOfferings]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.DescribeServiceUpdates]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.DescribeSnapshots]
+class = "enumerate"
+scope = "region"
+[operation.DescribeSnapshots.identity]
+arn = "ARN"
+
+[operation.DescribeSubnetGroups]
+class = "enumerate"
+scope = "region"
+[operation.DescribeSubnetGroups.identity]
+arn = "ARN"
+
+[operation.DescribeUsers]
+class = "defer"
+defer_reason = "output: secret-bearing member PASSWORD"
+
+[operation.ListAllowedMultiRegionClusterUpdates]
+class = "defer"
+defer_reason = "Expansion requires request context (MultiRegionClusterName); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListAllowedNodeTypeUpdates]
+class = "defer"
+defer_reason = "Expansion requires request context (ClusterName); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListTags]
+class = "defer"
+defer_reason = "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."

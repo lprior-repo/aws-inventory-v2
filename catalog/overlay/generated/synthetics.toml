@@ -1,0 +1,26 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetGroup]
+class = "defer"
+defer_reason = "Required selectors GroupIdentifier are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Group. Pinned purpose: Returns information about one group. Groups are a global resource, so you can use this operation from any Region."
+
+[operation.ListAssociatedGroups]
+class = "defer"
+defer_reason = "Required selectors ResourceArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Groups, NextToken. Pinned purpose: Returns a list of the groups that the specified canary is associated with. The canary that you specify must be in the current Region."
+
+[operation.ListGroupResources]
+class = "defer"
+defer_reason = "Required selectors GroupIdentifier are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Resources, NextToken. Pinned purpose: This operation returns a list of the ARNs of the canaries that are associated with the specified group."
+
+[operation.ListGroups]
+class = "enumerate"
+scope = "region"
+items = "Groups"
+[operation.ListGroups.identity]
+arn = "Arn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"

@@ -1,0 +1,80 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeGatewayRoute]
+class = "defer"
+defer_reason = "Model requires gatewayRouteName, meshName, virtualGatewayName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes an existing gateway route."
+
+[operation.DescribeMesh]
+class = "expand"
+scope = "region"
+items = "mesh"
+[operation.DescribeMesh.identity]
+key = ["meshName"]
+[operation.DescribeMesh.paginator]
+kind = "none"
+
+[operation.DescribeRoute]
+class = "defer"
+defer_reason = "Model requires routeName, meshName, virtualRouterName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes an existing route."
+
+[operation.DescribeVirtualGateway]
+class = "defer"
+defer_reason = "Model requires virtualGatewayName, meshName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes an existing virtual gateway."
+
+[operation.DescribeVirtualNode]
+class = "defer"
+defer_reason = "Model requires virtualNodeName, meshName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes an existing virtual node."
+
+[operation.DescribeVirtualRouter]
+class = "expand"
+scope = "region"
+items = "virtualRouter"
+[operation.DescribeVirtualRouter.identity]
+key = ["meshName", "virtualRouterName"]
+[operation.DescribeVirtualRouter.paginator]
+kind = "none"
+
+[operation.DescribeVirtualService]
+class = "expand"
+scope = "region"
+items = "virtualService"
+[operation.DescribeVirtualService.identity]
+key = ["meshName", "virtualServiceName"]
+[operation.DescribeVirtualService.paginator]
+kind = "none"
+
+[operation.ListGatewayRoutes]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListMeshes]
+class = "enumerate"
+scope = "region"
+[operation.ListMeshes.identity]
+arn = "arn"
+
+[operation.ListRoutes]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires resourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: List the tags for an App Mesh resource."
+
+[operation.ListVirtualGateways]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListVirtualNodes]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListVirtualRouters]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListVirtualServices]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"

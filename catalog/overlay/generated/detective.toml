@@ -1,0 +1,58 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.BatchGetGraphMemberDatasources]
+class = "defer"
+defer_reason = "Requires GraphArn, AccountIds; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Gets data source package information for the behavior graph."
+
+[operation.BatchGetMembershipDatasources]
+class = "defer"
+defer_reason = "Requires GraphArns; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Gets information on the data source package history for an account."
+
+[operation.DescribeOrganizationConfiguration]
+class = "defer"
+defer_reason = "Requires GraphArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns information about the configuration for the organization behavior graph."
+
+[operation.GetInvestigation]
+class = "defer"
+defer_reason = "Requires GraphArn, InvestigationId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Detective investigations lets you investigate IAM users and IAM roles using indicators of compromise."
+
+[operation.GetMembers]
+class = "defer"
+defer_reason = "Requires GraphArn, AccountIds; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns the membership details for specified member accounts for a behavior graph."
+
+[operation.ListDatasourcePackages]
+class = "defer"
+defer_reason = "Requires GraphArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists data source packages in the behavior graph."
+
+[operation.ListGraphs]
+class = "enumerate"
+scope = "region"
+items = "GraphList"
+[operation.ListGraphs.identity]
+arn = "Arn"
+
+[operation.ListIndicators]
+class = "defer"
+defer_reason = "Requires GraphArn, InvestigationId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Gets the indicators from an investigation."
+
+[operation.ListInvestigations]
+class = "defer"
+defer_reason = "Requires GraphArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Detective investigations lets you investigate IAM users and IAM roles using indicators of compromise."
+
+[operation.ListInvitations]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListMembers]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListOrganizationAdminAccounts]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Requires ResourceArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns the tag values that are assigned to a behavior graph."

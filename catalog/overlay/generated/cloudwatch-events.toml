@@ -1,0 +1,114 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeApiDestination]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.DescribeArchive]
+class = "expand"
+scope = "region"
+items = "$"
+[operation.DescribeArchive.identity]
+arn = "ArchiveArn"
+[operation.DescribeArchive.paginator]
+kind = "none"
+[operation.DescribeArchive.bind]
+"ArchiveName" = { from = "ListArchives", path = "ArchiveName" }
+
+[operation.DescribeEventBus]
+class = "defer"
+defer_reason = "items: no single list member"
+
+[operation.DescribeEventSource]
+class = "defer"
+defer_reason = "Model requires Name. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This operation lists details about a partner event source that is shared with your account."
+
+[operation.DescribePartnerEventSource]
+class = "defer"
+defer_reason = "Model requires Name. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: An SaaS partner can use this operation to list details about a partner event source that they have created. Amazon Web Services customers do not use this operation. Instead, Amazon Web Services customers can use…"
+
+[operation.DescribeReplay]
+class = "defer"
+defer_reason = "Model requires ReplayName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves details about a replay. Use DescribeReplay to determine the progress of a running replay. A replay processes events to replay based on the time in the event, and replays them using 1 minute intervals. If you use…"
+
+[operation.DescribeRule]
+class = "defer"
+defer_reason = "Model requires Name. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes the specified rule. DescribeRule does not list the targets of a rule. To see the targets associated with a rule, use ListTargetsByRule ."
+
+[operation.ListApiDestinations]
+class = "enumerate"
+scope = "region"
+items = "ApiDestinations"
+[operation.ListApiDestinations.identity]
+arn = "ApiDestinationArn"
+[operation.ListApiDestinations.paginator]
+kind = "token"
+input = "NextToken"
+output = "NextToken"
+
+[operation.ListArchives]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListConnections]
+class = "defer"
+defer_reason = "output: secret-bearing member OAUTH_CLIENT_CREDENTIALS"
+
+[operation.ListEventBuses]
+class = "enumerate"
+scope = "region"
+items = "EventBuses"
+[operation.ListEventBuses.identity]
+arn = "Arn"
+[operation.ListEventBuses.paginator]
+kind = "token"
+input = "NextToken"
+output = "NextToken"
+
+[operation.ListEventSources]
+class = "enumerate"
+scope = "region"
+items = "EventSources"
+[operation.ListEventSources.identity]
+arn = "Arn"
+[operation.ListEventSources.paginator]
+kind = "token"
+input = "NextToken"
+output = "NextToken"
+
+[operation.ListPartnerEventSourceAccounts]
+class = "defer"
+defer_reason = "Model requires EventSourceName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: An SaaS partner can use this operation to display the Amazon Web Services account ID that a particular partner event source name is associated with. This operation is not used by Amazon Web Services customers."
+
+[operation.ListPartnerEventSources]
+class = "defer"
+defer_reason = "Model requires NamePrefix. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: An SaaS partner can use this operation to list all the partner event source names that they have created. This operation is not used by Amazon Web Services customers."
+
+[operation.ListReplays]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListRuleNamesByTarget]
+class = "defer"
+defer_reason = "Model requires TargetArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the rules for the specified target. You can see which of the rules in Amazon EventBridge can invoke a specific target in your account."
+
+[operation.ListRules]
+class = "enumerate"
+scope = "region"
+items = "Rules"
+[operation.ListRules.identity]
+arn = "Arn"
+[operation.ListRules.paginator]
+kind = "token"
+input = "NextToken"
+output = "NextToken"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires ResourceARN. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Displays the tags associated with an EventBridge resource. In EventBridge, rules and event buses can be tagged."
+
+[operation.ListTargetsByRule]
+class = "defer"
+defer_reason = "Model requires Rule. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the targets assigned to the specified rule."

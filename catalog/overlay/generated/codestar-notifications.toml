@@ -1,0 +1,25 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeNotificationRule]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListEventTypes]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is EventTypes; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns information about the event types available for configuring notifications."
+
+[operation.ListNotificationRules]
+class = "enumerate"
+scope = "region"
+[operation.ListNotificationRules.identity]
+arn = "Arn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires Arn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of the tags associated with a notification rule."
+
+[operation.ListTargets]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is Targets; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns a list of the notification rule targets for an Amazon Web Services account."

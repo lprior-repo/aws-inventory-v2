@@ -1,0 +1,89 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeAssessmentRuns]
+class = "defer"
+defer_reason = "Assessment target/template ARN listings are metadata. Batch detail APIs report failedItems and need explicit completeness handling before approval; findings, exclusions and run traversal are not approved."
+
+[operation.DescribeAssessmentTargets]
+class = "defer"
+defer_reason = "Assessment target/template ARN listings are metadata. Batch detail APIs report failedItems and need explicit completeness handling before approval; findings, exclusions and run traversal are not approved."
+
+[operation.DescribeAssessmentTemplates]
+class = "defer"
+defer_reason = "Assessment target/template ARN listings are metadata. Batch detail APIs report failedItems and need explicit completeness handling before approval; findings, exclusions and run traversal are not approved."
+
+[operation.DescribeCrossAccountAccessRole]
+class = "defer"
+defer_reason = "Assessment target/template ARN listings are metadata. Batch detail APIs report failedItems and need explicit completeness handling before approval; findings, exclusions and run traversal are not approved."
+
+[operation.DescribeExclusions]
+class = "defer"
+defer_reason = "Assessment target/template ARN listings are metadata. Batch detail APIs report failedItems and need explicit completeness handling before approval; findings, exclusions and run traversal are not approved."
+
+[operation.DescribeFindings]
+class = "defer"
+defer_reason = "Assessment target/template ARN listings are metadata. Batch detail APIs report failedItems and need explicit completeness handling before approval; findings, exclusions and run traversal are not approved."
+
+[operation.DescribeResourceGroups]
+class = "defer"
+defer_reason = "Assessment target/template ARN listings are metadata. Batch detail APIs report failedItems and need explicit completeness handling before approval; findings, exclusions and run traversal are not approved."
+
+[operation.DescribeRulesPackages]
+class = "defer"
+defer_reason = "Assessment target/template ARN listings are metadata. Batch detail APIs report failedItems and need explicit completeness handling before approval; findings, exclusions and run traversal are not approved."
+
+[operation.GetAssessmentReport]
+class = "defer"
+defer_reason = "Assessment target/template ARN listings are metadata. Batch detail APIs report failedItems and need explicit completeness handling before approval; findings, exclusions and run traversal are not approved."
+
+[operation.GetExclusionsPreview]
+class = "defer"
+defer_reason = "Assessment target/template ARN listings are metadata. Batch detail APIs report failedItems and need explicit completeness handling before approval; findings, exclusions and run traversal are not approved."
+
+[operation.GetTelemetryMetadata]
+class = "defer"
+defer_reason = "Assessment target/template ARN listings are metadata. Batch detail APIs report failedItems and need explicit completeness handling before approval; findings, exclusions and run traversal are not approved."
+
+[operation.ListAssessmentRunAgents]
+class = "defer"
+defer_reason = "Assessment target/template ARN listings are metadata. Batch detail APIs report failedItems and need explicit completeness handling before approval; findings, exclusions and run traversal are not approved."
+
+[operation.ListAssessmentRuns]
+class = "defer"
+defer_reason = "Assessment target/template ARN listings are metadata. Batch detail APIs report failedItems and need explicit completeness handling before approval; findings, exclusions and run traversal are not approved."
+
+[operation.ListAssessmentTargets]
+class = "enumerate"
+scope = "region"
+items = "assessmentTargetArns"
+[operation.ListAssessmentTargets.identity]
+key = ["$"]
+
+[operation.ListAssessmentTemplates]
+class = "enumerate"
+scope = "region"
+items = "assessmentTemplateArns"
+[operation.ListAssessmentTemplates.identity]
+key = ["$"]
+
+[operation.ListEventSubscriptions]
+class = "defer"
+defer_reason = "Assessment target/template ARN listings are metadata. Batch detail APIs report failedItems and need explicit completeness handling before approval; findings, exclusions and run traversal are not approved."
+
+[operation.ListExclusions]
+class = "defer"
+defer_reason = "Assessment target/template ARN listings are metadata. Batch detail APIs report failedItems and need explicit completeness handling before approval; findings, exclusions and run traversal are not approved."
+
+[operation.ListFindings]
+class = "defer"
+defer_reason = "Assessment target/template ARN listings are metadata. Batch detail APIs report failedItems and need explicit completeness handling before approval; findings, exclusions and run traversal are not approved."
+
+[operation.ListRulesPackages]
+class = "defer"
+defer_reason = "Assessment target/template ARN listings are metadata. Batch detail APIs report failedItems and need explicit completeness handling before approval; findings, exclusions and run traversal are not approved."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Assessment target/template ARN listings are metadata. Batch detail APIs report failedItems and need explicit completeness handling before approval; findings, exclusions and run traversal are not approved."

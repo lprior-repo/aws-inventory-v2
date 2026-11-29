@@ -1,0 +1,50 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetMediaCapturePipeline]
+class = "defer"
+defer_reason = "Model requires MediaPipelineId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets an existing media pipeline."
+
+[operation.GetMediaInsightsPipelineConfiguration]
+class = "defer"
+defer_reason = "Model requires Identifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets the configuration settings for a media insights pipeline."
+
+[operation.GetMediaPipeline]
+class = "defer"
+defer_reason = "Model requires MediaPipelineId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets an existing media pipeline."
+
+[operation.GetMediaPipelineKinesisVideoStreamPool]
+class = "defer"
+defer_reason = "Model requires Identifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets an Kinesis video stream pool."
+
+[operation.GetSpeakerSearchTask]
+class = "defer"
+defer_reason = "Model requires Identifier, SpeakerSearchTaskId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the details of the specified speaker search task."
+
+[operation.GetVoiceToneAnalysisTask]
+class = "defer"
+defer_reason = "Model requires Identifier, VoiceToneAnalysisTaskId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the details of a voice tone analysis task."
+
+[operation.ListMediaCapturePipelines]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListMediaInsightsPipelineConfigurations]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListMediaPipelineKinesisVideoStreamPools]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListMediaPipelines]
+class = "enumerate"
+scope = "region"
+items = "MediaPipelines"
+[operation.ListMediaPipelines.identity]
+arn = "MediaPipelineArn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires ResourceARN. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the tags available for a media pipeline."

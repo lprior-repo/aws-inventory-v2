@@ -1,0 +1,69 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetApplication]
+class = "defer"
+defer_reason = "Requires one of ApplicationId, ApplicationArn or AppRegistryArn although no field is Smithy-required. ListApplications is the complete application root."
+
+[operation.GetComponent]
+class = "defer"
+defer_reason = "Required selectors ApplicationId, ComponentId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Component, Tags. Pinned purpose: Gets the component of an application registered with AWS Systems Manager for SAP."
+
+[operation.GetConfigurationCheckOperation]
+class = "defer"
+defer_reason = "Required selectors OperationId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ConfigurationCheckOperation. Pinned purpose: Gets the details of a configuration check operation by specifying the operation ID."
+
+[operation.GetDatabase]
+class = "defer"
+defer_reason = "Requires one of DatabaseArn or ApplicationId+ComponentId+DatabaseId semantic alternatives. ListDatabases supplies summary inventory; no guessed empty request is executable."
+
+[operation.GetOperation]
+class = "defer"
+defer_reason = "Required selectors OperationId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Operation. Pinned purpose: Gets the details of an operation by specifying the operation ID."
+
+[operation.GetResourcePermission]
+class = "defer"
+defer_reason = "Required selectors ResourceArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Policy. Pinned purpose: Gets permissions associated with the target database."
+
+[operation.ListApplications]
+class = "enumerate"
+scope = "region"
+[operation.ListApplications.identity]
+arn = "Arn"
+
+[operation.ListComponents]
+class = "enumerate"
+scope = "region"
+[operation.ListComponents.identity]
+arn = "Arn"
+
+[operation.ListConfigurationCheckOperations]
+class = "defer"
+defer_reason = "Required selectors ApplicationId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ConfigurationCheckOperations, NextToken. Pinned purpose: Lists the configuration check operations performed by AWS Systems Manager for SAP."
+
+[operation.ListDatabases]
+class = "enumerate"
+scope = "region"
+[operation.ListDatabases.identity]
+arn = "Arn"
+
+[operation.ListOperationEvents]
+class = "defer"
+defer_reason = "Required selectors OperationId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members OperationEvents, NextToken. Pinned purpose: Returns a list of operations events. Available parameters include OperationID , as well as optional parameters MaxResults , NextToken , and Filters ."
+
+[operation.ListOperations]
+class = "defer"
+defer_reason = "Required selectors ApplicationId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Operations, NextToken. Pinned purpose: Lists the operations performed by AWS Systems Manager for SAP."
+
+[operation.ListSubCheckResults]
+class = "defer"
+defer_reason = "Required selectors OperationId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members SubCheckResults, NextToken. Pinned purpose: Lists the sub-check results of a specified configuration check operation."
+
+[operation.ListSubCheckRuleResults]
+class = "defer"
+defer_reason = "Required selectors SubCheckResultId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members RuleResults, NextToken. Pinned purpose: Lists the rules of a specified sub-check belonging to a configuration check operation."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"

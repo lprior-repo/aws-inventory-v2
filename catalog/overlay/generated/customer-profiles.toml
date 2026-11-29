@@ -1,0 +1,247 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.BatchGetCalculatedAttributeForProfile]
+class = "defer"
+defer_reason = "Model requires CalculatedAttributeName, DomainName, ProfileIds. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Fetch the possible attribute values given the attribute name."
+
+[operation.BatchGetProfile]
+class = "defer"
+defer_reason = "Model requires DomainName, ProfileIds. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Get a batch of profiles."
+
+[operation.GetAutoMergingPreview]
+class = "defer"
+defer_reason = "Model requires DomainName, Consolidation, ConflictResolution. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Tests the auto-merging settings of your Identity Resolution Job without merging your data. It randomly selects a sample of matching groups from the existing matching results, and applies the automerging settings that you…"
+
+[operation.GetCalculatedAttributeDefinition]
+class = "defer"
+defer_reason = "Model requires DomainName, CalculatedAttributeName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Provides more information on a calculated attribute definition for Customer Profiles."
+
+[operation.GetCalculatedAttributeForProfile]
+class = "defer"
+defer_reason = "Model requires DomainName, ProfileId, CalculatedAttributeName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieve a calculated attribute for a customer profile."
+
+[operation.GetDomain]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetDomainLayout]
+class = "defer"
+defer_reason = "Model requires DomainName, LayoutDefinitionName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets the layout to view data for a specific domain. This API can only be invoked from the Amazon Connect admin website."
+
+[operation.GetDomainObjectType]
+class = "defer"
+defer_reason = "Model requires DomainName, ObjectTypeName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Return a DomainObjectType for the input Domain and ObjectType names."
+
+[operation.GetEventStream]
+class = "defer"
+defer_reason = "Model requires DomainName, EventStreamName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about the specified event stream in a specific domain."
+
+[operation.GetEventTrigger]
+class = "defer"
+defer_reason = "Model requires DomainName, EventTriggerName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Get a specific Event Trigger from the domain."
+
+[operation.GetIdentityResolutionJob]
+class = "defer"
+defer_reason = "Model requires DomainName, JobId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about an Identity Resolution Job in a specific domain. Identity Resolution Jobs are set up using the Amazon Connect admin console. For more information, see Use Identity Resolution to consolidate similar…"
+
+[operation.GetIntegration]
+class = "defer"
+defer_reason = "Model requires DomainName, Uri. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns an integration for a domain."
+
+[operation.GetMatches]
+class = "defer"
+defer_reason = "Model requires DomainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Before calling this API, use CreateDomain or UpdateDomain to enable identity resolution: set Matching to true. GetMatches returns potentially matching profiles, based on the results of the latest run of a machine learning…"
+
+[operation.GetObjectTypeAttributeStatistics]
+class = "defer"
+defer_reason = "Model requires DomainName, ObjectTypeName, AttributeName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: The GetObjectTypeAttributeValues API delivers statistical insights about attributes within a specific object type, but is exclusively available for domains with data store enabled. This API performs daily calculations to provide…"
+
+[operation.GetProfileHistoryRecord]
+class = "defer"
+defer_reason = "Model requires DomainName, ProfileId, Id. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a history record for a specific profile, for a specific domain."
+
+[operation.GetProfileObjectType]
+class = "defer"
+defer_reason = "Model requires DomainName, ObjectTypeName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the object types for a specific domain."
+
+[operation.GetProfileObjectTypeTemplate]
+class = "defer"
+defer_reason = "Model requires TemplateId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the template information for a specific object type. A template is a predefined ProfileObjectType, such as “Salesforce-Account” or “Salesforce-Contact.” When a user sends a ProfileObject, using the PutProfileObject API,…"
+
+[operation.GetProfileRecommendations]
+class = "defer"
+defer_reason = "Model requires DomainName, ProfileId, RecommenderName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Fetches the recommendations for a profile in the input Customer Profiles domain. Fetches all the profile recommendations"
+
+[operation.GetRecommender]
+class = "defer"
+defer_reason = "Model requires DomainName, RecommenderName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a recommender."
+
+[operation.GetRecommenderFilter]
+class = "defer"
+defer_reason = "Model requires DomainName, RecommenderFilterName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves information about a specific recommender filter in a domain."
+
+[operation.GetRecommenderSchema]
+class = "defer"
+defer_reason = "Model requires DomainName, RecommenderSchemaName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves information about a specific recommender schema in a domain."
+
+[operation.GetSegmentDefinition]
+class = "defer"
+defer_reason = "Model requires DomainName, SegmentDefinitionName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets a segment definition from the domain."
+
+[operation.GetSegmentEstimate]
+class = "defer"
+defer_reason = "Model requires DomainName, EstimateId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets the result of a segment estimate query."
+
+[operation.GetSegmentMembership]
+class = "defer"
+defer_reason = "Model requires DomainName, SegmentDefinitionName, ProfileIds. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Determines if the given profiles are within a segment."
+
+[operation.GetSegmentSnapshot]
+class = "defer"
+defer_reason = "Model requires DomainName, SegmentDefinitionName, SnapshotId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieve the latest status of a segment snapshot."
+
+[operation.GetSegmentSubscription]
+class = "defer"
+defer_reason = "Model requires DomainName, SegmentDefinitionName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the current subscription configuration, execution schedule, and status for segment membership events."
+
+[operation.GetSimilarProfiles]
+class = "defer"
+defer_reason = "Model requires DomainName, MatchType, SearchKey, SearchValue. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a set of profiles that belong to the same matching group using the matchId or profileId . You can also specify the type of matching that you want for finding similar profiles using either RULE_BASED_MATCHING or…"
+
+[operation.GetStreamForSegments]
+class = "defer"
+defer_reason = "Model requires DomainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about the segment membership event stream configured for a specific domain, including the stream state and associated segments."
+
+[operation.GetUploadJob]
+class = "defer"
+defer_reason = "Model requires DomainName, JobId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This API retrieves the details of a specific upload job."
+
+[operation.GetUploadJobPath]
+class = "defer"
+defer_reason = "Model requires DomainName, JobId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This API retrieves the pre-signed URL and client token for uploading the file associated with the upload job."
+
+[operation.GetWorkflow]
+class = "defer"
+defer_reason = "Model requires DomainName, WorkflowId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Get details of specified workflow."
+
+[operation.GetWorkflowSteps]
+class = "defer"
+defer_reason = "Model requires DomainName, WorkflowId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Get granular list of steps in workflow."
+
+[operation.ListAccountIntegrations]
+class = "defer"
+defer_reason = "Model requires Uri. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists all of the integrations associated to a specific URI in the AWS account."
+
+[operation.ListCalculatedAttributeDefinitions]
+class = "defer"
+defer_reason = "Model requires DomainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists calculated attribute definitions for Customer Profiles"
+
+[operation.ListCalculatedAttributesForProfile]
+class = "defer"
+defer_reason = "Model requires DomainName, ProfileId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieve a list of calculated attributes for a customer profile."
+
+[operation.ListDomainLayouts]
+class = "defer"
+defer_reason = "Model requires DomainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the existing layouts that can be used to view data for a specific domain. This API can only be invoked from the Amazon Connect admin website."
+
+[operation.ListDomainObjectTypes]
+class = "defer"
+defer_reason = "Model requires DomainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: List all DomainObjectType(s) in a Customer Profiles domain."
+
+[operation.ListDomains]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListEventStreams]
+class = "defer"
+defer_reason = "Model requires DomainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of all the event streams in a specific domain."
+
+[operation.ListEventTriggers]
+class = "defer"
+defer_reason = "Model requires DomainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: List all Event Triggers under a domain."
+
+[operation.ListIdentityResolutionJobs]
+class = "defer"
+defer_reason = "Model requires DomainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists all of the Identity Resolution Jobs in your domain. The response sorts the list by JobStartTime ."
+
+[operation.ListIntegrations]
+class = "defer"
+defer_reason = "Model requires DomainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists all of the integrations in your domain."
+
+[operation.ListObjectTypeAttributeValues]
+class = "defer"
+defer_reason = "Model requires DomainName, ObjectTypeName, AttributeName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: The ListObjectTypeAttributeValues API provides access to the most recent distinct values for any specified attribute, making it valuable for real-time data validation and consistency checks within your object types. This API…"
+
+[operation.ListObjectTypeAttributes]
+class = "defer"
+defer_reason = "Model requires DomainName, ObjectTypeName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Fetch the possible attribute values given the attribute name."
+
+[operation.ListProfileAttributeValues]
+class = "defer"
+defer_reason = "Model requires DomainName, AttributeName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Fetch the possible attribute values given the attribute name."
+
+[operation.ListProfileHistoryRecords]
+class = "defer"
+defer_reason = "Model requires DomainName, ProfileId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of history records for a specific profile, for a specific domain."
+
+[operation.ListProfileObjectTypeTemplates]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is Items; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists all of the template information for object types."
+
+[operation.ListProfileObjectTypes]
+class = "defer"
+defer_reason = "Model requires DomainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists all of the templates available within the service."
+
+[operation.ListProfileObjects]
+class = "defer"
+defer_reason = "Model requires DomainName, ObjectTypeName, ProfileId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of objects associated with a profile of a given ProfileObjectType."
+
+[operation.ListRecommenderFilters]
+class = "defer"
+defer_reason = "Model requires DomainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of recommender filters in the specified domain."
+
+[operation.ListRecommenderRecipes]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is RecommenderRecipes; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns a list of available recommender recipes that can be used to create recommenders."
+
+[operation.ListRecommenderSchemas]
+class = "defer"
+defer_reason = "Model requires DomainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of recommender schemas in the specified domain."
+
+[operation.ListRecommenders]
+class = "defer"
+defer_reason = "Model requires DomainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of recommenders in the specified domain."
+
+[operation.ListRuleBasedMatches]
+class = "defer"
+defer_reason = "Model requires DomainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a set of MatchIds that belong to the given domain."
+
+[operation.ListSegmentDefinitions]
+class = "defer"
+defer_reason = "Model requires DomainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists all segment definitions under a domain."
+
+[operation.ListSegmentSubscriptionEvents]
+class = "defer"
+defer_reason = "Model requires DomainName, SegmentDefinitionName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the most recent membership events for a segment. Each event represents a profile that entered or exited the segment. This operation is paginated."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires resourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Displays the tags associated with an Amazon Connect Customer Profiles resource. In Connect Customer Profiles, domains, profile object types, and integrations can be tagged."
+
+[operation.ListUploadJobs]
+class = "defer"
+defer_reason = "Model requires DomainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This API retrieves a list of upload jobs for the specified domain."
+
+[operation.ListWorkflows]
+class = "defer"
+defer_reason = "Model requires DomainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Query to list all workflows."
+
+[operation.SearchProfiles]
+class = "defer"
+defer_reason = "Model requires DomainName, KeyName, Values. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches for profiles within a specific domain using one or more predefined search keys (e.g., _fullName, _phone, _email, _account, etc.) and/or custom-defined search keys. A search key is a data type pair that consists of a…"
+
+[operation.SearchRecommendations]
+class = "defer"
+defer_reason = "Model requires DomainName, KeyName, KeyValues, Recommender. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves recommendations for a profile in a specific domain. The profile is identified using a search key, which consists of a KeyName and a KeyValues list. The KeyName can be a predefined key (for example, _profileId , _phone ,…"

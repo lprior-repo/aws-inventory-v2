@@ -1,0 +1,46 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetDataLakeExceptionSubscription]
+class = "defer"
+defer_reason = "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members subscriptionProtocol, notificationEndpoint, exceptionTimeToLive. Pinned request/ownership contract: Retrieves the protocol and endpoint that were provided when subscribing to Amazon SNS topics for exception notifications."
+
+[operation.GetDataLakeOrganizationConfiguration]
+class = "defer"
+defer_reason = "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members autoEnableNewAccount. Pinned request/ownership contract: Retrieves the configuration that will be automatically set up for accounts added to the organization after the organization has onboarded to Amazon Security Lake. This API does not take input parameters."
+
+[operation.GetDataLakeSources]
+class = "defer"
+defer_reason = "Returns per-source accounts and Regions; this is not a locally scoped source resource root. Requires per-item account/Region association scope."
+
+[operation.GetSubscriber]
+class = "defer"
+defer_reason = "Required selectors subscriberId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members subscriber. Pinned purpose: Retrieves the subscription information for the specified subscription ID. You can get information about a specific subscriber."
+
+[operation.ListDataLakeExceptions]
+class = "defer"
+defer_reason = "Operational exception records have no stable resource ARN and can cover multiple Regions; resource identity and per-item routing cannot be inferred from the message."
+
+[operation.ListDataLakes]
+class = "enumerate"
+scope = "region"
+items = "dataLakes"
+[operation.ListDataLakes.identity]
+arn = "dataLakeArn"
+[operation.ListDataLakes.paginator]
+kind = "none"
+
+[operation.ListLogSources]
+class = "defer"
+defer_reason = "Lists supported/selected log-source capabilities across accounts and Regions. A fixed local resource scope would misattribute cross-account/Region summaries."
+
+[operation.ListSubscribers]
+class = "enumerate"
+scope = "region"
+[operation.ListSubscribers.identity]
+arn = "subscriberArn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"

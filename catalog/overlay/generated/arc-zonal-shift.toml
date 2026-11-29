@@ -1,0 +1,27 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetAutoshiftObserverNotificationStatus]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is status; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns the status of the autoshift observer notification. Autoshift observer notifications notify you through Amazon EventBridge when there is an autoshift event for zonal autoshift. The status can be ENABLED or DISABLED . When…"
+
+[operation.GetManagedResource]
+class = "defer"
+defer_reason = "Model requires resourceIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Get information about a resource that's been registered for zonal shifts with Amazon Application Recovery Controller in this Amazon Web Services Region. Resources that are registered for zonal shifts are managed resources in ARC.…"
+
+[operation.ListAutoshifts]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is items; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns the autoshifts for an Amazon Web Services Region. By default, the call returns only ACTIVE autoshifts. Optionally, you can specify the status parameter to return COMPLETED autoshifts."
+
+[operation.ListManagedResources]
+class = "enumerate"
+scope = "region"
+[operation.ListManagedResources.identity]
+arn = "arn"
+
+[operation.ListZonalShifts]
+class = "enumerate"
+scope = "region"
+[operation.ListZonalShifts.identity]
+key = ["resourceIdentifier"]

@@ -1,0 +1,46 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeConnector]
+class = "defer"
+defer_reason = "Model requires connectorType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes the given custom connector registered in your Amazon Web Services account. This API can be used for custom connectors that are registered in your account and also for Amazon authored connectors."
+
+[operation.DescribeConnectorEntity]
+class = "defer"
+defer_reason = "Model requires connectorEntityName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Provides details regarding the entity used with the connector, with a description of the data model for each field in that entity."
+
+[operation.DescribeConnectorProfiles]
+class = "defer"
+defer_reason = "output: secret-bearing member CLIENT_CREDENTIALS"
+
+[operation.DescribeConnectors]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is connectorConfigurations, connectors; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Describes the connectors vended by Amazon AppFlow for specified connector types. If you don't specify a connector type, this operation describes all connectors vended by Amazon AppFlow. If there are more connectors than can be…"
+
+[operation.DescribeFlow]
+class = "defer"
+defer_reason = "items: no single list member"
+
+[operation.DescribeFlowExecutionRecords]
+class = "defer"
+defer_reason = "Model requires flowName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Fetches the execution history of the flow."
+
+[operation.ListConnectorEntities]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is connectorEntityMap; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns the list of available connector entities supported by Amazon AppFlow. For example, you can query Salesforce for Account and Opportunity entities, or query ServiceNow for the Incident entity."
+
+[operation.ListConnectors]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListFlows]
+class = "enumerate"
+scope = "region"
+items = "flows"
+[operation.ListFlows.identity]
+arn = "flowArn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires resourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the tags that are associated with a specified flow."

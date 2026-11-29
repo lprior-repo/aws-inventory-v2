@@ -1,0 +1,33 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeCampaign]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.GetCampaignState]
+class = "defer"
+defer_reason = "Model requires id. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Get state of a campaign for the specified Amazon Connect account."
+
+[operation.GetCampaignStateBatch]
+class = "defer"
+defer_reason = "Model requires campaignIds. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Get state of campaigns for the specified Amazon Connect account."
+
+[operation.GetConnectInstanceConfig]
+class = "defer"
+defer_reason = "Model requires connectInstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Get the specific Connect instance config."
+
+[operation.GetInstanceOnboardingJobStatus]
+class = "defer"
+defer_reason = "Model requires connectInstanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Get the specific instance onboarding job status."
+
+[operation.ListCampaigns]
+class = "enumerate"
+scope = "region"
+[operation.ListCampaigns.identity]
+arn = "arn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires arn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: List tags for a resource."

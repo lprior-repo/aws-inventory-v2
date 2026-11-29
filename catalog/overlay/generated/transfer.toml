@@ -1,0 +1,131 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeAccess]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeAgreement]
+class = "expand"
+scope = "region"
+items = "Agreement"
+[operation.DescribeAgreement.identity]
+arn = "Arn"
+[operation.DescribeAgreement.paginator]
+kind = "none"
+
+[operation.DescribeCertificate]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.DescribeConnector]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.DescribeExecution]
+class = "defer"
+defer_reason = "Missing executable inventory binding for ExecutionId, WorkflowId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.DescribeHostKey]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.DescribeProfile]
+class = "expand"
+scope = "region"
+items = "Profile"
+[operation.DescribeProfile.identity]
+arn = "Arn"
+[operation.DescribeProfile.paginator]
+kind = "none"
+
+[operation.DescribeServer]
+class = "defer"
+defer_reason = "output: secret-bearing member PASSWORD"
+
+[operation.DescribeUser]
+class = "defer"
+defer_reason = "required: ServerId"
+
+[operation.DescribeWebApp]
+class = "expand"
+scope = "region"
+items = "WebApp"
+[operation.DescribeWebApp.identity]
+arn = "Arn"
+[operation.DescribeWebApp.paginator]
+kind = "none"
+
+[operation.DescribeWorkflow]
+class = "expand"
+scope = "region"
+items = "Workflow"
+[operation.DescribeWorkflow.identity]
+arn = "Arn"
+[operation.DescribeWorkflow.paginator]
+kind = "none"
+
+[operation.ListAccesses]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListAgreements]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListCertificates]
+class = "enumerate"
+scope = "region"
+[operation.ListCertificates.identity]
+arn = "Arn"
+
+[operation.ListConnectors]
+class = "enumerate"
+scope = "region"
+[operation.ListConnectors.identity]
+arn = "Arn"
+
+[operation.ListExecutions]
+class = "defer"
+defer_reason = "Missing executable inventory binding for WorkflowId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.ListFileTransferResults]
+class = "defer"
+defer_reason = "Missing executable inventory binding for ConnectorId, TransferId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.ListHostKeys]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListProfiles]
+class = "enumerate"
+scope = "region"
+[operation.ListProfiles.identity]
+arn = "Arn"
+
+[operation.ListServers]
+class = "enumerate"
+scope = "region"
+[operation.ListServers.identity]
+arn = "Arn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListUsers]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListWebApps]
+class = "enumerate"
+scope = "region"
+[operation.ListWebApps.identity]
+arn = "Arn"
+
+[operation.ListWorkflows]
+class = "enumerate"
+scope = "region"
+[operation.ListWorkflows.identity]
+arn = "Arn"

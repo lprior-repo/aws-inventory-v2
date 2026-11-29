@@ -1,0 +1,51 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetMonitor]
+class = "defer"
+defer_reason = "Expansion requires request context (monitorName); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetQueryResultsMonitorTopContributors]
+class = "defer"
+defer_reason = "Expansion requires request context (monitorName, queryId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetQueryResultsWorkloadInsightsTopContributors]
+class = "defer"
+defer_reason = "Expansion requires request context (scopeId, queryId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetQueryResultsWorkloadInsightsTopContributorsData]
+class = "defer"
+defer_reason = "Expansion requires request context (scopeId, queryId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetQueryStatusMonitorTopContributors]
+class = "defer"
+defer_reason = "Expansion requires request context (monitorName, queryId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetQueryStatusWorkloadInsightsTopContributors]
+class = "defer"
+defer_reason = "Expansion requires request context (scopeId, queryId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetQueryStatusWorkloadInsightsTopContributorsData]
+class = "defer"
+defer_reason = "Expansion requires request context (scopeId, queryId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetScope]
+class = "defer"
+defer_reason = "Expansion requires request context (scopeId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListMonitors]
+class = "enumerate"
+scope = "region"
+[operation.ListMonitors.identity]
+arn = "monitorArn"
+
+[operation.ListScopes]
+class = "enumerate"
+scope = "region"
+[operation.ListScopes.identity]
+arn = "scopeArn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."

@@ -1,0 +1,37 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetNetworkConnector]
+class = "defer"
+defer_reason = "Runtime and connector detail needs a discovered identity/version and a separate output safety/identity contract; only connector summaries are authorized."
+
+[operation.GetRuntime]
+class = "defer"
+defer_reason = "Runtime and connector detail needs a discovered identity/version and a separate output safety/identity contract; only connector summaries are authorized."
+
+[operation.GetRuntimeAlias]
+class = "defer"
+defer_reason = "Runtime and connector detail needs a discovered identity/version and a separate output safety/identity contract; only connector summaries are authorized."
+
+[operation.GetRuntimeVersion]
+class = "defer"
+defer_reason = "Runtime and connector detail needs a discovered identity/version and a separate output safety/identity contract; only connector summaries are authorized."
+
+[operation.ListNetworkConnectorVersions]
+class = "defer"
+defer_reason = "Runtime and connector detail needs a discovered identity/version and a separate output safety/identity contract; only connector summaries are authorized."
+
+[operation.ListNetworkConnectors]
+class = "enumerate"
+scope = "region"
+[operation.ListNetworkConnectors.identity]
+arn = "Arn"
+
+[operation.ListRuntimeAliases]
+class = "defer"
+defer_reason = "Runtime and connector detail needs a discovered identity/version and a separate output safety/identity contract; only connector summaries are authorized."
+
+[operation.ListRuntimeVersions]
+class = "defer"
+defer_reason = "Runtime and connector detail needs a discovered identity/version and a separate output safety/identity contract; only connector summaries are authorized."

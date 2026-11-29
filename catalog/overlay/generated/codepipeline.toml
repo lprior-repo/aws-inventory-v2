@@ -1,0 +1,57 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetActionType]
+class = "defer"
+defer_reason = "Model requires category, owner, provider, version. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about an action type created for an external provider, where the action is to be used by customers of the external provider. The action can be created with any supported integration model."
+
+[operation.GetJobDetails]
+class = "defer"
+defer_reason = "Model requires jobId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about a job. Used for custom actions only. When this API is called, CodePipeline returns temporary credentials for the S3 bucket used to store artifacts for the pipeline, if the action requires access to that…"
+
+[operation.GetPipelineState]
+class = "defer"
+defer_reason = "Model requires name. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about the state of a pipeline, including the stages and actions. Values returned in the revisionId and revisionUrl fields indicate the source revision information, such as the commit ID, for the current state."
+
+[operation.GetThirdPartyJobDetails]
+class = "defer"
+defer_reason = "Model requires jobId, clientToken. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Requests the details of a job for a third party action. Used for partner actions only. When this API is called, CodePipeline returns temporary credentials for the S3 bucket used to store artifacts for the pipeline, if the action…"
+
+[operation.ListActionExecutions]
+class = "defer"
+defer_reason = "Model requires pipelineName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the action executions that have occurred in a pipeline."
+
+[operation.ListActionTypes]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is actionTypes; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Gets a summary of all CodePipeline action types associated with your account."
+
+[operation.ListDeployActionExecutionTargets]
+class = "defer"
+defer_reason = "Model requires actionExecutionId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the targets for the deploy action."
+
+[operation.ListPipelineExecutions]
+class = "defer"
+defer_reason = "Model requires pipelineName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets a summary of the most recent executions for a pipeline. When applying the filter for pipeline executions that have succeeded in the stage, the operation returns all executions in the current pipeline version beginning on…"
+
+[operation.ListPipelines]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListRuleExecutions]
+class = "defer"
+defer_reason = "Model requires pipelineName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the rule executions that have occurred in a pipeline configured for conditions with rules."
+
+[operation.ListRuleTypes]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is ruleTypes; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists the rules for the condition. For more information about conditions, see Stage conditions and How do stage conditions work? .For more information about rules, see the CodePipeline rule reference ."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires resourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets the set of key-value pairs (metadata) that are used to manage the resource."
+
+[operation.ListWebhooks]
+class = "enumerate"
+scope = "region"
+[operation.ListWebhooks.identity]
+arn = "arn"

@@ -1,0 +1,194 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeAccountAttributes]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Lists all of the DMS attributes for a customer account."
+
+[operation.DescribeApplicableIndividualAssessments]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Provides a list of individual assessments that you can specify for a new premigration assessment run, given one or more parameters."
+
+[operation.DescribeConnections]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeConversionConfiguration]
+class = "defer"
+defer_reason = "Requires MigrationProjectIdentifier; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns configuration parameters for a schema conversion project."
+
+[operation.DescribeDataMigrations]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.DescribeDataProviders]
+class = "defer"
+defer_reason = "output: secret-bearing member PASSWORD"
+
+[operation.DescribeEndpointSettings]
+class = "defer"
+defer_reason = "Requires EngineName; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns information about the possible endpoint settings available when you create an endpoint for a specific database engine."
+
+[operation.DescribeEndpointTypes]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns information about the type of endpoints available."
+
+[operation.DescribeEngineVersions]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns information about the replication instance versions used in the project."
+
+[operation.DescribeEventCategories]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Lists categories for all event source types, or, if specified, for a specified source type."
+
+[operation.DescribeEventSubscriptions]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeEvents]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Lists events for a given source identifier and source type."
+
+[operation.DescribeExtensionPackAssociations]
+class = "defer"
+defer_reason = "Whole SchemaConversionRequest output includes ExportSqlDetails.ObjectURL for exported DDL archives; the model does not guarantee a secret-free URL. Selected-field projection cannot authorize the whole response."
+
+[operation.DescribeFleetAdvisorCollectors]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeFleetAdvisorDatabases]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeFleetAdvisorLsaAnalysis]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: End of support notice: On May 20, 2026, Amazon Web Services will end support for Amazon Web Services DMS Fleet Advisor;."
+
+[operation.DescribeFleetAdvisorSchemaObjectSummary]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: End of support notice: On May 20, 2026, Amazon Web Services will end support for Amazon Web Services DMS Fleet Advisor;."
+
+[operation.DescribeFleetAdvisorSchemas]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: End of support notice: On May 20, 2026, Amazon Web Services will end support for Amazon Web Services DMS Fleet Advisor;."
+
+[operation.DescribeInstanceProfiles]
+class = "enumerate"
+scope = "region"
+items = "InstanceProfiles"
+[operation.DescribeInstanceProfiles.identity]
+arn = "InstanceProfileArn"
+
+[operation.DescribeMetadataModel]
+class = "defer"
+defer_reason = "Requires SelectionRules, MigrationProjectIdentifier, Origin; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Gets detailed information about the specified metadata model, including its definition and corresponding converted objects in the target database if applicable."
+
+[operation.DescribeMetadataModelAssessments]
+class = "defer"
+defer_reason = "Whole SchemaConversionRequest output includes ExportSqlDetails.ObjectURL for exported DDL archives; the model does not guarantee a secret-free URL. Selected-field projection cannot authorize the whole response."
+
+[operation.DescribeMetadataModelChildren]
+class = "defer"
+defer_reason = "Requires SelectionRules, MigrationProjectIdentifier, Origin; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Gets a list of child metadata models for the specified metadata model in the database hierarchy."
+
+[operation.DescribeMetadataModelConversions]
+class = "defer"
+defer_reason = "Whole SchemaConversionRequest output includes ExportSqlDetails.ObjectURL for exported DDL archives; the model does not guarantee a secret-free URL. Selected-field projection cannot authorize the whole response."
+
+[operation.DescribeMetadataModelCreations]
+class = "defer"
+defer_reason = "Whole SchemaConversionRequest output includes ExportSqlDetails.ObjectURL for exported DDL archives; the model does not guarantee a secret-free URL. Selected-field projection cannot authorize the whole response."
+
+[operation.DescribeMetadataModelExportsAsScript]
+class = "defer"
+defer_reason = "Whole SchemaConversionRequest output includes ExportSqlDetails.ObjectURL for exported DDL archives; the model does not guarantee a secret-free URL. Selected-field projection cannot authorize the whole response."
+
+[operation.DescribeMetadataModelExportsToTarget]
+class = "defer"
+defer_reason = "Whole SchemaConversionRequest output includes ExportSqlDetails.ObjectURL for exported DDL archives; the model does not guarantee a secret-free URL. Selected-field projection cannot authorize the whole response."
+
+[operation.DescribeMetadataModelImports]
+class = "defer"
+defer_reason = "Whole SchemaConversionRequest output includes ExportSqlDetails.ObjectURL for exported DDL archives; the model does not guarantee a secret-free URL. Selected-field projection cannot authorize the whole response."
+
+[operation.DescribeMigrationProjects]
+class = "enumerate"
+scope = "region"
+items = "MigrationProjects"
+[operation.DescribeMigrationProjects.identity]
+arn = "MigrationProjectArn"
+
+[operation.DescribeOrderableReplicationInstances]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns information about the replication instance types that can be created in the specified region."
+
+[operation.DescribePendingMaintenanceActions]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeRecommendationLimitations]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: End of support notice: On May 20, 2026, Amazon Web Services will end support for Amazon Web Services DMS Fleet Advisor;."
+
+[operation.DescribeRecommendations]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: End of support notice: On May 20, 2026, Amazon Web Services will end support for Amazon Web Services DMS Fleet Advisor;."
+
+[operation.DescribeRefreshSchemasStatus]
+class = "defer"
+defer_reason = "Requires EndpointArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns the status of the RefreshSchemas operation."
+
+[operation.DescribeReplicationInstanceTaskLogs]
+class = "defer"
+defer_reason = "Requires ReplicationInstanceArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns information about the task logs for the specified task."
+
+[operation.DescribeReplicationSubnetGroups]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeReplicationTableStatistics]
+class = "defer"
+defer_reason = "Requires ReplicationConfigArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns table and schema statistics for one or more provisioned replications that use a given DMS Serverless replication configuration."
+
+[operation.DescribeReplicationTaskAssessmentResults]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns the task assessment results from the Amazon S3 bucket that DMS creates in your Amazon Web Services account."
+
+[operation.DescribeReplicationTaskAssessmentRuns]
+class = "enumerate"
+scope = "region"
+items = "ReplicationTaskAssessmentRuns"
+[operation.DescribeReplicationTaskAssessmentRuns.identity]
+arn = "ReplicationTaskAssessmentRunArn"
+
+[operation.DescribeReplicationTaskIndividualAssessments]
+class = "enumerate"
+scope = "region"
+items = "ReplicationTaskIndividualAssessments"
+[operation.DescribeReplicationTaskIndividualAssessments.identity]
+arn = "ReplicationTaskIndividualAssessmentArn"
+
+[operation.DescribeReplications]
+class = "enumerate"
+scope = "region"
+items = "Replications"
+[operation.DescribeReplications.identity]
+arn = "ReplicationConfigArn"
+
+[operation.DescribeSchemas]
+class = "defer"
+defer_reason = "Requires EndpointArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns information about the schema for the specified endpoint."
+
+[operation.DescribeTableStatistics]
+class = "defer"
+defer_reason = "Requires ReplicationTaskArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns table statistics on the database migration task, including table name, rows inserted, rows updated, and rows deleted."
+
+[operation.GetTargetSelectionRules]
+class = "defer"
+defer_reason = "Requires MigrationProjectIdentifier, SelectionRules; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Converts source selection rules into their target counterparts for schema conversion operations."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Lists all metadata tags attached to an DMS resource, including replication instance, endpoint, subnet group, and migration task."

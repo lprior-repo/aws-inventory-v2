@@ -1,0 +1,15 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeRescoreExecutionPlan]
+class = "defer"
+defer_reason = "Execution-plan identifiers/status summaries are metadata. Rescore is billed semantic ranking and denied. Remaining detail/tag expansion needs separate review."
+
+[operation.ListRescoreExecutionPlans]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Execution-plan identifiers/status summaries are metadata. Rescore is billed semantic ranking and denied. Remaining detail/tag expansion needs separate review."

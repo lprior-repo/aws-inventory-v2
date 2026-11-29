@@ -1,0 +1,83 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetAdConfiguration]
+class = "defer"
+defer_reason = "Channel/configuration/key-pair summaries are metadata. Unfiltered ad and failover-slate summaries enumerate account-owned regional metadata; nested ad configuration contains only a MediaTailor ARN and post-roll enabled/duration, and failover slate contains state/threshold/durations without media content. Channel details include SRT passphrase and stream-key reads return ingest credentials; these calls are denied in full. Session content and remaining families are not approved."
+
+[operation.GetFailoverSlateConfiguration]
+class = "defer"
+defer_reason = "Channel/configuration/key-pair summaries are metadata. Unfiltered ad and failover-slate summaries enumerate account-owned regional metadata; nested ad configuration contains only a MediaTailor ARN and post-roll enabled/duration, and failover slate contains state/threshold/durations without media content. Channel details include SRT passphrase and stream-key reads return ingest credentials; these calls are denied in full. Session content and remaining families are not approved."
+
+[operation.GetPlaybackKeyPair]
+class = "defer"
+defer_reason = "Channel/configuration/key-pair summaries are metadata. Unfiltered ad and failover-slate summaries enumerate account-owned regional metadata; nested ad configuration contains only a MediaTailor ARN and post-roll enabled/duration, and failover slate contains state/threshold/durations without media content. Channel details include SRT passphrase and stream-key reads return ingest credentials; these calls are denied in full. Session content and remaining families are not approved."
+
+[operation.GetPlaybackRestrictionPolicy]
+class = "defer"
+defer_reason = "Channel/configuration/key-pair summaries are metadata. Unfiltered ad and failover-slate summaries enumerate account-owned regional metadata; nested ad configuration contains only a MediaTailor ARN and post-roll enabled/duration, and failover slate contains state/threshold/durations without media content. Channel details include SRT passphrase and stream-key reads return ingest credentials; these calls are denied in full. Session content and remaining families are not approved."
+
+[operation.GetRecordingConfiguration]
+class = "defer"
+defer_reason = "Channel/configuration/key-pair summaries are metadata. Unfiltered ad and failover-slate summaries enumerate account-owned regional metadata; nested ad configuration contains only a MediaTailor ARN and post-roll enabled/duration, and failover slate contains state/threshold/durations without media content. Channel details include SRT passphrase and stream-key reads return ingest credentials; these calls are denied in full. Session content and remaining families are not approved."
+
+[operation.GetStream]
+class = "defer"
+defer_reason = "Channel/configuration/key-pair summaries are metadata. Unfiltered ad and failover-slate summaries enumerate account-owned regional metadata; nested ad configuration contains only a MediaTailor ARN and post-roll enabled/duration, and failover slate contains state/threshold/durations without media content. Channel details include SRT passphrase and stream-key reads return ingest credentials; these calls are denied in full. Session content and remaining families are not approved."
+
+[operation.ListAdConfigurations]
+class = "enumerate"
+scope = "region"
+[operation.ListAdConfigurations.identity]
+arn = "arn"
+
+[operation.ListChannels]
+class = "enumerate"
+scope = "region"
+items = "channels"
+[operation.ListChannels.identity]
+arn = "arn"
+
+[operation.ListFailoverSlateConfigurations]
+class = "enumerate"
+scope = "region"
+[operation.ListFailoverSlateConfigurations.identity]
+arn = "arn"
+
+[operation.ListPlaybackKeyPairs]
+class = "enumerate"
+scope = "region"
+items = "keyPairs"
+[operation.ListPlaybackKeyPairs.identity]
+arn = "arn"
+
+[operation.ListPlaybackRestrictionPolicies]
+class = "enumerate"
+scope = "region"
+items = "playbackRestrictionPolicies"
+[operation.ListPlaybackRestrictionPolicies.identity]
+arn = "arn"
+
+[operation.ListRecordingConfigurations]
+class = "enumerate"
+scope = "region"
+items = "recordingConfigurations"
+[operation.ListRecordingConfigurations.identity]
+arn = "arn"
+
+[operation.ListStreamKeys]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListStreamSessions]
+class = "defer"
+defer_reason = "Channel/configuration/key-pair summaries are metadata. Unfiltered ad and failover-slate summaries enumerate account-owned regional metadata; nested ad configuration contains only a MediaTailor ARN and post-roll enabled/duration, and failover slate contains state/threshold/durations without media content. Channel details include SRT passphrase and stream-key reads return ingest credentials; these calls are denied in full. Session content and remaining families are not approved."
+
+[operation.ListStreams]
+class = "defer"
+defer_reason = "Channel/configuration/key-pair summaries are metadata. Unfiltered ad and failover-slate summaries enumerate account-owned regional metadata; nested ad configuration contains only a MediaTailor ARN and post-roll enabled/duration, and failover slate contains state/threshold/durations without media content. Channel details include SRT passphrase and stream-key reads return ingest credentials; these calls are denied in full. Session content and remaining families are not approved."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Channel/configuration/key-pair summaries are metadata. Unfiltered ad and failover-slate summaries enumerate account-owned regional metadata; nested ad configuration contains only a MediaTailor ARN and post-roll enabled/duration, and failover slate contains state/threshold/durations without media content. Channel details include SRT passphrase and stream-key reads return ingest credentials; these calls are denied in full. Session content and remaining families are not approved."

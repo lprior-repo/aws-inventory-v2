@@ -1,0 +1,47 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeDataTransformationJob]
+class = "defer"
+defer_reason = "Datastore infrastructure and transformation-profile/version summaries only, never FHIR records or transformation definitions. Both CCDA and CSV roots are required. Job discovery and sensitive-output detail remain unapproved."
+
+[operation.DescribeFHIRDatastore]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeFHIRExportJob]
+class = "defer"
+defer_reason = "Datastore infrastructure and transformation-profile/version summaries only, never FHIR records or transformation definitions. Both CCDA and CSV roots are required. Job discovery and sensitive-output detail remain unapproved."
+
+[operation.DescribeFHIRImportJob]
+class = "defer"
+defer_reason = "Datastore infrastructure and transformation-profile/version summaries only, never FHIR records or transformation definitions. Both CCDA and CSV roots are required. Job discovery and sensitive-output detail remain unapproved."
+
+[operation.ListDataTransformationJobs]
+class = "defer"
+defer_reason = "Datastore infrastructure and transformation-profile/version summaries only, never FHIR records or transformation definitions. Both CCDA and CSV roots are required. Job discovery and sensitive-output detail remain unapproved."
+
+[operation.ListDataTransformationProfileVersions]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListDataTransformationProfiles]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListFHIRDatastores]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListFHIRExportJobs]
+class = "defer"
+defer_reason = "Datastore infrastructure and transformation-profile/version summaries only, never FHIR records or transformation definitions. Both CCDA and CSV roots are required. Job discovery and sensitive-output detail remain unapproved."
+
+[operation.ListFHIRImportJobs]
+class = "defer"
+defer_reason = "Datastore infrastructure and transformation-profile/version summaries only, never FHIR records or transformation definitions. Both CCDA and CSV roots are required. Job discovery and sensitive-output detail remain unapproved."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Datastore infrastructure and transformation-profile/version summaries only, never FHIR records or transformation definitions. Both CCDA and CSV roots are required. Job discovery and sensitive-output detail remain unapproved."

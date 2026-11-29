@@ -1,0 +1,529 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.BatchGetBlueprints]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.BatchGetCrawlers]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.BatchGetCustomEntityTypes]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.BatchGetDataQualityResult]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.BatchGetDataQualityResultV2]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.BatchGetDataQualityRulesetEvaluationRun]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.BatchGetDevEndpoints]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.BatchGetPartition]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.BatchGetTableOptimizer]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.BatchGetTriggers]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.BatchGetWorkflows]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.DescribeConnectionType]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.DescribeEntity]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.DescribeInboundIntegrations]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.DescribeIntegrations]
+class = "enumerate"
+scope = "region"
+items = "Integrations"
+[operation.DescribeIntegrations.identity]
+arn = "IntegrationArn"
+[operation.DescribeIntegrations.paginator]
+kind = "token"
+input = "Marker"
+output = "Marker"
+
+[operation.GetAssetType]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetBlueprintRuns]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetCatalog]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetCatalogImportStatus]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetCatalogs]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetClassifier]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetClassifiers]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetColumnStatisticsForPartition]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetColumnStatisticsForTable]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetColumnStatisticsTaskRun]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetColumnStatisticsTaskRuns]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetColumnStatisticsTaskSettings]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetCrawler]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetCrawlerMetrics]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetCrawlers]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetCustomEntityType]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetDashboardUrl]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetDataCatalogEncryptionSettings]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetDataCatalogExportConfiguration]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetDataQualityEvaluationConfig]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetDataQualityModel]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetDataQualityModelResult]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetDataQualityResultV2]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetDataQualityRuleRecommendationRun]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetDataQualityRuleset]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetDataQualityRulesetEvaluationRun]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetDatabase]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetDatabases]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetDataflowGraph]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetDevEndpoint]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetDevEndpoints]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetEntityRecords]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetFormType]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetGlossary]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetGlossaryTerm]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetGlueIdentityCenterConfiguration]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetIntegrationResourceProperty]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetIntegrationTableProperties]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetJobBookmark]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetJobRun]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetJobRuns]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetJobUpgradeAnalysis]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetMLTaskRun]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetMLTaskRuns]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetMLTransform]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetMLTransforms]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetMapping]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetMaterializedViewRefreshTaskRun]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetPartition]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetPartitionIndexes]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetPartitions]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetPlan]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetRegistry]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetResourcePolicies]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetResourcePolicy]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetSchema]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetSchemaByDefinition]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetSecurityConfiguration]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetSecurityConfigurations]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetSession]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetSystemLogsForJobRun]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetSystemLogsForSession]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetTableOptimizer]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetTags]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetTrigger]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetTriggers]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetUnfilteredPartitionMetadata]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetUnfilteredPartitionsMetadata]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetUnfilteredTableMetadata]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetUsageProfile]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetWorkflow]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetWorkflowRun]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetWorkflowRunProperties]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.GetWorkflowRuns]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.ListAssetTypes]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.ListBlueprints]
+class = "enumerate"
+scope = "region"
+[operation.ListBlueprints.identity]
+key = ["$"]
+
+[operation.ListColumnStatisticsTaskRuns]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.ListConnectionTypes]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.ListCrawlers]
+class = "enumerate"
+scope = "region"
+items = "CrawlerNames"
+[operation.ListCrawlers.identity]
+key = ["$"]
+
+[operation.ListCrawls]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.ListCustomEntityTypes]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.ListDataQualityEvaluationConfigs]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.ListDataQualityResults]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.ListDataQualityResultsV2]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.ListDataQualityRuleRecommendationRuns]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.ListDataQualityRulesetEvaluationRuns]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.ListDataQualityRulesets]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListDataQualityStatisticAnnotations]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.ListDataQualityStatistics]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.ListDevEndpoints]
+class = "enumerate"
+scope = "region"
+items = "DevEndpointNames"
+[operation.ListDevEndpoints.identity]
+key = ["$"]
+
+[operation.ListEntities]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.ListFormTypes]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.ListGlossaries]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.ListGlossaryTerms]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.ListIntegrationResourceProperties]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.ListIntegrationTableProperties]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.ListIterableForms]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.ListJobs]
+class = "enumerate"
+scope = "region"
+[operation.ListJobs.identity]
+key = ["$"]
+
+[operation.ListMLTransforms]
+class = "enumerate"
+scope = "region"
+items = "TransformIds"
+[operation.ListMLTransforms.identity]
+key = ["$"]
+
+[operation.ListMaterializedViewRefreshTaskRuns]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.ListRegistries]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListSchemaVersions]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.ListSchemas]
+class = "enumerate"
+scope = "region"
+[operation.ListSchemas.identity]
+arn = "SchemaArn"
+
+[operation.ListSessions]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.ListTableOptimizerRuns]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.ListTriggers]
+class = "enumerate"
+scope = "region"
+[operation.ListTriggers.identity]
+key = ["$"]
+
+[operation.ListUsageProfiles]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListWorkflows]
+class = "enumerate"
+scope = "region"
+[operation.ListWorkflows.identity]
+key = ["$"]
+
+[operation.QuerySchemaVersionMetadata]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."
+
+[operation.SearchAssets]
+class = "defer"
+defer_reason = "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent."

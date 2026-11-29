@@ -1,0 +1,177 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeBridge]
+class = "expand"
+scope = "region"
+items = "Bridge"
+[operation.DescribeBridge.identity]
+arn = "BridgeArn"
+[operation.DescribeBridge.paginator]
+kind = "none"
+
+[operation.DescribeFlow]
+class = "defer"
+defer_reason = "Expansion requires request context (FlowArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeFlowSourceMetadata]
+class = "defer"
+defer_reason = "Expansion requires request context (FlowArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeFlowSourceThumbnail]
+class = "defer"
+defer_reason = "Expansion requires request context (FlowArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeGateway]
+class = "expand"
+scope = "region"
+items = "Gateway"
+[operation.DescribeGateway.identity]
+arn = "GatewayArn"
+[operation.DescribeGateway.paginator]
+kind = "none"
+
+[operation.DescribeGatewayInstance]
+class = "expand"
+scope = "region"
+items = "GatewayInstance"
+[operation.DescribeGatewayInstance.identity]
+arn = "GatewayInstanceArn"
+[operation.DescribeGatewayInstance.paginator]
+kind = "none"
+
+[operation.DescribeOffering]
+class = "defer"
+defer_reason = "Expansion requires request context (OfferingArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.DescribeReservation]
+class = "defer"
+defer_reason = "expand: parent enumeration is deferred"
+
+[operation.GetDestinationEndpoint]
+class = "expand"
+scope = "region"
+items = "DestinationEndpoint"
+[operation.GetDestinationEndpoint.identity]
+arn = "Arn"
+[operation.GetDestinationEndpoint.paginator]
+kind = "none"
+
+[operation.GetRouterInput]
+class = "expand"
+scope = "region"
+items = "RouterInput"
+[operation.GetRouterInput.identity]
+arn = "Arn"
+[operation.GetRouterInput.paginator]
+kind = "none"
+
+[operation.GetRouterInputSourceMetadata]
+class = "defer"
+defer_reason = "Expansion requires request context (Arn); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetRouterInputThumbnail]
+class = "defer"
+defer_reason = "Expansion requires request context (Arn); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetRouterNetworkInterface]
+class = "expand"
+scope = "region"
+items = "RouterNetworkInterface"
+[operation.GetRouterNetworkInterface.identity]
+arn = "Arn"
+[operation.GetRouterNetworkInterface.paginator]
+kind = "none"
+
+[operation.GetRouterOutput]
+class = "expand"
+scope = "region"
+items = "RouterOutput"
+[operation.GetRouterOutput.identity]
+arn = "Arn"
+[operation.GetRouterOutput.paginator]
+kind = "none"
+
+[operation.GetSourceEndpoint]
+class = "expand"
+scope = "region"
+items = "SourceEndpoint"
+[operation.GetSourceEndpoint.identity]
+arn = "Arn"
+[operation.GetSourceEndpoint.paginator]
+kind = "none"
+
+[operation.ListBridges]
+class = "enumerate"
+scope = "region"
+[operation.ListBridges.identity]
+arn = "BridgeArn"
+
+[operation.ListDestinationEndpoints]
+class = "enumerate"
+scope = "region"
+[operation.ListDestinationEndpoints.identity]
+arn = "Arn"
+
+[operation.ListEntitlements]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListFlows]
+class = "enumerate"
+scope = "region"
+[operation.ListFlows.identity]
+arn = "FlowArn"
+
+[operation.ListGatewayInstances]
+class = "enumerate"
+scope = "region"
+[operation.ListGatewayInstances.identity]
+arn = "GatewayInstanceArn"
+
+[operation.ListGateways]
+class = "enumerate"
+scope = "region"
+[operation.ListGateways.identity]
+arn = "GatewayArn"
+
+[operation.ListOfferings]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListReservations]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListRouterInputs]
+class = "enumerate"
+scope = "region"
+[operation.ListRouterInputs.identity]
+arn = "Arn"
+
+[operation.ListRouterNetworkInterfaces]
+class = "enumerate"
+scope = "region"
+[operation.ListRouterNetworkInterfaces.identity]
+arn = "Arn"
+
+[operation.ListRouterOutputs]
+class = "enumerate"
+scope = "region"
+[operation.ListRouterOutputs.identity]
+arn = "Arn"
+
+[operation.ListSourceEndpoints]
+class = "enumerate"
+scope = "region"
+[operation.ListSourceEndpoints.identity]
+arn = "Arn"
+
+[operation.ListTagsForGlobalResource]
+class = "defer"
+defer_reason = "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."

@@ -1,0 +1,36 @@
+format = 1
+service = "invoicing"
+
+[[step]]
+id = "preference"
+operation = "CreateProcurementPortalPreference"
+kind = "AWS::Invoicing::ProcurementPortalPreference"
+identity = "ProcurementPortalPreferenceArn"
+scope = "account"
+[step.input]
+ProcurementPortalName = "SAP_BUSINESS_NETWORK"
+BuyerDomain = "NetworkID"
+BuyerIdentifier = "AN01000000000"
+SupplierDomain = "NetworkID"
+SupplierIdentifier = "AN01000000001"
+EinvoiceDeliveryEnabled = false
+PurchaseOrderRetrievalEnabled = false
+Contacts = [{ Name = "Inventory", Email = "inventory@example.com" }]
+
+[[step]]
+id = "caller"
+service = "sts"
+operation = "GetCallerIdentity"
+kind = ""
+scope = "account"
+
+[[step]]
+id = "invoice_unit"
+operation = "CreateInvoiceUnit"
+kind = "AWS::Invoicing::InvoiceUnit"
+identity = "InvoiceUnitArn"
+scope = "account"
+[step.input]
+Name = "inventory-seed-invoice"
+InvoiceReceiver = { from = "caller", path = "Account" }
+Rule = { LinkedAccounts = [{ from = "caller", path = "Account" }] }

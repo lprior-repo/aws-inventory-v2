@@ -1,0 +1,134 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.BatchGetCommits]
+class = "defer"
+defer_reason = "Model requires commitIds, repositoryName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about the contents of one or more commits in a repository."
+
+[operation.BatchGetRepositories]
+class = "defer"
+defer_reason = "Model requires repositoryNames. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about one or more repositories. The description field for a repository accepts all HTML characters and all valid Unicode characters. Applications that do not HTML-encode the description and display it in a…"
+
+[operation.DescribeMergeConflicts]
+class = "defer"
+defer_reason = "Model requires repositoryName, destinationCommitSpecifier, sourceCommitSpecifier, mergeOption, filePath. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about one or more merge conflicts in the attempted merge of two commit specifiers using the squash or three-way merge strategy. If the merge option for the attempted merge is specified as FAST_FORWARD_MERGE,…"
+
+[operation.DescribePullRequestEvents]
+class = "defer"
+defer_reason = "Model requires pullRequestId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about one or more pull request events."
+
+[operation.GetApprovalRuleTemplate]
+class = "defer"
+defer_reason = "Model requires approvalRuleTemplateName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about a specified approval rule template."
+
+[operation.GetBlob]
+class = "defer"
+defer_reason = "Model requires repositoryName, blobId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the base-64 encoded content of an individual blob in a repository."
+
+[operation.GetBlobDifferences]
+class = "defer"
+defer_reason = "Model requires repositoryName, afterBlobId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a structured, line-level diff between two blob versions in a repository. The diff is returned as an ordered list of hunks, where each hunk represents a contiguous run of changed lines together with any surrounding…"
+
+[operation.GetBranch]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is branch; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns information about a repository branch, including its name and the last commit ID."
+
+[operation.GetComment]
+class = "defer"
+defer_reason = "Model requires commentId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the content of a comment made on a change, file, or commit in a repository. Reaction counts might include numbers from user identities who were deleted after the reaction was made. For a count of reactions from active…"
+
+[operation.GetCommentReactions]
+class = "defer"
+defer_reason = "Model requires commentId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about reactions to a specified comment ID. Reactions from users who have been deleted will not be included in the count."
+
+[operation.GetCommentsForComparedCommit]
+class = "defer"
+defer_reason = "Model requires repositoryName, afterCommitId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about comments made on the comparison between two commits. Reaction counts might include numbers from user identities who were deleted after the reaction was made. For a count of reactions from active…"
+
+[operation.GetCommentsForPullRequest]
+class = "defer"
+defer_reason = "Model requires pullRequestId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns comments made on a pull request. Reaction counts might include numbers from user identities who were deleted after the reaction was made. For a count of reactions from active identities, use GetCommentReactions."
+
+[operation.GetCommit]
+class = "defer"
+defer_reason = "Model requires repositoryName, commitId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about a commit, including commit message and committer information."
+
+[operation.GetDifferences]
+class = "defer"
+defer_reason = "Model requires repositoryName, afterCommitSpecifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about the differences in a valid commit specifier (such as a branch, tag, HEAD, commit ID, or other fully qualified reference). Results can be limited to a specified path. For line-level diff details, pass the…"
+
+[operation.GetFile]
+class = "defer"
+defer_reason = "Model requires repositoryName, filePath. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the base-64 encoded contents of a specified file and its metadata."
+
+[operation.GetFolder]
+class = "defer"
+defer_reason = "Model requires repositoryName, folderPath. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the contents of a specified folder in a repository."
+
+[operation.GetMergeCommit]
+class = "defer"
+defer_reason = "Model requires repositoryName, sourceCommitSpecifier, destinationCommitSpecifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about a specified merge commit."
+
+[operation.GetMergeConflicts]
+class = "defer"
+defer_reason = "Model requires repositoryName, destinationCommitSpecifier, sourceCommitSpecifier, mergeOption. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about merge conflicts between the before and after commit IDs for a pull request in a repository."
+
+[operation.GetMergeOptions]
+class = "defer"
+defer_reason = "Model requires repositoryName, sourceCommitSpecifier, destinationCommitSpecifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about the merge options available for merging two specified branches. For details about why a merge option is not available, use GetMergeConflicts or DescribeMergeConflicts."
+
+[operation.GetPullRequest]
+class = "defer"
+defer_reason = "Model requires pullRequestId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets information about a pull request in a specified repository."
+
+[operation.GetPullRequestApprovalStates]
+class = "defer"
+defer_reason = "Model requires pullRequestId, revisionId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets information about the approval states for a specified pull request. Approval states only apply to pull requests that have one or more approval rules applied to them."
+
+[operation.GetPullRequestOverrideState]
+class = "defer"
+defer_reason = "Model requires pullRequestId, revisionId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about whether approval rules have been set aside (overridden) for a pull request, and if so, the Amazon Resource Name (ARN) of the user or identity that overrode the rules and their requirements for the pull…"
+
+[operation.GetRepository]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetRepositoryTriggers]
+class = "defer"
+defer_reason = "Model requires repositoryName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets information about triggers configured for a repository."
+
+[operation.ListApprovalRuleTemplates]
+class = "enumerate"
+scope = "region"
+items = "approvalRuleTemplateNames"
+[operation.ListApprovalRuleTemplates.identity]
+key = ["$"]
+
+[operation.ListAssociatedApprovalRuleTemplatesForRepository]
+class = "defer"
+defer_reason = "Model requires repositoryName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists all approval rule templates that are associated with a specified repository."
+
+[operation.ListBranches]
+class = "defer"
+defer_reason = "Model requires repositoryName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets information about one or more branches in a repository."
+
+[operation.ListFileCommitHistory]
+class = "defer"
+defer_reason = "Model requires repositoryName, filePath. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a list of commits and changes to a specified file."
+
+[operation.ListPullRequests]
+class = "defer"
+defer_reason = "Model requires repositoryName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of pull requests for a specified repository. The return list can be refined by pull request status or pull request author ARN."
+
+[operation.ListRepositories]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListRepositoriesForApprovalRuleTemplate]
+class = "defer"
+defer_reason = "Model requires approvalRuleTemplateName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists all repositories associated with the specified approval rule template."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires resourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets information about Amazon Web Servicestags for a specified Amazon Resource Name (ARN) in CodeCommit. For a list of valid resources in CodeCommit, see CodeCommit Resources and Operations in the CodeCommit User Guide ."

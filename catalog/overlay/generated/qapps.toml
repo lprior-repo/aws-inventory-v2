@@ -1,0 +1,39 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeQAppPermissions]
+class = "defer"
+defer_reason = "Required selectors instanceId, appId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members resourceArn, appId, permissions. Pinned purpose: Describes read permissions for a Amazon Q App in Amazon Q Business application environment instance."
+
+[operation.GetLibraryItem]
+class = "defer"
+defer_reason = "Required selectors instanceId, libraryItemId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members libraryItemId, appId, appVersion, categories, status, createdAt, createdBy, updatedAt, updatedBy, ratingCount, isRatedByUser, userCount, isVerified. Pinned purpose: Retrieves details about a library item for an Amazon Q App, including its metadata, categories, ratings, and usage statistics."
+
+[operation.GetQApp]
+class = "defer"
+defer_reason = "Required selectors instanceId, appId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members appId, appArn, title, description, initialPrompt, appVersion, status, createdAt, createdBy, updatedAt, updatedBy, requiredCapabilities, appDefinition. Pinned purpose: Retrieves the full details of an Q App, including its definition specifying the cards and flow."
+
+[operation.GetQAppSession]
+class = "defer"
+defer_reason = "Required selectors instanceId, sessionId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members sessionId, sessionArn, sessionName, appVersion, latestPublishedAppVersion, status, cardStatus, userIsHost. Pinned purpose: Retrieves the current state and results for an active session of an Amazon Q App."
+
+[operation.GetQAppSessionMetadata]
+class = "defer"
+defer_reason = "Required selectors instanceId, sessionId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members sessionId, sessionArn, sessionName, sharingConfiguration, sessionOwner. Pinned purpose: Retrieves the current configuration of a Q App session."
+
+[operation.ListCategories]
+class = "defer"
+defer_reason = "Required selectors instanceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members categories. Pinned purpose: Lists the categories of a Amazon Q Business application environment instance. For more information, see Custom labels for Amazon Q Apps ."
+
+[operation.ListLibraryItems]
+class = "defer"
+defer_reason = "Required selectors instanceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members libraryItems, nextToken. Pinned purpose: Lists the library items for Amazon Q Apps that are published and available for users in your Amazon Web Services account."
+
+[operation.ListQApps]
+class = "defer"
+defer_reason = "Required selectors instanceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members apps, nextToken. Pinned purpose: Lists the Amazon Q Apps owned by or associated with the user either because they created it or because they used it from the library in the past. The user identity is extracted from the credentials used to invoke this operation.."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Tag-only observation must join the originating resource identity with complete-snapshot semantics, not be persisted as a separate resource. Required request members: resourceARN. Pinned purpose: Lists the tags associated with an Amazon Q Apps resource."

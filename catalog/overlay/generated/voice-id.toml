@@ -1,0 +1,35 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeDomain]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListDomains]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListFraudsterRegistrationJobs]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListFraudsters]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListSpeakerEnrollmentJobs]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListSpeakers]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListWatchlists]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"

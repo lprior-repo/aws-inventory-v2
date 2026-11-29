@@ -1,0 +1,107 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeAgent]
+class = "defer"
+defer_reason = "Requires AgentArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns information about an DataSync agent, such as its name, service endpoint type, and status."
+
+[operation.DescribeLocationAzureBlob]
+class = "expand"
+scope = "region"
+items = "$"
+[operation.DescribeLocationAzureBlob.identity]
+arn = "LocationArn"
+[operation.DescribeLocationAzureBlob.paginator]
+kind = "none"
+[operation.DescribeLocationAzureBlob.bind]
+"LocationArn" = { from = "ListLocations", path = "LocationArn" }
+
+[operation.DescribeLocationEfs]
+class = "defer"
+defer_reason = "Requires LocationArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Provides details about how an DataSync transfer location for an Amazon EFS file system is configured."
+
+[operation.DescribeLocationFsxLustre]
+class = "expand"
+scope = "region"
+items = "$"
+[operation.DescribeLocationFsxLustre.identity]
+arn = "LocationArn"
+[operation.DescribeLocationFsxLustre.paginator]
+kind = "none"
+[operation.DescribeLocationFsxLustre.bind]
+"LocationArn" = { from = "ListLocations", path = "LocationArn" }
+
+[operation.DescribeLocationFsxWindows]
+class = "expand"
+scope = "region"
+items = "$"
+[operation.DescribeLocationFsxWindows.identity]
+arn = "LocationArn"
+[operation.DescribeLocationFsxWindows.paginator]
+kind = "none"
+[operation.DescribeLocationFsxWindows.bind]
+"LocationArn" = { from = "ListLocations", path = "LocationArn" }
+
+[operation.DescribeLocationHdfs]
+class = "defer"
+defer_reason = "Requires LocationArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Provides details about how an DataSync transfer location for a Hadoop Distributed File System (HDFS) is configured."
+
+[operation.DescribeLocationNfs]
+class = "defer"
+defer_reason = "Requires LocationArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Provides details about how an DataSync transfer location for a Network File System (NFS) file server is configured."
+
+[operation.DescribeLocationObjectStorage]
+class = "defer"
+defer_reason = "Requires LocationArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Provides details about how an DataSync transfer location for an object storage system is configured."
+
+[operation.DescribeLocationS3]
+class = "expand"
+scope = "region"
+items = "$"
+[operation.DescribeLocationS3.identity]
+arn = "LocationArn"
+[operation.DescribeLocationS3.paginator]
+kind = "none"
+[operation.DescribeLocationS3.bind]
+"LocationArn" = { from = "ListLocations", path = "LocationArn" }
+
+[operation.DescribeLocationSmb]
+class = "defer"
+defer_reason = "Requires LocationArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Provides details about how an DataSync transfer location for a Server Message Block (SMB) file server is configured."
+
+[operation.DescribeTask]
+class = "defer"
+defer_reason = "Requires TaskArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Provides information about a task , which defines where and how DataSync transfers your data."
+
+[operation.DescribeTaskExecution]
+class = "defer"
+defer_reason = "Requires TaskExecutionArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Provides information about an execution of your DataSync task."
+
+[operation.ListAgents]
+class = "enumerate"
+scope = "region"
+[operation.ListAgents.identity]
+arn = "AgentArn"
+
+[operation.ListLocations]
+class = "enumerate"
+scope = "region"
+[operation.ListLocations.identity]
+arn = "LocationArn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Requires ResourceArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns all the tags associated with an Amazon Web Services resource."
+
+[operation.ListTaskExecutions]
+class = "enumerate"
+scope = "region"
+[operation.ListTaskExecutions.identity]
+arn = "TaskExecutionArn"
+
+[operation.ListTasks]
+class = "enumerate"
+scope = "region"
+[operation.ListTasks.identity]
+arn = "TaskArn"

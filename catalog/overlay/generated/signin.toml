@@ -1,0 +1,15 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetConsoleAuthorizationConfiguration]
+class = "defer"
+defer_reason = "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members targetId, scope, consoleAuthorizationEnabled. Pinned request/ownership contract: Get console authorization configuration with automatic scope detection"
+
+[operation.GetResourcePolicy]
+class = "defer"
+defer_reason = "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members signinResourceBasedPolicy. Pinned request/ownership contract: Retrieve the account's consolidated SignIn resource-based policy"
+
+[operation.ListResourcePermissionStatements]
+class = "defer"
+defer_reason = "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members permissionStatements, nextToken. Pinned request/ownership contract: Retrieve all permission statements in the account's SignIn resource-based policy"

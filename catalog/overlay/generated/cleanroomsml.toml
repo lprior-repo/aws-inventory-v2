@@ -1,0 +1,147 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetAudienceGenerationJob]
+class = "defer"
+defer_reason = "Model requires audienceGenerationJobArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about an audience generation job."
+
+[operation.GetAudienceModel]
+class = "expand"
+scope = "region"
+items = "$"
+[operation.GetAudienceModel.identity]
+arn = "audienceModelArn"
+[operation.GetAudienceModel.paginator]
+kind = "none"
+
+[operation.GetCollaborationConfiguredModelAlgorithmAssociation]
+class = "defer"
+defer_reason = "Model requires configuredModelAlgorithmAssociationArn, collaborationIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about the configured model algorithm association in a collaboration."
+
+[operation.GetCollaborationMLInputChannel]
+class = "defer"
+defer_reason = "Model requires mlInputChannelArn, collaborationIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about a specific ML input channel in a collaboration."
+
+[operation.GetCollaborationTrainedModel]
+class = "defer"
+defer_reason = "Model requires trainedModelArn, collaborationIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about a trained model in a collaboration."
+
+[operation.GetConfiguredAudienceModel]
+class = "defer"
+defer_reason = "Model requires configuredAudienceModelArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about a specified configured audience model."
+
+[operation.GetConfiguredAudienceModelPolicy]
+class = "defer"
+defer_reason = "Model requires configuredAudienceModelArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about a configured audience model policy."
+
+[operation.GetConfiguredModelAlgorithm]
+class = "expand"
+scope = "region"
+items = "$"
+[operation.GetConfiguredModelAlgorithm.identity]
+arn = "configuredModelAlgorithmArn"
+[operation.GetConfiguredModelAlgorithm.paginator]
+kind = "none"
+
+[operation.GetConfiguredModelAlgorithmAssociation]
+class = "defer"
+defer_reason = "Model requires configuredModelAlgorithmAssociationArn, membershipIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about a configured model algorithm association."
+
+[operation.GetMLConfiguration]
+class = "defer"
+defer_reason = "Model requires membershipIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about a specific ML configuration."
+
+[operation.GetMLInputChannel]
+class = "defer"
+defer_reason = "Model requires mlInputChannelArn, membershipIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about an ML input channel."
+
+[operation.GetTrainedModel]
+class = "defer"
+defer_reason = "Model requires trainedModelArn, membershipIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about a trained model."
+
+[operation.GetTrainedModelInferenceJob]
+class = "defer"
+defer_reason = "Model requires membershipIdentifier, trainedModelInferenceJobArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about a trained model inference job."
+
+[operation.GetTrainingDataset]
+class = "defer"
+defer_reason = "Model requires trainingDatasetArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about a training dataset."
+
+[operation.ListAudienceExportJobs]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is audienceExportJobs; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns a list of the audience export jobs."
+
+[operation.ListAudienceGenerationJobs]
+class = "enumerate"
+scope = "region"
+[operation.ListAudienceGenerationJobs.identity]
+arn = "audienceGenerationJobArn"
+
+[operation.ListAudienceModels]
+class = "enumerate"
+scope = "region"
+[operation.ListAudienceModels.identity]
+arn = "audienceModelArn"
+
+[operation.ListCollaborationConfiguredModelAlgorithmAssociations]
+class = "defer"
+defer_reason = "Model requires collaborationIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of the configured model algorithm associations in a collaboration."
+
+[operation.ListCollaborationMLInputChannels]
+class = "defer"
+defer_reason = "Model requires collaborationIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of the ML input channels in a collaboration."
+
+[operation.ListCollaborationTrainedModelExportJobs]
+class = "defer"
+defer_reason = "Model requires collaborationIdentifier, trainedModelArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of the export jobs for a trained model in a collaboration."
+
+[operation.ListCollaborationTrainedModelInferenceJobs]
+class = "defer"
+defer_reason = "Model requires collaborationIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of trained model inference jobs in a specified collaboration."
+
+[operation.ListCollaborationTrainedModels]
+class = "defer"
+defer_reason = "Model requires collaborationIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of the trained models in a collaboration."
+
+[operation.ListConfiguredAudienceModels]
+class = "enumerate"
+scope = "region"
+[operation.ListConfiguredAudienceModels.identity]
+arn = "configuredAudienceModelArn"
+
+[operation.ListConfiguredModelAlgorithmAssociations]
+class = "defer"
+defer_reason = "Model requires membershipIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of configured model algorithm associations."
+
+[operation.ListConfiguredModelAlgorithms]
+class = "enumerate"
+scope = "region"
+[operation.ListConfiguredModelAlgorithms.identity]
+arn = "configuredModelAlgorithmArn"
+
+[operation.ListMLInputChannels]
+class = "defer"
+defer_reason = "Model requires membershipIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of ML input channels."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires resourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of tags for a provided resource."
+
+[operation.ListTrainedModelInferenceJobs]
+class = "defer"
+defer_reason = "Model requires membershipIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of trained model inference jobs that match the request parameters."
+
+[operation.ListTrainedModelVersions]
+class = "defer"
+defer_reason = "Model requires membershipIdentifier, trainedModelArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of trained model versions for a specified trained model. This operation allows you to view all versions of a trained model, including information about their status and creation details. You can use this to track…"
+
+[operation.ListTrainedModels]
+class = "defer"
+defer_reason = "Model requires membershipIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of trained models."
+
+[operation.ListTrainingDatasets]
+class = "enumerate"
+scope = "region"
+[operation.ListTrainingDatasets.identity]
+arn = "trainingDatasetArn"

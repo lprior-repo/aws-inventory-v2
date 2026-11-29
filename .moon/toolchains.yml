@@ -1,0 +1,4 @@
+$schema: 'https://moonrepo.dev/schemas/toolchains.json'
+rust:
+  version: '1.100.0'
+  syncToolchainConfig: false

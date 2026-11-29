@@ -1,0 +1,191 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetAccount]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetApiKey]
+class = "defer"
+defer_reason = "Model requires apiKey. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets information about the current ApiKey resource."
+
+[operation.GetApiKeys]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetAuthorizer]
+class = "defer"
+defer_reason = "Model requires restApiId, authorizerId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describe an existing Authorizer resource."
+
+[operation.GetAuthorizers]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetBasePathMapping]
+class = "defer"
+defer_reason = "Model requires domainName, basePath. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describe a BasePathMapping resource."
+
+[operation.GetBasePathMappings]
+class = "defer"
+defer_reason = "Model requires domainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Represents a collection of BasePathMapping resources."
+
+[operation.GetClientCertificate]
+class = "defer"
+defer_reason = "Model requires clientCertificateId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets information about the current ClientCertificate resource."
+
+[operation.GetClientCertificates]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetDeployment]
+class = "defer"
+defer_reason = "Model requires restApiId, deploymentId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets information about a Deployment resource."
+
+[operation.GetDeployments]
+class = "defer"
+defer_reason = "Model requires restApiId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets information about a Deployments collection."
+
+[operation.GetDocumentationPart]
+class = "defer"
+defer_reason = "Model requires restApiId, documentationPartId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets a documentation part."
+
+[operation.GetDocumentationParts]
+class = "defer"
+defer_reason = "Model requires restApiId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets documentation parts."
+
+[operation.GetDocumentationVersion]
+class = "defer"
+defer_reason = "Model requires restApiId, documentationVersion. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets a documentation version."
+
+[operation.GetDocumentationVersions]
+class = "defer"
+defer_reason = "Model requires restApiId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets documentation versions."
+
+[operation.GetDomainName]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetDomainNameAccessAssociations]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetDomainNames]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetExport]
+class = "defer"
+defer_reason = "Model requires restApiId, stageName, exportType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Exports a deployed version of a RestApi in a specified format."
+
+[operation.GetGatewayResponse]
+class = "defer"
+defer_reason = "Model requires restApiId, responseType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets a GatewayResponse of a specified response type on the given RestApi."
+
+[operation.GetGatewayResponses]
+class = "defer"
+defer_reason = "Model requires restApiId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets the GatewayResponses collection on the given RestApi. If an API developer has not added any definitions for gateway responses, the result will be the API Gateway-generated default GatewayResponses collection for the…"
+
+[operation.GetIntegration]
+class = "defer"
+defer_reason = "Model requires restApiId, resourceId, httpMethod. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Get the integration settings."
+
+[operation.GetIntegrationResponse]
+class = "defer"
+defer_reason = "Model requires restApiId, resourceId, httpMethod, statusCode. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Represents a get integration response."
+
+[operation.GetMethod]
+class = "defer"
+defer_reason = "Model requires restApiId, resourceId, httpMethod. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describe an existing Method resource."
+
+[operation.GetMethodResponse]
+class = "defer"
+defer_reason = "Model requires restApiId, resourceId, httpMethod, statusCode. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes a MethodResponse resource."
+
+[operation.GetModel]
+class = "defer"
+defer_reason = "Model requires restApiId, modelName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes an existing model defined for a RestApi resource."
+
+[operation.GetModelTemplate]
+class = "defer"
+defer_reason = "Model requires restApiId, modelName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Generates a sample mapping template that can be used to transform a payload into the structure of a model."
+
+[operation.GetModels]
+class = "defer"
+defer_reason = "Model requires restApiId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes existing Models defined for a RestApi resource."
+
+[operation.GetRequestValidator]
+class = "defer"
+defer_reason = "Model requires restApiId, requestValidatorId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets a RequestValidator of a given RestApi."
+
+[operation.GetRequestValidators]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetResource]
+class = "defer"
+defer_reason = "Model requires restApiId, resourceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists information about a resource."
+
+[operation.GetResources]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetRestApi]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetRestApis]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetSdk]
+class = "defer"
+defer_reason = "Model requires restApiId, stageName, sdkType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Generates a client SDK for a RestApi and Stage."
+
+[operation.GetSdkType]
+class = "defer"
+defer_reason = "Model requires id. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets an SDK type."
+
+[operation.GetSdkTypes]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is items; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Gets SDK types"
+
+[operation.GetStage]
+class = "defer"
+defer_reason = "Model requires restApiId, stageName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets information about a Stage resource."
+
+[operation.GetStages]
+class = "defer"
+defer_reason = "Model requires restApiId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets information about one or more Stage resources."
+
+[operation.GetTags]
+class = "defer"
+defer_reason = "Model requires resourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets the Tags collection for a given resource."
+
+[operation.GetUsage]
+class = "defer"
+defer_reason = "Model requires usagePlanId, startDate, endDate. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets the usage data of a usage plan in a specified time interval."
+
+[operation.GetUsagePlan]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetUsagePlanKey]
+class = "defer"
+defer_reason = "Model requires usagePlanId, keyId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets a usage plan key of a given key identifier."
+
+[operation.GetUsagePlanKeys]
+class = "defer"
+defer_reason = "Model requires usagePlanId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets all the usage plan keys representing the API keys added to a specified usage plan."
+
+[operation.GetUsagePlans]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetVpcLink]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetVpcLinks]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"

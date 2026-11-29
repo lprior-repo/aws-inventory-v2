@@ -1,0 +1,85 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetEventRule]
+class = "defer"
+defer_reason = "Expansion requires request context (arn); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetManagedNotificationChildEvent]
+class = "defer"
+defer_reason = "Expansion requires request context (arn); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetManagedNotificationConfiguration]
+class = "defer"
+defer_reason = "Expansion requires request context (arn); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetManagedNotificationEvent]
+class = "defer"
+defer_reason = "Expansion requires request context (arn); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetNotificationConfiguration]
+class = "defer"
+defer_reason = "Expansion requires request context (arn); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetNotificationEvent]
+class = "defer"
+defer_reason = "Expansion requires request context (arn); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetNotificationsAccessForOrganization]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListChannels]
+class = "defer"
+defer_reason = "Expansion requires request context (notificationConfigurationArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListEventRules]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListManagedNotificationChannelAssociations]
+class = "defer"
+defer_reason = "Expansion requires request context (managedNotificationConfigurationArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListManagedNotificationChildEvents]
+class = "defer"
+defer_reason = "Expansion requires request context (aggregateManagedNotificationEventArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListManagedNotificationConfigurations]
+class = "enumerate"
+scope = "region"
+[operation.ListManagedNotificationConfigurations.identity]
+arn = "arn"
+
+[operation.ListManagedNotificationEvents]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListMemberAccounts]
+class = "defer"
+defer_reason = "Expansion requires request context (notificationConfigurationArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListNotificationConfigurations]
+class = "enumerate"
+scope = "region"
+[operation.ListNotificationConfigurations.identity]
+arn = "arn"
+
+[operation.ListNotificationEvents]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListNotificationHubs]
+class = "enumerate"
+scope = "region"
+[operation.ListNotificationHubs.identity]
+key = ["notificationHubRegion"]
+
+[operation.ListOrganizationalUnits]
+class = "defer"
+defer_reason = "Expansion requires request context (notificationConfigurationArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Expansion requires request context (arn); this operation has no complete metadata-only dependency/output contract in the embedded planner."

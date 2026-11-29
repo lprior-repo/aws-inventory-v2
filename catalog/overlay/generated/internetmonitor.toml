@@ -1,0 +1,37 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetHealthEvent]
+class = "defer"
+defer_reason = "Monitor metadata is approved with a name-bound detail call. Query-result data is denied; health/internet events and query lifecycle are not approved resource discovery."
+
+[operation.GetInternetEvent]
+class = "defer"
+defer_reason = "Monitor metadata is approved with a name-bound detail call. Query-result data is denied; health/internet events and query lifecycle are not approved resource discovery."
+
+[operation.GetMonitor]
+class = "defer"
+defer_reason = "items: no single list member"
+
+[operation.GetQueryStatus]
+class = "defer"
+defer_reason = "Monitor metadata is approved with a name-bound detail call. Query-result data is denied; health/internet events and query lifecycle are not approved resource discovery."
+
+[operation.ListHealthEvents]
+class = "defer"
+defer_reason = "Monitor metadata is approved with a name-bound detail call. Query-result data is denied; health/internet events and query lifecycle are not approved resource discovery."
+
+[operation.ListInternetEvents]
+class = "defer"
+defer_reason = "Monitor metadata is approved with a name-bound detail call. Query-result data is denied; health/internet events and query lifecycle are not approved resource discovery."
+
+[operation.ListMonitors]
+class = "enumerate"
+scope = "region"
+[operation.ListMonitors.identity]
+arn = "MonitorArn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Monitor metadata is approved with a name-bound detail call. Query-result data is denied; health/internet events and query lifecycle are not approved resource discovery."

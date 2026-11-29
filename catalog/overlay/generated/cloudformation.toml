@@ -1,0 +1,192 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeAccountLimits]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is AccountLimits; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves your account's CloudFormation limits, such as the maximum number of stacks that you can create in your account. For more information about account limits, see Understand CloudFormation quotas in the CloudFormation User…"
+
+[operation.DescribeChangeSet]
+class = "defer"
+defer_reason = "Model requires ChangeSetName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the inputs for the change set and a list of changes that CloudFormation will make if you execute the change set. For more information, see Update CloudFormation stacks using change sets in the CloudFormation User Guide ."
+
+[operation.DescribeChangeSetHooks]
+class = "defer"
+defer_reason = "Model requires ChangeSetName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns Hook-related information for the change set and a list of changes that CloudFormation makes when you run the change set."
+
+[operation.DescribeEvents]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is OperationEvents; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns CloudFormation events based on flexible query criteria. Groups events by operation ID, enabling you to focus on individual stack operations during deployment. An operation is any action performed on a stack, including…"
+
+[operation.DescribeGeneratedTemplate]
+class = "defer"
+defer_reason = "Model requires GeneratedTemplateName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes a generated template. The output includes details about the progress of the creation of a generated template started by a CreateGeneratedTemplate API action or the update of a generated template started with an…"
+
+[operation.DescribeOrganizationsAccess]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is Status; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves information about the account's OrganizationAccess status. This API can be called either by the management account or the delegated administrator by using the CallAs parameter. This API can also be called without the…"
+
+[operation.DescribePublisher]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is PublisherId, PublisherStatus, IdentityProvider, PublisherProfile; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns information about a CloudFormation extension publisher. If you don't supply a PublisherId , and you have registered as an extension publisher, DescribePublisher returns information about your own publisher account. For…"
+
+[operation.DescribeResourceScan]
+class = "defer"
+defer_reason = "Model requires ResourceScanId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes details of a resource scan."
+
+[operation.DescribeStackDriftDetectionStatus]
+class = "defer"
+defer_reason = "Model requires StackDriftDetectionId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about a stack drift detection operation. A stack drift detection operation detects whether a stack's actual configuration differs, or has drifted , from its expected configuration, as defined in the stack…"
+
+[operation.DescribeStackEvents]
+class = "defer"
+defer_reason = "Model requires StackName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns all stack related events for a specified stack in reverse chronological order. For more information about a stack's event history, see Understand CloudFormation stack creation events in the CloudFormation User Guide . You…"
+
+[operation.DescribeStackInstance]
+class = "defer"
+defer_reason = "Model requires StackSetName, StackInstanceAccount, StackInstanceRegion. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the stack instance that's associated with the specified StackSet, Amazon Web Services account, and Amazon Web Services Region. For a list of stack instances that are associated with a specific StackSet, use…"
+
+[operation.DescribeStackRefactor]
+class = "defer"
+defer_reason = "Model requires StackRefactorId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes the stack refactor status."
+
+[operation.DescribeStackResource]
+class = "defer"
+defer_reason = "Model requires StackName, LogicalResourceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a description of the specified resource in the specified stack. For deleted stacks, DescribeStackResource returns resource information for up to 90 days after the stack has been deleted."
+
+[operation.DescribeStackResourceDrifts]
+class = "defer"
+defer_reason = "Model requires StackName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns drift information for the resources that have been checked for drift in the specified stack. This includes actual and expected configuration values for resources where CloudFormation detects configuration drift. For a…"
+
+[operation.DescribeStackResources]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is StackResources; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns Amazon Web Services resource descriptions for running and deleted stacks. If StackName is specified, all the associated resources that are part of the stack are returned. If PhysicalResourceId is specified, the associated…"
+
+[operation.DescribeStackSet]
+class = "defer"
+defer_reason = "Model requires StackSetName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the description of the specified StackSet. This API provides strongly consistent reads meaning it will always return the most up-to-date data."
+
+[operation.DescribeStackSetOperation]
+class = "defer"
+defer_reason = "Model requires StackSetName, OperationId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the description of the specified StackSet operation. This API provides strongly consistent reads meaning it will always return the most up-to-date data."
+
+[operation.DescribeStacks]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is Stacks; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns the description for the specified stack; if no stack name was specified, then it returns the description for all the stacks created. For more information about a stack's event history, see Understand CloudFormation stack…"
+
+[operation.DescribeType]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is Arn, Type, TypeName, DefaultVersionId, IsDefaultVersion, TypeTestsStatus, TypeTestsStatusDescription, Description, Schema, ProvisioningType, DeprecatedStatus, LoggingConfig, RequiredActivatedTypes, ExecutionRoleArn, Visibility, SourceUrl, DocumentationUrl, LastUpdated, TimeCreated, ConfigurationSchema, PublisherId, OriginalTypeName, OriginalTypeArn, PublicVersionNumber, LatestPublicVersion, IsActivated, AutoUpdate; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns detailed information about an extension from the CloudFormation registry in your current account and Region. If you specify a VersionId , DescribeType returns information about that specific extension version. Otherwise,…"
+
+[operation.DescribeTypeRegistration]
+class = "defer"
+defer_reason = "Model requires RegistrationToken. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about an extension's registration, including its current status and type and version identifiers. When you initiate a registration request using RegisterType , you can then use DescribeTypeRegistration to…"
+
+[operation.GetGeneratedTemplate]
+class = "defer"
+defer_reason = "Model requires GeneratedTemplateName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a generated template. If the template is in an InProgress or Pending status then the template returned will be the template when the template was last in a Complete status. If the template has not yet been in a Complete…"
+
+[operation.GetHookResult]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is HookResultId, InvocationPoint, FailureMode, TypeName, OriginalTypeName, TypeVersionId, TypeConfigurationVersionId, TypeArn, Status, HookStatusReason, InvokedAt, Target, Annotations; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves detailed information and remediation guidance for a Hook invocation result. If the Hook uses a KMS key to encrypt annotations, callers of the GetHookResult operation must have kms:Decrypt permissions. For more…"
+
+[operation.GetStackPolicy]
+class = "defer"
+defer_reason = "Model requires StackName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the stack policy for a specified stack. If a stack doesn't have a policy, a null value is returned."
+
+[operation.GetTemplate]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is TemplateBody, StagesAvailable; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns the template body for a specified stack. You can get the template for running or deleted stacks. For deleted stacks, GetTemplate returns the template for up to 90 days after the stack has been deleted. If the template…"
+
+[operation.GetTemplateSummary]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is Parameters, Description, Capabilities, CapabilitiesReason, ResourceTypes, Version, Metadata, DeclaredTransforms, ResourceIdentifierSummaries, Warnings; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns information about a new or existing template. The GetTemplateSummary action is useful for viewing parameter information, such as default parameter values and parameter types, before you create or update a stack or…"
+
+[operation.ListChangeSets]
+class = "defer"
+defer_reason = "Model requires StackName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the ID and status of each active change set for a stack. For example, CloudFormation lists change sets that are in the CREATE_IN_PROGRESS or CREATE_PENDING state."
+
+[operation.ListExports]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is Exports; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists all exported output values in the account and Region in which you call this action. Use this action to see the exported output values that you can import into other stacks. To import values, use the Fn::ImportValue…"
+
+[operation.ListGeneratedTemplates]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListHookResults]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is TargetType, TargetId, HookResults; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns summaries of invoked Hooks. For more information, see View invocation summaries for CloudFormation Hooks in the CloudFormation Hooks User Guide . This operation supports the following parameter combinations: No…"
+
+[operation.ListImports]
+class = "defer"
+defer_reason = "Model requires ExportName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists all stacks that are importing an exported output value. To modify or remove an exported output value, first use this action to see which stacks are using it. To see the exported output values in your account, see…"
+
+[operation.ListResourceScanRelatedResources]
+class = "defer"
+defer_reason = "Model requires ResourceScanId, Resources. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the related resources for a list of resources from a resource scan. The response indicates whether each returned resource is already managed by CloudFormation."
+
+[operation.ListResourceScanResources]
+class = "defer"
+defer_reason = "Model requires ResourceScanId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the resources from a resource scan. The results can be filtered by resource identifier, resource type prefix, tag key, and tag value. Only resources that match all specified filters are returned. The response indicates…"
+
+[operation.ListResourceScans]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListStackInstanceResourceDrifts]
+class = "defer"
+defer_reason = "Model requires StackSetName, StackInstanceAccount, StackInstanceRegion, OperationId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns drift information for resources in a stack instance. ListStackInstanceResourceDrifts returns drift information for the most recent drift detection operation. If an operation is in progress, it may only return partial…"
+
+[operation.ListStackInstances]
+class = "defer"
+defer_reason = "Model requires StackSetName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns summary information about stack instances that are associated with the specified StackSet. You can filter for stack instances that are associated with a specific Amazon Web Services account name or Region, or that have a…"
+
+[operation.ListStackRefactorActions]
+class = "defer"
+defer_reason = "Model requires StackRefactorId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the stack refactor actions that will be taken after calling the ExecuteStackRefactor action."
+
+[operation.ListStackRefactors]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is StackRefactorSummaries; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists all account stack refactor operations and their statuses."
+
+[operation.ListStackResources]
+class = "defer"
+defer_reason = "Model requires StackName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns descriptions of all resources of the specified stack. For deleted stacks, ListStackResources returns resource information for up to 90 days after the stack has been deleted."
+
+[operation.ListStackSetAutoDeploymentTargets]
+class = "defer"
+defer_reason = "Model requires StackSetName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns summary information about deployment targets for a StackSet."
+
+[operation.ListStackSetOperationResults]
+class = "defer"
+defer_reason = "Model requires StackSetName, OperationId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns summary information about the results of a StackSet operation. This API provides eventually consistent reads meaning it may take some time but will eventually return the most up-to-date data."
+
+[operation.ListStackSetOperations]
+class = "defer"
+defer_reason = "Model requires StackSetName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns summary information about operations performed on a StackSet. This API provides eventually consistent reads meaning it may take some time but will eventually return the most up-to-date data."
+
+[operation.ListStackSets]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListStacks]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTypeRegistrations]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is not an inventory record; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns a list of registration tokens for the specified extension(s)."
+
+[operation.ListTypeVersions]
+class = "enumerate"
+scope = "region"
+items = "TypeVersionSummaries"
+[operation.ListTypeVersions.identity]
+arn = "Arn"
+
+[operation.ListTypes]
+class = "enumerate"
+scope = "region"
+[operation.ListTypes.identity]
+arn = "TypeArn"

@@ -1,0 +1,35 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeAssessment]
+class = "defer"
+defer_reason = "Entity enumeration requires explicit EntityType dispatch across product, offer and authorization variants; a single fixed type would silently omit entity families."
+
+[operation.DescribeChangeSet]
+class = "defer"
+defer_reason = "Entity enumeration requires explicit EntityType dispatch across product, offer and authorization variants; a single fixed type would silently omit entity families."
+
+[operation.DescribeEntity]
+class = "defer"
+defer_reason = "Entity enumeration requires explicit EntityType dispatch across product, offer and authorization variants; a single fixed type would silently omit entity families."
+
+[operation.GetResourcePolicy]
+class = "defer"
+defer_reason = "Entity enumeration requires explicit EntityType dispatch across product, offer and authorization variants; a single fixed type would silently omit entity families."
+
+[operation.ListAssessments]
+class = "defer"
+defer_reason = "Entity enumeration requires explicit EntityType dispatch across product, offer and authorization variants; a single fixed type would silently omit entity families."
+
+[operation.ListChangeSets]
+class = "defer"
+defer_reason = "Entity enumeration requires explicit EntityType dispatch across product, offer and authorization variants; a single fixed type would silently omit entity families."
+
+[operation.ListEntities]
+class = "defer"
+defer_reason = "Entity enumeration requires explicit EntityType dispatch across product, offer and authorization variants; a single fixed type would silently omit entity families."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Entity enumeration requires explicit EntityType dispatch across product, offer and authorization variants; a single fixed type would silently omit entity families."

@@ -1,0 +1,74 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeAlarms]
+class = "defer"
+defer_reason = "items: no single list member"
+
+[operation.DescribeAlarmsForMetric]
+class = "defer"
+defer_reason = "Requires MetricName and Namespace with the complete Dimensions identity from ListMetrics, whose collection-valued identity is not expressible. Returns only standard single-metric alarms, not metric-math or composite alarms; use DescribeAlarms for complete alarm discovery."
+
+[operation.DescribeAnomalyDetectors]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeInsightRules]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.GetAlarmMuteRule]
+class = "defer"
+defer_reason = "Requires AlarmMuteRuleName, but ListAlarmMuteRules.AlarmMuteRuleSummaries supplies AlarmMuteRuleArn and no name. Binding the complete ARN as a name is not documented; a reviewed ARN-resource extraction binding is missing."
+
+[operation.GetDashboard]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetDataset]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.GetMetricStream]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetOTelEnrichment]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetResourceMetricsConfiguration]
+class = "defer"
+defer_reason = "Requires the external resource ResourceArn, but CloudWatch exposes no resource-metrics-configuration list operation. Needs reviewed cross-service resource discovery and bindings, including ResourceNotFoundException absence semantics; current bindings name same-service operation items only."
+
+[operation.ListAlarmMuteRules]
+class = "enumerate"
+scope = "region"
+[operation.ListAlarmMuteRules.identity]
+arn = "AlarmMuteRuleArn"
+
+[operation.ListDashboards]
+class = "enumerate"
+scope = "region"
+[operation.ListDashboards.identity]
+arn = "DashboardArn"
+
+[operation.ListMetricDataQueryDefinitions]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListMetricStreams]
+class = "enumerate"
+scope = "region"
+items = "Entries"
+[operation.ListMetricStreams.identity]
+arn = "Arn"
+
+[operation.ListMetrics]
+class = "defer"
+defer_reason = "Returns metric descriptors, not values, but unique identity requires Namespace, MetricName and the entire unordered Dimensions list. Scalar identity paths cannot encode that identity without collisions. Linked-account results also require joining Metrics with the parallel OwningAccounts array; the default same-account listing still needs canonical dimension identity and omits metrics inactive for two weeks."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Tags have no resource ARN in the response. Correct ownership requires request/parent identity inheritance and fanout across alarm, dashboard, metric-stream and Contributor Insights rule parents; the current single-source binding and output-only identity cannot express that complete plan."

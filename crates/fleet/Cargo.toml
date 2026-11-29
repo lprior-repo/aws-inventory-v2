@@ -1,0 +1,32 @@
+[package]
+name = "inventory-fleet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+inventory-fleet-core.workspace = true
+inventory-control.workspace = true
+inventory-writer.workspace = true
+inventory-core.workspace = true
+inventory-engine.workspace = true
+inventory-sweep = { path = "../sweep" }
+inventory-aws = { path = "../aws", default-features = false, features = ["sweep-credentials"] }
+aws-wire = { path = "../aws-wire" }
+tokio.workspace = true
+tokio-util.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
+sha2.workspace = true
+uuid = { version = "1.29.2", features = ["v4"] }
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

@@ -1,0 +1,19 @@
+format = 1
+service = "kinesis-video"
+
+[[step]]
+id = "resource"
+operation = "CreateSignalingChannel"
+kind = "AWS::KinesisVideo::SignalingChannel"
+identity = "ChannelARN"
+[step.input]
+"ChannelName" = "inventory-thin-kinesis-video"
+
+[[step]]
+id = "stream"
+operation = "CreateStream"
+kind = "AWS::KinesisVideo::Stream"
+identity = "StreamARN"
+scope = "region"
+[step.input]
+StreamName = "inventory-seed-stream"

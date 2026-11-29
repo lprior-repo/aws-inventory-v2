@@ -1,0 +1,209 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.BatchGetCollaborationAnalysisTemplate]
+class = "defer"
+defer_reason = "Model requires collaborationIdentifier, analysisTemplateArns. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves multiple analysis templates within a collaboration by their Amazon Resource Names (ARNs)."
+
+[operation.BatchGetSchema]
+class = "defer"
+defer_reason = "Model requires collaborationIdentifier, names. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves multiple schemas by their identifiers."
+
+[operation.BatchGetSchemaAnalysisRule]
+class = "defer"
+defer_reason = "Model requires collaborationIdentifier, schemaAnalysisRuleRequests. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves multiple analysis rule schemas."
+
+[operation.GetAnalysisLogExport]
+class = "defer"
+defer_reason = "Model requires membershipIdentifier, analysisLogExportIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about an analysis log export, including its current status and, if the export failed, the reason for the failure. Poll this operation until the status is SUCCESS or FAILED . An export can't be canceled after…"
+
+[operation.GetAnalysisTemplate]
+class = "defer"
+defer_reason = "Model requires membershipIdentifier, analysisTemplateIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves an analysis template."
+
+[operation.GetCollaboration]
+class = "defer"
+defer_reason = "required: collaborationIdentifier"
+
+[operation.GetCollaborationAnalysisTemplate]
+class = "defer"
+defer_reason = "Model requires collaborationIdentifier, analysisTemplateArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves an analysis template within a collaboration."
+
+[operation.GetCollaborationChangeRequest]
+class = "defer"
+defer_reason = "Model requires collaborationIdentifier, changeRequestIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves detailed information about a specific collaboration change request."
+
+[operation.GetCollaborationConfiguredAudienceModelAssociation]
+class = "defer"
+defer_reason = "Model requires collaborationIdentifier, configuredAudienceModelAssociationIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a configured audience model association within a collaboration."
+
+[operation.GetCollaborationIdNamespaceAssociation]
+class = "defer"
+defer_reason = "Model requires collaborationIdentifier, idNamespaceAssociationIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves an ID namespace association from a specific collaboration."
+
+[operation.GetCollaborationPrivacyBudgetTemplate]
+class = "defer"
+defer_reason = "Model requires collaborationIdentifier, privacyBudgetTemplateIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns details about a specified privacy budget template."
+
+[operation.GetConfiguredAudienceModelAssociation]
+class = "defer"
+defer_reason = "Model requires configuredAudienceModelAssociationIdentifier, membershipIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about a configured audience model association."
+
+[operation.GetConfiguredTable]
+class = "defer"
+defer_reason = "required: configuredTableIdentifier"
+
+[operation.GetConfiguredTableAnalysisRule]
+class = "defer"
+defer_reason = "Model requires configuredTableIdentifier, analysisRuleType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a configured table analysis rule."
+
+[operation.GetConfiguredTableAssociation]
+class = "defer"
+defer_reason = "Model requires configuredTableAssociationIdentifier, membershipIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a configured table association."
+
+[operation.GetConfiguredTableAssociationAnalysisRule]
+class = "defer"
+defer_reason = "Model requires membershipIdentifier, configuredTableAssociationIdentifier, analysisRuleType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the analysis rule for a configured table association."
+
+[operation.GetIdMappingTable]
+class = "defer"
+defer_reason = "Model requires idMappingTableIdentifier, membershipIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves an ID mapping table."
+
+[operation.GetIdNamespaceAssociation]
+class = "defer"
+defer_reason = "Model requires idNamespaceAssociationIdentifier, membershipIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves an ID namespace association."
+
+[operation.GetIntermediateTable]
+class = "defer"
+defer_reason = "Model requires intermediateTableIdentifier, membershipIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves an intermediate table. Returns the full details of the intermediate table, including schema, table dependencies, inherited constraints, child resources, and status. Only the intermediate table owner can call this…"
+
+[operation.GetIntermediateTableAnalysisRule]
+class = "defer"
+defer_reason = "Model requires membershipIdentifier, intermediateTableIdentifier, analysisRuleType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the analysis rule for an intermediate table."
+
+[operation.GetMembership]
+class = "defer"
+defer_reason = "required: membershipIdentifier"
+
+[operation.GetPrivacyBudgetTemplate]
+class = "defer"
+defer_reason = "Model requires membershipIdentifier, privacyBudgetTemplateIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns details for a specified privacy budget template."
+
+[operation.GetProtectedJob]
+class = "defer"
+defer_reason = "Model requires membershipIdentifier, protectedJobIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns job processing metadata."
+
+[operation.GetProtectedQuery]
+class = "defer"
+defer_reason = "Model requires membershipIdentifier, protectedQueryIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns query processing metadata."
+
+[operation.GetSchema]
+class = "defer"
+defer_reason = "Model requires collaborationIdentifier, name. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the schema for a relation within a collaboration."
+
+[operation.GetSchemaAnalysisRule]
+class = "defer"
+defer_reason = "Model requires collaborationIdentifier, name, type. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a schema analysis rule."
+
+[operation.ListAnalysisLogExports]
+class = "defer"
+defer_reason = "Model requires membershipIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists analysis log exports, sorted by the most recent export. Results are paginated. Use the nextToken parameter to retrieve additional results."
+
+[operation.ListAnalysisTemplates]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListCollaborationAnalysisTemplates]
+class = "defer"
+defer_reason = "Model requires collaborationIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists analysis templates within a collaboration."
+
+[operation.ListCollaborationChangeRequests]
+class = "defer"
+defer_reason = "Model requires collaborationIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists all change requests for a collaboration with pagination support. Returns change requests sorted by creation time."
+
+[operation.ListCollaborationConfiguredAudienceModelAssociations]
+class = "defer"
+defer_reason = "Model requires collaborationIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists configured audience model associations within a collaboration."
+
+[operation.ListCollaborationIdNamespaceAssociations]
+class = "defer"
+defer_reason = "Model requires collaborationIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of the ID namespace associations in a collaboration."
+
+[operation.ListCollaborationPrivacyBudgetTemplates]
+class = "defer"
+defer_reason = "Model requires collaborationIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns an array that summarizes each privacy budget template in a specified collaboration."
+
+[operation.ListCollaborationPrivacyBudgets]
+class = "defer"
+defer_reason = "Model requires collaborationIdentifier, privacyBudgetType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns an array that summarizes each privacy budget in a specified collaboration. The summary includes the collaboration ARN, creation time, creating account, and privacy budget details."
+
+[operation.ListCollaborations]
+class = "enumerate"
+scope = "region"
+[operation.ListCollaborations.identity]
+arn = "arn"
+
+[operation.ListConfiguredAudienceModelAssociations]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListConfiguredTableAssociations]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListConfiguredTables]
+class = "enumerate"
+scope = "region"
+[operation.ListConfiguredTables.identity]
+arn = "arn"
+
+[operation.ListIdMappingTables]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListIdNamespaceAssociations]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListIntermediateTableVersions]
+class = "defer"
+defer_reason = "Model requires membershipIdentifier, intermediateTableIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the version history of an intermediate table. Each call to PopulateIntermediateTable creates a new version. We recommend using pagination to ensure that the operation returns quickly and successfully."
+
+[operation.ListIntermediateTables]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListMembers]
+class = "defer"
+defer_reason = "Model requires collaborationIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists all members within a collaboration."
+
+[operation.ListMemberships]
+class = "enumerate"
+scope = "region"
+[operation.ListMemberships.identity]
+arn = "arn"
+
+[operation.ListPrivacyBudgetTemplates]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListPrivacyBudgets]
+class = "defer"
+defer_reason = "Model requires membershipIdentifier, privacyBudgetType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns detailed information about the privacy budgets in a specified membership."
+
+[operation.ListProtectedJobs]
+class = "defer"
+defer_reason = "Model requires membershipIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists protected jobs, sorted by most recent job."
+
+[operation.ListProtectedQueries]
+class = "defer"
+defer_reason = "Model requires membershipIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists protected queries, sorted by the most recent query."
+
+[operation.ListSchemas]
+class = "defer"
+defer_reason = "Model requires collaborationIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the schemas for relations within a collaboration."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires resourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists all of the tags that have been added to a resource."

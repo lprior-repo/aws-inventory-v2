@@ -1,0 +1,37 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetBrandProfile]
+class = "defer"
+defer_reason = "Requires brandProfileId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves the metadata for a brand profile, including its name, status, deletion protection setting, and timestamps."
+
+[operation.GetBrandProfileAttribute]
+class = "defer"
+defer_reason = "Requires brandProfileId, attributeName; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves a single brand profile attribute."
+
+[operation.GetJob]
+class = "defer"
+defer_reason = "Requires jobId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves the current state of an asynchronous job, including its status and any resources that it created or updated."
+
+[operation.ListBrandProfileAttributes]
+class = "defer"
+defer_reason = "Requires brandProfileId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves a paginated list of the attributes for a brand profile."
+
+[operation.ListBrandProfiles]
+class = "enumerate"
+scope = "region"
+[operation.ListBrandProfiles.identity]
+arn = "brandProfileArn"
+
+[operation.ListJobs]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListRegistrationsFromBrandProfile]
+class = "defer"
+defer_reason = "Requires brandProfileId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves a paginated list of the registrations that were created from a brand profile through the synchronization operations."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Requires resourceArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves the tags that are associated with a resource."

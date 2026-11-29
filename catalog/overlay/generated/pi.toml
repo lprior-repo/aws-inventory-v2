@@ -1,0 +1,27 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetResourceMetadata]
+class = "defer"
+defer_reason = "Performance Insights reads SQL/dimension values and metrics for an externally supplied database identifier; it is not infrastructure discovery."
+
+[operation.ListAvailableResourceDimensions]
+class = "defer"
+defer_reason = "Performance Insights reads SQL/dimension values and metrics for an externally supplied database identifier; it is not infrastructure discovery."
+
+[operation.ListAvailableResourceMetrics]
+class = "defer"
+defer_reason = "Performance Insights reads SQL/dimension values and metrics for an externally supplied database identifier; it is not infrastructure discovery."
+
+[operation.ListPerformanceAnalysisReportRecommendations]
+class = "defer"
+defer_reason = "Performance Insights reads SQL/dimension values and metrics for an externally supplied database identifier; it is not infrastructure discovery."
+
+[operation.ListPerformanceAnalysisReports]
+class = "defer"
+defer_reason = "Performance Insights reads SQL/dimension values and metrics for an externally supplied database identifier; it is not infrastructure discovery."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Performance Insights reads SQL/dimension values and metrics for an externally supplied database identifier; it is not infrastructure discovery."

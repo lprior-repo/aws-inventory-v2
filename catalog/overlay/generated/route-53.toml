@@ -1,0 +1,145 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetAccountLimit]
+class = "defer"
+defer_reason = "Account quota metadata requires Type enumeration across five AccountLimitType values; no per-operation variant fanout or account-scoped aggregate identity is supported. A single fixed Type would omit other limits."
+
+[operation.GetChange]
+class = "defer"
+defer_reason = "ChangeInfo is read-only status but required Id comes from mutating change responses, not an inventory enumerator. No account change-list operation exists; inventory must not manufacture changes to obtain IDs."
+
+[operation.GetDNSSEC]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetHealthCheck]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetHealthCheckCount]
+class = "defer"
+defer_reason = "HealthCheckCount is an account aggregate, not health-check identity. Root output has no stable account member; runtime compiler rejects contextual identity templates. ListHealthChecks supplies actual resource inventory."
+
+[operation.GetHealthCheckLastFailureReason]
+class = "defer"
+defer_reason = "HealthCheckObservations contain checker Region, IPAddress, and StatusReport but omit parent HealthCheckId. Need parent-scoped identity and eligibility filtering: documentation excludes calculated health checks. This is diagnostic observation data, not configuration discovery."
+
+[operation.GetHealthCheckStatus]
+class = "defer"
+defer_reason = "HealthCheckObservations omit HealthCheckId, so checker Region/IPAddress alone collide across checks. Need parent-input identity and diagnostic scheduling; documentation explicitly excludes high-query-rate production use."
+
+[operation.GetHostedZone]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetHostedZoneCount]
+class = "defer"
+defer_reason = "HostedZoneCount is an account aggregate without stable account identity in output. Runtime compiler rejects contextual identity templates; ListHostedZones supplies actual resources."
+
+[operation.GetHostedZoneLimit]
+class = "defer"
+defer_reason = "Required HostedZoneId can bind ListHostedZones.Id, but Type requires both HostedZoneLimitType variants. Limit/Count output omits zone identity; need correlated Type fanout and parent-input identity rather than inventing a resource key from Count."
+
+[operation.GetQueryLoggingConfig]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetReusableDelegationSet]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetReusableDelegationSetLimit]
+class = "defer"
+defer_reason = "Required DelegationSetId can bind ListReusableDelegationSets.Id and Type is MAX_ZONES_BY_REUSABLE_DELEGATION_SET, but Limit/Count output omits delegation-set ID, requiring parent-input identity."
+
+[operation.GetTrafficPolicy]
+class = "defer"
+defer_reason = "TrafficPolicy.Document is opaque JSON-encoded routing configuration, not a credential, but cannot be safely inspected or projected by this overlay. Keep deferred with ListTrafficPolicyVersions until generic safe-document policy and graph extraction are reviewed; do not parse arbitrary runtime JSON or silently drop Document."
+
+[operation.GetTrafficPolicyInstance]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetTrafficPolicyInstanceCount]
+class = "defer"
+defer_reason = "TrafficPolicyInstanceCount is an account aggregate without stable account identity in output. Runtime compiler rejects contextual identity templates; this cannot stand in for enumerating policy instances."
+
+[operation.ListCidrBlocks]
+class = "defer"
+defer_reason = "CollectionId can bind ListCidrCollections.Id and NextToken pagination is modeled, but CidrBlocks items contain only CidrBlock/LocationName. Need parent collection identity to prevent identical blocks in different collections colliding; LocationName is optional filtering, not an account-global key."
+
+[operation.ListCidrCollections]
+class = "enumerate"
+scope = "account"
+[operation.ListCidrCollections.identity]
+arn = "Arn"
+
+[operation.ListCidrLocations]
+class = "defer"
+defer_reason = "CollectionId can bind ListCidrCollections.Id and NextToken pagination is modeled, but CidrLocations items contain only LocationName. Need parent-input collection identity and relation; names including the default location are not globally unique."
+
+[operation.ListHealthChecks]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListHostedZones]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListHostedZonesByName]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListHostedZonesByVPC]
+class = "defer"
+defer_reason = "Required VPCId/VPCRegion need correlated cross-service VPC discovery and owner-aware external-zone identities. NextToken input/output pagination is reviewed, but same-service bind syntax cannot enumerate VPCs across regions. Documentation excludes associations through Route 53 Profiles; do not claim those edges."
+
+[operation.ListQueryLoggingConfigs]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListResourceRecordSetProtections]
+class = "defer"
+defer_reason = "HostedZoneId can bind ListHostedZones.Id and NextToken pagination is modeled, but RecordName/RecordType protections omit zone ID. Need parent-input identity and same-zone record relation; optional StartRecordName/StartRecordType must remain unset for complete discovery."
+
+[operation.ListResourceRecordSets]
+class = "defer"
+defer_reason = "Requires StartRecordName/NextRecordName and StartRecordType/NextRecordType as required pairs, with StartRecordIdentifier/NextRecordIdentifier optional=true, gated by IsTruncated. Pagination capability alone is insufficient: items omit zone ID and SetIdentifier is optional, requiring parent-input identity and presence-aware keys. Raw TXT/SPF RDATA can contain arbitrary content; no output projection replicates adapter safe_record_values filtering."
+
+[operation.ListReusableDelegationSets]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "ResourceTagSet has ResourceType/ResourceId/Tags, but complete coverage needs two correlated variants: ResourceType=hostedzone with zone ID and ResourceType=healthcheck with health-check ID. Schema cannot union bindings or normalize optional /hostedzone/ prefixes before TagResourceId. A single fixed variant silently omits the other resource family."
+
+[operation.ListTagsForResources]
+class = "defer"
+defer_reason = "Read-only POST, not a mutation. Requires typed batches of at most ten ResourceIds, separately for hostedzone and healthcheck. Need correlated operation variants, ID prefix normalization, list materialization and a verified batch replacement runtime path; batch metadata alone must not enable incomplete mixed-type requests."
+
+[operation.ListTrafficPolicies]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTrafficPolicyInstances]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTrafficPolicyInstancesByHostedZone]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTrafficPolicyInstancesByPolicy]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTrafficPolicyVersions]
+class = "defer"
+defer_reason = "Required Id can bind ListTrafficPolicies.Id. TrafficPolicyVersionMarker input/output is a string cursor gated by IsTruncated, not Version arithmetic; Id+Version is stable. TrafficPolicies items also contain opaque Document; need the same reviewed generic safe-document capability as GetTrafficPolicy before exposing or parsing its embedded JSON."
+
+[operation.ListVPCAssociationAuthorizations]
+class = "defer"
+defer_reason = "HostedZoneId can bind ListHostedZones.Id and NextToken input/output pagination is reviewed, but VPCs items need parent-zone identity and correlated VPCRegion/VPCId. An authorization is permission for association, not evidence of an existing IN_VPC association."

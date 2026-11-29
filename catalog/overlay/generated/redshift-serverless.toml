@@ -1,0 +1,121 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetCustomDomainAssociation]
+class = "defer"
+defer_reason = "Required selectors customDomainName, workgroupName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members customDomainName, workgroupName, customDomainCertificateArn, customDomainCertificateExpiryTime. Pinned purpose: Gets information about a specific custom domain association."
+
+[operation.GetEndpointAccess]
+class = "defer"
+defer_reason = "Required selectors endpointName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members endpoint. Pinned purpose: Returns information, such as the name, about a VPC endpoint."
+
+[operation.GetIdentityCenterAuthToken]
+class = "defer"
+defer_reason = "Required selectors workgroupNames are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members token, expirationTime. Pinned purpose: Returns an Identity Center authentication token for accessing Amazon Redshift Serverless workgroups. The token provides secure access to data within the specified workgroups using Identity Center identity propagation. The token expires after a specif"
+
+[operation.GetNamespace]
+class = "defer"
+defer_reason = "Required selectors namespaceName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members namespace. Pinned purpose: Returns information about a namespace in Amazon Redshift Serverless."
+
+[operation.GetRecoveryPoint]
+class = "defer"
+defer_reason = "Required selectors recoveryPointId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members recoveryPoint. Pinned purpose: Returns information about a recovery point."
+
+[operation.GetReservation]
+class = "defer"
+defer_reason = "Required selectors reservationId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members reservation. Pinned purpose: Gets an Amazon Redshift Serverless reservation. A reservation gives you the option to commit to a specified number of Redshift Processing Units (RPUs) for a year at a discount from Serverless on-demand (OD) rates."
+
+[operation.GetReservationOffering]
+class = "defer"
+defer_reason = "Required selectors offeringId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members reservationOffering. Pinned purpose: Returns the reservation offering. The offering determines the payment schedule for the reservation."
+
+[operation.GetResourcePolicy]
+class = "defer"
+defer_reason = "Required selectors resourceArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members resourcePolicy. Pinned purpose: Returns a resource policy."
+
+[operation.GetScheduledAction]
+class = "defer"
+defer_reason = "Required selectors scheduledActionName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members scheduledAction. Pinned purpose: Returns information about a scheduled action."
+
+[operation.GetSnapshot]
+class = "defer"
+defer_reason = "Requires one of snapshotName or snapshotArn; neither is marked required in the pinned structure. ListSnapshots provides the complete root; no single required-selector binding is asserted here."
+
+[operation.GetTableRestoreStatus]
+class = "defer"
+defer_reason = "Required selectors tableRestoreRequestId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members tableRestoreStatus. Pinned purpose: Returns information about a TableRestoreStatus object."
+
+[operation.GetTrack]
+class = "defer"
+defer_reason = "Required selectors trackName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members track. Pinned purpose: Get the Redshift Serverless version for a specified track."
+
+[operation.GetUsageLimit]
+class = "defer"
+defer_reason = "Required selectors usageLimitId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members usageLimit. Pinned purpose: Returns information about a usage limit."
+
+[operation.GetWorkgroup]
+class = "defer"
+defer_reason = "Required selectors workgroupName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members workgroup. Pinned purpose: Returns information about a specific workgroup."
+
+[operation.ListCustomDomainAssociations]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListEndpointAccess]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListManagedWorkgroups]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListNamespaces]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListRecoveryPoints]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListReservations]
+class = "enumerate"
+scope = "region"
+[operation.ListReservations.identity]
+arn = "reservationArn"
+
+[operation.ListScheduledActions]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListSnapshotCopyConfigurations]
+class = "enumerate"
+scope = "region"
+[operation.ListSnapshotCopyConfigurations.identity]
+arn = "snapshotCopyConfigurationArn"
+
+[operation.ListSnapshots]
+class = "enumerate"
+scope = "region"
+[operation.ListSnapshots.identity]
+arn = "snapshotArn"
+
+[operation.ListTableRestoreStatus]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListUsageLimits]
+class = "enumerate"
+scope = "region"
+[operation.ListUsageLimits.identity]
+arn = "usageLimitArn"
+
+[operation.ListWorkgroups]
+class = "enumerate"
+scope = "region"
+[operation.ListWorkgroups.identity]
+arn = "workgroupArn"

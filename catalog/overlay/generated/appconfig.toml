@@ -1,0 +1,99 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetAccountSettings]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is DeletionProtection, VendedMetrics; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns information about the status of the DeletionProtection parameter."
+
+[operation.GetApplication]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetConfiguration]
+class = "defer"
+defer_reason = "Model requires Application, Environment, Configuration, ClientId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: (Deprecated) Retrieves the latest deployed configuration. Note the following important information. This API action is deprecated. Calls to receive configuration data should use the StartConfigurationSession and…"
+
+[operation.GetConfigurationProfile]
+class = "defer"
+defer_reason = "Model requires ApplicationId, ConfigurationProfileId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves information about a configuration profile."
+
+[operation.GetDeployment]
+class = "defer"
+defer_reason = "Model requires ApplicationId, EnvironmentId, DeploymentNumber. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves information about a configuration deployment."
+
+[operation.GetDeploymentStrategy]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetEnvironment]
+class = "defer"
+defer_reason = "Model requires ApplicationId, EnvironmentId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves information about an environment. An environment is a deployment group of AppConfig applications, such as applications in a Production environment or in an EU_Region environment. Each configuration deployment targets an…"
+
+[operation.GetExperimentDefinition]
+class = "defer"
+defer_reason = "Model requires ApplicationIdentifier, ExperimentDefinitionIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves information about an experiment definition."
+
+[operation.GetExperimentRun]
+class = "defer"
+defer_reason = "Model requires ApplicationIdentifier, ExperimentDefinitionIdentifier, Run. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves information about an experiment run, including its status, start time, and exposure settings."
+
+[operation.GetExtension]
+class = "defer"
+defer_reason = "ListExtensions includes AWS-authored reference extensions without an account-owner request filter; its child describe cannot run safely until an owned-only selector exists."
+
+[operation.GetExtensionAssociation]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetHostedConfigurationVersion]
+class = "defer"
+defer_reason = "Model requires ApplicationId, ConfigurationProfileId, VersionNumber. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves information about a specific configuration version."
+
+[operation.ListApplications]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListConfigurationProfiles]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListDeploymentStrategies]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListDeployments]
+class = "defer"
+defer_reason = "Model requires ApplicationId, EnvironmentId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the deployments for an environment in descending deployment number order."
+
+[operation.ListEnvironments]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListExperimentDefinitions]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListExperimentRunEvents]
+class = "defer"
+defer_reason = "Model requires ApplicationIdentifier, ExperimentDefinitionIdentifier, Run. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the events for a specified experiment run. Events provide a timeline of actions and state changes that occurred during the run."
+
+[operation.ListExperimentRuns]
+class = "defer"
+defer_reason = "Model requires ApplicationIdentifier, ExperimentDefinitionIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the experiment runs for a specified experiment definition. You can filter by status."
+
+[operation.ListExtensionAssociations]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListExtensions]
+class = "defer"
+defer_reason = "The modeled collection mixes custom and AWS-authored extensions and offers no account-owner request filter."
+
+[operation.ListHostedConfigurationVersions]
+class = "defer"
+defer_reason = "Model requires ApplicationId, ConfigurationProfileId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists configurations stored in the AppConfig hosted configuration store by version."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires ResourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the list of key-value tags assigned to the resource."

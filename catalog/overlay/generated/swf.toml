@@ -1,0 +1,15 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.ListActivityTypes]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListDomains]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListWorkflowTypes]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"

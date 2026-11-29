@@ -1,0 +1,51 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeNamespace]
+class = "defer"
+defer_reason = "Search summaries for flow/system templates and system instances are metadata, unlike their definition/document detail calls, which are denied. Namespaces and execution/dependent searches remain unapproved."
+
+[operation.GetFlowTemplateRevisions]
+class = "defer"
+defer_reason = "Search summaries for flow/system templates and system instances are metadata, unlike their definition/document detail calls, which are denied. Namespaces and execution/dependent searches remain unapproved."
+
+[operation.GetNamespaceDeletionStatus]
+class = "defer"
+defer_reason = "Search summaries for flow/system templates and system instances are metadata, unlike their definition/document detail calls, which are denied. Namespaces and execution/dependent searches remain unapproved."
+
+[operation.GetSystemTemplateRevisions]
+class = "defer"
+defer_reason = "Search summaries for flow/system templates and system instances are metadata, unlike their definition/document detail calls, which are denied. Namespaces and execution/dependent searches remain unapproved."
+
+[operation.GetUploadStatus]
+class = "defer"
+defer_reason = "Search summaries for flow/system templates and system instances are metadata, unlike their definition/document detail calls, which are denied. Namespaces and execution/dependent searches remain unapproved."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Search summaries for flow/system templates and system instances are metadata, unlike their definition/document detail calls, which are denied. Namespaces and execution/dependent searches remain unapproved."
+
+[operation.SearchEntities]
+class = "defer"
+defer_reason = "Search summaries for flow/system templates and system instances are metadata, unlike their definition/document detail calls, which are denied. Namespaces and execution/dependent searches remain unapproved."
+
+[operation.SearchFlowExecutions]
+class = "defer"
+defer_reason = "Search summaries for flow/system templates and system instances are metadata, unlike their definition/document detail calls, which are denied. Namespaces and execution/dependent searches remain unapproved."
+
+[operation.SearchFlowTemplates]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.SearchSystemInstances]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.SearchSystemTemplates]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.SearchThings]
+class = "defer"
+defer_reason = "Search summaries for flow/system templates and system instances are metadata, unlike their definition/document detail calls, which are denied. Namespaces and execution/dependent searches remain unapproved."

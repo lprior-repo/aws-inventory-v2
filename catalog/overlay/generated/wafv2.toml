@@ -1,0 +1,67 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetIPSet]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetLoggingConfiguration]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetManagedRuleSet]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetPermissionPolicy]
+class = "defer"
+defer_reason = "Resource calls require both REGIONAL and CLOUDFRONT scope variants with different regional dispatch; one operation cannot currently emit both."
+
+[operation.GetRegexPatternSet]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetRuleGroup]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetWebACL]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetWebACLForResource]
+class = "defer"
+defer_reason = "Resource calls require both REGIONAL and CLOUDFRONT scope variants with different regional dispatch; one operation cannot currently emit both."
+
+[operation.ListIPSets]
+class = "defer"
+defer_reason = "input Scope needs a reviewed fixed value"
+
+[operation.ListLoggingConfigurations]
+class = "defer"
+defer_reason = "input Scope needs a reviewed fixed value"
+
+[operation.ListManagedRuleSets]
+class = "defer"
+defer_reason = "input Scope needs a reviewed fixed value"
+
+[operation.ListRegexPatternSets]
+class = "defer"
+defer_reason = "input Scope needs a reviewed fixed value"
+
+[operation.ListResourcesForWebACL]
+class = "defer"
+defer_reason = "Resource calls require both REGIONAL and CLOUDFRONT scope variants with different regional dispatch; one operation cannot currently emit both."
+
+[operation.ListRuleGroups]
+class = "defer"
+defer_reason = "input Scope needs a reviewed fixed value"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListWebACLs]
+class = "defer"
+defer_reason = "input Scope needs a reviewed fixed value"

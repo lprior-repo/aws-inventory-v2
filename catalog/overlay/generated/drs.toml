@@ -1,0 +1,107 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeJobLogItems]
+class = "defer"
+defer_reason = "Requires jobID; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves a detailed Job log with pagination."
+
+[operation.DescribeJobs]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.DescribeLaunchConfigurationTemplates]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.DescribeRecoveryInstances]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.DescribeRecoverySnapshots]
+class = "defer"
+defer_reason = "Requires sourceServerID; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists all Recovery Snapshots for a single Source Server."
+
+[operation.DescribeReplicationConfigurationTemplates]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.DescribeSourceNetworks]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.DescribeSourceServers]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.GetFailbackReplicationConfiguration]
+class = "defer"
+defer_reason = "Requires recoveryInstanceID; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists all Failback ReplicationConfigurations, filtered by Recovery Instance ID."
+
+[operation.GetLaunchConfiguration]
+class = "defer"
+defer_reason = "Requires sourceServerID; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Gets a LaunchConfiguration, filtered by Source Server IDs."
+
+[operation.GetRecoveryPlan]
+class = "defer"
+defer_reason = "Requires recoveryPlanArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Gets a Recovery Plan by ARN."
+
+[operation.GetRecoveryPlanExecution]
+class = "defer"
+defer_reason = "Requires recoveryPlanExecutionArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Gets the details of a Recovery Plan execution."
+
+[operation.GetRecoveryPlanExecutionStep]
+class = "defer"
+defer_reason = "Requires recoveryPlanExecutionStepArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Gets the details of a step within a Recovery Plan execution."
+
+[operation.GetRecoveryPlanStep]
+class = "defer"
+defer_reason = "Requires recoveryPlanStepArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Gets a Recovery Plan step by ARN."
+
+[operation.GetReplicationConfiguration]
+class = "defer"
+defer_reason = "Requires sourceServerID; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Gets a ReplicationConfiguration, filtered by Source Server ID."
+
+[operation.ListExtensibleSourceServers]
+class = "defer"
+defer_reason = "Requires stagingAccountID; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns a list of source servers on a staging account that are extensible, which means that: a."
+
+[operation.ListLaunchActions]
+class = "defer"
+defer_reason = "Requires resourceId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists resource launch actions."
+
+[operation.ListRecoveryPlanExecutionSteps]
+class = "expand"
+scope = "region"
+[operation.ListRecoveryPlanExecutionSteps.identity]
+arn = "recoveryPlanExecutionStepArn"
+[operation.ListRecoveryPlanExecutionSteps.bind]
+"recoveryPlanExecutionArn" = { from = "ListRecoveryPlanExecutions", path = "recoveryPlanExecutionArn" }
+
+[operation.ListRecoveryPlanExecutions]
+class = "enumerate"
+scope = "region"
+[operation.ListRecoveryPlanExecutions.identity]
+arn = "recoveryPlanExecutionArn"
+
+[operation.ListRecoveryPlanSteps]
+class = "expand"
+scope = "region"
+[operation.ListRecoveryPlanSteps.identity]
+arn = "recoveryPlanStepArn"
+[operation.ListRecoveryPlanSteps.bind]
+"recoveryPlanArn" = { from = "ListRecoveryPlans", path = "recoveryPlanArn" }
+
+[operation.ListRecoveryPlans]
+class = "enumerate"
+scope = "region"
+[operation.ListRecoveryPlans.identity]
+arn = "recoveryPlanArn"
+
+[operation.ListStagingAccounts]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns an array of staging accounts for existing extended source servers."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Requires resourceArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: List all tags for your Elastic Disaster Recovery resources."

@@ -1,0 +1,263 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeBackupAccessPoint]
+class = "defer"
+defer_reason = "Model requires AccessPointArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns metadata about a backup access point, including its status and the details of the underlying Amazon S3 access point. After a backup access point reaches the AVAILABLE status, use this operation to retrieve the Amazon S3…"
+
+[operation.DescribeBackupJob]
+class = "defer"
+defer_reason = "Model requires BackupJobId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns backup job details for the specified BackupJobId ."
+
+[operation.DescribeBackupVault]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.DescribeCopyJob]
+class = "defer"
+defer_reason = "Model requires CopyJobId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns metadata associated with creating a copy of a resource."
+
+[operation.DescribeFramework]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.DescribeGlobalSettings]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is GlobalSettings, LastUpdateTime; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Describes whether the Amazon Web Services account has enabled different cross-account management options, including cross-account backup, multi-party approval, and delegated administrator. Returns an error if the account is not a…"
+
+[operation.DescribeProtectedResource]
+class = "defer"
+defer_reason = "Model requires ResourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about a saved resource, including the last time it was backed up, its Amazon Resource Name (ARN), and the Amazon Web Services service type of the saved resource."
+
+[operation.DescribeRecoveryPoint]
+class = "defer"
+defer_reason = "Model requires BackupVaultName, RecoveryPointArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns metadata associated with a recovery point, including ID, status, encryption, and lifecycle."
+
+[operation.DescribeRegionSettings]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is ResourceTypeOptInPreference, ResourceTypeManagementPreference; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns the current service opt-in settings for the Region. If service opt-in is enabled for a service, Backup tries to protect that service's resources in this Region, when the resource is included in an on-demand backup or…"
+
+[operation.DescribeReportJob]
+class = "defer"
+defer_reason = "Model requires ReportJobId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the details associated with creating a report as specified by its ReportJobId ."
+
+[operation.DescribeReportPlan]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.DescribeRestoreJob]
+class = "defer"
+defer_reason = "Model requires RestoreJobId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns metadata associated with a restore job that is specified by a job ID."
+
+[operation.DescribeScanJob]
+class = "defer"
+defer_reason = "Model requires ScanJobId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns scan job details for the specified ScanJobID."
+
+[operation.GetBackupPlan]
+class = "defer"
+defer_reason = "Model requires BackupPlanId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns BackupPlan details for the specified BackupPlanId . The details are the body of a backup plan in JSON format, in addition to plan metadata."
+
+[operation.GetBackupPlanFromJSON]
+class = "defer"
+defer_reason = "Model requires BackupPlanTemplateJson. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a valid JSON document specifying a backup plan or an error."
+
+[operation.GetBackupPlanFromTemplate]
+class = "defer"
+defer_reason = "Model requires BackupPlanTemplateId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the template specified by its templateId as a backup plan."
+
+[operation.GetBackupSelection]
+class = "defer"
+defer_reason = "Model requires BackupPlanId, SelectionId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns selection metadata and a document in JSON format that specifies a list of resources that are associated with a backup plan."
+
+[operation.GetBackupVaultAccessPolicy]
+class = "defer"
+defer_reason = "Model requires BackupVaultName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the access policy document that is associated with the named backup vault."
+
+[operation.GetBackupVaultNotifications]
+class = "defer"
+defer_reason = "Model requires BackupVaultName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns event notifications for the specified backup vault."
+
+[operation.GetLegalHold]
+class = "defer"
+defer_reason = "Model requires LegalHoldId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This action returns details for a specified legal hold. The details are the body of a legal hold in JSON format, in addition to metadata."
+
+[operation.GetPITRMalwareScanResults]
+class = "defer"
+defer_reason = "Model requires RecoveryPointArn, BackupVaultName, ScanEndTime, MalwareScanner. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the malware scan results for a specified point in time within a continuous (point-in-time recovery) backup."
+
+[operation.GetRecoveryPointIndexDetails]
+class = "defer"
+defer_reason = "Model requires BackupVaultName, RecoveryPointArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This operation returns the metadata and details specific to the backup index associated with the specified recovery point."
+
+[operation.GetRecoveryPointRestoreMetadata]
+class = "defer"
+defer_reason = "Model requires BackupVaultName, RecoveryPointArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a set of metadata key-value pairs that were used to create the backup."
+
+[operation.GetRestoreJobMetadata]
+class = "defer"
+defer_reason = "Model requires RestoreJobId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This request returns the metadata for the specified restore job."
+
+[operation.GetRestoreTestingInferredMetadata]
+class = "defer"
+defer_reason = "Model requires BackupVaultName, RecoveryPointArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This request returns the minimal required set of metadata needed to start a restore job with secure default settings. BackupVaultName and RecoveryPointArn are required parameters. BackupVaultAccountId is an optional parameter."
+
+[operation.GetRestoreTestingPlan]
+class = "defer"
+defer_reason = "Model requires RestoreTestingPlanName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns RestoreTestingPlan details for the specified RestoreTestingPlanName . The details are the body of a restore testing plan in JSON format, in addition to plan metadata."
+
+[operation.GetRestoreTestingSelection]
+class = "defer"
+defer_reason = "Model requires RestoreTestingPlanName, RestoreTestingSelectionName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns RestoreTestingSelection, which displays resources and elements of the restore testing plan."
+
+[operation.GetSupportedResourceTypes]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is ResourceTypes; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns the Amazon Web Services resource types supported by Backup."
+
+[operation.GetTieringConfiguration]
+class = "defer"
+defer_reason = "Model requires TieringConfigurationName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns TieringConfiguration details for the specified TieringConfigurationName . The details are the body of a tiering configuration in JSON format, in addition to configuration metadata."
+
+[operation.ListBackupAccessPoints]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListBackupAccessPointsByRecoveryPoint]
+class = "defer"
+defer_reason = "Model requires RecoveryPointArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the backup access points associated with the specified recovery point. If you own the recovery point and have shared it with other accounts, the response includes backup access points created by those accounts."
+
+[operation.ListBackupAccessPointsByResource]
+class = "defer"
+defer_reason = "Model requires ResourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the backup access points associated with the specified resource, such as an Amazon S3 bucket."
+
+[operation.ListBackupJobSummaries]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is BackupJobSummaries, AggregationPeriod; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: This is a request for a summary of backup jobs created or running within the most recent 14 days. You can include parameters AccountID, State, ResourceType, MessageCategory, AggregationPeriod, MaxResults, or NextToken to filter…"
+
+[operation.ListBackupJobs]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListBackupPlanTemplates]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is BackupPlanTemplatesList; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists the backup plan templates."
+
+[operation.ListBackupPlanVersions]
+class = "defer"
+defer_reason = "Model requires BackupPlanId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns version metadata of your backup plans, including Amazon Resource Names (ARNs), backup plan IDs, creation and deletion dates, plan names, and version IDs."
+
+[operation.ListBackupPlans]
+class = "enumerate"
+scope = "region"
+[operation.ListBackupPlans.identity]
+arn = "BackupPlanArn"
+
+[operation.ListBackupSelections]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListBackupVaults]
+class = "enumerate"
+scope = "region"
+[operation.ListBackupVaults.identity]
+arn = "BackupVaultArn"
+
+[operation.ListCopyJobSummaries]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is CopyJobSummaries, AggregationPeriod; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: This request obtains a list of copy jobs created or running within the the most recent 14 days. You can include parameters AccountID, State, ResourceType, MessageCategory, AggregationPeriod, MaxResults, or NextToken to filter…"
+
+[operation.ListCopyJobs]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListFrameworks]
+class = "enumerate"
+scope = "region"
+items = "Frameworks"
+[operation.ListFrameworks.identity]
+arn = "FrameworkArn"
+
+[operation.ListIndexedRecoveryPoints]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListLegalHolds]
+class = "enumerate"
+scope = "region"
+[operation.ListLegalHolds.identity]
+arn = "LegalHoldArn"
+
+[operation.ListProtectedResources]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListProtectedResourcesByBackupVault]
+class = "defer"
+defer_reason = "Model requires BackupVaultName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This request lists the protected resources corresponding to each backup vault."
+
+[operation.ListRecoveryPointsByBackupVault]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListRecoveryPointsByLegalHold]
+class = "defer"
+defer_reason = "Model requires LegalHoldId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This action returns recovery point ARNs (Amazon Resource Names) of the specified legal hold."
+
+[operation.ListRecoveryPointsByResource]
+class = "defer"
+defer_reason = "Model requires ResourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: The information about the recovery points of the type specified by a resource Amazon Resource Name (ARN). For Amazon EFS and Amazon EC2, this action only lists recovery points created by Backup."
+
+[operation.ListReportJobs]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListReportPlans]
+class = "enumerate"
+scope = "region"
+items = "ReportPlans"
+[operation.ListReportPlans.identity]
+arn = "ReportPlanArn"
+
+[operation.ListRestoreAccessBackupVaults]
+class = "defer"
+defer_reason = "Model requires BackupVaultName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of restore access backup vaults associated with a specified backup vault."
+
+[operation.ListRestoreJobSummaries]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is RestoreJobSummaries, AggregationPeriod; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: This request obtains a summary of restore jobs created or running within the the most recent 14 days. You can include parameters AccountID, State, ResourceType, AggregationPeriod, MaxResults, or NextToken to filter results. This…"
+
+[operation.ListRestoreJobs]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListRestoreJobsByProtectedResource]
+class = "defer"
+defer_reason = "Model requires ResourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This returns restore jobs that contain the specified protected resource. You must include ResourceArn . You can optionally include NextToken , ByStatus , MaxResults , ByRecoveryPointCreationDateAfter , and…"
+
+[operation.ListRestoreTestingPlans]
+class = "enumerate"
+scope = "region"
+[operation.ListRestoreTestingPlans.identity]
+arn = "RestoreTestingPlanArn"
+
+[operation.ListRestoreTestingSelections]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListScanJobSummaries]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is ScanJobSummaries, AggregationPeriod; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: This is a request for a summary of scan jobs created or running within the most recent 14 days."
+
+[operation.ListScanJobs]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTags]
+class = "defer"
+defer_reason = "Model requires ResourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the tags assigned to the resource, such as a target recovery point, backup plan, or backup vault. This operation returns results depending on the resource type used in the value for resourceArn . For example, recovery…"
+
+[operation.ListTieringConfigurations]
+class = "enumerate"
+scope = "region"
+[operation.ListTieringConfigurations.identity]
+arn = "TieringConfigurationArn"

@@ -1,0 +1,170 @@
+use super::*;
+use crate::QuerySpec;
+use crate::export::{checkpoint::Checkpoint, files::Paths, writer::Writer};
+use sha2::{Digest, Sha256};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+#[tokio::test]
+async fn writer_bounds_escaped_json_and_hashes_exact_published_bytes() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let paths = Paths::new(&directory.path().join("export.jsonl")).await?;
+    let _lock = paths.lock().await?;
+    let mut writer = Writer::create(&paths, ExportOptions::default()).await?;
+    writer
+        .line(
+            &serde_json::json!({"text":"snow 雪\nquote\""}),
+            true,
+            &CancellationToken::new(),
+        )
+        .await?;
+    writer.synchronize().await?;
+    let expected_bytes = writer.bytes;
+    let expected_hash = writer.sha256();
+    drop(writer);
+    paths.publish().await?;
+    let actual = tokio::fs::read(&paths.output).await?;
+    assert_eq!(u64::try_from(actual.len())?, expected_bytes);
+    assert_eq!(
+        base16ct::lower::encode_string(&Sha256::digest(&actual)),
+        expected_hash
+    );
+    assert!(!paths.partial.exists());
+    assert!(!paths.checkpoint.exists());
+    Ok(())
+}
+
+#[tokio::test]
+async fn publication_never_overwrites_an_existing_destination() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let paths = Paths::new(&directory.path().join("export.jsonl")).await?;
+    let mut writer = Writer::create(&paths, ExportOptions::default()).await?;
+    writer.line(&true, true, &CancellationToken::new()).await?;
+    writer.synchronize().await?;
+    tokio::fs::write(&paths.output, b"user data").await?;
+    assert!(matches!(
+        paths.publish().await,
+        Err(ReadError::OutputExists)
+    ));
+    assert_eq!(tokio::fs::read(&paths.output).await?, b"user data");
+    assert!(paths.partial.exists());
+    Ok(())
+}
+
+#[tokio::test]
+async fn output_lock_rejects_simultaneous_owners_and_reopens_after_drop() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let paths = Paths::new(&directory.path().join("export.jsonl")).await?;
+    let owner = paths.lock().await?;
+    assert!(matches!(paths.lock().await, Err(ReadError::OutputExists)));
+    drop(owner);
+    let _next_owner = paths.lock().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn live_checkpoint_verifies_prefix_and_discards_uncommitted_tail() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let paths = Paths::new(&directory.path().join("export.jsonl")).await?;
+    let options = ExportOptions {
+        mode: ExportMode::Live,
+        ..ExportOptions::default()
+    };
+    let mut writer = Writer::create(&paths, options).await?;
+    writer
+        .line(
+            &serde_json::json!({"row":1}),
+            true,
+            &CancellationToken::new(),
+        )
+        .await?;
+    writer.synchronize().await?;
+    let checkpoint = Checkpoint {
+        version: 1,
+        output: paths.identity.clone(),
+        query: Query::new(QuerySpec::default())?.fingerprint().into(),
+        contract: "a".repeat(64),
+        catalog_digest: "b".repeat(64),
+        projection: ExportProjection::Headers,
+        bytes: writer.bytes,
+        rows: writer.rows,
+        sha256: writer.sha256(),
+        next: None,
+        complete: true,
+    };
+    checkpoint.persist(&paths).await?;
+    writer
+        .line(
+            &serde_json::json!({"uncommitted":2}),
+            true,
+            &CancellationToken::new(),
+        )
+        .await?;
+    writer.synchronize().await?;
+    drop(writer);
+    assert!(tokio::fs::metadata(&paths.partial).await?.len() > checkpoint.bytes);
+    let resumed = Writer::resume(
+        &paths,
+        &Checkpoint::read(&paths).await?,
+        options,
+        &CancellationToken::new(),
+    )
+    .await?;
+    assert_eq!(resumed.bytes, checkpoint.bytes);
+    assert_eq!(resumed.rows, 1);
+    assert_eq!(resumed.sha256(), checkpoint.sha256);
+    assert_eq!(
+        tokio::fs::metadata(&paths.partial).await?.len(),
+        checkpoint.bytes
+    );
+    drop(resumed);
+    tokio::fs::write(&paths.partial, b"corrupted bytes with sufficient length").await?;
+    assert!(matches!(
+        Writer::resume(&paths, &checkpoint, options, &CancellationToken::new()).await,
+        Err(ReadError::Checkpoint)
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn writer_rejects_rows_and_bytes_before_accepting_an_extra_line() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let paths = Paths::new(&directory.path().join("export.jsonl")).await?;
+    let options = ExportOptions {
+        max_rows: 1,
+        max_bytes: 1024,
+        ..ExportOptions::default()
+    };
+    let mut writer = Writer::create(&paths, options).await?;
+    let cancel = CancellationToken::new();
+    assert!(matches!(
+        writer.line(&"\0".repeat(1000), true, &cancel).await,
+        Err(ReadError::ExportBudget("byte"))
+    ));
+    assert_eq!(writer.rows, 0);
+    assert_eq!(writer.bytes, 0);
+    writer.line(&true, true, &cancel).await?;
+    assert!(matches!(
+        writer.line(&false, true, &cancel).await,
+        Err(ReadError::ExportBudget("row"))
+    ));
+    assert_eq!(writer.rows, 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn checkpoint_size_and_unknown_fields_are_rejected() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let paths = Paths::new(&directory.path().join("export.jsonl")).await?;
+    tokio::fs::write(&paths.checkpoint, vec![b'x'; 65_537]).await?;
+    assert!(matches!(
+        Checkpoint::read(&paths).await,
+        Err(ReadError::Checkpoint)
+    ));
+    tokio::fs::write(&paths.checkpoint, b"{\"unexpected\":true}").await?;
+    assert!(matches!(
+        Checkpoint::read(&paths).await,
+        Err(ReadError::Checkpoint)
+    ));
+    Ok(())
+}

@@ -1,0 +1,117 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetApi]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetApiAssociation]
+class = "defer"
+defer_reason = "Model requires domainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves an ApiAssociation object."
+
+[operation.GetApiCache]
+class = "defer"
+defer_reason = "Model requires apiId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves an ApiCache object."
+
+[operation.GetChannelNamespace]
+class = "defer"
+defer_reason = "Model requires apiId, name. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the channel namespace for a specified Api ."
+
+[operation.GetDataSource]
+class = "defer"
+defer_reason = "Model requires apiId, name. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a DataSource object."
+
+[operation.GetDataSourceIntrospection]
+class = "defer"
+defer_reason = "Model requires introspectionId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the record of an existing introspection. If the retrieval is successful, the result of the instrospection will also be returned. If the retrieval fails the operation, an error message will be returned instead."
+
+[operation.GetDomainName]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetGraphqlApi]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetGraphqlApiEnvironmentVariables]
+class = "defer"
+defer_reason = "Model requires apiId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the list of environmental variable key-value pairs associated with an API by its ID value."
+
+[operation.GetIntrospectionSchema]
+class = "defer"
+defer_reason = "Model requires apiId, format. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the introspection schema for a GraphQL API."
+
+[operation.GetResolver]
+class = "defer"
+defer_reason = "Model requires apiId, typeName, fieldName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a Resolver object."
+
+[operation.GetSchemaCreationStatus]
+class = "defer"
+defer_reason = "Model requires apiId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the current status of a schema creation operation."
+
+[operation.GetSourceApiAssociation]
+class = "defer"
+defer_reason = "Model requires mergedApiIdentifier, associationId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a SourceApiAssociation object."
+
+[operation.GetType]
+class = "defer"
+defer_reason = "Model requires apiId, typeName, format. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a Type object."
+
+[operation.ListApiKeys]
+class = "defer"
+defer_reason = "Model requires apiId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the API keys for a given API. API keys are deleted automatically 60 days after they expire. However, they may still be included in the response until they have actually been deleted. You can safely call DeleteApiKey to…"
+
+[operation.ListApis]
+class = "enumerate"
+scope = "region"
+[operation.ListApis.identity]
+arn = "apiArn"
+
+[operation.ListChannelNamespaces]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListDataSources]
+class = "defer"
+defer_reason = "Model requires apiId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the data sources for a given API."
+
+[operation.ListDomainNames]
+class = "enumerate"
+scope = "region"
+[operation.ListDomainNames.identity]
+arn = "domainNameArn"
+
+[operation.ListFunctions]
+class = "defer"
+defer_reason = "Model requires apiId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: List multiple functions."
+
+[operation.ListGraphqlApis]
+class = "enumerate"
+scope = "region"
+[operation.ListGraphqlApis.identity]
+arn = "arn"
+
+[operation.ListResolvers]
+class = "defer"
+defer_reason = "Model requires apiId, typeName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the resolvers for a given API and type."
+
+[operation.ListResolversByFunction]
+class = "defer"
+defer_reason = "Model requires apiId, functionId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: List the resolvers that are associated with a specific function."
+
+[operation.ListSourceApiAssociations]
+class = "defer"
+defer_reason = "Model requires apiId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the SourceApiAssociationSummary data."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires resourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the tags for a resource."
+
+[operation.ListTypes]
+class = "defer"
+defer_reason = "Model requires apiId, format. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the types for a given API."
+
+[operation.ListTypesByAssociation]
+class = "defer"
+defer_reason = "Model requires mergedApiIdentifier, associationId, format. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists Type objects by the source API association ID."

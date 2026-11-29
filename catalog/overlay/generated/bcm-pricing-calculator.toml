@@ -1,0 +1,63 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetBillEstimate]
+class = "defer"
+defer_reason = "Model requires identifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves details of a specific bill estimate."
+
+[operation.GetBillScenario]
+class = "defer"
+defer_reason = "Model requires identifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves details of a specific bill scenario."
+
+[operation.GetPreferences]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is managementAccountRateTypeSelections, memberAccountRateTypeSelections, standaloneAccountRateTypeSelections; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves the current preferences for Pricing Calculator."
+
+[operation.GetWorkloadEstimate]
+class = "defer"
+defer_reason = "Model requires identifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves details of a specific workload estimate."
+
+[operation.ListBillEstimateCommitments]
+class = "defer"
+defer_reason = "Model requires billEstimateId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the commitments associated with a bill estimate."
+
+[operation.ListBillEstimateInputCommitmentModifications]
+class = "defer"
+defer_reason = "Model requires billEstimateId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the input commitment modifications associated with a bill estimate."
+
+[operation.ListBillEstimateInputUsageModifications]
+class = "defer"
+defer_reason = "Model requires billEstimateId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the input usage modifications associated with a bill estimate."
+
+[operation.ListBillEstimateLineItems]
+class = "defer"
+defer_reason = "Model requires billEstimateId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the line items associated with a bill estimate."
+
+[operation.ListBillEstimates]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListBillScenarioCommitmentModifications]
+class = "defer"
+defer_reason = "Model requires billScenarioId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the commitment modifications associated with a bill scenario."
+
+[operation.ListBillScenarioUsageModifications]
+class = "defer"
+defer_reason = "Model requires billScenarioId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the usage modifications associated with a bill scenario."
+
+[operation.ListBillScenarios]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires arn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists all tags associated with a specified resource."
+
+[operation.ListWorkloadEstimateUsage]
+class = "defer"
+defer_reason = "Model requires workloadEstimateId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the usage associated with a workload estimate."
+
+[operation.ListWorkloadEstimates]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"

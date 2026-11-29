@@ -1,0 +1,15 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetEmailContact]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListEmailContacts]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Expansion requires request context (arn); this operation has no complete metadata-only dependency/output contract in the embedded planner."

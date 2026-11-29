@@ -1,0 +1,33 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetCluster]
+class = "defer"
+defer_reason = "Requires clusterArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns information about a specific elastic cluster."
+
+[operation.GetClusterSnapshot]
+class = "defer"
+defer_reason = "Requires snapshotArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns information about a specific elastic cluster snapshot"
+
+[operation.GetPendingMaintenanceAction]
+class = "defer"
+defer_reason = "Requires resourceArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves all maintenance actions that are pending."
+
+[operation.ListClusterSnapshots]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListClusters]
+class = "enumerate"
+scope = "region"
+[operation.ListClusters.identity]
+arn = "clusterArn"
+
+[operation.ListPendingMaintenanceActions]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Retrieves a list of all maintenance actions that are pending."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Requires resourceArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists all tags on a elastic cluster resource"

@@ -1,0 +1,167 @@
+use super::*;
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+#[test]
+fn official_queue_endpoint_families_retain_case_sensitive_names() -> TestResult {
+    let account = AccountId::parse("123456789012")?;
+    for (region, host) in [
+        ("us-east-1", "sqs.us-east-1.amazonaws.com"),
+        ("us-east-1", "sqs-fips.us-east-1.api.aws"),
+        ("us-east-1", "queue.amazonaws.com"),
+        ("eu-west-1", "eu-west-1.queue.amazonaws.com"),
+        ("cn-north-1", "sqs.cn-north-1.amazonaws.com.cn"),
+        ("cn-north-1", "sqs.cn-north-1.api.amazonwebservices.com.cn"),
+        ("us-iso-east-1", "sqs.us-iso-east-1.c2s.ic.gov"),
+    ] {
+        let region = RegionId::parse(region)?;
+        let trusted = IdentityContext {
+            account: &account,
+            region: &region,
+        };
+        assert_eq!(
+            queue_url(
+                &format!("https://{host}/123456789012/MyQueue.fifo"),
+                &trusted
+            )?,
+            "MyQueue.fifo"
+        );
+    }
+    Ok(())
+}
+#[test]
+fn queue_url_rejects_spoofing_cross_scope_and_ambiguous_separators() -> TestResult {
+    let account = AccountId::parse("123456789012")?;
+    let region = RegionId::parse("us-east-1")?;
+    let trusted = IdentityContext {
+        account: &account,
+        region: &region,
+    };
+    for url in [
+        "http://sqs.us-east-1.amazonaws.com/123456789012/Queue",
+        "https://sqs.us-east-1.amazonaws.com.evil.test/123456789012/Queue",
+        "https://user@sqs.us-east-1.amazonaws.com/123456789012/Queue",
+        "https://sqs.us-east-1.amazonaws.com:443/123456789012/Queue",
+        "https://sqs.us-east-2.amazonaws.com/123456789012/Queue",
+        "https://sqs.us-east-1.amazonaws.com/999999999999/Queue",
+        "https://sqs.us-east-1.amazonaws.com/123456789012/Queue%2fOther",
+        "https://sqs.us-east-1.amazonaws.com/123456789012/Queue/Other",
+        "https://sqs.us-east-1.amazonaws.com/123456789012/Queue?x=1",
+        "https://sqs.us-east-1.amazonaws.com/123456789012/Queue#fragment",
+        "https://sqs.us-east-1.amazonaws.com/123456789012/",
+    ] {
+        assert!(queue_url(url, &trusted).is_err(), "{url}");
+    }
+    Ok(())
+}
+#[test]
+fn selected_queue_arn_must_match_requested_queue_and_resource_type() -> TestResult {
+    let account = AccountId::parse("123456789012")?;
+    let region = RegionId::parse("us-east-1")?;
+    let trusted = IdentityContext {
+        account: &account,
+        region: &region,
+    };
+    let url = "https://sqs.us-east-1.amazonaws.com/123456789012/Queue";
+    assert!(
+        validate_resource_arn(
+            "arn:aws:sqs:us-east-1:123456789012:Queue",
+            &ArnResourceKind::SqsQueue,
+            &trusted,
+            Some(url)
+        )
+        .is_ok()
+    );
+    for arn in [
+        "arn:aws:sqs:us-east-1:123456789012:Other",
+        "arn:aws:sns:us-east-1:123456789012:Queue",
+        "arn:aws:sqs:us-west-2:123456789012:Queue",
+        "arn:aws-cn:sqs:us-east-1:123456789012:Queue",
+        "arn:aws:sqs:us-east-1:999999999999:Queue",
+        "arn:aws:sqs:us-east-1:123456789012:Queue:extra",
+    ] {
+        assert!(
+            validate_resource_arn(arn, &ArnResourceKind::SqsQueue, &trusted, Some(url)).is_err(),
+            "{arn}"
+        );
+    }
+    assert!(
+        validate_resource_arn(
+            "arn:aws:sqs:us-east-1:123456789012:Queue",
+            &ArnResourceKind::SqsQueue,
+            &trusted,
+            None
+        )
+        .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn global_domain_scope_preserves_account_and_regional_resource_boundaries() -> TestResult {
+    let account = AccountId::parse("123456789012")?;
+    let region = RegionId::parse("us-east-1")?;
+    let trusted = IdentityContext {
+        account: &account,
+        region: &region,
+    };
+    validate_arn(
+        "arn:aws:lightsail:global:123456789012:Domain/seed",
+        Some(&trusted),
+    )?;
+    for arn in [
+        "arn:aws:lightsail:global:999999999999:Domain/seed",
+        "arn:aws-cn:lightsail:global:123456789012:Domain/seed",
+        "arn:aws:lightsail:eu-west-1:123456789012:Domain/seed",
+        "arn:aws:lightsail:global:123456789012:Instance/seed",
+        "arn:aws:ec2:global:123456789012:Domain/seed",
+    ] {
+        assert!(validate_arn(arn, Some(&trusted)).is_err(), "{arn}");
+    }
+    Ok(())
+}
+
+#[test]
+fn partition_resolves_known_regions_and_rejects_unrecognised_prefixes() {
+    for (region, expected) in [
+        ("us-east-1", "aws"),
+        ("ca-west-1", "aws"),
+        ("il-central-1", "aws"),
+        ("us-gov-west-1", "aws-us-gov"),
+        ("cn-north-1", "aws-cn"),
+        ("us-iso-east-1", "aws-iso"),
+        ("us-isob-east-1", "aws-iso-b"),
+        ("us-isof-south-1", "aws-iso-f"),
+        ("eu-isoe-west-1", "aws-iso-e"),
+        ("eusc-de-east-1", "aws-eusc"),
+    ] {
+        assert_eq!(
+            partition(region).map(|(name, _, _)| name),
+            Some(expected),
+            "{region}"
+        );
+    }
+    assert_eq!(partition("unknown-place-1"), None);
+}
+
+#[test]
+fn arn_in_unrecognised_region_fails_scope_validation_even_with_aws_partition() -> TestResult {
+    let account = AccountId::parse("123456789012")?;
+    let known = RegionId::parse("us-east-1")?;
+    let unknown = RegionId::parse("unknown-place-1")?;
+    let known_scope = IdentityContext {
+        account: &account,
+        region: &known,
+    };
+    let unknown_scope = IdentityContext {
+        account: &account,
+        region: &unknown,
+    };
+    validate_scope(
+        &parse("arn:aws:sqs:us-east-1:123456789012:Queue")?,
+        &known_scope,
+        true,
+    )?;
+    let arn = parse("arn:aws:sqs:unknown-place-1:123456789012:Queue")?;
+    assert!(validate_scope(&arn, &unknown_scope, true).is_err());
+    assert!(validate_scope(&arn, &unknown_scope, false).is_err());
+    Ok(())
+}

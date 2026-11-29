@@ -1,0 +1,122 @@
+use inventory_fleet_core::{AccountOutcome, AccountReport, FleetPlan, FleetTotals, Outcome};
+
+fn plan() -> Result<FleetPlan, inventory_fleet_core::Error> {
+    FleetPlan::from_json(br#"{"version":1,"targets":[{"account":"111111111111","home_region":"us-east-1"},{"account":"222222222222","home_region":"us-east-1"}]}"#)
+}
+
+fn report(account: &str) -> AccountReport {
+    AccountReport {
+        account: account.to_owned(),
+        outcome: Outcome::Complete,
+        elapsed_ms: 0,
+        counts_complete: true,
+        rows: 1,
+        resource_writes: 1,
+        pages: 1,
+        scopes_complete: 1,
+        scopes_incomplete: 0,
+        work_remaining: 0,
+        api_attempts: 1,
+        api_retries: 0,
+        api_throttles: 0,
+        error_code: None,
+    }
+}
+
+#[test]
+fn duplicate_and_cross_account_results_are_rejected() -> Result<(), Box<dyn std::error::Error>> {
+    let plan = plan()?;
+    let id = plan.targets().first().ok_or("missing target")?.id();
+    let outcome = AccountOutcome::new(&plan, id, report("111111111111"))?;
+    let mut totals = FleetTotals::default();
+    totals.record(&outcome)?;
+    assert!(totals.record(&outcome).is_err());
+    assert_eq!(totals.reported_accounts(), 1);
+    assert_eq!(totals.rows, 1);
+    assert!(AccountOutcome::new(&plan, id, report("222222222222")).is_err());
+    Ok(())
+}
+
+#[test]
+fn overflow_does_not_partially_mutate_totals_or_consume_account()
+-> Result<(), Box<dyn std::error::Error>> {
+    let plan = plan()?;
+    let id = plan.targets().first().ok_or("missing target")?.id();
+    let outcome = AccountOutcome::new(&plan, id, report("111111111111"))?;
+    let mut totals = FleetTotals::default();
+    totals.rows = u64::MAX;
+    assert!(totals.record(&outcome).is_err());
+    assert_eq!(totals.rows, u64::MAX);
+    assert_eq!(totals.accounts_complete, 0);
+    assert_eq!(totals.reported_accounts(), 0);
+    totals.rows = 0;
+    totals.record(&outcome)?;
+    Ok(())
+}
+
+#[test]
+fn unfinished_work_cannot_be_reported_as_complete() -> Result<(), Box<dyn std::error::Error>> {
+    let plan = plan()?;
+    let id = plan.targets().first().ok_or("missing target")?.id();
+    let mut r = report("111111111111");
+    r.work_remaining = 1;
+    assert!(AccountOutcome::new(&plan, id, r).is_err());
+    Ok(())
+}
+
+#[test]
+fn only_complete_coverage_satisfies_completion() -> Result<(), Box<dyn std::error::Error>> {
+    let plan = plan()?;
+    let mut totals = FleetTotals::default();
+    for t in plan.targets() {
+        let outcome = AccountOutcome::new(&plan, t.id(), report(t.account()))?;
+        totals.record(&outcome)?;
+    }
+    assert!(totals.is_complete(2));
+    assert!(!totals.is_complete(3));
+    Ok(())
+}
+
+#[test]
+fn dense_result_tracking_preserves_out_of_order_words_and_duplicate_fences()
+-> Result<(), Box<dyn std::error::Error>> {
+    let targets: Vec<_> = (0..1000).map(|value| serde_json::json!({ "account": format!("{value:012}"), "home_region": "us-east-1" })).collect();
+    let plan = FleetPlan::from_json(&serde_json::to_vec(
+        &serde_json::json!({ "version": 1, "targets": targets }),
+    )?)?;
+    let mut totals = FleetTotals::default();
+    for target in plan.targets().iter().rev() {
+        let outcome = AccountOutcome::new(&plan, target.id(), report(target.account()))?;
+        totals.record(&outcome)?;
+    }
+    assert!(totals.is_complete(1000));
+    for target in plan.targets() {
+        assert!(
+            totals
+                .record(&AccountOutcome::new(
+                    &plan,
+                    target.id(),
+                    report(target.account())
+                )?)
+                .is_err()
+        );
+    }
+    assert_eq!(totals.rows, 1000);
+    Ok(())
+}
+
+#[test]
+fn unknown_counts_are_visible_and_cannot_claim_complete() -> Result<(), Box<dyn std::error::Error>>
+{
+    let plan = plan()?;
+    let id = plan.targets().first().ok_or("missing target")?.id();
+    let mut row = report("111111111111");
+    row.counts_complete = false;
+    assert!(AccountOutcome::new(&plan, id, row.clone()).is_err());
+    row.outcome = Outcome::Cancelled;
+    let mut totals = FleetTotals::default();
+    totals.record(&AccountOutcome::new(&plan, id, row)?)?;
+    assert_eq!(totals.accounts_counts_incomplete, 1);
+    assert!(!totals.is_complete(1));
+    Ok(())
+}

@@ -1,0 +1,104 @@
+use crate::cli::FleetPlanArgs;
+use anyhow::{Result, ensure};
+use inventory_fleet_core::{
+    BudgetSpec, CredentialSpec, FleetPlan, Partition, PlanSpec, TargetSpec,
+};
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Accounts {
+    Ids(Vec<String>),
+    Organization(Organization),
+}
+
+#[derive(Deserialize)]
+struct Organization {
+    #[serde(rename = "Accounts")]
+    accounts: Vec<OrganizationAccount>,
+    #[serde(rename = "NextToken", default)]
+    next_token: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct OrganizationAccount {
+    #[serde(rename = "Id")]
+    id: String,
+    #[serde(rename = "State", default)]
+    state: Option<String>,
+    #[serde(rename = "Status", default)]
+    status: Option<String>,
+}
+
+pub(super) fn build(options: FleetPlanArgs) -> Result<FleetPlan> {
+    let bytes = super::read_bounded(&options.accounts, inventory_fleet_core::MAX_PLAN_BYTES)?;
+    let accounts = account_ids(&bytes)?;
+    ensure!(
+        accounts.len() == 1 || options.role_name.is_some(),
+        "multi-account generation requires --role-name; a manual plan can instead assign a distinct profile to each account"
+    );
+    let partition = match options.partition.as_str() {
+        "aws" => Partition::Aws,
+        "aws-cn" => Partition::AwsCn,
+        "aws-us-gov" => Partition::AwsUsGov,
+        _ => anyhow::bail!("invalid partition"),
+    };
+    let budget = match &options.budget {
+        Some(path) => serde_json::from_slice(&super::read_bounded(path, 65_536)?)?,
+        None => BudgetSpec::default(),
+    };
+    let mut targets = Vec::new();
+    targets.try_reserve_exact(accounts.len())?;
+    for account in accounts {
+        let credentials = match &options.role_name {
+            Some(name) => CredentialSpec::Role {
+                arn: format!("arn:{}:iam::{account}:role/{name}", partition.as_str()),
+                source_profile: options.source_profile.clone(),
+                external_id_env: options.external_id_env.clone(),
+                session_name: "inventory-fleet".to_owned(),
+                duration_seconds: 3600,
+            },
+            None => match &options.source_profile {
+                Some(name) => CredentialSpec::Profile { name: name.clone() },
+                None => CredentialSpec::Default,
+            },
+        };
+        targets.push(TargetSpec {
+            account,
+            home_region: options.home_region.clone(),
+            partition,
+            regions: (!options.regions.is_empty()).then(|| options.regions.clone()),
+            credentials,
+        });
+    }
+    Ok(FleetPlan::new(PlanSpec {
+        version: 1,
+        services: options.services,
+        budget,
+        targets,
+    })?)
+}
+
+pub(super) fn account_ids(bytes: &[u8]) -> Result<Vec<String>> {
+    let accounts = match serde_json::from_slice::<Accounts>(bytes)? {
+        Accounts::Ids(ids) => ids,
+        Accounts::Organization(page) => {
+            ensure!(
+                page.next_token.as_ref().is_none_or(String::is_empty),
+                "Organizations input has a continuation token; supply the complete paginated account list"
+            );
+            page.accounts
+                .into_iter()
+                .filter(|account| {
+                    account.state.as_deref().or(account.status.as_deref()) == Some("ACTIVE")
+                })
+                .map(|account| account.id)
+                .collect()
+        }
+    };
+    ensure!(
+        !accounts.is_empty() && accounts.len() <= inventory_fleet_core::MAX_ACCOUNTS,
+        "active account list must contain 1..=100000 targets"
+    );
+    Ok(accounts)
+}

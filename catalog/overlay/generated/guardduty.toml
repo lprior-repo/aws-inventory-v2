@@ -1,0 +1,181 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeMalwareScans]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.DescribeOrganizationConfiguration]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.DescribePublishingDestination]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.GetAdministratorAccount]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.GetCoverageStatistics]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.GetCustomDetectionRule]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.GetCustomDetectionRuleAssociation]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.GetCustomDetectionRuleOrgConfiguration]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.GetDetector]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.GetFilter]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.GetFindingsStatistics]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.GetIPSet]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.GetInvitationsCount]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.GetMalwareProtectionPlan]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.GetMalwareScan]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.GetMalwareScanSettings]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.GetMasterAccount]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.GetMemberDetectors]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.GetMembers]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.GetOrganizationStatistics]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.GetRemainingFreeTrialDays]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.GetThreatEntitySet]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.GetThreatIntelSet]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.GetTrustedEntitySet]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.GetUsageStatistics]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.ListCoverage]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.ListCustomDetectionRuleAssociations]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.ListCustomDetectionRuleOrgConfigurations]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.ListCustomDetectionRules]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.ListDetectors]
+class = "enumerate"
+scope = "region"
+[operation.ListDetectors.identity]
+key = ["$"]
+
+[operation.ListFilters]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListFindings]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.ListIPSets]
+class = "defer"
+defer_reason = "Pinned ListIPSets/ListThreatIntelSets/ListThreatEntitySets/ListTrustedEntitySets return administrator-owned IDs when called by a member. Responses contain no owner account or owning detector. GetAdministratorAccount does not provide the administrator detector ID and includes an invitation validation value. The member DetectorId cannot establish canonical set ownership; no local-account ARN or owned-resource row may be synthesized from these inherited references."
+
+[operation.ListInvestigations]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.ListInvitations]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.ListMalwareProtectionPlans]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListMalwareScans]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.ListMembers]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.ListOrganizationAdminAccounts]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.ListPublishingDestinations]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector."
+
+[operation.ListThreatEntitySets]
+class = "defer"
+defer_reason = "Pinned ListIPSets/ListThreatIntelSets/ListThreatEntitySets/ListTrustedEntitySets return administrator-owned IDs when called by a member. Responses contain no owner account or owning detector. GetAdministratorAccount does not provide the administrator detector ID and includes an invitation validation value. The member DetectorId cannot establish canonical set ownership; no local-account ARN or owned-resource row may be synthesized from these inherited references."
+
+[operation.ListThreatIntelSets]
+class = "defer"
+defer_reason = "Pinned ListIPSets/ListThreatIntelSets/ListThreatEntitySets/ListTrustedEntitySets return administrator-owned IDs when called by a member. Responses contain no owner account or owning detector. GetAdministratorAccount does not provide the administrator detector ID and includes an invitation validation value. The member DetectorId cannot establish canonical set ownership; no local-account ARN or owned-resource row may be synthesized from these inherited references."
+
+[operation.ListTrustedEntitySets]
+class = "defer"
+defer_reason = "Pinned ListIPSets/ListThreatIntelSets/ListThreatEntitySets/ListTrustedEntitySets return administrator-owned IDs when called by a member. Responses contain no owner account or owning detector. GetAdministratorAccount does not provide the administrator detector ID and includes an invitation validation value. The member DetectorId cannot establish canonical set ownership; no local-account ARN or owned-resource row may be synthesized from these inherited references."

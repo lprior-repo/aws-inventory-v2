@@ -1,0 +1,223 @@
+use std::{
+    future::Future,
+    time::{Duration, Instant},
+};
+
+use futures_util::{StreamExt, stream};
+use inventory_fleet_core::{
+    AccountOutcome, AccountReport, FleetPlan, FleetTotals, Outcome, Result, Shard, Target,
+};
+use tokio_util::sync::CancellationToken;
+
+use crate::{FleetReport, report::elapsed};
+
+mod deadline;
+
+/// Implementations own all I/O for one account and must cooperate with the
+/// supplied cancellation token. No task is detached by the orchestrator.
+pub trait AccountRunner: Sync {
+    fn run(
+        &self,
+        target: &Target,
+        cancel: CancellationToken,
+    ) -> impl Future<Output = std::result::Result<AccountReport, RunFailure>> + Send;
+}
+
+#[derive(Clone, Copy, Debug, thiserror::Error)]
+#[error("account execution failed ({code})")]
+pub struct RunFailure {
+    pub outcome: Outcome,
+    pub code: &'static str,
+}
+
+impl RunFailure {
+    pub fn failed(code: &'static str) -> Self {
+        Self {
+            outcome: Outcome::Failed,
+            code,
+        }
+    }
+}
+
+/// Allocates at most `active_accounts` running futures. Account enumeration is
+/// lazy, so a 100k-account plan does not create 100k tasks or credential loads.
+pub async fn run(
+    plan: &FleetPlan,
+    shard: Shard,
+    runner: &impl AccountRunner,
+    cancel: CancellationToken,
+) -> Result<FleetReport> {
+    let started = Instant::now();
+    let selected = plan.selected_count(shard);
+    let budget = plan.budget().spec();
+    let mut accounts = Vec::new();
+    accounts.try_reserve_exact(selected)?;
+    let mut totals = FleetTotals::default();
+    let timeout = Duration::from_secs(u64::from(budget.account_timeout_seconds));
+    let grace = Duration::from_secs(u64::from(budget.shutdown_grace_seconds));
+    let local = cancel.child_token();
+    let mut failure = None;
+    let jobs = stream::iter(plan.selected(shard))
+        .map(|target| execute(target, runner, &local, timeout, grace))
+        .buffer_unordered(usize::from(budget.active_accounts));
+    tokio::pin!(jobs);
+    // Only constant-time accounting occurs between polls. Output is emitted by
+    // the caller after all child futures have completed or been cancelled.
+    while let Some((id, report)) = jobs.next().await {
+        let outcome = match AccountOutcome::new(plan, id, report) {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                local.cancel();
+                if failure.is_none() {
+                    failure = Some(error);
+                }
+                continue;
+            }
+        };
+        if let Err(error) = totals.record(&outcome) {
+            local.cancel();
+            if failure.is_none() {
+                failure = Some(error);
+            }
+            continue;
+        }
+        tracing::info!(account = outcome.report().account, outcome = ?outcome.report().outcome, elapsed_ms = outcome.report().elapsed_ms, "fleet account settled");
+        accounts.push(outcome.into_report());
+    }
+    if let Some(error) = failure {
+        return Err(error);
+    }
+    accounts.sort_unstable_by(|left, right| left.account.cmp(&right.account));
+    Ok(FleetReport {
+        version: 1,
+        plan_fingerprint: plan.fingerprint_hex(),
+        shard,
+        selected_accounts: selected,
+        admission: crate::AdmissionReport::new(plan.budget(), selected),
+        elapsed_ms: elapsed(started),
+        complete: totals.is_complete(selected),
+        totals,
+        accounts,
+        transport: None,
+        global_projection: None,
+        writer: None,
+        quota: None,
+    })
+}
+
+pub(crate) async fn execute(
+    target: &Target,
+    runner: &impl AccountRunner,
+    parent: &CancellationToken,
+    timeout: Duration,
+    grace: Duration,
+) -> (inventory_fleet_core::TargetId, AccountReport) {
+    let started = Instant::now();
+    if parent.is_cancelled() {
+        return (
+            target.id(),
+            failed(
+                target,
+                RunFailure {
+                    outcome: Outcome::Cancelled,
+                    code: "cancelled_before_start",
+                },
+                started,
+            ),
+        );
+    }
+    let cancel = parent.child_token();
+    let observer = match deadline::Observer::start(cancel.clone(), timeout) {
+        Ok(observer) => observer,
+        Err(error) => return (target.id(), failed(target, error, started)),
+    };
+    let work = runner.run(target, cancel.clone());
+    tokio::pin!(work);
+    let (result, work_returned) = tokio::select! {
+        biased;
+        () = parent.cancelled() => (drain(&mut work, &cancel, grace, Outcome::Cancelled).await, false),
+        () = tokio::time::sleep(timeout) => (drain(&mut work, &cancel, grace, Outcome::TimedOut).await, false),
+        result = &mut work => (result, true),
+    };
+    let result = observer.stop().await.and_then(|expired| {
+        if work_returned {
+            observed_result(result, parent.is_cancelled(), expired)
+        } else {
+            result
+        }
+    });
+    let mut report = match result {
+        Ok(report) => report,
+        Err(error) => failed(target, error, started),
+    };
+    report.elapsed_ms = elapsed(started);
+    (target.id(), report)
+}
+
+fn observed_result(
+    result: std::result::Result<AccountReport, RunFailure>,
+    cancelled: bool,
+    expired: bool,
+) -> std::result::Result<AccountReport, RunFailure> {
+    let expected = match (cancelled, expired) {
+        (true, _) => RunFailure {
+            outcome: Outcome::Cancelled,
+            code: "cancelled",
+        },
+        (false, true) => RunFailure {
+            outcome: Outcome::TimedOut,
+            code: "account_deadline",
+        },
+        (false, false) => return result,
+    };
+    match result {
+        Err(failure) if failure.code == "shutdown_deadline_leases_may_remain" => Err(RunFailure {
+            outcome: expected.outcome,
+            code: failure.code,
+        }),
+        Err(failure) if failure.outcome == expected.outcome => Err(failure),
+        _ => Err(expected),
+    }
+}
+
+async fn drain<F>(
+    work: F,
+    cancel: &CancellationToken,
+    grace: Duration,
+    outcome: Outcome,
+) -> std::result::Result<AccountReport, RunFailure>
+where
+    F: Future<Output = std::result::Result<AccountReport, RunFailure>>,
+{
+    cancel.cancel();
+    // The result is deliberately not promoted to Complete after the caller's
+    // cancellation/deadline. An interrupted fleet remains explicitly partial.
+    let code = match tokio::time::timeout(grace, work).await {
+        Ok(Err(failure)) if failure.code == "shutdown_deadline_leases_may_remain" => failure.code,
+        Ok(_) => match outcome {
+            Outcome::TimedOut => "account_deadline",
+            _ => "cancelled",
+        },
+        Err(_) => "shutdown_deadline_leases_may_remain",
+    };
+    Err(RunFailure { outcome, code })
+}
+
+pub(crate) fn failed(target: &Target, error: RunFailure, started: Instant) -> AccountReport {
+    AccountReport {
+        account: target.account().to_owned(),
+        outcome: error.outcome,
+        elapsed_ms: elapsed(started),
+        counts_complete: false,
+        rows: 0,
+        resource_writes: 0,
+        pages: 0,
+        scopes_complete: 0,
+        scopes_incomplete: 0,
+        work_remaining: 0,
+        api_attempts: 0,
+        api_retries: 0,
+        api_throttles: 0,
+        error_code: Some(error.code.to_owned()),
+    }
+}

@@ -1,0 +1,103 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.BatchGetDocumentStatus]
+class = "defer"
+defer_reason = "Index identifiers and index-qualified child summaries contain configuration/status metadata, not connector credentials, FAQ text, blocked phrases, thesaurus contents or featured query/document bodies. Experience HOME endpoints are hosted URLs, not authenticated search results. Featured-results continuation is explicit without a paginator trait. Query, Retrieve and suggestions remain content-denied."
+
+[operation.DescribeAccessControlConfiguration]
+class = "defer"
+defer_reason = "Index identifiers and index-qualified child summaries contain configuration/status metadata, not connector credentials, FAQ text, blocked phrases, thesaurus contents or featured query/document bodies. Experience HOME endpoints are hosted URLs, not authenticated search results. Featured-results continuation is explicit without a paginator trait. Query, Retrieve and suggestions remain content-denied."
+
+[operation.DescribeDataSource]
+class = "defer"
+defer_reason = "Index identifiers and index-qualified child summaries contain configuration/status metadata, not connector credentials, FAQ text, blocked phrases, thesaurus contents or featured query/document bodies. Experience HOME endpoints are hosted URLs, not authenticated search results. Featured-results continuation is explicit without a paginator trait. Query, Retrieve and suggestions remain content-denied."
+
+[operation.DescribeExperience]
+class = "defer"
+defer_reason = "Index identifiers and index-qualified child summaries contain configuration/status metadata, not connector credentials, FAQ text, blocked phrases, thesaurus contents or featured query/document bodies. Experience HOME endpoints are hosted URLs, not authenticated search results. Featured-results continuation is explicit without a paginator trait. Query, Retrieve and suggestions remain content-denied."
+
+[operation.DescribeFaq]
+class = "defer"
+defer_reason = "Index identifiers and index-qualified child summaries contain configuration/status metadata, not connector credentials, FAQ text, blocked phrases, thesaurus contents or featured query/document bodies. Experience HOME endpoints are hosted URLs, not authenticated search results. Featured-results continuation is explicit without a paginator trait. Query, Retrieve and suggestions remain content-denied."
+
+[operation.DescribeFeaturedResultsSet]
+class = "defer"
+defer_reason = "Index identifiers and index-qualified child summaries contain configuration/status metadata, not connector credentials, FAQ text, blocked phrases, thesaurus contents or featured query/document bodies. Experience HOME endpoints are hosted URLs, not authenticated search results. Featured-results continuation is explicit without a paginator trait. Query, Retrieve and suggestions remain content-denied."
+
+[operation.DescribeIndex]
+class = "defer"
+defer_reason = "Index identifiers and index-qualified child summaries contain configuration/status metadata, not connector credentials, FAQ text, blocked phrases, thesaurus contents or featured query/document bodies. Experience HOME endpoints are hosted URLs, not authenticated search results. Featured-results continuation is explicit without a paginator trait. Query, Retrieve and suggestions remain content-denied."
+
+[operation.DescribePrincipalMapping]
+class = "defer"
+defer_reason = "Index identifiers and index-qualified child summaries contain configuration/status metadata, not connector credentials, FAQ text, blocked phrases, thesaurus contents or featured query/document bodies. Experience HOME endpoints are hosted URLs, not authenticated search results. Featured-results continuation is explicit without a paginator trait. Query, Retrieve and suggestions remain content-denied."
+
+[operation.DescribeQuerySuggestionsBlockList]
+class = "defer"
+defer_reason = "Index identifiers and index-qualified child summaries contain configuration/status metadata, not connector credentials, FAQ text, blocked phrases, thesaurus contents or featured query/document bodies. Experience HOME endpoints are hosted URLs, not authenticated search results. Featured-results continuation is explicit without a paginator trait. Query, Retrieve and suggestions remain content-denied."
+
+[operation.DescribeQuerySuggestionsConfig]
+class = "defer"
+defer_reason = "Index identifiers and index-qualified child summaries contain configuration/status metadata, not connector credentials, FAQ text, blocked phrases, thesaurus contents or featured query/document bodies. Experience HOME endpoints are hosted URLs, not authenticated search results. Featured-results continuation is explicit without a paginator trait. Query, Retrieve and suggestions remain content-denied."
+
+[operation.DescribeThesaurus]
+class = "defer"
+defer_reason = "Index identifiers and index-qualified child summaries contain configuration/status metadata, not connector credentials, FAQ text, blocked phrases, thesaurus contents or featured query/document bodies. Experience HOME endpoints are hosted URLs, not authenticated search results. Featured-results continuation is explicit without a paginator trait. Query, Retrieve and suggestions remain content-denied."
+
+[operation.GetSnapshots]
+class = "defer"
+defer_reason = "Index identifiers and index-qualified child summaries contain configuration/status metadata, not connector credentials, FAQ text, blocked phrases, thesaurus contents or featured query/document bodies. Experience HOME endpoints are hosted URLs, not authenticated search results. Featured-results continuation is explicit without a paginator trait. Query, Retrieve and suggestions remain content-denied."
+
+[operation.ListAccessControlConfigurations]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListDataSourceSyncJobs]
+class = "defer"
+defer_reason = "Index identifiers and index-qualified child summaries contain configuration/status metadata, not connector credentials, FAQ text, blocked phrases, thesaurus contents or featured query/document bodies. Experience HOME endpoints are hosted URLs, not authenticated search results. Featured-results continuation is explicit without a paginator trait. Query, Retrieve and suggestions remain content-denied."
+
+[operation.ListDataSources]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListEntityPersonas]
+class = "defer"
+defer_reason = "Index identifiers and index-qualified child summaries contain configuration/status metadata, not connector credentials, FAQ text, blocked phrases, thesaurus contents or featured query/document bodies. Experience HOME endpoints are hosted URLs, not authenticated search results. Featured-results continuation is explicit without a paginator trait. Query, Retrieve and suggestions remain content-denied."
+
+[operation.ListExperienceEntities]
+class = "defer"
+defer_reason = "Index identifiers and index-qualified child summaries contain configuration/status metadata, not connector credentials, FAQ text, blocked phrases, thesaurus contents or featured query/document bodies. Experience HOME endpoints are hosted URLs, not authenticated search results. Featured-results continuation is explicit without a paginator trait. Query, Retrieve and suggestions remain content-denied."
+
+[operation.ListExperiences]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListFaqs]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListFeaturedResultsSets]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListGroupsOlderThanOrderingId]
+class = "defer"
+defer_reason = "Index identifiers and index-qualified child summaries contain configuration/status metadata, not connector credentials, FAQ text, blocked phrases, thesaurus contents or featured query/document bodies. Experience HOME endpoints are hosted URLs, not authenticated search results. Featured-results continuation is explicit without a paginator trait. Query, Retrieve and suggestions remain content-denied."
+
+[operation.ListIndices]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListQuerySuggestionsBlockLists]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Index identifiers and index-qualified child summaries contain configuration/status metadata, not connector credentials, FAQ text, blocked phrases, thesaurus contents or featured query/document bodies. Experience HOME endpoints are hosted URLs, not authenticated search results. Featured-results continuation is explicit without a paginator trait. Query, Retrieve and suggestions remain content-denied."
+
+[operation.ListThesauri]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"

@@ -1,0 +1,135 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetAgentActionGroup]
+class = "defer"
+defer_reason = "Model requires agentId, agentVersion, actionGroupId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets information about an action group for an agent."
+
+[operation.GetAgentAlias]
+class = "defer"
+defer_reason = "Model requires agentId, agentAliasId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets information about an alias of an agent."
+
+[operation.GetAgentCollaborator]
+class = "defer"
+defer_reason = "Model requires agentId, agentVersion, collaboratorId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves information about an agent's collaborator."
+
+[operation.GetAgentKnowledgeBase]
+class = "defer"
+defer_reason = "Model requires agentId, agentVersion, knowledgeBaseId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets information about a knowledge base associated with an agent."
+
+[operation.GetAgentVersion]
+class = "defer"
+defer_reason = "Model requires agentId, agentVersion. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets details about a version of an agent."
+
+[operation.GetDataSource]
+class = "defer"
+defer_reason = "Model requires knowledgeBaseId, dataSourceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets information about a data source."
+
+[operation.GetFlowAlias]
+class = "defer"
+defer_reason = "Model requires flowIdentifier, aliasIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves information about a flow. For more information, see Deploy a flow in Amazon Bedrock in the Amazon Bedrock User Guide."
+
+[operation.GetFlowVersion]
+class = "defer"
+defer_reason = "Model requires flowIdentifier, flowVersion. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves information about a version of a flow. For more information, see Deploy a flow in Amazon Bedrock in the Amazon Bedrock User Guide."
+
+[operation.GetIngestionJob]
+class = "defer"
+defer_reason = "Model requires knowledgeBaseId, dataSourceId, ingestionJobId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets information about a data ingestion job. Data sources are ingested into your knowledge base so that Large Language Models (LLMs) can use your data."
+
+[operation.GetKnowledgeBase]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.GetKnowledgeBaseDocuments]
+class = "defer"
+defer_reason = "Model requires knowledgeBaseId, dataSourceId, documentIdentifiers. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves specific documents from a data source that is connected to a knowledge base. For more information, see Ingest changes directly into a knowledge base in the Amazon Bedrock User Guide."
+
+[operation.GetResourcePolicy]
+class = "defer"
+defer_reason = "Model requires resourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the resource policy associated with a knowledge base."
+
+[operation.GetRetrievalInstruction]
+class = "defer"
+defer_reason = "Model requires retrievalInstructionId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets a retrieval instruction. Also used to poll the terminal reporting of an asynchronous create or update."
+
+[operation.GetVpcConfiguration]
+class = "defer"
+defer_reason = "Model requires knowledgeBaseId, vpcConfigurationId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the details and current status of a single VPC configuration. Use this operation to poll for the outcome of an asynchronous create or delete."
+
+[operation.ListAgentActionGroups]
+class = "defer"
+defer_reason = "Model requires agentId, agentVersion. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the action groups for an agent and information about each one."
+
+[operation.ListAgentAliases]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListAgentCollaborators]
+class = "defer"
+defer_reason = "Model requires agentId, agentVersion. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieve a list of an agent's collaborators."
+
+[operation.ListAgentKnowledgeBases]
+class = "defer"
+defer_reason = "Model requires agentId, agentVersion. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists knowledge bases associated with an agent and information about each one."
+
+[operation.ListAgentVersions]
+class = "defer"
+defer_reason = "Model requires agentId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the versions of an agent and information about each version."
+
+[operation.ListAgents]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListDataSources]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListFlowAliases]
+class = "defer"
+defer_reason = "Model requires flowIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of aliases for a flow."
+
+[operation.ListFlowVersions]
+class = "defer"
+defer_reason = "Model requires flowIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of information about each flow. For more information, see Deploy a flow in Amazon Bedrock in the Amazon Bedrock User Guide."
+
+[operation.ListFlows]
+class = "enumerate"
+scope = "region"
+[operation.ListFlows.identity]
+arn = "arn"
+
+[operation.ListIngestionJobs]
+class = "defer"
+defer_reason = "Model requires knowledgeBaseId, dataSourceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the data ingestion jobs for a data source. The list also includes information about each job."
+
+[operation.ListKnowledgeBaseDocuments]
+class = "defer"
+defer_reason = "Model requires knowledgeBaseId, dataSourceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves all the documents contained in a data source that is connected to a knowledge base. For more information, see Ingest changes directly into a knowledge base in the Amazon Bedrock User Guide."
+
+[operation.ListKnowledgeBases]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListPrompts]
+class = "enumerate"
+scope = "region"
+[operation.ListPrompts.identity]
+arn = "arn"
+
+[operation.ListRetrievalInstructionVersions]
+class = "defer"
+defer_reason = "Model requires retrievalInstructionId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the numbered versions of a retrieval instruction, newest first. DRAFT is not listed; read it with GetRetrievalInstruction without retrievalInstructionVersion. Results are paginated. Use the nextToken parameter to retrieve…"
+
+[operation.ListRetrievalInstructions]
+class = "defer"
+defer_reason = "output: secret-bearing member shape"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires resourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: List all the tags for the resource you specify."
+
+[operation.ListVpcConfigurations]
+class = "defer"
+defer_reason = "Model requires knowledgeBaseId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a paginated list of the VPC configurations for a knowledge base. You can optionally filter by status. Use the nextToken parameter to retrieve additional results."

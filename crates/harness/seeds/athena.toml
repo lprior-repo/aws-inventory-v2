@@ -1,0 +1,19 @@
+format = 1
+service = "athena"
+
+[[step]]
+id = "resource"
+operation = "CreateWorkGroup"
+kind = "AWS::Athena::WorkGroup"
+identity = { input = "Name" }
+[step.input]
+"Name" = "inventory-thin-athena"
+
+[[step]]
+id = "prepared_statement"
+operation = "CreatePreparedStatement"
+kind = ""
+[step.input]
+StatementName = "inventory_seed_statement"
+WorkGroup = "inventory-thin-athena"
+QueryStatement = "SELECT 1"

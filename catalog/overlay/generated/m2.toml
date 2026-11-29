@@ -1,0 +1,79 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetBatchJobExecution]
+class = "defer"
+defer_reason = "Expansion requires request context (applicationId, executionId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetDataSetExportTask]
+class = "defer"
+defer_reason = "Expansion requires request context (applicationId, taskId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetDataSetImportTask]
+class = "defer"
+defer_reason = "Expansion requires request context (applicationId, taskId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetDeployment]
+class = "defer"
+defer_reason = "Expansion requires request context (deploymentId, applicationId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetEnvironment]
+class = "defer"
+defer_reason = "items: no single list member"
+
+[operation.GetSignedBluinsightsUrl]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListApplicationVersions]
+class = "defer"
+defer_reason = "Expansion requires request context (applicationId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListApplications]
+class = "enumerate"
+scope = "region"
+[operation.ListApplications.identity]
+arn = "applicationArn"
+
+[operation.ListBatchJobDefinitions]
+class = "defer"
+defer_reason = "Expansion requires request context (applicationId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListBatchJobExecutions]
+class = "defer"
+defer_reason = "Expansion requires request context (applicationId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListBatchJobRestartPoints]
+class = "defer"
+defer_reason = "Expansion requires request context (applicationId, executionId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListDataSetExportHistory]
+class = "defer"
+defer_reason = "Expansion requires request context (applicationId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListDataSetImportHistory]
+class = "defer"
+defer_reason = "Expansion requires request context (applicationId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListDataSets]
+class = "defer"
+defer_reason = "Expansion requires request context (applicationId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListDeployments]
+class = "defer"
+defer_reason = "Expansion requires request context (applicationId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListEngineVersions]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.ListEnvironments]
+class = "enumerate"
+scope = "region"
+[operation.ListEnvironments.identity]
+arn = "environmentArn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."

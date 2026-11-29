@@ -1,0 +1,45 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetAccountSettings]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns the configured EVS settings for your Amazon Web Services account in the specified Amazon Web Services Region."
+
+[operation.GetDepotUrl]
+class = "defer"
+defer_reason = "Requires environmentId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns a URL and authentication token for accessing the Amazon EVS Custom Addon depot."
+
+[operation.GetEnvironment]
+class = "defer"
+defer_reason = "Requires environmentId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns a description of the specified environment."
+
+[operation.GetVersions]
+class = "defer"
+defer_reason = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns information about VCF versions, ESX versions and EC2 instance types provided by Amazon EVS."
+
+[operation.ListEnvironmentConnectors]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListEnvironmentHosts]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListEnvironmentVlans]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListEnvironments]
+class = "enumerate"
+scope = "region"
+[operation.ListEnvironments.identity]
+arn = "environmentArn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Requires resourceArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists the tags for an Amazon EVS resource."
+
+[operation.ListVmEntitlements]
+class = "defer"
+defer_reason = "Requires environmentId, connectorId, entitlementType; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists the Windows Server License entitlements for virtual machines in an Amazon EVS environment."

@@ -1,0 +1,43 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetCodegenJob]
+class = "defer"
+defer_reason = "Model requires appId, environmentName, id. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns an existing code generation job."
+
+[operation.GetComponent]
+class = "defer"
+defer_reason = "Model requires appId, environmentName, id. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns an existing component for an Amplify app."
+
+[operation.GetForm]
+class = "defer"
+defer_reason = "Model requires appId, environmentName, id. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns an existing form for an Amplify app."
+
+[operation.GetMetadata]
+class = "defer"
+defer_reason = "Model requires appId, environmentName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns existing metadata for an Amplify app."
+
+[operation.GetTheme]
+class = "defer"
+defer_reason = "Model requires appId, environmentName, id. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns an existing theme for an Amplify app."
+
+[operation.ListCodegenJobs]
+class = "defer"
+defer_reason = "Model requires appId, environmentName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a list of code generation jobs for a specified Amplify app and backend environment."
+
+[operation.ListComponents]
+class = "defer"
+defer_reason = "Model requires appId, environmentName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a list of components for a specified Amplify app and backend environment."
+
+[operation.ListForms]
+class = "defer"
+defer_reason = "Model requires appId, environmentName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a list of forms for a specified Amplify app and backend environment."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires resourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of tags for a specified Amazon Resource Name (ARN)."
+
+[operation.ListThemes]
+class = "defer"
+defer_reason = "Model requires appId, environmentName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a list of themes for a specified Amplify app and backend environment."

@@ -1,0 +1,67 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeAcmeAccount]
+class = "defer"
+defer_reason = "Model requires AcmeEndpointArn, AccountUrl. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns detailed metadata about the specified ACME account, including its status, public key thumbprint, and associated external account binding."
+
+[operation.DescribeAcmeDomainValidation]
+class = "defer"
+defer_reason = "Model requires AcmeDomainValidationArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns detailed metadata about the specified domain validation, including its status, domain scope, and DNS resource records required for validation."
+
+[operation.DescribeAcmeEndpoint]
+class = "defer"
+defer_reason = "Model requires AcmeEndpointArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns detailed metadata about the specified ACME endpoint, including its status, URL, authorization behavior, and certificate authority configuration."
+
+[operation.DescribeAcmeExternalAccountBinding]
+class = "defer"
+defer_reason = "Model requires AcmeExternalAccountBindingArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns detailed metadata about the specified external account binding, including the associated IAM role, expiration time, and usage history."
+
+[operation.DescribeCertificate]
+class = "defer"
+defer_reason = "endpoint: not resolved"
+
+[operation.GetAccountConfiguration]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is ExpiryEvents; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns the account configuration options associated with an Amazon Web Services account."
+
+[operation.GetCertificate]
+class = "defer"
+defer_reason = "Model requires CertificateArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a certificate and its certificate chain. The certificate may be either a public or private certificate issued using the ACM RequestCertificate action, or a certificate imported into ACM using the ImportCertificate…"
+
+[operation.ListAcmeAccounts]
+class = "defer"
+defer_reason = "Model requires AcmeEndpointArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a list of ACME accounts registered with the specified ACME endpoint. ACME accounts are created when clients use external account binding credentials to register."
+
+[operation.ListAcmeDomainValidations]
+class = "defer"
+defer_reason = "endpoint: not resolved"
+
+[operation.ListAcmeEndpoints]
+class = "defer"
+defer_reason = "endpoint: not resolved"
+
+[operation.ListAcmeExternalAccountBindings]
+class = "defer"
+defer_reason = "endpoint: not resolved"
+
+[operation.ListCertificateDomainValidations]
+class = "defer"
+defer_reason = "Model requires CertificateArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns per-domain validation summaries for an ACM certificate. Each summary includes the domain name, the active validation configuration, and the requested validation configuration when a validation method migration is in…"
+
+[operation.ListCertificates]
+class = "defer"
+defer_reason = "endpoint: not resolved"
+
+[operation.ListTagsForCertificate]
+class = "defer"
+defer_reason = "endpoint: not resolved"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires ResourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the tags associated with an ACM resource. Use this action for all ACM resource types except the certificate resource type. For certificate resources, use ListTagsForCertificate instead. To add one or more tags, use the…"
+
+[operation.SearchCertificates]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is Results; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves a list of certificates matching search criteria. You can filter certificates by X.509 attributes and ACM specific properties like certificate status, type and renewal eligibility. This operation provides more flexible…"

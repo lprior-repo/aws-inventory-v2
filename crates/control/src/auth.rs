@@ -1,0 +1,149 @@
+use std::{
+    fmt,
+    io::{Read, Write},
+    path::Path,
+    sync::Arc,
+};
+use subtle::ConstantTimeEq;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+
+use crate::{Error, Result};
+
+const MAGIC: &[u8; 8] = b"IWCAUTH1";
+
+/// An opaque local-control secret. Debug never reveals it. It is not accepted
+/// in an environment variable or command-line value by the CLI.
+#[derive(Clone)]
+pub struct AuthToken(Arc<[u8; 32]>);
+
+impl fmt::Debug for AuthToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("AuthToken([REDACTED])")
+    }
+}
+
+impl AuthToken {
+    pub fn generate() -> Self {
+        let mut token = [0_u8; 32];
+        for (out, value) in token.iter_mut().zip(
+            uuid::Uuid::new_v4()
+                .into_bytes()
+                .into_iter()
+                .chain(uuid::Uuid::new_v4().into_bytes()),
+        ) {
+            *out = value;
+        }
+        Self(Arc::new(token))
+    }
+
+    pub fn parse(value: &str) -> Result<Self> {
+        let value = value.strip_suffix('\n').unwrap_or(value);
+        if value.len() != 64 {
+            return Err(Error::Invalid(
+                "control token must be 64 lowercase hexadecimal characters",
+            ));
+        }
+        let mut token = [0_u8; 32];
+        for (out, [high, low]) in token.iter_mut().zip(value.as_bytes().as_chunks::<2>().0) {
+            *out = nibble(*high)?
+                .checked_mul(16)
+                .and_then(|v| v.checked_add(nibble(*low).ok()?))
+                .ok_or(Error::Invalid("control token"))?;
+        }
+        if bool::from(token.ct_eq(&[0_u8; 32])) {
+            return Err(Error::Invalid("zero control token"));
+        }
+        Ok(Self(Arc::new(token)))
+    }
+
+    /// Reads at most 66 bytes; mode and inode checks occur before secret bytes
+    /// are read. Same-user processes are within the local control trust boundary.
+    #[cfg(unix)]
+    pub fn load(path: &Path) -> Result<Self> {
+        use std::os::unix::fs::MetadataExt;
+        let before = std::fs::symlink_metadata(path)?;
+        if !before.is_file() {
+            return Err(Error::Invalid("control token must be a regular file"));
+        }
+        let file = std::fs::File::open(path)?;
+        let metadata = file.metadata()?;
+        if metadata.dev() != before.dev()
+            || metadata.ino() != before.ino()
+            || metadata.mode() & 0o077 != 0
+            || !metadata.is_file()
+        {
+            return Err(Error::Invalid(
+                "control token must be a private unchanged file",
+            ));
+        }
+        let mut bytes = Vec::new();
+        file.take(66).read_to_end(&mut bytes)?;
+        Self::parse(
+            std::str::from_utf8(&bytes).map_err(|_| Error::Invalid("control token encoding"))?,
+        )
+    }
+
+    #[cfg(unix)]
+    pub fn create_file(path: &Path) -> Result<()> {
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)?;
+        let secret = Self::generate();
+        file.write_all(crate::model::hex(secret.0.as_ref()).as_bytes())?;
+        file.write_all(b"\n")?;
+        file.sync_all()?;
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        std::fs::File::open(parent)?.sync_all()?;
+        Ok(())
+    }
+
+    pub(crate) async fn offer(
+        &self,
+        stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
+    ) -> Result<()> {
+        stream.write_all(MAGIC).await?;
+        stream.write_all(self.0.as_ref()).await?;
+        let acknowledgement = stream.read_u8().await?;
+        if acknowledgement != 1 {
+            return Err(Error::Unauthorized);
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn accept(
+        &self,
+        stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
+    ) -> Result<()> {
+        let mut magic = [0_u8; 8];
+        let mut token = [0_u8; 32];
+        stream.read_exact(&mut magic).await?;
+        stream.read_exact(&mut token).await?;
+        let valid = magic.ct_eq(MAGIC) & token.ct_eq(self.0.as_ref());
+        if !bool::from(valid) {
+            return Err(Error::Unauthorized);
+        }
+        stream.write_all(&[1]).await?;
+        Ok(())
+    }
+}
+
+fn nibble(value: u8) -> Result<u8> {
+    match value {
+        b'0'..=b'9' => value
+            .checked_sub(b'0')
+            .ok_or(Error::Invalid("control token")),
+        b'a'..=b'f' => value
+            .checked_sub(b'a')
+            .and_then(|v| v.checked_add(10))
+            .ok_or(Error::Invalid("control token")),
+        _ => Err(Error::Invalid(
+            "control token must be lowercase hexadecimal",
+        )),
+    }
+}

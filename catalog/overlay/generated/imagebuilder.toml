@@ -1,0 +1,157 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetComponentPolicy]
+class = "defer"
+defer_reason = "Owned safe summaries include component/workflow builds and separate component/image/workflow semantic versions, owner=Self and byName's modeled false default. Component build lists exclude deprecated builds. Owned deprecated images remain returned. ListImageBuildVersions is content-denied: ImageSummary.state.failureContext.componentFailure.errorMessage can contain failed-step output; projecting metadata cannot make the full response safe. Bodies and execution content stay unapproved."
+
+[operation.GetContainerRecipePolicy]
+class = "defer"
+defer_reason = "Owned safe summaries include component/workflow builds and separate component/image/workflow semantic versions, owner=Self and byName's modeled false default. Component build lists exclude deprecated builds. Owned deprecated images remain returned. ListImageBuildVersions is content-denied: ImageSummary.state.failureContext.componentFailure.errorMessage can contain failed-step output; projecting metadata cannot make the full response safe. Bodies and execution content stay unapproved."
+
+[operation.GetDistributionConfiguration]
+class = "defer"
+defer_reason = "Owned safe summaries include component/workflow builds and separate component/image/workflow semantic versions, owner=Self and byName's modeled false default. Component build lists exclude deprecated builds. Owned deprecated images remain returned. ListImageBuildVersions is content-denied: ImageSummary.state.failureContext.componentFailure.errorMessage can contain failed-step output; projecting metadata cannot make the full response safe. Bodies and execution content stay unapproved."
+
+[operation.GetImage]
+class = "defer"
+defer_reason = "Owned safe summaries include component/workflow builds and separate component/image/workflow semantic versions, owner=Self and byName's modeled false default. Component build lists exclude deprecated builds. Owned deprecated images remain returned. ListImageBuildVersions is content-denied: ImageSummary.state.failureContext.componentFailure.errorMessage can contain failed-step output; projecting metadata cannot make the full response safe. Bodies and execution content stay unapproved."
+
+[operation.GetImagePipeline]
+class = "defer"
+defer_reason = "Owned safe summaries include component/workflow builds and separate component/image/workflow semantic versions, owner=Self and byName's modeled false default. Component build lists exclude deprecated builds. Owned deprecated images remain returned. ListImageBuildVersions is content-denied: ImageSummary.state.failureContext.componentFailure.errorMessage can contain failed-step output; projecting metadata cannot make the full response safe. Bodies and execution content stay unapproved."
+
+[operation.GetImagePolicy]
+class = "defer"
+defer_reason = "Owned safe summaries include component/workflow builds and separate component/image/workflow semantic versions, owner=Self and byName's modeled false default. Component build lists exclude deprecated builds. Owned deprecated images remain returned. ListImageBuildVersions is content-denied: ImageSummary.state.failureContext.componentFailure.errorMessage can contain failed-step output; projecting metadata cannot make the full response safe. Bodies and execution content stay unapproved."
+
+[operation.GetImageRecipePolicy]
+class = "defer"
+defer_reason = "Owned safe summaries include component/workflow builds and separate component/image/workflow semantic versions, owner=Self and byName's modeled false default. Component build lists exclude deprecated builds. Owned deprecated images remain returned. ListImageBuildVersions is content-denied: ImageSummary.state.failureContext.componentFailure.errorMessage can contain failed-step output; projecting metadata cannot make the full response safe. Bodies and execution content stay unapproved."
+
+[operation.GetInfrastructureConfiguration]
+class = "defer"
+defer_reason = "Owned safe summaries include component/workflow builds and separate component/image/workflow semantic versions, owner=Self and byName's modeled false default. Component build lists exclude deprecated builds. Owned deprecated images remain returned. ListImageBuildVersions is content-denied: ImageSummary.state.failureContext.componentFailure.errorMessage can contain failed-step output; projecting metadata cannot make the full response safe. Bodies and execution content stay unapproved."
+
+[operation.GetLifecycleExecution]
+class = "defer"
+defer_reason = "Owned safe summaries include component/workflow builds and separate component/image/workflow semantic versions, owner=Self and byName's modeled false default. Component build lists exclude deprecated builds. Owned deprecated images remain returned. ListImageBuildVersions is content-denied: ImageSummary.state.failureContext.componentFailure.errorMessage can contain failed-step output; projecting metadata cannot make the full response safe. Bodies and execution content stay unapproved."
+
+[operation.GetLifecyclePolicy]
+class = "defer"
+defer_reason = "Owned safe summaries include component/workflow builds and separate component/image/workflow semantic versions, owner=Self and byName's modeled false default. Component build lists exclude deprecated builds. Owned deprecated images remain returned. ListImageBuildVersions is content-denied: ImageSummary.state.failureContext.componentFailure.errorMessage can contain failed-step output; projecting metadata cannot make the full response safe. Bodies and execution content stay unapproved."
+
+[operation.GetMarketplaceResource]
+class = "defer"
+defer_reason = "Owned safe summaries include component/workflow builds and separate component/image/workflow semantic versions, owner=Self and byName's modeled false default. Component build lists exclude deprecated builds. Owned deprecated images remain returned. ListImageBuildVersions is content-denied: ImageSummary.state.failureContext.componentFailure.errorMessage can contain failed-step output; projecting metadata cannot make the full response safe. Bodies and execution content stay unapproved."
+
+[operation.GetWorkflowExecution]
+class = "defer"
+defer_reason = "Owned safe summaries include component/workflow builds and separate component/image/workflow semantic versions, owner=Self and byName's modeled false default. Component build lists exclude deprecated builds. Owned deprecated images remain returned. ListImageBuildVersions is content-denied: ImageSummary.state.failureContext.componentFailure.errorMessage can contain failed-step output; projecting metadata cannot make the full response safe. Bodies and execution content stay unapproved."
+
+[operation.ListComponentBuildVersions]
+class = "enumerate"
+scope = "region"
+[operation.ListComponentBuildVersions.identity]
+arn = "arn"
+
+[operation.ListComponents]
+class = "enumerate"
+scope = "region"
+[operation.ListComponents.identity]
+arn = "arn"
+
+[operation.ListContainerRecipes]
+class = "enumerate"
+scope = "region"
+[operation.ListContainerRecipes.identity]
+arn = "arn"
+
+[operation.ListDistributionConfigurations]
+class = "enumerate"
+scope = "region"
+[operation.ListDistributionConfigurations.identity]
+arn = "arn"
+
+[operation.ListImagePackages]
+class = "defer"
+defer_reason = "Owned safe summaries include component/workflow builds and separate component/image/workflow semantic versions, owner=Self and byName's modeled false default. Component build lists exclude deprecated builds. Owned deprecated images remain returned. ListImageBuildVersions is content-denied: ImageSummary.state.failureContext.componentFailure.errorMessage can contain failed-step output; projecting metadata cannot make the full response safe. Bodies and execution content stay unapproved."
+
+[operation.ListImagePipelineImages]
+class = "defer"
+defer_reason = "Owned safe summaries include component/workflow builds and separate component/image/workflow semantic versions, owner=Self and byName's modeled false default. Component build lists exclude deprecated builds. Owned deprecated images remain returned. ListImageBuildVersions is content-denied: ImageSummary.state.failureContext.componentFailure.errorMessage can contain failed-step output; projecting metadata cannot make the full response safe. Bodies and execution content stay unapproved."
+
+[operation.ListImagePipelines]
+class = "enumerate"
+scope = "region"
+[operation.ListImagePipelines.identity]
+arn = "arn"
+
+[operation.ListImageRecipes]
+class = "enumerate"
+scope = "region"
+[operation.ListImageRecipes.identity]
+arn = "arn"
+
+[operation.ListImageScanFindingAggregations]
+class = "defer"
+defer_reason = "Owned safe summaries include component/workflow builds and separate component/image/workflow semantic versions, owner=Self and byName's modeled false default. Component build lists exclude deprecated builds. Owned deprecated images remain returned. ListImageBuildVersions is content-denied: ImageSummary.state.failureContext.componentFailure.errorMessage can contain failed-step output; projecting metadata cannot make the full response safe. Bodies and execution content stay unapproved."
+
+[operation.ListImageScanFindings]
+class = "defer"
+defer_reason = "Owned safe summaries include component/workflow builds and separate component/image/workflow semantic versions, owner=Self and byName's modeled false default. Component build lists exclude deprecated builds. Owned deprecated images remain returned. ListImageBuildVersions is content-denied: ImageSummary.state.failureContext.componentFailure.errorMessage can contain failed-step output; projecting metadata cannot make the full response safe. Bodies and execution content stay unapproved."
+
+[operation.ListImages]
+class = "enumerate"
+scope = "region"
+[operation.ListImages.identity]
+arn = "arn"
+
+[operation.ListInfrastructureConfigurations]
+class = "enumerate"
+scope = "region"
+[operation.ListInfrastructureConfigurations.identity]
+arn = "arn"
+
+[operation.ListLifecycleExecutionResources]
+class = "defer"
+defer_reason = "Owned safe summaries include component/workflow builds and separate component/image/workflow semantic versions, owner=Self and byName's modeled false default. Component build lists exclude deprecated builds. Owned deprecated images remain returned. ListImageBuildVersions is content-denied: ImageSummary.state.failureContext.componentFailure.errorMessage can contain failed-step output; projecting metadata cannot make the full response safe. Bodies and execution content stay unapproved."
+
+[operation.ListLifecycleExecutions]
+class = "defer"
+defer_reason = "Owned safe summaries include component/workflow builds and separate component/image/workflow semantic versions, owner=Self and byName's modeled false default. Component build lists exclude deprecated builds. Owned deprecated images remain returned. ListImageBuildVersions is content-denied: ImageSummary.state.failureContext.componentFailure.errorMessage can contain failed-step output; projecting metadata cannot make the full response safe. Bodies and execution content stay unapproved."
+
+[operation.ListLifecyclePolicies]
+class = "enumerate"
+scope = "region"
+[operation.ListLifecyclePolicies.identity]
+arn = "arn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Owned safe summaries include component/workflow builds and separate component/image/workflow semantic versions, owner=Self and byName's modeled false default. Component build lists exclude deprecated builds. Owned deprecated images remain returned. ListImageBuildVersions is content-denied: ImageSummary.state.failureContext.componentFailure.errorMessage can contain failed-step output; projecting metadata cannot make the full response safe. Bodies and execution content stay unapproved."
+
+[operation.ListWaitingWorkflowSteps]
+class = "defer"
+defer_reason = "Owned safe summaries include component/workflow builds and separate component/image/workflow semantic versions, owner=Self and byName's modeled false default. Component build lists exclude deprecated builds. Owned deprecated images remain returned. ListImageBuildVersions is content-denied: ImageSummary.state.failureContext.componentFailure.errorMessage can contain failed-step output; projecting metadata cannot make the full response safe. Bodies and execution content stay unapproved."
+
+[operation.ListWorkflowBuildVersions]
+class = "enumerate"
+scope = "region"
+[operation.ListWorkflowBuildVersions.identity]
+arn = "arn"
+
+[operation.ListWorkflowExecutions]
+class = "defer"
+defer_reason = "Owned safe summaries include component/workflow builds and separate component/image/workflow semantic versions, owner=Self and byName's modeled false default. Component build lists exclude deprecated builds. Owned deprecated images remain returned. ListImageBuildVersions is content-denied: ImageSummary.state.failureContext.componentFailure.errorMessage can contain failed-step output; projecting metadata cannot make the full response safe. Bodies and execution content stay unapproved."
+
+[operation.ListWorkflowStepExecutions]
+class = "defer"
+defer_reason = "Owned safe summaries include component/workflow builds and separate component/image/workflow semantic versions, owner=Self and byName's modeled false default. Component build lists exclude deprecated builds. Owned deprecated images remain returned. ListImageBuildVersions is content-denied: ImageSummary.state.failureContext.componentFailure.errorMessage can contain failed-step output; projecting metadata cannot make the full response safe. Bodies and execution content stay unapproved."
+
+[operation.ListWorkflows]
+class = "enumerate"
+scope = "region"
+[operation.ListWorkflows.identity]
+arn = "arn"

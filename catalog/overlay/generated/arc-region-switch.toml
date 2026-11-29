@@ -1,0 +1,55 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetPlan]
+class = "defer"
+defer_reason = "Model requires arn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves detailed information about a Region switch plan. You must specify the ARN of the plan."
+
+[operation.GetPlanEvaluationStatus]
+class = "defer"
+defer_reason = "Model requires planArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the evaluation status of a Region switch plan. The evaluation status provides information about the last time the plan was evaluated and any warnings or issues detected."
+
+[operation.GetPlanExecution]
+class = "defer"
+defer_reason = "Model requires planArn, executionId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves detailed information about a specific plan execution. You must specify the plan ARN and execution ID."
+
+[operation.GetPlanInRegion]
+class = "defer"
+defer_reason = "Model requires arn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves information about a Region switch plan in a specific Amazon Web Services Region. This operation is useful for getting Region-specific information about a plan."
+
+[operation.ListPlanExecutionEvents]
+class = "defer"
+defer_reason = "Model requires planArn, executionId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the events that occurred during a plan execution. These events provide a detailed timeline of the execution process."
+
+[operation.ListPlanExecutions]
+class = "defer"
+defer_reason = "Model requires planArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the executions of a Region switch plan. This operation returns information about both current and historical executions."
+
+[operation.ListPlans]
+class = "enumerate"
+scope = "region"
+[operation.ListPlans.identity]
+arn = "arn"
+
+[operation.ListPlansInRegion]
+class = "enumerate"
+scope = "region"
+[operation.ListPlansInRegion.identity]
+arn = "arn"
+
+[operation.ListRoute53HealthChecks]
+class = "defer"
+defer_reason = "Model requires arn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: List the Amazon Route 53 health checks."
+
+[operation.ListRoute53HealthChecksInRegion]
+class = "defer"
+defer_reason = "Model requires arn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: List the Amazon Route 53 health checks in a specific Amazon Web Services Region."
+
+[operation.ListServiceQuotaWarnings]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is serviceQuotaWarningSummaries; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists the service quota warnings for the plans that you can access. Region switch creates a warning when the applied quota value in one Region of a plan is lower than the value required for the matching resource in another Region…"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires arn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the tags attached to a Region switch resource."

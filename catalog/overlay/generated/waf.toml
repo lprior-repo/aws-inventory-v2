@@ -1,0 +1,139 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetByteMatchSet]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetChangeToken]
+class = "defer"
+defer_reason = "The documented response is aggregate, reference, operational history, or a singleton without an exact returned resource identity; it is not an executable resource enumeration."
+
+[operation.GetChangeTokenStatus]
+class = "defer"
+defer_reason = "Missing executable inventory binding for ChangeToken: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetGeoMatchSet]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetIPSet]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetLoggingConfiguration]
+class = "defer"
+defer_reason = "Missing executable inventory binding for ResourceArn: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetPermissionPolicy]
+class = "defer"
+defer_reason = "Missing executable inventory binding for ResourceArn: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetRateBasedRule]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetRateBasedRuleManagedKeys]
+class = "defer"
+defer_reason = "Missing executable inventory binding for RuleId: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetRegexMatchSet]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetRegexPatternSet]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetRule]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetRuleGroup]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetSampledRequests]
+class = "defer"
+defer_reason = "Missing executable inventory binding for WebAclId, RuleId, TimeWindow, MaxItems: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+
+[operation.GetSizeConstraintSet]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetSqlInjectionMatchSet]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetWebACL]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetXssMatchSet]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.ListActivatedRulesInRuleGroup]
+class = "defer"
+defer_reason = "The documented response is aggregate, reference, operational history, or a singleton without an exact returned resource identity; it is not an executable resource enumeration."
+
+[operation.ListByteMatchSets]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListGeoMatchSets]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListIPSets]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListLoggingConfigurations]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListRateBasedRules]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListRegexMatchSets]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListRegexPatternSets]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListRuleGroups]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListRules]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListSizeConstraintSets]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListSqlInjectionMatchSets]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListSubscribedRuleGroups]
+class = "defer"
+defer_reason = "The documented response is aggregate, reference, operational history, or a singleton without an exact returned resource identity; it is not an executable resource enumeration."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Tag-only response omits the resource identity; the runtime does not yet merge bound-parent identity into complete tag-only observations."
+
+[operation.ListWebACLs]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListXssMatchSets]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"

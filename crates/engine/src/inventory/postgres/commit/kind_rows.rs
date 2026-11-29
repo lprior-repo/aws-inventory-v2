@@ -1,0 +1,256 @@
+use super::super::copy::{self, Field};
+use super::arrays::{self, Array};
+use super::resources::{Prepared, State};
+use crate::inventory::{SchemaRegistry, StoreError};
+use inventory_core::inventory::{Column, Kind, KindSchema, Observation, ResourceKey, ScalarType};
+use inventory_core::record::ValueRef;
+use sqlx::{AssertSqlSafe, Postgres, QueryBuilder, Transaction};
+use std::collections::BTreeMap;
+use std::num::NonZeroUsize;
+
+pub(in crate::inventory::postgres) async fn persist(
+    tx: &mut Transaction<'_, Postgres>,
+    registry: &SchemaRegistry,
+    states: &BTreeMap<&ResourceKey, State<'_>>,
+    copy_min_rows: Option<NonZeroUsize>,
+) -> Result<(), StoreError> {
+    let mut groups = groups(states)?;
+    for schema in registry.schemas() {
+        if let Some(rows) = groups.remove(schema.kind()) {
+            if copy_min_rows.is_some_and(|min| {
+                rows.iter()
+                    .filter(|row| row.content_changed)
+                    .take(min.get())
+                    .count()
+                    == min.get()
+            }) {
+                staged(tx, schema, &rows).await?;
+            } else {
+                statement(schema, &rows)?.build().execute(&mut **tx).await?;
+            }
+        }
+    }
+    if !groups.is_empty() {
+        return Err(StoreError::Invalid("observation kind has no schema"));
+    }
+    Ok(())
+}
+
+pub(super) async fn direct(
+    tx: &mut Transaction<'_, Postgres>,
+    registry: &SchemaRegistry,
+    states: &BTreeMap<&ResourceKey, State<'_>>,
+) -> Result<(), StoreError> {
+    let mut groups = groups(states)?;
+    for schema in registry.schemas() {
+        if let Some(rows) = groups.remove(schema.kind()) {
+            let statement = direct_copy_statement(schema);
+            copy::load_direct(tx, &statement, &rows, |buffer, row| {
+                encode(buffer, schema, row)
+            })
+            .await?;
+        }
+    }
+    if !groups.is_empty() {
+        return Err(StoreError::Invalid("observation kind has no schema"));
+    }
+    Ok(())
+}
+
+fn direct_copy_statement(schema: &KindSchema) -> String {
+    let mut statement = format!(
+        "COPY inventory.\"{}\"(account,region,id,content_hash,first_seen,last_changed,record,nested",
+        schema.table().as_str()
+    );
+    schema.columns().iter().for_each(|column| {
+        statement.push_str(",\"");
+        statement.push_str(column.name());
+        statement.push('"');
+    });
+    statement.push_str(") FROM STDIN (FORMAT binary)");
+    statement
+}
+
+fn groups<'a>(
+    states: &'a BTreeMap<&ResourceKey, State<'_>>,
+) -> Result<BTreeMap<&'a Kind, Vec<&'a Prepared>>, StoreError> {
+    let mut groups = BTreeMap::<_, Vec<_>>::new();
+    for state in states.values().filter(|state| state.facet_changed) {
+        let row = state
+            .prepared
+            .as_ref()
+            .ok_or(StoreError::Invalid("resource was not prepared"))?;
+        groups.entry(&state.key.kind).or_default().push(row);
+    }
+    Ok(groups)
+}
+
+async fn staged(
+    tx: &mut Transaction<'_, Postgres>,
+    schema: &KindSchema,
+    rows: &[&Prepared],
+) -> Result<(), StoreError> {
+    let stage = copy::kind_stage(schema.table())?;
+    let table = schema.table().as_str();
+    let create = format!(
+        "CREATE TEMPORARY TABLE IF NOT EXISTS \"{stage}\" (LIKE inventory.\"{table}\") ON COMMIT DELETE ROWS"
+    );
+    let copy = format!("COPY pg_temp.\"{stage}\" FROM STDIN (FORMAT binary)");
+    copy::load(tx, AssertSqlSafe(create), &copy, rows, |buffer, row| {
+        encode(buffer, schema, row)
+    })
+    .await?;
+    let mut query = QueryBuilder::new("WITH input AS (DELETE FROM pg_temp.\"");
+    query.push(&stage).push("\" RETURNING *) ");
+    insert_header(&mut query, schema);
+    schema.columns().iter().for_each(|column| {
+        query.push(",u.\"").push(column.name()).push("\"");
+    });
+    query.push(" FROM input u WHERE true");
+    conflict(&mut query, schema);
+    query.build().execute(&mut **tx).await?;
+    Ok(())
+}
+
+fn encode(buffer: &mut Vec<u8>, schema: &KindSchema, row: &Prepared) -> Result<(), StoreError> {
+    let observation = &row.aggregate.observation;
+    let key = observation.key();
+    let count = schema
+        .columns()
+        .len()
+        .checked_add(8)
+        .ok_or(StoreError::Invalid("too many PostgreSQL COPY columns"))?;
+    copy::row(buffer, count)?;
+    [
+        Field::Text(key.account.as_str()),
+        Field::Text(key.region.as_str()),
+        Field::Text(key.id.as_str()),
+        Field::Bytes(&row.hash),
+        Field::Bigint(row.first_seen),
+        Field::Bigint(row.last_changed),
+        Field::Bytes(observation.record().as_bytes()),
+        Field::Jsonb(None),
+    ]
+    .into_iter()
+    .try_for_each(|field| copy::field(buffer, field))?;
+    schema
+        .columns()
+        .iter()
+        .try_for_each(|column| copy::field(buffer, scalar(observation, column)?))
+}
+
+fn scalar<'a>(observation: &'a Observation, column: &Column) -> Result<Field<'a>, StoreError> {
+    match (arrays::value(observation, column)?, column.scalar()) {
+        (None | Some(ValueRef::Null), _) => Ok(Field::Null),
+        (Some(ValueRef::Bool(value)), ScalarType::Bool) => Ok(Field::Boolean(value)),
+        (Some(ValueRef::Int(value)), ScalarType::Integer) => Ok(Field::Bigint(value)),
+        (Some(ValueRef::Float(value)), ScalarType::Real) => Ok(Field::Double(value.to_f64())),
+        (Some(ValueRef::Text(value)), ScalarType::Text) => Ok(Field::Text(value)),
+        (Some(ValueRef::Bytes(value)), ScalarType::Blob) => Ok(Field::Bytes(value)),
+        (Some(ValueRef::Time(value)), ScalarType::Timestamp) => Ok(Field::Timestamp(value)),
+        _ => Err(arrays::mismatch()),
+    }
+}
+
+fn statement(
+    schema: &KindSchema,
+    rows: &[&Prepared],
+) -> Result<QueryBuilder<Postgres>, StoreError> {
+    let mut query = header(schema);
+    projection(&mut query, schema);
+    query.push(" FROM UNNEST(");
+    identity(&mut query, rows);
+    payload(&mut query, rows);
+    for column in schema.columns() {
+        query.push(",");
+        Array::new(rows, column)?.bind(&mut query);
+    }
+    query.push(") u(account,region,id,content_hash,first_seen,last_changed,record");
+    for (index, _) in schema.columns().iter().enumerate() {
+        query.push(",c").push(index);
+    }
+    query.push(")");
+    conflict(&mut query, schema);
+    Ok(query)
+}
+
+fn header(schema: &KindSchema) -> QueryBuilder<Postgres> {
+    let mut query = QueryBuilder::new("");
+    insert_header(&mut query, schema);
+    query
+}
+
+fn insert_header(query: &mut QueryBuilder<Postgres>, schema: &KindSchema) {
+    query
+        .push("INSERT INTO inventory.\"")
+        .push(schema.table().as_str())
+        .push("\"(account,region,id,content_hash,first_seen,last_changed,record");
+    for column in schema.columns() {
+        query.push(",\"").push(column.name()).push("\"");
+    }
+    query.push(
+        ") SELECT u.account,u.region,u.id,u.content_hash,u.first_seen,u.last_changed,u.record",
+    );
+}
+
+fn projection(query: &mut QueryBuilder<Postgres>, schema: &KindSchema) {
+    for (index, column) in schema.columns().iter().enumerate() {
+        query.push(",");
+        if column.scalar() == ScalarType::Timestamp {
+            query.push("timestamptz 'epoch' + u.c").push(index);
+        } else {
+            query.push("u.c").push(index);
+        }
+    }
+}
+
+fn identity(query: &mut QueryBuilder<Postgres>, rows: &[&Prepared]) {
+    let accounts: Vec<_> = rows
+        .iter()
+        .map(|row| row.aggregate.observation.key().account.as_str())
+        .collect();
+    let regions: Vec<_> = rows
+        .iter()
+        .map(|row| row.aggregate.observation.key().region.as_str())
+        .collect();
+    let ids: Vec<_> = rows
+        .iter()
+        .map(|row| row.aggregate.observation.key().id.as_str())
+        .collect();
+    query.push_bind(accounts).push("::text[],");
+    query.push_bind(regions).push("::text[],");
+    query.push_bind(ids).push("::text[],");
+}
+
+fn payload(query: &mut QueryBuilder<Postgres>, rows: &[&Prepared]) {
+    let hashes: Vec<_> = rows.iter().map(|row| row.hash.as_slice()).collect();
+    let first: Vec<_> = rows.iter().map(|row| row.first_seen).collect();
+    let last: Vec<_> = rows.iter().map(|row| row.last_changed).collect();
+    let records: Vec<_> = rows
+        .iter()
+        .map(|row| row.aggregate.observation.record().as_bytes())
+        .collect();
+    query.push_bind(hashes).push("::bytea[],");
+    query.push_bind(first).push("::bigint[],");
+    query.push_bind(last).push("::bigint[],");
+    query.push_bind(records).push("::bytea[]");
+}
+
+fn conflict(query: &mut QueryBuilder<Postgres>, schema: &KindSchema) {
+    query.push(" ON CONFLICT(account,region,id) DO UPDATE SET content_hash=EXCLUDED.content_hash,last_changed=EXCLUDED.last_changed,record=EXCLUDED.record");
+    for column in schema.columns() {
+        query
+            .push(",\"")
+            .push(column.name())
+            .push("\"=EXCLUDED.\"")
+            .push(column.name())
+            .push("\"");
+    }
+    query
+        .push(" WHERE \"")
+        .push(schema.table().as_str())
+        .push("\".content_hash IS DISTINCT FROM EXCLUDED.content_hash OR \"");
+    query
+        .push(schema.table().as_str())
+        .push("\".record IS DISTINCT FROM EXCLUDED.record");
+}

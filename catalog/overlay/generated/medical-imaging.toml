@@ -1,0 +1,38 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetDICOMImportJob]
+class = "defer"
+defer_reason = "Expansion requires request context (datastoreId, jobId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetDatastore]
+class = "expand"
+scope = "region"
+items = "datastoreProperties"
+[operation.GetDatastore.identity]
+arn = "datastoreArn"
+[operation.GetDatastore.paginator]
+kind = "none"
+
+[operation.ListDICOMImportJobs]
+class = "defer"
+defer_reason = "Expansion requires request context (datastoreId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListDatastores]
+class = "enumerate"
+scope = "region"
+[operation.ListDatastores.identity]
+arn = "datastoreArn"
+
+[operation.ListImageSetVersions]
+class = "defer"
+defer_reason = "Expansion requires request context (datastoreId, imageSetId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.SearchImageSets]
+class = "defer"
+defer_reason = "Expansion requires request context (datastoreId); this operation has no complete metadata-only dependency/output contract in the embedded planner."

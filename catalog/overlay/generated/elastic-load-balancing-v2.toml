@@ -1,0 +1,65 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeAccountLimits]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.DescribeCapacityReservation]
+class = "defer"
+defer_reason = "DescribeCapacityReservationOutput has no LoadBalancerArn; binding DescribeLoadBalancers.LoadBalancerArn into the request is possible, but identity cannot reference that bound parent ARN for the singleton reservation configuration."
+
+[operation.DescribeListenerAttributes]
+class = "defer"
+defer_reason = "Attributes contains only Key and Value and no ListenerArn; requires parent-input identity or parent-resource enrichment and a safe listener discovery source because DescribeListeners reaches OIDC ClientSecret."
+
+[operation.DescribeListenerCertificates]
+class = "defer"
+defer_reason = "Requires HTTPS/TLS listener selection and a safe listener discovery source; Certificates lacks ListenerArn, and the same CertificateArn can occur twice with different IsDefault values or on multiple listeners, requiring parent-scoped association identity."
+
+[operation.DescribeLoadBalancerAttributes]
+class = "defer"
+defer_reason = "Attributes contains only Key and Value; identical keys occur on different load balancers. Requires request LoadBalancerArn in identity or enrichment of the parent resource rather than globally identifying an attribute by Key."
+
+[operation.DescribeLoadBalancers]
+class = "enumerate"
+scope = "region"
+[operation.DescribeLoadBalancers.identity]
+arn = "LoadBalancerArn"
+
+[operation.DescribeTags]
+class = "defer"
+defer_reason = "ResourceArns must cover load balancers, target groups, listeners, and rules; one from/path binding cannot union these sources or enrich their tags. Safe listener/rule discovery is also blocked by reachable OIDC ClientSecret; enabling only one ARN source would silently omit the others."
+
+[operation.DescribeTargetGroupAttributes]
+class = "defer"
+defer_reason = "Attributes contains only Key and Value, without TargetGroupArn; requires identity using the request TargetGroupArn plus Key or enrichment of its parent target group to avoid cross-group collisions."
+
+[operation.DescribeTargetGroups]
+class = "enumerate"
+scope = "region"
+[operation.DescribeTargetGroups.identity]
+arn = "TargetGroupArn"
+
+[operation.DescribeTargetHealth]
+class = "defer"
+defer_reason = "TargetHealthDescriptions lacks TargetGroupArn and TargetType. Requires bound parent ARN plus Target.Id and nullable Target.Port, Target.AvailabilityZone, Target.QuicServerId in identity, retained parent TargetType for instance/ip/lambda/alb relationships, and nullable composite-key support; item-only identity cannot preserve memberships across groups."
+
+[operation.DescribeTrustStoreAssociations]
+class = "defer"
+defer_reason = "TrustStoreAssociations returns only ResourceArn; requires request TrustStoreArn in association identity and relationship provenance, since ResourceArn identifies the associated resource rather than its trust-store association."
+
+[operation.DescribeTrustStoreRevocations]
+class = "defer"
+defer_reason = "TrustStoreRevocations items contain TrustStoreArn and RevocationId, but RevocationId is modeled long; identity validation accepts string/integer/boolean only. Requires 64-bit scalar identity support for the composite TrustStoreArn and RevocationId key; content retrieval must remain denied."
+
+[operation.DescribeTrustStores]
+class = "enumerate"
+scope = "region"
+[operation.DescribeTrustStores.identity]
+arn = "TrustStoreArn"
+
+[operation.GetResourcePolicy]
+class = "defer"
+defer_reason = "Output contains only Policy and no ResourceArn. Requires request ResourceArn in singleton identity or parent trust-store policy enrichment; Policy text is mutable configuration, not a stable resource identity."

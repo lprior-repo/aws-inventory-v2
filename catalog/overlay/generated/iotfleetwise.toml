@@ -1,0 +1,117 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetCampaign]
+class = "defer"
+defer_reason = "Approved lists expose fleet, manifest, vehicle, campaign, signal-catalog and state-template metadata. Feature/region gates can still reject calls; signal values and detailed decoder/model content are not approved."
+
+[operation.GetDecoderManifest]
+class = "defer"
+defer_reason = "Approved lists expose fleet, manifest, vehicle, campaign, signal-catalog and state-template metadata. Feature/region gates can still reject calls; signal values and detailed decoder/model content are not approved."
+
+[operation.GetEncryptionConfiguration]
+class = "defer"
+defer_reason = "Approved lists expose fleet, manifest, vehicle, campaign, signal-catalog and state-template metadata. Feature/region gates can still reject calls; signal values and detailed decoder/model content are not approved."
+
+[operation.GetFleet]
+class = "defer"
+defer_reason = "Approved lists expose fleet, manifest, vehicle, campaign, signal-catalog and state-template metadata. Feature/region gates can still reject calls; signal values and detailed decoder/model content are not approved."
+
+[operation.GetLoggingOptions]
+class = "defer"
+defer_reason = "Approved lists expose fleet, manifest, vehicle, campaign, signal-catalog and state-template metadata. Feature/region gates can still reject calls; signal values and detailed decoder/model content are not approved."
+
+[operation.GetModelManifest]
+class = "defer"
+defer_reason = "Approved lists expose fleet, manifest, vehicle, campaign, signal-catalog and state-template metadata. Feature/region gates can still reject calls; signal values and detailed decoder/model content are not approved."
+
+[operation.GetRegisterAccountStatus]
+class = "defer"
+defer_reason = "Approved lists expose fleet, manifest, vehicle, campaign, signal-catalog and state-template metadata. Feature/region gates can still reject calls; signal values and detailed decoder/model content are not approved."
+
+[operation.GetSignalCatalog]
+class = "defer"
+defer_reason = "Approved lists expose fleet, manifest, vehicle, campaign, signal-catalog and state-template metadata. Feature/region gates can still reject calls; signal values and detailed decoder/model content are not approved."
+
+[operation.GetStateTemplate]
+class = "defer"
+defer_reason = "Approved lists expose fleet, manifest, vehicle, campaign, signal-catalog and state-template metadata. Feature/region gates can still reject calls; signal values and detailed decoder/model content are not approved."
+
+[operation.GetVehicle]
+class = "defer"
+defer_reason = "Approved lists expose fleet, manifest, vehicle, campaign, signal-catalog and state-template metadata. Feature/region gates can still reject calls; signal values and detailed decoder/model content are not approved."
+
+[operation.GetVehicleStatus]
+class = "defer"
+defer_reason = "Approved lists expose fleet, manifest, vehicle, campaign, signal-catalog and state-template metadata. Feature/region gates can still reject calls; signal values and detailed decoder/model content are not approved."
+
+[operation.ListCampaigns]
+class = "enumerate"
+scope = "region"
+[operation.ListCampaigns.identity]
+arn = "arn"
+
+[operation.ListDecoderManifestNetworkInterfaces]
+class = "defer"
+defer_reason = "Approved lists expose fleet, manifest, vehicle, campaign, signal-catalog and state-template metadata. Feature/region gates can still reject calls; signal values and detailed decoder/model content are not approved."
+
+[operation.ListDecoderManifestSignals]
+class = "defer"
+defer_reason = "Approved lists expose fleet, manifest, vehicle, campaign, signal-catalog and state-template metadata. Feature/region gates can still reject calls; signal values and detailed decoder/model content are not approved."
+
+[operation.ListDecoderManifests]
+class = "enumerate"
+scope = "region"
+[operation.ListDecoderManifests.identity]
+arn = "arn"
+
+[operation.ListFleets]
+class = "enumerate"
+scope = "region"
+[operation.ListFleets.identity]
+arn = "arn"
+
+[operation.ListFleetsForVehicle]
+class = "defer"
+defer_reason = "Approved lists expose fleet, manifest, vehicle, campaign, signal-catalog and state-template metadata. Feature/region gates can still reject calls; signal values and detailed decoder/model content are not approved."
+
+[operation.ListModelManifestNodes]
+class = "defer"
+defer_reason = "Approved lists expose fleet, manifest, vehicle, campaign, signal-catalog and state-template metadata. Feature/region gates can still reject calls; signal values and detailed decoder/model content are not approved."
+
+[operation.ListModelManifests]
+class = "enumerate"
+scope = "region"
+[operation.ListModelManifests.identity]
+arn = "arn"
+
+[operation.ListSignalCatalogNodes]
+class = "defer"
+defer_reason = "Approved lists expose fleet, manifest, vehicle, campaign, signal-catalog and state-template metadata. Feature/region gates can still reject calls; signal values and detailed decoder/model content are not approved."
+
+[operation.ListSignalCatalogs]
+class = "enumerate"
+scope = "region"
+[operation.ListSignalCatalogs.identity]
+arn = "arn"
+
+[operation.ListStateTemplates]
+class = "enumerate"
+scope = "region"
+[operation.ListStateTemplates.identity]
+arn = "arn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Approved lists expose fleet, manifest, vehicle, campaign, signal-catalog and state-template metadata. Feature/region gates can still reject calls; signal values and detailed decoder/model content are not approved."
+
+[operation.ListVehicles]
+class = "enumerate"
+scope = "region"
+[operation.ListVehicles.identity]
+arn = "arn"
+
+[operation.ListVehiclesInFleet]
+class = "defer"
+defer_reason = "Approved lists expose fleet, manifest, vehicle, campaign, signal-catalog and state-template metadata. Feature/region gates can still reject calls; signal values and detailed decoder/model content are not approved."

@@ -1,0 +1,33 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetProfile]
+class = "defer"
+defer_reason = "Required selectors ProfileId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Profile. Pinned purpose: Returns information about a specified Route 53 Profile, such as whether whether the Profile is shared, and the current status of the Profile."
+
+[operation.GetProfileAssociation]
+class = "defer"
+defer_reason = "Required selectors ProfileAssociationId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ProfileAssociation. Pinned purpose: Retrieves a Route 53 Profile association for a VPC. A VPC can have up to two Profile associations, and a Profile can be associated with up to 1,000 VPCs."
+
+[operation.GetProfileResourceAssociation]
+class = "defer"
+defer_reason = "Required selectors ProfileResourceAssociationId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ProfileResourceAssociation. Pinned purpose: Returns information about a specified Route 53 Profile resource association."
+
+[operation.ListProfileAssociations]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListProfileResourceAssociations]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListProfiles]
+class = "enumerate"
+scope = "region"
+[operation.ListProfiles.identity]
+arn = "Arn"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"

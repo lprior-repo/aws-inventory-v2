@@ -1,0 +1,259 @@
+use std::sync::Arc;
+
+use inventory_core::inventory::AccountId;
+use inventory_engine::inventory::{
+    BatchCommit, BatchCounts, ChangeStats, ScopeFinish, StoreError, WorkCommit, WorkCommitResult,
+};
+use tokio::{
+    sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot},
+    time::{Instant, timeout_at},
+};
+use tokio_util::sync::CancellationToken;
+
+use crate::{
+    PageAck, WriterStats,
+    admission::{Lane, Queued},
+    error,
+    options::Options,
+    stats::{self, Counters, Kind},
+};
+
+pub struct CommitTicket {
+    receiver: oneshot::Receiver<Result<PageAck, StoreError>>,
+}
+
+impl CommitTicket {
+    pub async fn wait(self) -> Result<PageAck, StoreError> {
+        self.receiver
+            .await
+            .unwrap_or_else(|_| Err(error::unknown()))
+    }
+}
+
+pub struct FinishTicket {
+    receiver: oneshot::Receiver<Result<ChangeStats, StoreError>>,
+}
+
+impl FinishTicket {
+    pub async fn wait(self) -> Result<ChangeStats, StoreError> {
+        self.receiver
+            .await
+            .unwrap_or_else(|_| Err(error::unknown()))
+    }
+}
+
+pub(crate) enum Command {
+    Work(Box<Envelope>),
+    Barrier(oneshot::Sender<()>),
+}
+
+pub(crate) struct Envelope {
+    pub item: WorkCommit,
+    pub delivery: Delivery,
+}
+
+pub(crate) struct Delivery {
+    sender: Option<Reply>,
+    kind: Kind,
+    _payload: OwnedSemaphorePermit,
+    counters: Arc<Counters>,
+}
+
+enum Reply {
+    Page(oneshot::Sender<Result<PageAck, StoreError>>),
+    Finish(oneshot::Sender<Result<ChangeStats, StoreError>>),
+}
+
+impl Delivery {
+    pub fn send(mut self, result: Result<WorkCommitResult, StoreError>, counters: &Counters) {
+        let Some(sender) = self.sender.take() else {
+            return;
+        };
+        let dropped = match sender {
+            Reply::Page(sender) => sender
+                .send(result.and_then(|result| match result {
+                    WorkCommitResult::Page { result, kept } => {
+                        Ok((result, kept.map(|lease| *lease)))
+                    }
+                    WorkCommitResult::Finish(_) => Err(error::unknown()),
+                }))
+                .is_err(),
+            Reply::Finish(sender) => sender
+                .send(result.and_then(|result| match result {
+                    WorkCommitResult::Finish(stats) => Ok(stats),
+                    WorkCommitResult::Page { .. } => Err(error::unknown()),
+                }))
+                .is_err(),
+        };
+        if dropped {
+            stats::add(&counters.dropped, 1);
+        }
+    }
+}
+
+impl Drop for Delivery {
+    fn drop(&mut self) {
+        if self.sender.is_some() {
+            let counters = self.counters.outcomes(self.kind);
+            stats::add(&counters.aborted, 1);
+            stats::add(&counters.ambiguous, 1);
+        }
+    }
+}
+
+pub(crate) struct Shared {
+    pub options: Options,
+    pub bytes: Arc<Semaphore>,
+    pub closing: CancellationToken,
+    pub counters: Arc<Counters>,
+}
+
+#[derive(Clone)]
+pub(crate) struct Producer {
+    pub shared: Arc<Shared>,
+    pub lanes: Arc<[Lane]>,
+}
+
+impl Producer {
+    pub async fn enqueue(&self, item: BatchCommit) -> Result<CommitTicket, StoreError> {
+        let (sender, receiver) = oneshot::channel();
+        self.enqueue_item(WorkCommit::Page(item), Reply::Page(sender))
+            .await?;
+        Ok(CommitTicket { receiver })
+    }
+
+    pub async fn enqueue_finish(&self, item: ScopeFinish) -> Result<FinishTicket, StoreError> {
+        let (sender, receiver) = oneshot::channel();
+        self.enqueue_item(WorkCommit::Finish(item), Reply::Finish(sender))
+            .await?;
+        Ok(FinishTicket { receiver })
+    }
+
+    async fn enqueue_item(&self, item: WorkCommit, sender: Reply) -> Result<(), StoreError> {
+        let mut counts = BatchCounts::default();
+        counts.try_add_work(&item)?;
+        let bytes = counts.payload_bytes().max(1);
+        if bytes > self.shared.options.max_batch_bytes {
+            return Err(StoreError::Invalid(
+                "work item exceeds configured group-commit byte bound",
+            ));
+        }
+        let lane = self.lane(item.lease().scope().account())?;
+        let deadline = self.deadline()?;
+        let admission = self.reserve_lane(lane, deadline).await?;
+        let payload = self.reserve_bytes(bytes, deadline).await?;
+        let slot = self.reserve_slot(lane)?;
+        if self.shared.closing.is_cancelled() {
+            return Err(error::closed());
+        }
+        let kind = Kind::of(&item);
+        stats::add(&self.shared.counters.outcomes(kind).accepted, 1);
+        slot.send(Queued::new(
+            Command::Work(Box::new(Envelope {
+                item,
+                delivery: Delivery {
+                    sender: Some(sender),
+                    kind,
+                    _payload: payload,
+                    counters: Arc::clone(&self.shared.counters),
+                },
+            })),
+            admission,
+        ));
+        Ok(())
+    }
+
+    async fn reserve_bytes(
+        &self,
+        bytes: usize,
+        deadline: Instant,
+    ) -> Result<OwnedSemaphorePermit, StoreError> {
+        let amount =
+            u32::try_from(bytes).map_err(|_| StoreError::Invalid("work byte bound overflow"))?;
+        let request = Arc::clone(&self.shared.bytes).acquire_many_owned(amount);
+        let permit = tokio::select! {
+            biased;
+            () = self.shared.closing.cancelled() => return Err(error::closed()),
+            result = timeout_at(deadline, request) => result.map_err(|_| error::admission_timeout())?
+                .map_err(|_| error::closed())?,
+        };
+        stats::maximum(&self.shared.counters.max_reserved, self.reserved_bytes());
+        Ok(permit)
+    }
+
+    async fn reserve_lane(
+        &self,
+        lane: usize,
+        deadline: Instant,
+    ) -> Result<OwnedSemaphorePermit, StoreError> {
+        self.lanes
+            .get(lane)
+            .ok_or(StoreError::Invalid("group writer lane is absent"))?
+            .reserve(&self.shared, deadline)
+            .await
+    }
+
+    fn reserve_slot(&self, lane: usize) -> Result<mpsc::Permit<'_, Queued>, StoreError> {
+        if self.shared.closing.is_cancelled() {
+            return Err(error::closed());
+        }
+        self.lanes
+            .get(lane)
+            .ok_or(StoreError::Invalid("group writer lane is absent"))?
+            .try_slot()
+    }
+
+    pub async fn flush_lane(&self, lane: usize) -> Result<(), StoreError> {
+        let deadline = self.deadline()?;
+        let admission = self.reserve_lane(lane, deadline).await?;
+        let slot = self.reserve_slot(lane)?;
+        let (sender, receiver) = oneshot::channel();
+        slot.send(Queued::new(Command::Barrier(sender), admission));
+        timeout_at(deadline, receiver)
+            .await
+            .map_err(|_| error::unknown())?
+            .map_err(|_| error::unknown())
+    }
+
+    pub fn lane(&self, account: &AccountId) -> Result<usize, StoreError> {
+        let account = account
+            .as_str()
+            .parse::<u64>()
+            .map_err(|_| StoreError::Invalid("invalid typed account"))?;
+        let lanes = u64::try_from(self.lanes.len())
+            .map_err(|_| StoreError::Invalid("writer lane count"))?;
+        let lane = account
+            .checked_rem(lanes)
+            .ok_or(StoreError::Invalid("writer has no lanes"))?;
+        usize::try_from(lane).map_err(|_| StoreError::Invalid("writer lane index overflow"))
+    }
+
+    fn deadline(&self) -> Result<Instant, StoreError> {
+        if self.shared.closing.is_cancelled() {
+            return Err(error::closed());
+        }
+        Instant::now()
+            .checked_add(self.shared.options.enqueue_timeout)
+            .ok_or(StoreError::Invalid("writer admission deadline overflow"))
+    }
+
+    fn reserved_bytes(&self) -> usize {
+        self.shared
+            .options
+            .max_pending_bytes
+            .saturating_sub(self.shared.bytes.available_permits())
+    }
+
+    pub fn statistics(&self) -> WriterStats {
+        let queued = self
+            .lanes
+            .iter()
+            .fold(0_usize, |sum, lane| sum.saturating_add(lane.queued()));
+        self.shared.counters.snapshot(self.reserved_bytes(), queued)
+    }
+
+    pub fn close(&self) {
+        self.shared.closing.cancel();
+        self.shared.bytes.close();
+    }
+}

@@ -1,0 +1,41 @@
+format = 1
+service = "ses"
+
+[[step]]
+id = "resource"
+operation = "CreateReceiptRuleSet"
+kind = "AWS::SES::ReceiptRuleSet"
+identity = { input = "RuleSetName" }
+[step.input]
+"RuleSetName" = "inventory-thin-ses"
+
+[[step]]
+id = "createconfigurationset"
+operation = "CreateConfigurationSet"
+kind = "AWS::SES::ConfigurationSet"
+scope = "region"
+
+[step.identity]
+input = "ConfigurationSet.Name"
+
+[step.input.ConfigurationSet]
+Name = "inv-createconfigurationset-{n}"
+
+[[step]]
+id = "template"
+operation = "CreateTemplate"
+kind = "AWS::SES::Template"
+identity = { input = "Template.TemplateName", template = "arn:{partition}:ses:{region}:{account}:template/{value}" }
+[step.input.Template]
+TemplateName = "inventory-seed-ses-template"
+SubjectPart = "Inventory fixture"
+TextPart = "Local emulator inventory fixture."
+
+[[step]]
+id = "receipt_filter"
+operation = "CreateReceiptFilter"
+kind = "AWS::SES::ReceiptFilter"
+identity = { input = "Filter.Name" }
+[step.input.Filter]
+Name = "inventory-seed-receipt-filter"
+IpFilter = { Cidr = "192.0.2.0/24", Policy = "Block" }

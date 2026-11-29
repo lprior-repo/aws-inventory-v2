@@ -1,0 +1,190 @@
+mod input;
+mod leases;
+
+pub(super) use input::Item;
+
+use super::validation;
+use crate::inventory::{
+    BatchCommit, ChangeStats, CommitResult, PageCommit, SchemaRegistry, StoreError, WorkCommit,
+    WorkCommitResult, WorkLease,
+};
+use inventory_core::inventory::{ResourceId, UnresolvedReference};
+use sqlx::{Postgres, Transaction};
+use std::collections::BTreeMap;
+
+pub(super) struct Input<'a> {
+    pub item: Item<'a>,
+    pub scope: Vec<u8>,
+    pub direct: Vec<(UnresolvedReference, ResourceId)>,
+}
+
+pub(super) struct Prepared<'a> {
+    pub inputs: Vec<Input<'a>>,
+    order: Vec<usize>,
+}
+
+impl<'a> Prepared<'a> {
+    pub fn new(registry: &SchemaRegistry, batch: &'a [BatchCommit]) -> Result<Self, StoreError> {
+        Self::prepare(registry, batch.iter().map(Item::Page))
+    }
+
+    pub fn work(registry: &SchemaRegistry, batch: &'a [WorkCommit]) -> Result<Self, StoreError> {
+        Self::prepare(
+            registry,
+            batch.iter().map(|item| match item {
+                WorkCommit::Page(item) => Item::Page(item),
+                WorkCommit::Finish(item) => Item::Finish(item),
+            }),
+        )
+    }
+
+    pub fn prepare(
+        registry: &SchemaRegistry,
+        items: impl Iterator<Item = Item<'a>>,
+    ) -> Result<Self, StoreError> {
+        let inputs = items
+            .map(|item| item.prepare(registry))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut identities = BTreeMap::new();
+        let mut accounts = BTreeMap::new();
+        for (index, input) in inputs.iter().enumerate() {
+            let lease = input.item.lease();
+            if identities
+                .insert((lease.sweep().as_str(), input.scope.as_slice()), index)
+                .is_some()
+            {
+                return Err(StoreError::Invalid("commit batch repeats a leased scope"));
+            }
+            if accounts
+                .insert(lease.sweep().as_str(), lease.scope().account())
+                .is_some_and(|account| account != lease.scope().account())
+            {
+                return Err(StoreError::Invalid(
+                    "commit batch mixes accounts within a sweep",
+                ));
+            }
+        }
+        let order = identities.into_values().collect();
+        Ok(Self { inputs, order })
+    }
+
+    /// Match resume's canonical work-row order before any page data is changed.
+    pub async fn validate_leases(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+    ) -> Result<(), StoreError> {
+        if self.inputs.len() > 1 {
+            return leases::validate(tx, self).await;
+        }
+        for index in &self.order {
+            let input = self.inputs.get(*index).ok_or(StoreError::Invalid(
+                "commit lease order exceeds input bounds",
+            ))?;
+            match input.item {
+                Item::Page(item) => validation::lease(tx, &item.page).await?,
+                Item::Finish(item) => {
+                    crate::inventory::postgres::lease::validate(
+                        tx,
+                        &item.lease,
+                        item.observed_at_ms,
+                    )
+                    .await?
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn empty_terminal(&self) -> bool {
+        self.inputs.len() > 1
+            && self.inputs.iter().all(|input| {
+                let Some(page) = input.item.page() else {
+                    return true;
+                };
+                page.done
+                    && page.observations.is_empty()
+                    && page.edges.is_empty()
+                    && page.unresolved.is_empty()
+                    && page.tags.is_empty()
+                    && page.children.is_empty()
+            })
+    }
+}
+
+pub(super) struct Outcome {
+    pub stats: ChangeStats,
+    pub repeated_token: bool,
+    pub keep_until: Option<i64>,
+}
+
+pub(super) trait Collect {
+    type Output;
+    fn collect(outcomes: Vec<Outcome>) -> Result<Self::Output, StoreError>;
+}
+
+pub(super) struct Single;
+
+impl Collect for Single {
+    type Output = Outcome;
+
+    fn collect(mut outcomes: Vec<Outcome>) -> Result<Self::Output, StoreError> {
+        if outcomes.len() != 1 {
+            return Err(StoreError::Invalid(
+                "single-page commit produced a different result count",
+            ));
+        }
+        outcomes
+            .pop()
+            .ok_or(StoreError::Invalid("single-page result is absent"))
+    }
+}
+
+pub(super) struct Many;
+
+impl Collect for Many {
+    type Output = Vec<Outcome>;
+
+    fn collect(outcomes: Vec<Outcome>) -> Result<Self::Output, StoreError> {
+        Ok(outcomes)
+    }
+}
+
+impl Outcome {
+    fn result(&self, page: &PageCommit) -> CommitResult {
+        CommitResult {
+            stats: self.stats,
+            next_generation: (!page.done && !self.repeated_token)
+                .then_some(page.lease.generation()),
+            repeated_token: self.repeated_token,
+        }
+    }
+
+    pub fn owned(self, page: PageCommit) -> (CommitResult, Option<WorkLease>) {
+        let result = self.result(&page);
+        let kept = self
+            .keep_until
+            .map(|until| page.lease.continued(page.next_token, until));
+        (result, kept)
+    }
+
+    pub fn borrowed(self, page: &PageCommit) -> (CommitResult, Option<WorkLease>) {
+        let result = self.result(page);
+        let kept = self
+            .keep_until
+            .map(|until| page.lease.clone().continued(page.next_token.clone(), until));
+        (result, kept)
+    }
+
+    pub fn work(self, item: &WorkCommit) -> WorkCommitResult {
+        match item {
+            WorkCommit::Page(item) => {
+                let (result, kept) = self.borrowed(&item.page);
+                WorkCommitResult::Page {
+                    result,
+                    kept: kept.map(Box::new),
+                }
+            }
+            WorkCommit::Finish(_) => WorkCommitResult::Finish(self.stats),
+        }
+    }
+}

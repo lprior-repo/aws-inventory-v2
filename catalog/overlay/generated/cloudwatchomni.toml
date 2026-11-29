@@ -1,0 +1,121 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetAccessGrant]
+class = "defer"
+defer_reason = "Model requires grantId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the full detail of a single AccessGrant by ID."
+
+[operation.GetAccessProfile]
+class = "defer"
+defer_reason = "Model requires spaceId, profileId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves an access profile by ID. The response indicates whether the calling principal is currently allowed to assume the profile."
+
+[operation.GetAlert]
+class = "defer"
+defer_reason = "Model requires spaceId, alertId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a single alert by its identifier. Use ListAlerts to enumerate alerts in the space."
+
+[operation.GetContextGraph]
+class = "defer"
+defer_reason = "Model requires startTime, endTime. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Queries the context graph with filtering, traversal, and pagination support. Pagination note: nodes and edges are returned together as a coherent subgraph. Pagination cursors advance over nodes (the primary collection); each page…"
+
+[operation.GetDomain]
+class = "defer"
+defer_reason = "Model requires domainId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the details of a domain by ID."
+
+[operation.GetDomainAccessGrantForOrganization]
+class = "defer"
+defer_reason = "Model requires grantId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the full detail of a single organization access grant by ID."
+
+[operation.GetDomainForOrganization]
+class = "defer"
+defer_reason = "Model requires domainId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the details of an organization domain by ID."
+
+[operation.GetIntegration]
+class = "defer"
+defer_reason = "Model requires identifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the details of a single integration, identified by its identifier, Amazon Resource Name, or name."
+
+[operation.GetIntelligenceConfiguration]
+class = "defer"
+defer_reason = "unclassified read: not reviewed"
+
+[operation.GetOmniDashboard]
+class = "defer"
+defer_reason = "Model requires spaceId, dashboardId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a dashboard by ID within a space."
+
+[operation.GetSpace]
+class = "defer"
+defer_reason = "Model requires spaceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the details of a space by ID."
+
+[operation.GetSpaceCredentialsForOrganization]
+class = "defer"
+defer_reason = "Model requires context, credentialType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns temporary credentials for a space in an organization member account. The credentials are valid for one hour. The caller must be the organization's management account or a delegated administrator with access to the target…"
+
+[operation.GetSpaceDataAccess]
+class = "defer"
+defer_reason = "Model requires spaceId, targetScopes. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns temporary credentials for working with data in a space, limited to the actions you request. The credentials allow only the requested actions that can be granted in the space and that your access grants allow. Requested…"
+
+[operation.GetTelemetryQueryResults]
+class = "defer"
+defer_reason = "Model requires queryId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the results for the specified query."
+
+[operation.GetView]
+class = "defer"
+defer_reason = "Model requires name. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the definition and metadata of the specified view."
+
+[operation.ListAccessGrants]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListAccessProfiles]
+class = "defer"
+defer_reason = "Model requires spaceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the access profiles in a space."
+
+[operation.ListAlerts]
+class = "defer"
+defer_reason = "Model requires spaceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists alerts within a space, optionally filtered by exact name(s), a single name prefix, or exact alertId(s), with pagination. Use GetAlert to retrieve a single alert's full detail."
+
+[operation.ListDomainAccessGrantsForOrganization]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is items; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns organization-level domain access grants, with optional filtering by domain, principal, or permission. A grant is returned only when it matches every filter supplied. With no filters, returns the grants for the caller's…"
+
+[operation.ListDomains]
+class = "enumerate"
+scope = "region"
+[operation.ListDomains.identity]
+arn = "domainArn"
+
+[operation.ListIntegrations]
+class = "enumerate"
+scope = "region"
+[operation.ListIntegrations.identity]
+arn = "integrationArn"
+
+[operation.ListOmniDashboards]
+class = "defer"
+defer_reason = "Model requires spaceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the dashboards in a space, optionally filtered by name prefix."
+
+[operation.ListSpaces]
+class = "enumerate"
+scope = "region"
+[operation.ListSpaces.identity]
+arn = "spaceArn"
+
+[operation.ListSpacesForOrganization]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is items; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns the spaces across all member accounts in the organization."
+
+[operation.ListTelemetryFields]
+class = "defer"
+defer_reason = "Model requires dataSetName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists fields available for telemetry queries. Returns a list of fields included in the specified dataset, granular to telemetry type. Returned field names reflect the exact stored casing and are case-sensitive when referenced in…"
+
+[operation.ListTelemetryQuerySessions]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is sessions; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists telemetry query sessions. Returns a list of telemetry query sessions owned by the caller."
+
+[operation.ListViews]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.SearchPrincipals]
+class = "defer"
+defer_reason = "Model requires domainId, searchQuery. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches Identity Center for users and groups in a domain. The domain must be configured with Identity Center. To grant access to a result, pass its principalId to CreateAccessGrant with a principalType of IDC_USER for a user or…"

@@ -1,0 +1,84 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetAccessPolicy]
+class = "defer"
+defer_reason = "Expansion requires request context (type, name); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetAccountSettings]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.GetIndex]
+class = "defer"
+defer_reason = "Expansion requires request context (id, indexName); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetIngestionJob]
+class = "defer"
+defer_reason = "Expansion requires request context (collectionId, ingestionJobId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetIngestionStream]
+class = "defer"
+defer_reason = "Expansion requires request context (collectionId, ingestionStreamId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetPoliciesStats]
+class = "defer"
+defer_reason = "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+
+[operation.GetSecurityConfig]
+class = "defer"
+defer_reason = "Expansion requires request context (id); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.GetSecurityPolicy]
+class = "defer"
+defer_reason = "Expansion requires request context (type, name); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListAccessPolicies]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListCollectionGroups]
+class = "enumerate"
+scope = "region"
+items = "collectionGroupSummaries"
+[operation.ListCollectionGroups.identity]
+arn = "arn"
+
+[operation.ListCollections]
+class = "enumerate"
+scope = "region"
+items = "collectionSummaries"
+[operation.ListCollections.identity]
+arn = "arn"
+
+[operation.ListIngestionJobs]
+class = "defer"
+defer_reason = "Expansion requires request context (collectionId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListIngestionStreams]
+class = "defer"
+defer_reason = "Expansion requires request context (collectionId); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListLifecyclePolicies]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListSecurityConfigs]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListSecurityPolicies]
+class = "defer"
+defer_reason = "expand: no unique compatible identity source"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner."
+
+[operation.ListVpcEndpoints]
+class = "enumerate"
+scope = "region"
+items = "vpcEndpointSummaries"
+[operation.ListVpcEndpoints.identity]
+key = ["id"]

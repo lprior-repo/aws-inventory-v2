@@ -1,0 +1,208 @@
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicUsize, Ordering},
+};
+use std::time::Duration;
+
+use inventory_engine::inventory::{
+    ChangeStats, CommitResult, StoreError, WorkCommit, WorkCommitResult,
+};
+use tokio::sync::{Notify, Semaphore};
+
+use super::support::TestResult;
+use crate::backend::Backend;
+
+#[derive(Clone, Copy)]
+pub enum Mode {
+    Success,
+    Stale(i64),
+    Invalid(i64),
+    Ambiguous,
+    WrongCount,
+    WrongKind,
+    /// Only batches containing this sequence wait for an explicit release.
+    BlockSequence(i64),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Seen {
+    pub sequences: Vec<i64>,
+    pub keep: Vec<Option<i64>>,
+    pub bytes: usize,
+}
+
+pub struct Controlled {
+    mode: Mode,
+    calls: Mutex<Vec<Seen>>,
+    durable: Mutex<Vec<i64>>,
+    permits: Semaphore,
+    changed: Notify,
+    active: AtomicUsize,
+}
+
+impl Controlled {
+    pub fn new(mode: Mode, permits: usize) -> Arc<Self> {
+        Arc::new(Self {
+            mode,
+            calls: Mutex::new(Vec::new()),
+            durable: Mutex::new(Vec::new()),
+            permits: Semaphore::new(permits),
+            changed: Notify::new(),
+            active: AtomicUsize::new(0),
+        })
+    }
+
+    pub fn release(&self, count: usize) {
+        self.permits.add_permits(count);
+    }
+    pub fn active(&self) -> usize {
+        self.active.load(Ordering::SeqCst)
+    }
+
+    pub fn calls(&self) -> TestResult<Vec<Seen>> {
+        Ok(self
+            .calls
+            .lock()
+            .map_err(|_| "fixture calls poisoned")?
+            .clone())
+    }
+
+    pub fn durable(&self) -> TestResult<Vec<i64>> {
+        Ok(self
+            .durable
+            .lock()
+            .map_err(|_| "fixture durable log poisoned")?
+            .clone())
+    }
+
+    pub async fn started(&self, count: usize) -> TestResult {
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                let changed = self.changed.notified();
+                if self.calls()?.len() >= count {
+                    return Ok(());
+                }
+                changed.await;
+            }
+        })
+        .await?
+    }
+
+    fn enter(&self, items: &[WorkCommit]) -> Result<Flight<'_>, StoreError> {
+        let seen = Seen {
+            sequences: items.iter().map(sequence).collect(),
+            keep: items
+                .iter()
+                .map(|item| match item {
+                    WorkCommit::Page(item) => item.keep_ms,
+                    WorkCommit::Finish(_) => None,
+                })
+                .collect(),
+            bytes: items.iter().try_fold(0_usize, |sum, item| {
+                sum.checked_add(item.payload_bytes()?)
+                    .ok_or(StoreError::Invalid("fixture byte overflow"))
+            })?,
+        };
+        self.calls
+            .lock()
+            .map_err(|_| StoreError::Invalid("fixture lock poisoned"))?
+            .push(seen);
+        self.active.fetch_add(1, Ordering::SeqCst);
+        self.changed.notify_one();
+        Ok(Flight(self))
+    }
+
+    fn apply(&self, items: &[WorkCommit]) -> Result<Vec<WorkCommitResult>, StoreError> {
+        for item in items {
+            match self.mode {
+                Mode::Stale(sequence) if self::sequence(item) == sequence => {
+                    return Err(StoreError::StaleLease);
+                }
+                Mode::Invalid(sequence) if self::sequence(item) == sequence => {
+                    return Err(StoreError::Invalid("fixture rejection"));
+                }
+                _ => {}
+            }
+        }
+        self.durable
+            .lock()
+            .map_err(|_| StoreError::Invalid("fixture lock poisoned"))?
+            .extend(items.iter().map(sequence));
+        if matches!(self.mode, Mode::Ambiguous) {
+            return Err(StoreError::Sqlite(sqlx::Error::Io(std::io::Error::other(
+                "fixture COMMIT acknowledgement lost",
+            ))));
+        }
+        if matches!(self.mode, Mode::WrongCount) {
+            return Ok(Vec::new());
+        }
+        items
+            .iter()
+            .map(|item| {
+                let sequence = u64::try_from(sequence(item))
+                    .map_err(|_| StoreError::Invalid("fixture sequence"))?;
+                let stats = ChangeStats {
+                    resources_inserted: sequence,
+                    ..ChangeStats::default()
+                };
+                if matches!(self.mode, Mode::WrongKind) {
+                    return Ok(match item {
+                        WorkCommit::Page(_) => WorkCommitResult::Finish(stats),
+                        WorkCommit::Finish(_) => WorkCommitResult::Page {
+                            result: CommitResult {
+                                stats,
+                                next_generation: None,
+                                repeated_token: false,
+                            },
+                            kept: None,
+                        },
+                    });
+                }
+                Ok(match item {
+                    WorkCommit::Page(item) => WorkCommitResult::Page {
+                        result: CommitResult {
+                            stats,
+                            next_generation: None,
+                            repeated_token: false,
+                        },
+                        kept: item
+                            .keep_ms
+                            .filter(|_| !item.page.done)
+                            .map(|_| Box::new(item.page.lease.clone())),
+                    },
+                    WorkCommit::Finish(_) => WorkCommitResult::Finish(stats),
+                })
+            })
+            .collect()
+    }
+}
+
+impl Backend for Controlled {
+    async fn commit(&self, items: &[WorkCommit]) -> Result<Vec<WorkCommitResult>, StoreError> {
+        let _flight = self.enter(items)?;
+        if !matches!(self.mode, Mode::BlockSequence(blocked) if !items.iter().any(|item| sequence(item) == blocked))
+        {
+            self.permits
+                .acquire()
+                .await
+                .map_err(|_| StoreError::Invalid("fixture closed"))?
+                .forget();
+        }
+        self.apply(items)
+    }
+}
+
+struct Flight<'a>(&'a Controlled);
+
+impl Drop for Flight<'_> {
+    fn drop(&mut self) {
+        self.0.active.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+fn sequence(item: &WorkCommit) -> i64 {
+    match item {
+        WorkCommit::Page(item) => item.page.observed_at_ms,
+        WorkCommit::Finish(item) => item.observed_at_ms,
+    }
+}

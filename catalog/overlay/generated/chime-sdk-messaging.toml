@@ -1,0 +1,95 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeChannel]
+class = "defer"
+defer_reason = "Model requires ChannelArn, ChimeBearer. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the full details of a channel in an Amazon Chime AppInstance . The x-amz-chime-bearer request header is mandatory. Use the ARN of the AppInstanceUser or AppInstanceBot that makes the API call as the value in the header."
+
+[operation.DescribeChannelBan]
+class = "defer"
+defer_reason = "Model requires ChannelArn, MemberArn, ChimeBearer. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the full details of a channel ban. The x-amz-chime-bearer request header is mandatory. Use the ARN of the AppInstanceUser or AppInstanceBot that makes the API call as the value in the header."
+
+[operation.DescribeChannelFlow]
+class = "defer"
+defer_reason = "Model requires ChannelFlowArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the full details of a channel flow in an Amazon Chime AppInstance . This is a developer API."
+
+[operation.DescribeChannelMembership]
+class = "defer"
+defer_reason = "Model requires ChannelArn, MemberArn, ChimeBearer. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the full details of a user's channel membership. The x-amz-chime-bearer request header is mandatory. Use the ARN of the AppInstanceUser or AppInstanceBot that makes the API call as the value in the header."
+
+[operation.DescribeChannelMembershipForAppInstanceUser]
+class = "defer"
+defer_reason = "Model requires ChannelArn, AppInstanceUserArn, ChimeBearer. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the details of a channel based on the membership of the specified AppInstanceUser or AppInstanceBot . The x-amz-chime-bearer request header is mandatory. Use the ARN of the AppInstanceUser or AppInstanceBot that makes the…"
+
+[operation.DescribeChannelModeratedByAppInstanceUser]
+class = "defer"
+defer_reason = "Model requires ChannelArn, AppInstanceUserArn, ChimeBearer. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the full details of a channel moderated by the specified AppInstanceUser or AppInstanceBot . The x-amz-chime-bearer request header is mandatory. Use the ARN of the AppInstanceUser or AppInstanceBot that makes the API call…"
+
+[operation.DescribeChannelModerator]
+class = "defer"
+defer_reason = "Model requires ChannelArn, ChannelModeratorArn, ChimeBearer. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the full details of a single ChannelModerator. The x-amz-chime-bearer request header is mandatory. Use the AppInstanceUserArn of the user that makes the API call as the value in the header."
+
+[operation.GetChannelMembershipPreferences]
+class = "defer"
+defer_reason = "Model requires ChannelArn, MemberArn, ChimeBearer. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets the membership preferences of an AppInstanceUser or AppInstanceBot for the specified channel. A user or a bot must be a member of the channel and own the membership in order to retrieve membership preferences. Users or bots…"
+
+[operation.GetChannelMessage]
+class = "defer"
+defer_reason = "Model requires ChannelArn, MessageId, ChimeBearer. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets the full details of a channel message. The x-amz-chime-bearer request header is mandatory. Use the ARN of the AppInstanceUser or AppInstanceBot that makes the API call as the value in the header."
+
+[operation.GetChannelMessageStatus]
+class = "defer"
+defer_reason = "Model requires ChannelArn, MessageId, ChimeBearer. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets message status for a specified messageId . Use this API to determine the intermediate status of messages going through channel flow processing. The API provides an alternative to retrieving message status if the event was…"
+
+[operation.GetMessagingSessionEndpoint]
+class = "defer"
+defer_reason = "No safe resource collection plan is approved for this modeled operation. Its output is Endpoint; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: The details of the endpoint for the messaging session."
+
+[operation.GetMessagingStreamingConfigurations]
+class = "defer"
+defer_reason = "Model requires AppInstanceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the data streaming configuration for an AppInstance . For more information, see Streaming messaging data in the Amazon Chime SDK Developer Guide ."
+
+[operation.ListChannelBans]
+class = "defer"
+defer_reason = "Model requires ChannelArn, ChimeBearer. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists all the users and bots banned from a particular channel. The x-amz-chime-bearer request header is mandatory. Use the ARN of the AppInstanceUser or AppInstanceBot that makes the API call as the value in the header."
+
+[operation.ListChannelFlows]
+class = "defer"
+defer_reason = "Model requires AppInstanceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a paginated lists of all the channel flows created under a single Chime. This is a developer API."
+
+[operation.ListChannelMemberships]
+class = "defer"
+defer_reason = "Model requires ChannelArn, ChimeBearer. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists all channel memberships in a channel. The x-amz-chime-bearer request header is mandatory. Use the ARN of the AppInstanceUser or AppInstanceBot that makes the API call as the value in the header. If you want to list the…"
+
+[operation.ListChannelMembershipsForAppInstanceUser]
+class = "defer"
+defer_reason = "Model requires ChimeBearer. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists all channels that an AppInstanceUser or AppInstanceBot is a part of. Only an AppInstanceAdmin can call the API with a user ARN that is not their own. The x-amz-chime-bearer request header is mandatory. Use the ARN of the…"
+
+[operation.ListChannelModerators]
+class = "defer"
+defer_reason = "Model requires ChannelArn, ChimeBearer. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists all the moderators for a channel. The x-amz-chime-bearer request header is mandatory. Use the ARN of the AppInstanceUser or AppInstanceBot that makes the API call as the value in the header."
+
+[operation.ListChannels]
+class = "defer"
+defer_reason = "Model requires AppInstanceArn, ChimeBearer. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists all Channels created under a single Chime App as a paginated list. You can specify filters to narrow results. Functionality & restrictions Use privacy = PUBLIC to retrieve all public channels in the account. Only an…"
+
+[operation.ListChannelsAssociatedWithChannelFlow]
+class = "defer"
+defer_reason = "Model requires ChannelFlowArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists all channels associated with a specified channel flow. You can associate a channel flow with multiple channels, but you can only associate a channel with one channel flow. This is a developer API."
+
+[operation.ListChannelsModeratedByAppInstanceUser]
+class = "defer"
+defer_reason = "Model requires ChimeBearer. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: A list of the channels moderated by an AppInstanceUser . The x-amz-chime-bearer request header is mandatory. Use the ARN of the AppInstanceUser or AppInstanceBot that makes the API call as the value in the header."
+
+[operation.ListSubChannels]
+class = "defer"
+defer_reason = "Model requires ChannelArn, ChimeBearer. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists all the SubChannels in an elastic channel when given a channel ID. Available only to the app instance admins and channel moderators of elastic channels."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Model requires ResourceARN. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the tags applied to an Amazon Chime SDK messaging resource."
+
+[operation.SearchChannels]
+class = "defer"
+defer_reason = "Model requires Fields. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Allows the ChimeBearer to search channels by channel members. Users or bots can search across the channels that they belong to. Users in the AppInstanceAdmin role can search across all channels. The x-amz-chime-bearer request…"

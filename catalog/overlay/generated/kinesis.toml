@@ -1,0 +1,57 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.DescribeAccountSettings]
+class = "defer"
+defer_reason = "Stream/channel summaries, stream-bound consumers and stream-summary detail are metadata. Record retrieval/iterators are denied. Remaining shards, policies and tag traversal are not approved."
+
+[operation.DescribeChannel]
+class = "defer"
+defer_reason = "Stream/channel summaries, stream-bound consumers and stream-summary detail are metadata. Record retrieval/iterators are denied. Remaining shards, policies and tag traversal are not approved."
+
+[operation.DescribeLimits]
+class = "defer"
+defer_reason = "Stream/channel summaries, stream-bound consumers and stream-summary detail are metadata. Record retrieval/iterators are denied. Remaining shards, policies and tag traversal are not approved."
+
+[operation.DescribeStream]
+class = "defer"
+defer_reason = "Stream/channel summaries, stream-bound consumers and stream-summary detail are metadata. Record retrieval/iterators are denied. Remaining shards, policies and tag traversal are not approved."
+
+[operation.DescribeStreamConsumer]
+class = "defer"
+defer_reason = "Stream/channel summaries, stream-bound consumers and stream-summary detail are metadata. Record retrieval/iterators are denied. Remaining shards, policies and tag traversal are not approved."
+
+[operation.DescribeStreamSummary]
+class = "defer"
+defer_reason = "items: no single list member"
+
+[operation.GetResourcePolicy]
+class = "defer"
+defer_reason = "Stream/channel summaries, stream-bound consumers and stream-summary detail are metadata. Record retrieval/iterators are denied. Remaining shards, policies and tag traversal are not approved."
+
+[operation.ListChannels]
+class = "enumerate"
+scope = "region"
+[operation.ListChannels.identity]
+arn = "ChannelARN"
+
+[operation.ListShards]
+class = "defer"
+defer_reason = "Stream/channel summaries, stream-bound consumers and stream-summary detail are metadata. Record retrieval/iterators are denied. Remaining shards, policies and tag traversal are not approved."
+
+[operation.ListStreamConsumers]
+class = "defer"
+defer_reason = "identity: no ARN member and no modeled identifiers"
+
+[operation.ListStreams]
+class = "defer"
+defer_reason = "items: no single list member"
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Stream/channel summaries, stream-bound consumers and stream-summary detail are metadata. Record retrieval/iterators are denied. Remaining shards, policies and tag traversal are not approved."
+
+[operation.ListTagsForStream]
+class = "defer"
+defer_reason = "Stream/channel summaries, stream-bound consumers and stream-summary detail are metadata. Record retrieval/iterators are denied. Remaining shards, policies and tag traversal are not approved."

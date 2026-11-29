@@ -1,0 +1,63 @@
+format = 1
+reviewed = "2026-11-15"
+reviewer = "generated"
+
+[operation.GetAllianceLeadContact]
+class = "defer"
+defer_reason = "Partner account listing requires a catalog selection whose accepted value set is not pinned by this model; profile/contact bodies are not infrastructure inventory."
+
+[operation.GetConnection]
+class = "defer"
+defer_reason = "Partner account listing requires a catalog selection whose accepted value set is not pinned by this model; profile/contact bodies are not infrastructure inventory."
+
+[operation.GetConnectionInvitation]
+class = "defer"
+defer_reason = "Partner account listing requires a catalog selection whose accepted value set is not pinned by this model; profile/contact bodies are not infrastructure inventory."
+
+[operation.GetConnectionPreferences]
+class = "defer"
+defer_reason = "Partner account listing requires a catalog selection whose accepted value set is not pinned by this model; profile/contact bodies are not infrastructure inventory."
+
+[operation.GetPartner]
+class = "defer"
+defer_reason = "Partner account listing requires a catalog selection whose accepted value set is not pinned by this model; profile/contact bodies are not infrastructure inventory."
+
+[operation.GetProfileUpdateTask]
+class = "defer"
+defer_reason = "Partner account listing requires a catalog selection whose accepted value set is not pinned by this model; profile/contact bodies are not infrastructure inventory."
+
+[operation.GetProfileVisibility]
+class = "defer"
+defer_reason = "Partner account listing requires a catalog selection whose accepted value set is not pinned by this model; profile/contact bodies are not infrastructure inventory."
+
+[operation.GetQualificationsAssociationDetails]
+class = "defer"
+defer_reason = "Partner account listing requires a catalog selection whose accepted value set is not pinned by this model; profile/contact bodies are not infrastructure inventory."
+
+[operation.GetQualificationsAssociationTask]
+class = "defer"
+defer_reason = "Partner account listing requires a catalog selection whose accepted value set is not pinned by this model; profile/contact bodies are not infrastructure inventory."
+
+[operation.GetQualificationsDisassociationTask]
+class = "defer"
+defer_reason = "Partner account listing requires a catalog selection whose accepted value set is not pinned by this model; profile/contact bodies are not infrastructure inventory."
+
+[operation.GetVerification]
+class = "defer"
+defer_reason = "Partner account listing requires a catalog selection whose accepted value set is not pinned by this model; profile/contact bodies are not infrastructure inventory."
+
+[operation.ListConnectionInvitations]
+class = "defer"
+defer_reason = "Partner account listing requires a catalog selection whose accepted value set is not pinned by this model; profile/contact bodies are not infrastructure inventory."
+
+[operation.ListConnections]
+class = "defer"
+defer_reason = "Partner account listing requires a catalog selection whose accepted value set is not pinned by this model; profile/contact bodies are not infrastructure inventory."
+
+[operation.ListPartners]
+class = "defer"
+defer_reason = "Partner account listing requires a catalog selection whose accepted value set is not pinned by this model; profile/contact bodies are not infrastructure inventory."
+
+[operation.ListTagsForResource]
+class = "defer"
+defer_reason = "Partner account listing requires a catalog selection whose accepted value set is not pinned by this model; profile/contact bodies are not infrastructure inventory."
