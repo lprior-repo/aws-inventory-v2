@@ -24,8 +24,8 @@ pub(super) async fn export(
     cancel: &CancellationToken,
 ) -> Result<ExportSummary, ReadError> {
     check_cancel(cancel)?;
-    let paths = Paths::new(output).await?;
-    let _lock = paths.lock().await?;
+    let mut paths = Paths::new(output).await?;
+    let lock = paths.lock().await?;
     paths.reject_published().await?;
     let native = cancel_read(cancel, reader.native.snapshot()).await?;
     let contract = cursor::contract(native.contract());
@@ -36,7 +36,15 @@ pub(super) async fn export(
     } else {
         Some(native)
     };
-    let state = start(&paths, query, &contract, &catalog_digest, options, cancel).await?;
+    let state = start(
+        &mut paths,
+        query,
+        &contract,
+        &catalog_digest,
+        options,
+        cancel,
+    )
+    .await?;
     let result = collect(reader, first, state, query, &paths, options, cancel)
         .await
         .and_then(|summary| {
@@ -44,12 +52,14 @@ pub(super) async fn export(
             Ok(summary)
         });
     match result {
-        Ok(summary) => match paths.publish().await {
-            Ok(()) => Ok(summary),
-            Err(error @ ReadError::Published(_)) => Err(error),
-            Err(error) => Err(discard_on_error(&paths, options.mode, error).await),
-        },
-        Err(error) => Err(discard_on_error(&paths, options.mode, error).await),
+        Ok(summary) => {
+            paths.publish(lock).await?;
+            Ok(summary)
+        }
+        Err(error) if options.mode == ExportMode::Snapshot => {
+            Err(discard_on_error(&mut paths, error).await)
+        }
+        Err(error) => Err(error),
     }
 }
 
@@ -62,7 +72,7 @@ struct State {
 }
 
 async fn start(
-    paths: &Paths,
+    paths: &mut Paths,
     query: &Query,
     contract: &str,
     catalog_digest: &str,
@@ -104,16 +114,13 @@ async fn start(
                 cleanup,
             });
         }
-        return Err(discard_on_error(paths, ExportMode::Snapshot, error).await);
+        return Err(discard_on_error(paths, error).await);
     }
     Ok(state)
 }
 
-async fn discard_on_error(paths: &Paths, mode: ExportMode, cause: ReadError) -> ReadError {
-    if mode != ExportMode::Snapshot {
-        return cause;
-    }
-    match paths.discard_snapshot().await {
+async fn discard_on_error(paths: &mut Paths, cause: ReadError) -> ReadError {
+    match paths.discard_partial().await {
         Ok(()) => cause,
         Err(cleanup) => ReadError::Cleanup {
             cause: Box::new(cause),

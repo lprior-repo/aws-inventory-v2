@@ -39,13 +39,12 @@ async fn fleet_e2e_command_publishes_verified_account_exports_after_durable_comp
     .await?;
     let result = async {
         let directory = session.fixture.root.path().join("complete-e2e");
-        let options = session.fixture.root.path().join("export-options.json");
-        tokio::fs::write(&options, b"{\"max_rows\":1000}").await?;
-        let (output, started) = run_options(&session, &directory, &["--export-options", options.to_str().context("export options path")?]).await?;
+        let (output, started) = run(&session, &directory).await?;
         let elapsed = started.elapsed();
         ensure!(output.status.code() == Some(0), "complete e2e failed: {}", String::from_utf8_lossy(&output.stderr));
         let report = artifacts::receipt(&directory, &output).await?;
         artifacts::status(&report, "complete", true, true, true)?;
+        artifacts::fleet_outcomes(&directory, &report, "complete", "complete").await?;
         let _sweeps = assertions::settled(&session, true).await?;
         assertions::sql_state(&session, Image::Original).await?;
         artifacts::exports(&session, &directory, &report, Image::Original).await?;
@@ -86,6 +85,7 @@ async fn fleet_e2e_partial_receipt_exports_preserved_state_without_claiming_comp
         );
         let report = artifacts::receipt(&directory, &output).await?;
         artifacts::status(&report, "partial", false, true, true)?;
+        artifacts::fleet_outcomes(&directory, &report, "partial", "complete").await?;
         let _sweeps = assertions::settled(&session, false).await?;
         assertions::sql_state(&session, Image::Changed).await?;
         ensure!(

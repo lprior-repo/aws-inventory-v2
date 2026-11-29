@@ -26,12 +26,15 @@ pub(super) struct Writer {
 }
 
 impl Writer {
-    pub async fn create(paths: &Paths, options: ExportOptions) -> Result<Self, ReadError> {
+    pub async fn create(paths: &mut Paths, options: ExportOptions) -> Result<Self, ReadError> {
+        if options.mode == super::ExportMode::Snapshot {
+            return Self::with_file(paths.create_snapshot_partial().await?, options).await;
+        }
         let mut open = File::options();
         open.read(true).write(true).create_new(true);
         #[cfg(unix)]
         open.mode(0o600);
-        let file = open.open(&paths.partial).await.map_err(|error| {
+        let file = open.open(paths.partial()).await.map_err(|error| {
             if error.kind() == std::io::ErrorKind::AlreadyExists {
                 ReadError::OutputExists
             } else {
@@ -64,14 +67,14 @@ impl Writer {
         if checkpoint.rows > options.max_rows || checkpoint.bytes > options.max_bytes {
             return Err(ReadError::ExportBudget("resume"));
         }
-        let metadata = tokio::fs::symlink_metadata(&paths.partial).await?;
+        let metadata = tokio::fs::symlink_metadata(paths.partial()).await?;
         if !metadata.is_file() || metadata.len() < checkpoint.bytes {
             return Err(ReadError::Checkpoint);
         }
         let file = File::options()
             .read(true)
             .write(true)
-            .open(&paths.partial)
+            .open(paths.partial())
             .await?;
         let mut writer = Self::with_file(file, options).await?;
         let mut remaining = checkpoint.bytes;

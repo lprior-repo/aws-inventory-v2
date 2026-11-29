@@ -1,7 +1,4 @@
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::path::{Path, PathBuf};
 
 use tokio::fs::File;
 
@@ -9,14 +6,15 @@ use crate::ReadError;
 
 pub(super) struct Paths {
     pub output: PathBuf,
-    pub partial: PathBuf,
+    live_partial: PathBuf,
+    snapshot_partial: Option<tempfile::TempPath>,
     pub checkpoint: PathBuf,
     pub directory: PathBuf,
     pub identity: String,
 }
 
 pub(super) struct Lock {
-    _file: Arc<std::fs::File>,
+    _file: std::fs::File,
 }
 
 impl Paths {
@@ -38,11 +36,45 @@ impl Paths {
         let checkpoint = suffix(&output, ".checkpoint.json");
         Ok(Self {
             output,
-            partial,
+            live_partial: partial,
+            snapshot_partial: None,
             checkpoint,
             directory,
             identity,
         })
+    }
+
+    pub(super) fn partial(&self) -> &Path {
+        match &self.snapshot_partial {
+            Some(path) => path.as_ref(),
+            None => &self.live_partial,
+        }
+    }
+
+    pub(super) async fn create_snapshot_partial(&mut self) -> Result<File, ReadError> {
+        let directory = self.directory.clone();
+        // Start with different characters even on case-insensitive volumes.
+        let prefix = if self
+            .output
+            .file_name()
+            .is_some_and(|name| name.as_encoded_bytes().starts_with(b"."))
+        {
+            "inventory-staging-"
+        } else {
+            ".inventory-snapshot-"
+        };
+        // The blocking task owns the temporary file until it hands it back.
+        // Dropping the caller during creation therefore also removes the file.
+        let temporary = tokio::task::spawn_blocking(move || {
+            tempfile::Builder::new()
+                .prefix(prefix)
+                .tempfile_in(directory)
+        })
+        .await
+        .map_err(std::io::Error::other)??;
+        let (file, path) = temporary.into_parts();
+        self.snapshot_partial = Some(path);
+        Ok(File::from_std(file))
     }
 
     pub async fn lock(&self) -> Result<Lock, ReadError> {
@@ -56,9 +88,7 @@ impl Paths {
             .into_std()
             .await;
         lock_file(&file)?;
-        Ok(Lock {
-            _file: Arc::new(file),
-        })
+        Ok(Lock { _file: file })
     }
 
     pub async fn reject_published(&self) -> Result<(), ReadError> {
@@ -77,34 +107,78 @@ impl Paths {
         }
     }
 
-    pub async fn publish(&self) -> Result<(), ReadError> {
-        tokio::fs::hard_link(&self.partial, &self.output)
+    pub async fn publish(self, lock: Lock) -> Result<(), ReadError> {
+        // Once publication begins, neither dropping the caller nor a new
+        // export can interrupt the link, durability barrier, and cleanup.
+        tokio::task::spawn_blocking(move || self.publish_locked(lock))
             .await
-            .map_err(|error| {
-                if error.kind() == std::io::ErrorKind::AlreadyExists {
-                    ReadError::OutputExists
-                } else {
-                    error.into()
-                }
-            })?;
-        self.sync_directory().await.map_err(ReadError::Published)?;
-        tokio::fs::remove_file(&self.partial)
-            .await
-            .map_err(ReadError::Published)?;
-        remove_if_present(&self.checkpoint)
-            .await
-            .map_err(ReadError::Published)?;
-        self.sync_directory().await.map_err(ReadError::Published)
+            .map_err(std::io::Error::other)?
+    }
+
+    fn publish_locked(mut self, _lock: Lock) -> Result<(), ReadError> {
+        if let Err(error) = std::fs::hard_link(self.partial(), &self.output) {
+            let cause = if error.kind() == std::io::ErrorKind::AlreadyExists {
+                ReadError::OutputExists
+            } else {
+                error.into()
+            };
+            return Err(match self.snapshot_partial.take() {
+                Some(path) => match discard_snapshot(path, &self.directory) {
+                    Ok(()) => cause,
+                    Err(cleanup) => ReadError::Cleanup {
+                        cause: Box::new(cause),
+                        cleanup,
+                    },
+                },
+                None => cause,
+            });
+        }
+        if let Err(error) = sync_directory(&self.directory) {
+            if let Some(path) = &mut self.snapshot_partial {
+                path.disable_cleanup(true);
+            }
+            return Err(ReadError::Published(error));
+        }
+        if let Some(path) = self.snapshot_partial.take() {
+            path.close().map_err(ReadError::Published)?;
+        } else {
+            std::fs::remove_file(&self.live_partial).map_err(ReadError::Published)?;
+            match std::fs::remove_file(&self.checkpoint) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(ReadError::Published(error)),
+            }
+        }
+        sync_directory(&self.directory).map_err(ReadError::Published)
     }
 
     pub async fn sync_directory(&self) -> Result<(), std::io::Error> {
         File::open(&self.directory).await?.sync_all().await
     }
 
-    pub async fn discard_snapshot(&self) -> Result<(), std::io::Error> {
-        remove_if_present(&self.partial).await?;
+    pub async fn discard_partial(&mut self) -> Result<(), std::io::Error> {
+        if let Some(path) = self.snapshot_partial.take() {
+            let directory = self.directory.clone();
+            return tokio::task::spawn_blocking(move || discard_snapshot(path, &directory))
+                .await
+                .map_err(std::io::Error::other)?;
+        }
+        remove_if_present(&self.live_partial).await?;
         self.sync_directory().await
     }
+}
+
+fn sync_directory(path: &Path) -> std::io::Result<()> {
+    std::fs::File::open(path)?.sync_all()
+}
+
+fn discard_snapshot(path: tempfile::TempPath, directory: &Path) -> std::io::Result<()> {
+    match path.close() {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    sync_directory(directory)
 }
 
 pub(super) fn suffix(path: &Path, suffix: &str) -> PathBuf {

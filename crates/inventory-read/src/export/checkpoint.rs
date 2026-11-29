@@ -84,8 +84,7 @@ impl Checkpoint {
         options.mode(0o600);
         let mut file = options.open(&temporary).await?;
         let result = async {
-            file.write_all(&bytes).await?;
-            file.sync_all().await?;
+            write_durable(&mut file, &bytes).await?;
             tokio::fs::rename(&temporary, &paths.checkpoint).await?;
             paths.sync_directory().await?;
             Ok::<_, std::io::Error>(())
@@ -95,5 +94,29 @@ impl Checkpoint {
             remove_if_present(&temporary).await?;
         }
         result.map_err(ReadError::from)
+    }
+}
+
+async fn write_durable(file: &mut File, bytes: &[u8]) -> Result<(), std::io::Error> {
+    file.write_all(bytes).await?;
+    // Tokio File defers writes; sync_all alone does not surface their errors.
+    file.flush().await?;
+    file.sync_all().await
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn deferred_write_failure_prevents_checkpoint_publication() -> std::io::Result<()> {
+        let mut file = File::options().write(true).open("/dev/full").await?;
+        let Err(error) = write_durable(&mut file, b"replacement checkpoint").await else {
+            return Err(std::io::Error::other(
+                "deferred checkpoint write error lost",
+            ));
+        };
+        assert_eq!(error.kind(), std::io::ErrorKind::StorageFull);
+        Ok(())
     }
 }

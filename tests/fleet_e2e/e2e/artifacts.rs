@@ -69,6 +69,40 @@ pub(super) fn status(
     Ok(())
 }
 
+pub(super) async fn fleet_outcomes(
+    directory: &Path,
+    report: &Value,
+    first: &str,
+    second: &str,
+) -> Result<()> {
+    let receipt = report
+        .get("fleet_report")
+        .context("missing fleet report receipt")?;
+    ensure!(
+        text(receipt, "file")? == "fleet.json",
+        "missing fleet report"
+    );
+    let fleet: Value = serde_json::from_slice(&file(&directory.join("fleet.json")).await?)?;
+    ensure!(
+        fleet.get("complete") == Some(&Value::Bool(first == "complete" && second == "complete")),
+        "fleet report completion disagrees with account outcomes"
+    );
+    let accounts = fleet
+        .get("accounts")
+        .and_then(Value::as_array)
+        .context("fleet accounts")?;
+    ensure!(accounts.len() == 2, "fleet report has unexpected accounts");
+    ensure!(
+        fixture::outcome(&fleet, FIRST)? == first,
+        "wrong first account outcome"
+    );
+    ensure!(
+        fixture::outcome(&fleet, SECOND)? == second,
+        "wrong second account outcome"
+    );
+    Ok(())
+}
+
 pub(super) async fn exports(
     session: &Session,
     directory: &Path,

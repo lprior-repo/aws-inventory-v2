@@ -17,12 +17,12 @@ tokio.workspace = true
 tokio-util.workspace = true
 futures-util.workspace = true
 uuid = { version = "1.29.2", features = ["v4"] }
+tempfile = "3.27.0"
 
 [dev-dependencies]
 inventory-engine.workspace = true
 inventory-harness = { path = "../harness" }
 sqlx.workspace = true
-tempfile = "3.27.0"
 
 [lints]
 workspace = true

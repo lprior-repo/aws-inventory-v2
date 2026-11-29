@@ -5,7 +5,7 @@ mod reads;
 mod report;
 
 use anyhow::{Context, Result, ensure};
-use inventory_read::{ExportMode, ExportOptions, ExportProjection, ReaderOptions};
+use inventory_read::{ExportOptions, ExportProjection, PageBudget, ReaderOptions};
 use std::{
     path::PathBuf,
     process::ExitCode,
@@ -13,7 +13,7 @@ use std::{
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::cli::FleetE2eArgs;
+use crate::cli::{FleetE2eArgs, ReadProjection};
 use report::{E2eReport, Status};
 
 pub(crate) fn run(
@@ -79,25 +79,24 @@ impl Prepared {
             max_snapshot_age: Duration::from_millis(options.snapshot_max_age_ms),
         }
         .validate()?;
-        let export = match &options.export_options {
-            Some(path) => {
-                let mut settings: serde_json::Map<String, serde_json::Value> =
-                    serde_json::from_slice(&super::read_bounded(path, 65_536)?)?;
-                settings
-                    .entry("projection")
-                    .or_insert_with(|| serde_json::json!("records"));
-                serde_json::from_value::<ExportOptions>(serde_json::Value::Object(settings))?
-            }
-            None => ExportOptions {
-                projection: ExportProjection::Records,
-                ..ExportOptions::default()
+        let defaults = ExportOptions::default();
+        let export = ExportOptions {
+            projection: match options.export_projection.unwrap_or(ReadProjection::Records) {
+                ReadProjection::Headers => ExportProjection::Headers,
+                ReadProjection::Records => ExportProjection::Records,
             },
+            page: PageBudget {
+                max_rows: options.export_page_rows.unwrap_or(defaults.page.max_rows),
+                max_bytes: options.export_page_bytes.unwrap_or(defaults.page.max_bytes),
+            },
+            max_rows: options.export_max_rows.unwrap_or(defaults.max_rows),
+            max_bytes: options.export_max_bytes.unwrap_or(defaults.max_bytes),
+            max_record_bytes: options
+                .export_max_record_bytes
+                .unwrap_or(defaults.max_record_bytes),
+            ..defaults
         }
         .validate()?;
-        ensure!(
-            export.mode == ExportMode::Snapshot && !export.resume,
-            "fleet e2e requires a new snapshot export; use read export for live resumption"
-        );
         let database_url = std::env::var(&options.run.database_env)
             .with_context(|| format!("set {} to the PostgreSQL URL", options.run.database_env))?;
         super::DatabaseUrl::parse(&database_url)?;

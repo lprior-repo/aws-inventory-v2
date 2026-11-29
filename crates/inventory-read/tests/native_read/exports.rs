@@ -271,9 +271,19 @@ async fn native_failed_snapshot_discards_only_its_owned_partial() -> TestResult 
         reader
             .export(&query, &output, options, &CancellationToken::new())
             .await,
-        Err(ReadError::OutputExists)
+        Err(ReadError::ExportBudget("row"))
     ));
     assert_eq!(tokio::fs::read(&partial).await?, b"unrelated existing data");
+    assert!(!output.exists());
+    let mut files = tokio::fs::read_dir(directory.path()).await?;
+    while let Some(file) = files.next_entry().await? {
+        assert!(
+            !file
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".inventory-snapshot-")
+        );
+    }
     reader.close().await;
     fixture.finish().await
 }

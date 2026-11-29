@@ -48,6 +48,63 @@ async fn fleet_e2e_metadata_lock_times_out_before_aws_and_preserves_a_failed_rec
     session.finish(result).await
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB; actual export budget failure"]
+async fn fleet_e2e_export_budget_failure_preserves_durable_collection() -> Result<()> {
+    let session = Session::new(
+        &[FIRST.to_owned(), SECOND.to_owned()],
+        2,
+        3,
+        Behavior::Complete,
+    )
+    .await?;
+    let result = async {
+        let root = session.fixture.root.path();
+        let directory = root.join("export-budget-failure");
+        let (output, _) = run_options(&session, &directory, &["--export-max-rows", "1"]).await?;
+        ensure!(
+            output.status.code() == Some(1),
+            "export budget exit {}; stderr={}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        ensure!(
+            String::from_utf8_lossy(&output.stderr).contains("export exceeded its row budget"),
+            "fleet failed for a reason other than the requested row budget"
+        );
+        let report = artifacts::receipt(&directory, &output).await?;
+        artifacts::status(&report, "failed", true, true, false)?;
+        artifacts::fleet_outcomes(&directory, &report, "complete", "complete").await?;
+        ensure!(
+            report.get("failed_phase").and_then(Value::as_str) == Some("export"),
+            "export budget failure was attributed to a different phase: {report}"
+        );
+        ensure!(
+            report
+                .get("exports")
+                .and_then(Value::as_array)
+                .is_some_and(Vec::is_empty),
+            "a budget-exceeded export was reported as published"
+        );
+        let mut entries = tokio::fs::read_dir(directory.join("exports")).await?;
+        while let Some(entry) = entries.next_entry().await? {
+            ensure!(
+                entry
+                    .path()
+                    .extension()
+                    .is_some_and(|extension| extension == "lock"),
+                "failed export left artifact {}",
+                entry.path().display()
+            );
+        }
+        let _sweeps = assertions::settled(&session, true).await?;
+        assertions::sql_state(&session, Image::Original).await?;
+        Ok(())
+    }
+    .await;
+    session.finish(result).await
+}
+
 async fn failed_initialization(session: &Session, requests: usize) -> Result<()> {
     let directory = session.fixture.root.path().join("metadata-locked");
     let (output, started) = run_options(

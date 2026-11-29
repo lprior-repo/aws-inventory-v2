@@ -131,7 +131,16 @@ pub(crate) async fn execute(
         Ok(observer) => observer,
         Err(error) => return (target.id(), failed(target, error, started)),
     };
-    let work = runner.run(target, cancel.clone());
+    let work = async {
+        // Drain can poll this future before the select ever polled it.
+        if cancel.is_cancelled() {
+            return Err(RunFailure {
+                outcome: Outcome::Cancelled,
+                code: "cancelled_before_start",
+            });
+        }
+        runner.run(target, cancel.clone()).await
+    };
     tokio::pin!(work);
     let (result, work_returned) = tokio::select! {
         biased;
@@ -139,9 +148,10 @@ pub(crate) async fn execute(
         () = tokio::time::sleep(timeout) => (drain(&mut work, &cancel, grace, Outcome::TimedOut).await, false),
         result = &mut work => (result, true),
     };
+    let cancelled_at_settlement = parent.is_cancelled();
     let result = observer.stop().await.and_then(|expired| {
         if work_returned {
-            observed_result(result, parent.is_cancelled(), expired)
+            observed_result(result, cancelled_at_settlement, expired)
         } else {
             result
         }

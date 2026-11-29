@@ -165,12 +165,18 @@ pub struct FleetE2eArgs {
     pub statement_timeout_ms: u64,
     #[arg(long, default_value_t = 300_000, value_parser = clap::value_parser!(u64).range(1..=3_600_000))]
     pub snapshot_max_age_ms: u64,
-    #[arg(
-        long,
-        conflicts_with = "skip_export",
-        help = "JSON ExportOptions; snapshot mode without resume is required"
-    )]
-    pub export_options: Option<PathBuf>,
+    #[arg(long, value_enum, conflicts_with = "skip_export")]
+    pub export_projection: Option<super::ReadProjection>,
+    #[arg(long, conflicts_with = "skip_export")]
+    pub export_page_rows: Option<u16>,
+    #[arg(long, conflicts_with = "skip_export")]
+    pub export_page_bytes: Option<usize>,
+    #[arg(long, conflicts_with = "skip_export")]
+    pub export_max_rows: Option<u64>,
+    #[arg(long, conflicts_with = "skip_export")]
+    pub export_max_bytes: Option<u64>,
+    #[arg(long, conflicts_with = "skip_export")]
+    pub export_max_record_bytes: Option<usize>,
 }
 
 #[derive(Debug, Args)]

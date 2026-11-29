@@ -134,6 +134,41 @@ async fn a_cancelled_fleet_never_starts_credentials_or_collection()
     Ok(())
 }
 
+struct Immediate<'a>(&'a AtomicUsize);
+
+impl AccountRunner for Immediate<'_> {
+    async fn run(
+        &self,
+        target: &Target,
+        _cancel: CancellationToken,
+    ) -> Result<AccountReport, RunFailure> {
+        self.0.fetch_add(1, Ordering::Relaxed);
+        Ok(success(target))
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn caller_cancellation_during_observer_join_preserves_settled_account()
+-> Result<(), Box<dyn std::error::Error>> {
+    let plan = plan(1, 1, 1)?;
+    let settled = AtomicUsize::new(0);
+    let runner = Immediate(&settled);
+    let cancel = CancellationToken::new();
+    let run = inventory_fleet::run(&plan, Shard::default(), &runner, cancel.clone());
+    tokio::pin!(run);
+
+    assert!(futures_util::poll!(&mut run).is_pending());
+    assert_eq!(settled.load(Ordering::Relaxed), 1);
+    cancel.cancel();
+    let report = run.await?;
+
+    assert!(report.complete);
+    assert_eq!(report.totals.accounts_complete, 1);
+    assert_eq!(report.totals.accounts_cancelled, 0);
+    assert_eq!(report.totals.resource_writes, 1);
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn scoped_workers_share_a_queue_and_use_multiple_cpu_threads()
 -> Result<(), Box<dyn std::error::Error>> {
