@@ -6,6 +6,12 @@ Build from the repository root using the [catalog bootstrap and build instructio
 
 Set `AWS_INVENTORY_PROFILE`, `TARGET_ACCOUNT_ID` and `AWS_INVENTORY_HOME_REGION` to your test values. The collector reads an `aws login` profile directly: use `aws login --profile "$AWS_INVENTORY_PROFILE" --region "$AWS_INVENTORY_HOME_REGION"` to start or renew the session. For an IAM Identity Center profile use `aws sso login --profile "$AWS_INVENTORY_PROFILE"`. There is no need to export access keys. Run the following blocks in the same shell and stop if any command fails. In particular, do not collect if the account check fails:
 
+For an existing cross-account setup, check the identity below with a profile
+that assumes the target's read-only role. For `fleet plan`, set
+`--source-profile` to the profile that can assume that role and add
+`--role-name ROLE_NAME_OR_PATH`. Checking the source profile alone does not
+verify the target. See [read-only role guidance](../README.md#deploy-the-read-only-role).
+
 ```sh
 actual_account="$(aws sts get-caller-identity --profile "$AWS_INVENTORY_PROFILE" \
   --region "$AWS_INVENTORY_HOME_REGION" --query Account --output text)" &&
@@ -76,8 +82,24 @@ export INVENTORY_DATABASE_URL="postgresql://inventory@localhost/inventory_full?h
 "$bin" fleet e2e --plan "$work/full-plan.json" --output-dir "$work/full-001"
 ```
 
-Omitting `--service` selects all reviewed callable operations, not every AWS API or resource type. Omitting `--region` selects all enabled Regions for regional work. The profile must cover the selected operations; see the [read-only role guidance](../README.md#deploy-the-read-only-role). The example budget caps admission at 10 requests per second per quota bucket, not across all AWS services combined. Tune only after checking permissions, coverage and actual quotas.
+Omitting `--service` selects all reviewed callable operations, not every AWS API or resource type. Omitting `--region` selects all enabled Regions for regional work. The profile or target role must cover the selected operations; see the [read-only role guidance](../README.md#deploy-the-read-only-role) before interpreting permission failures.
+
+Both examples retain the default account limit of 16 in-flight calls and cap
+admission at 10 requests per second per quota bucket, not across all AWS
+services combined. Before using a different `fleet plan --budget`, check applied
+quotas and host memory, then inspect the `admission` section of `fleet validate`
+for effective page slots and response-memory reservation. Leave memory for
+the rest of the collector, PostgreSQL, and the OS. A concurrency limit is not
+a throughput guarantee: pagination, latency, quotas and retries still apply.
 
 Verify `full-001/checksums.sha256` and inspect `full-001/e2e.json` as in the smoke test. Retries use the same plan, database and catalog with a new output directory. The default `--resume if-present` resumes eligible work or starts the next sweep; `--resume fresh` requests a new sweep under the store's active-work rules.
 
 When finished inspecting the private local database, run `pg_ctl -D "$work/pgdata" -m fast -w stop`, then `rmdir "$socket_dir"`. Keep reports and full-record exports private.
+
+### Writer tuning
+
+Use the default writer settings for the smoke test. For a controlled comparison
+on the same workload, `fleet e2e --writer-options` can change the batch ceiling
+from the default of 32 items to, for example, 200. Despite their names,
+`max_batch_pages` and `queue_pages_per_lane` count both pages and scope
+completions. Byte and row limits can force smaller batches.

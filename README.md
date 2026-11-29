@@ -61,8 +61,9 @@ aws-inventory fleet run --plan plan.json
 aws-inventory fleet e2e --plan plan.json --output-dir NEW_DIRECTORY
 ```
 
-`fleet run` accepts optional `--budget` and `--writer-options` JSON files; omitted
-fields use bounded defaults. `fleet e2e` combines collection, writer drain,
+`fleet plan` accepts `--budget`; `fleet run` and `fleet e2e` accept
+`--writer-options`. Both files are optional; omitted fields use bounded
+defaults. `fleet e2e` combines collection, writer drain,
 statistics refresh, account-scoped SQL probes and checksummed record exports.
 Set export budgets directly with flags such as `--export-max-rows`; use
 `--skip-export` to verify SQL readiness without writing record exports.
