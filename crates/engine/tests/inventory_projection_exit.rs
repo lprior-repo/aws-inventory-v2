@@ -1,5 +1,5 @@
 mod postgres_support;
-use inventory_engine::inventory::InventoryStore;
+use inventory_engine::inventory::ProjectionStore;
 use postgres_support::{TestResult, registry};
 #[path = "postgres_support/pages.rs"]
 mod pages;

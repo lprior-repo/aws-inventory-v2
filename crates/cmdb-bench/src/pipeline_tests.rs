@@ -3,7 +3,7 @@ use super::{
     pipeline::{self, BenchDatabase, BenchResult, Workload},
     pipeline_fixture, pipeline_oracle,
 };
-use inventory_engine::inventory::{DatabaseUrl, InventoryStore, PgStore, PgWriteConfig};
+use inventory_engine::inventory::{DatabaseUrl, PgStore, PgWriteConfig, ProjectionStore};
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use sqlx::{AssertSqlSafe, PgPool};
 

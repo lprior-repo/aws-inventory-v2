@@ -42,7 +42,7 @@ mod storage;
 mod tags;
 
 use inventory_core::inventory::ResourceKey;
-use inventory_engine::inventory::{DatabaseUrl, InventoryStore, PgStore, PgWriteConfig};
+use inventory_engine::inventory::{DatabaseUrl, PgStore, PgWriteConfig, ProjectionStore};
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use native::{FixtureCollector, NativeGraph};
 use runtime::NativeRuntime;

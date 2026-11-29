@@ -1,5 +1,6 @@
 use crate::BenchDatabase;
-use cmdb_view::{Database, PageRequest, ResourceFilter};
+use cmdb_view::Database;
+use inventory_read::model::{PageRequest, ResourceFilter};
 use std::error::Error;
 use std::time::Instant;
 

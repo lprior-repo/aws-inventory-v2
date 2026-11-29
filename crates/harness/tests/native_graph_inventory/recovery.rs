@@ -1,6 +1,6 @@
 use super::{TestResult, native::NativeGraph, routed::RoutedGraph};
 use inventory_engine::inventory::{
-    DatabaseUrl, InventoryStore, PgStore, PgWriteConfig, ProjectionAck, ProjectionError,
+    DatabaseUrl, PgStore, PgWriteConfig, ProjectionAck, ProjectionError, ProjectionStore,
     StoreError, run_projection,
 };
 use sqlx::{Connection, PgConnection};

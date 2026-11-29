@@ -10,9 +10,7 @@ use inventory_core::{
     inventory::{AccountId, OperationId, ScopeKey, ServiceId},
     record::{FieldId, Value},
 };
-use inventory_engine::inventory::{
-    InventoryStore, PageCommit, PgStore, SchemaRegistry, SweepId, WorkSpec,
-};
+use inventory_engine::inventory::{PageCommit, PgStore, SchemaRegistry, SweepId, WorkSpec};
 use inventory_harness::postgres::TestDatabase;
 use serde_json::json;
 use sqlx::{PgPool, Row};
@@ -226,7 +224,9 @@ fn field(record: &Record, field: u32) -> TestResult<Option<Value>> {
 }
 
 async fn edge_image(store: &PgStore) -> TestResult<Vec<(String, String, String)>> {
-    let edges = store.projection_edges_for(&key()?, None, 100).await?.edges;
+    let edges = crate::test_store::projection_edges_for(store, &key()?, None, 100)
+        .await?
+        .edges;
     let mut image = edges
         .into_iter()
         .map(|edge| {

@@ -1,6 +1,6 @@
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_engine::inventory::{
-    DatabaseUrl, InventoryStore, PgStore, PgWriteConfig, SchemaRegistry,
+    DatabaseUrl, PgStore, PgWriteConfig, ProjectionStore, SchemaRegistry,
 };
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use std::path::Path;

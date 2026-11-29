@@ -1,6 +1,6 @@
 use crate::data::{Edge, Graph, Row};
-use cmdb_view::{GraphEdge, GraphNode, ResourceRow, StoredResource};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use inventory_read::model::{GraphEdge, GraphNode, ResourceRow, StoredResource};
 
 pub(super) fn row_from_resource(resource: &StoredResource) -> Result<Row, String> {
     let key = &resource.key;

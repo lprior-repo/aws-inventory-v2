@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 #[allow(dead_code)]
-#[path = "../../cmdb-view/tests/postgres_support/mod.rs"]
+#[path = "postgres_support/mod.rs"]
 mod support;
 
 use inventory_read::{PageBudget, QuerySpec, Reader, ReaderOptions};

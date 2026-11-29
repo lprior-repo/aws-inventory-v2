@@ -1,7 +1,0 @@
-format = 1
-reviewed = "2026-11-15"
-reviewer = "generated"
-
-[operation.Search]
-class = "defer"
-defer_reason = "Model requires query. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a list of documents that match the specified search criteria. How you specify the search criteria depends on which query parser you use. Amazon CloudSearch supports four query parsers: simple : search all text and…"

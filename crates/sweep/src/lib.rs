@@ -94,6 +94,22 @@ pub struct SweepSummary {
 }
 
 impl ScopeOutcomes {
+    /// Counts scopes that did not complete, or returns `None` on overflow.
+    #[must_use]
+    pub fn incomplete_count(&self) -> Option<u64> {
+        [
+            self.partial,
+            self.inaccessible,
+            self.unsupported,
+            self.failed,
+            self.unobserved,
+        ]
+        .into_iter()
+        .try_fold(0, u64::checked_add)
+    }
+}
+
+impl ScopeOutcomes {
     pub(crate) fn record(&mut self, outcome: ScopeOutcome) {
         let count = match outcome {
             ScopeOutcome::Complete => &mut self.complete,

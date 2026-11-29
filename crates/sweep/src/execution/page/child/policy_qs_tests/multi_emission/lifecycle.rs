@@ -1,6 +1,5 @@
 use super::*;
 use inventory_core::inventory::ResourceKey;
-use inventory_engine::inventory::InventoryStore;
 
 async fn complete<'a, 'c>(
     mut scenario: Scenario<'a, 'c>,
@@ -85,9 +84,7 @@ async fn given_two_kinds_from_one_response_when_only_keys_disappear_then_complet
         .iter()
         .find(|key| key.kind.as_str() == "AWS::Route53::KeySigningKey")
         .ok_or("signing key absent")?;
-    let original = scenario
-        .store
-        .projection_resource(status_key)
+    let original = crate::test_store::projection_resource(&scenario.store, status_key)
         .await?
         .ok_or("status projection absent")?
         .content_hash;
@@ -100,9 +97,7 @@ async fn given_two_kinds_from_one_response_when_only_keys_disappear_then_complet
     )
     .await?;
     assert!(
-        scenario
-            .store
-            .projection_resource(signing_key)
+        crate::test_store::projection_resource(&scenario.store, signing_key)
             .await?
             .is_some()
     );
@@ -115,16 +110,12 @@ async fn given_two_kinds_from_one_response_when_only_keys_disappear_then_complet
     )
     .await?;
     assert!(
-        scenario
-            .store
-            .projection_resource(signing_key)
+        crate::test_store::projection_resource(&scenario.store, signing_key)
             .await?
             .is_none()
     );
     assert_eq!(
-        scenario
-            .store
-            .projection_resource(status_key)
+        crate::test_store::projection_resource(&scenario.store, status_key)
             .await?
             .ok_or("status retired with key")?
             .content_hash,
@@ -132,18 +123,14 @@ async fn given_two_kinds_from_one_response_when_only_keys_disappear_then_complet
     );
     scenario = repeat(scenario, &catalog, "multi-kind-key-returned", STATUS, KEY).await?;
     assert_eq!(
-        scenario
-            .store
-            .projection_resource(signing_key)
+        crate::test_store::projection_resource(&scenario.store, signing_key)
             .await?
             .ok_or("key did not return")?
             .key,
         *signing_key
     );
     assert_eq!(
-        scenario
-            .store
-            .projection_resource(status_key)
+        crate::test_store::projection_resource(&scenario.store, status_key)
             .await?
             .ok_or("status retired with key")?
             .content_hash,

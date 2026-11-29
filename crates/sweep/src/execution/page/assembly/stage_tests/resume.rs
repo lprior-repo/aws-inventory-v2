@@ -1,5 +1,5 @@
 use super::*;
-use inventory_engine::inventory::{InventoryStore, PgStore};
+use inventory_engine::inventory::PgStore;
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
@@ -72,7 +72,7 @@ async fn given_native_proton_stages_when_rooted_projected_and_reopened_per_page_
     assert_eq!(summary.complete_scopes, 7);
 
     // Verify version resources directly via projection
-    let resources = store.projection_resources(None, 100).await?;
+    let resources = crate::test_store::projection_resources(&store, None, 100).await?;
     let versions: BTreeSet<String> = resources
         .iter()
         .filter(|r| r.key.kind.as_str() == VERSION_KIND)
@@ -94,7 +94,7 @@ async fn given_native_proton_stages_when_rooted_projected_and_reopened_per_page_
     );
 
     // Verify parent relationships
-    let edges = store.projection_edges(None, 100).await?;
+    let edges = crate::test_store::projection_edges(&store, None, 100).await?;
     assert!(edges.next.is_none());
     let parents: Vec<_> = edges
         .edges

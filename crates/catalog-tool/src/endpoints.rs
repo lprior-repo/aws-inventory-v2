@@ -18,7 +18,7 @@ pub use derive::{DerivedEndpoint, OverlayNeed, ProbeOutcome, ServiceClass};
 pub use exceptions::{DerivedService, EndpointException, VerificationFailure, VerifiedEndpoint};
 pub use model::RuleSet;
 pub use output::run;
-pub use report::{build_report, verified_endpoints};
+pub use report::{build_report, verified_endpoints, verified_endpoints_for};
 
 use serde::Deserialize;
 use serde_json::Value;

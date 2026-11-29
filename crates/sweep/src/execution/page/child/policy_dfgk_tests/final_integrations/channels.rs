@@ -1,5 +1,4 @@
 use super::*;
-use inventory_engine::inventory::InventoryStore;
 mod authority;
 
 fn response(
@@ -97,7 +96,7 @@ async fn given_channels_when_empty_and_second_stream_key_pages_resume_then_metad
             "arn:aws:ivs:us-east-1:123456789012:stream-key/two-second",
         ]
     );
-    let edges = scenario.store.projection_edges(None, 100).await?;
+    let edges = crate::test_store::projection_edges(&scenario.store, None, 100).await?;
     assert_eq!(edges.edges.len(), 4);
     for edge in edges.edges {
         assert_eq!(edge.relation.as_str(), "IN_CHANNEL");

@@ -116,7 +116,7 @@ fn given_invalid_references_when_summarized_then_they_are_rejected() {
     ));
     assert!(matches!(
         summarize(Some(r#"{"Statement":{"Action":""}}"#)),
-        Err(TrustSummaryError::Validation(_))
+        Err(TrustSummaryError::Reference)
     ));
 }
 

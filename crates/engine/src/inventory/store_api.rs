@@ -7,24 +7,6 @@ use super::{
 use inventory_core::inventory::{AccountId, ResourceKey, ScopeOutcome};
 
 pub trait InventoryStore: Send + Sync {
-    type Snapshot: ProjectionSnapshotRead;
-    type Delivery: ProjectionDelivery;
-
-    fn acquire_projection_delivery(
-        &self,
-    ) -> impl Future<Output = Result<Self::Delivery, StoreError>> + Send;
-    fn read_projection_identity(
-        &self,
-    ) -> impl Future<Output = Result<Option<ProjectionIdentity>, StoreError>> + Send;
-    fn write_projection_identity(
-        &self,
-        identity: &ProjectionIdentity,
-    ) -> impl Future<Output = Result<(), StoreError>> + Send;
-    fn mark_projection_rebuild_required(
-        &self,
-    ) -> impl Future<Output = Result<(), StoreError>> + Send;
-    fn request_graph_rebuild(&self) -> impl Future<Output = Result<(), StoreError>> + Send;
-
     fn validate_catalog(
         &self,
         catalog: &[u8],
@@ -111,6 +93,27 @@ pub trait InventoryStore: Send + Sync {
         &self,
         sweep: &SweepId,
     ) -> impl Future<Output = Result<SweepSummary, StoreError>> + Send;
+    fn registry(&self) -> &SchemaRegistry;
+}
+
+pub trait ProjectionStore: Send + Sync {
+    type Snapshot: ProjectionSnapshotRead;
+    type Delivery: ProjectionDelivery;
+
+    fn acquire_projection_delivery(
+        &self,
+    ) -> impl Future<Output = Result<Self::Delivery, StoreError>> + Send;
+    fn read_projection_identity(
+        &self,
+    ) -> impl Future<Output = Result<Option<ProjectionIdentity>, StoreError>> + Send;
+    fn write_projection_identity(
+        &self,
+        identity: &ProjectionIdentity,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send;
+    fn mark_projection_rebuild_required(
+        &self,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send;
+    fn request_graph_rebuild(&self) -> impl Future<Output = Result<(), StoreError>> + Send;
     fn drain_projection(
         &self,
         limit: u16,
@@ -123,27 +126,6 @@ pub trait InventoryStore: Send + Sync {
         &self,
     ) -> impl Future<Output = Result<Self::Snapshot, StoreError>> + Send;
     fn projection_state(&self) -> impl Future<Output = Result<ProjectionState, StoreError>> + Send;
-    fn projection_resources(
-        &self,
-        after: Option<ResourceKey>,
-        limit: u16,
-    ) -> impl Future<Output = Result<Vec<ProjectionResource>, StoreError>> + Send;
-    fn projection_resource(
-        &self,
-        key: &ResourceKey,
-    ) -> impl Future<Output = Result<Option<ProjectionResource>, StoreError>> + Send;
-    fn projection_edges(
-        &self,
-        after: Option<ProjectionEdgeCursor>,
-        limit: u16,
-    ) -> impl Future<Output = Result<ProjectionEdgePage, StoreError>> + Send;
-    fn projection_edges_for(
-        &self,
-        key: &ResourceKey,
-        after: Option<ProjectionEdgeCursor>,
-        limit: u16,
-    ) -> impl Future<Output = Result<ProjectionEdgePage, StoreError>> + Send;
-    fn registry(&self) -> &SchemaRegistry;
 }
 
 pub trait ProjectionSnapshotRead: Send {

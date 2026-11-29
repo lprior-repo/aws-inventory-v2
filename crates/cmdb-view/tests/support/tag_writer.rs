@@ -1,6 +1,5 @@
 #[path = "modeled_catalog.rs"]
 mod modeled_catalog;
-use cmdb_view::{GraphNode, PageRequest, ResourceFilter, TagFilter};
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
     inventory::{
@@ -13,6 +12,7 @@ use inventory_engine::inventory::{
     DatabaseUrl, PageCommit, PgStore, PgWriteConfig, SchemaRegistry, SweepId, WorkSpec,
 };
 use inventory_harness::postgres::{TestDatabase, admin_url};
+use inventory_read::model::{GraphNode, PageRequest, ResourceFilter, TagFilter};
 use modeled_catalog::{Model, modeled_catalog};
 use sqlx::PgPool;
 use std::{collections::BTreeMap, error::Error, future::Future, sync::Arc, time::Duration};

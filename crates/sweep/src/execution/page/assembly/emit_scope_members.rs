@@ -20,8 +20,8 @@ use inventory_core::{
 };
 use inventory_engine::{
     inventory::{
-        DatabaseUrl, InventoryStore, PgStore, PgWriteConfig, SchemaRegistry, SweepId,
-        WorkLease, WorkSpec,
+        DatabaseUrl, InventoryStore, PgStore, PgWriteConfig, SchemaRegistry, SweepId, WorkLease,
+        WorkSpec,
     },
     limiter::{ApiExecutor, ExecutorConfig},
 };
@@ -52,8 +52,8 @@ async fn given_role_when_two_complete_misses_then_expires() -> TestResult {
     result
 }
 
-async fn verify_scope_member_lifecycle<S: InventoryStore>(
-    store: &S,
+async fn verify_scope_member_lifecycle(
+    store: &PgStore,
     catalog: &RuntimeCatalog<'_>,
 ) -> TestResult {
     let list = catalog
@@ -76,12 +76,16 @@ async fn verify_scope_member_lifecycle<S: InventoryStore>(
     };
     let (baseline, key) = run_work_only_listing(store, &context, list, &account, &home).await?;
     describe_role(store, &context, describe, &baseline, &home).await?;
-    assert!(store.projection_resource(&key).await?.is_some());
+    assert!(
+        crate::test_store::projection_resource(&store, &key)
+            .await?
+            .is_some()
+    );
     verify_expiration_after_complete_misses(store, &context, list, &account, &home, &key).await
 }
 
-async fn verify_expiration_after_complete_misses<S: InventoryStore>(
-    store: &S,
+async fn verify_expiration_after_complete_misses(
+    store: &PgStore,
     context: &Context<'_, '_>,
     list: &CallablePlan<'_>,
     account: &AccountId,
@@ -98,7 +102,11 @@ async fn verify_expiration_after_complete_misses<S: InventoryStore>(
         ScopeOutcome::Complete,
     )
     .await?;
-    assert!(store.projection_resource(key).await?.is_some());
+    assert!(
+        crate::test_store::projection_resource(&store, key)
+            .await?
+            .is_some()
+    );
     complete_empty_listing(
         store,
         context,
@@ -109,7 +117,11 @@ async fn verify_expiration_after_complete_misses<S: InventoryStore>(
         ScopeOutcome::Partial,
     )
     .await?;
-    assert!(store.projection_resource(key).await?.is_some());
+    assert!(
+        crate::test_store::projection_resource(&store, key)
+            .await?
+            .is_some()
+    );
     complete_empty_listing(
         store,
         context,
@@ -120,12 +132,16 @@ async fn verify_expiration_after_complete_misses<S: InventoryStore>(
         ScopeOutcome::Complete,
     )
     .await?;
-    assert!(store.projection_resource(key).await?.is_none());
+    assert!(
+        crate::test_store::projection_resource(&store, key)
+            .await?
+            .is_none()
+    );
     Ok(())
 }
 
-async fn run_work_only_listing<S: InventoryStore>(
-    store: &S,
+async fn run_work_only_listing(
+    store: &PgStore,
     context: &Context<'_, '_>,
     plan: &CallablePlan<'_>,
     account: &AccountId,
@@ -158,7 +174,12 @@ async fn run_work_only_listing<S: InventoryStore>(
         kind: inventory_core::inventory::Kind::parse("AWS::IAM::Role")?,
         id: ResourceId::parse(ROLE_ARN)?,
     };
-    assert_eq!(store.projection_resources(None, 1000).await?.len(), 0);
+    assert_eq!(
+        crate::test_store::projection_resources(&store, None, 1000)
+            .await?
+            .len(),
+        0
+    );
     Ok((sweep, key))
 }
 

@@ -12,11 +12,43 @@ pub(super) fn services(
     values: &BTreeMap<String, Value>,
 ) -> Result<BTreeSet<String>, Failure> {
     let selected = if overrides.is_empty() {
-        let text = directory::read_text(&root.join("catalog/overlay/generated.services"))?;
+        let text = directory::read_text(&selection_path(root))?;
         parse(&text, values)?
     } else {
         overrides.clone()
     };
+    validate(selected, values)
+}
+
+/// In-memory compilation: an absent `generated.services` selects no services.
+pub(super) fn compiled_services(
+    root: &Path,
+    values: &BTreeMap<String, Value>,
+) -> Result<BTreeSet<String>, Failure> {
+    match directory::read_text(&selection_path(root)) {
+        Ok(text) => {
+            let mut selected = parse(&text, values)?;
+            if selected.len() > directory::MAX_FILES {
+                return Err("generated service limit".into());
+            }
+            selected.retain(|name| values.contains_key(name));
+            Ok(selected)
+        }
+        Err(OverlayError::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
+            Ok(BTreeSet::new())
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn selection_path(root: &Path) -> std::path::PathBuf {
+    root.join("catalog/overlay/generated.services")
+}
+
+fn validate(
+    selected: BTreeSet<String>,
+    values: &BTreeMap<String, Value>,
+) -> Result<BTreeSet<String>, Failure> {
     if selected.len() > directory::MAX_FILES {
         return Err("generated service limit".into());
     }

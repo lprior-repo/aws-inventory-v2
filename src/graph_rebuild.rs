@@ -2,7 +2,7 @@ use crate::catalog::read_catalog;
 use crate::postgres_store_config::{open_current, write_config_from_env};
 use anyhow::{Result, ensure};
 use inventory_engine::inventory::{
-    DatabaseUrl, InventoryStore, PgStore, ProjectionReport, run_projection,
+    DatabaseUrl, PgStore, ProjectionReport, ProjectionStore, run_projection,
 };
 use serde_json::{Value, json};
 use std::path::Path;
@@ -44,7 +44,7 @@ async fn rebuild(store: &PgStore, graph_url: &str, graph_name: &str) -> Result<V
     }))
 }
 
-pub(crate) async fn drain_projection<S: InventoryStore>(
+pub(crate) async fn drain_projection<S: ProjectionStore>(
     store: &S,
     endpoint: &str,
     graph: &str,

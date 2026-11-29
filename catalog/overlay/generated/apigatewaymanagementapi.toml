@@ -1,7 +1,0 @@
-format = 1
-reviewed = "2026-11-15"
-reviewer = "generated"
-
-[operation.GetConnection]
-class = "defer"
-defer_reason = "Model requires ConnectionId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Get information about the connection with the provided id."

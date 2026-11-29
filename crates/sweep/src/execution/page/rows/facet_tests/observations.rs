@@ -18,8 +18,7 @@ async fn given_native_list_detail_and_metadata_when_sparse_list_repeats_then_can
     .await?;
     assert_eq!(state(&pool, &catalog).await?, before);
     assert_eq!(
-        store
-            .projection_resource(&key()?)
+        crate::test_store::projection_resource(&store, &key()?)
             .await?
             .ok_or("portal absent")?
             .name
@@ -31,7 +30,7 @@ async fn given_native_list_detail_and_metadata_when_sparse_list_repeats_then_can
         field(&before.0, 7)?,
         Some(Value::Text("<metadata/>".to_owned()))
     );
-    let edges = store.projection_edges_for(&key()?, None, 100).await?;
+    let edges = crate::test_store::projection_edges_for(&store, &key()?, None, 100).await?;
     assert_eq!(edges.edges.len(), 1);
     assert_eq!(
         edges
@@ -64,12 +63,16 @@ async fn given_identical_native_facets_when_completion_order_reverses_then_final
     assert_eq!(left_state.0, right_state.0);
     assert_eq!(left_state.2, right_state.2);
     assert_eq!(
-        left.projection_resource(&key()?).await?,
-        right.projection_resource(&key()?).await?
+        crate::test_store::projection_resource(&left, &key()?).await?,
+        crate::test_store::projection_resource(&right, &key()?).await?
     );
     assert_eq!(
-        left.projection_edges_for(&key()?, None, 100).await?.edges,
-        right.projection_edges_for(&key()?, None, 100).await?.edges
+        crate::test_store::projection_edges_for(&left, &key()?, None, 100)
+            .await?
+            .edges,
+        crate::test_store::projection_edges_for(&right, &key()?, None, 100)
+            .await?
+            .edges
     );
     left.close().await;
     right.close().await;
@@ -104,15 +107,16 @@ async fn given_previous_detail_fields_when_that_source_omits_them_then_only_owne
         Some(Value::Text("<metadata/>".to_owned()))
     );
     assert_eq!(
-        store
-            .projection_resource(&key()?)
+        crate::test_store::projection_resource(&store, &key()?)
             .await?
             .ok_or("portal absent")?
             .name,
         None
     );
     assert_eq!(
-        store.projection_edges_for(&key()?, None, 100).await?.edges,
+        crate::test_store::projection_edges_for(&store, &key()?, None, 100)
+            .await?
+            .edges,
         Vec::new()
     );
     persist(

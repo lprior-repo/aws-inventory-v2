@@ -34,7 +34,7 @@ use inventory_core::{
     inventory::{AccountId, OperationId, Region, RegionId, ScopeKey, ServiceId},
 };
 use inventory_engine::{
-    inventory::{InventoryStore, SweepId, WorkSpec},
+    inventory::{InventoryStore, ProjectionStore, SweepId, WorkSpec},
     limiter::{ApiExecutor, ExecutorConfig},
 };
 
@@ -67,7 +67,7 @@ pub(super) struct RuntimeContext<'a, 'catalog, C: CredentialSource, S: Inventory
     pub progress: &'a crate::control::Progress,
 }
 
-pub async fn run<S: InventoryStore>(
+pub async fn run<S: InventoryStore + ProjectionStore>(
     catalog: &RuntimeCatalog<'_>,
     store: &S,
     config: SweepConfig,
@@ -111,7 +111,7 @@ fn _run_is_send<'a, S, C>(
     control: crate::SweepControl,
 ) -> impl Future<Output = Result<SweepSummary, SweepError>> + Send + 'a
 where
-    S: InventoryStore + Sync,
+    S: InventoryStore + ProjectionStore + Sync,
     C: CredentialSource + Sync,
 {
     run(catalog, store, config, credentials, control)

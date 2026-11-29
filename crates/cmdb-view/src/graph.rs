@@ -4,22 +4,9 @@ use crate::ViewError;
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_graph::{GraphBackend, GraphError, falkor::FalkorDb};
 pub use inventory_graph::{ScopedTag, TagAffiliation, TagAffiliations};
+use inventory_read::StoreError;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GraphNode {
-    pub account: String,
-    pub region: String,
-    pub kind: String,
-    pub id: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GraphEdge {
-    pub from: GraphNode,
-    pub to: GraphNode,
-    pub relation: String,
-    pub provenance: String,
-}
+use inventory_read::model::{GraphEdge, GraphNode};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GraphNeighborhood {
@@ -63,13 +50,13 @@ impl<G: GraphBackend> GraphConnection<G> {
         node: &GraphNode,
         limit: usize,
     ) -> Result<TagAffiliations, ViewError> {
-        if limit == 0 || limit > crate::MAX_PAGE_LIMIT {
-            return Err(ViewError::PageLimit);
+        if limit == 0 || limit > inventory_read::model::MAX_PAGE_LIMIT {
+            return Err(ViewError::Store(StoreError::PageLimit));
         }
         self.backend
             .tag_affiliations(
                 &node_key(node)?,
-                u16::try_from(limit).map_err(|_| ViewError::PageLimit)?,
+                u16::try_from(limit).map_err(|_| ViewError::Store(StoreError::PageLimit))?,
             )
             .await
             .map_err(graph_error)

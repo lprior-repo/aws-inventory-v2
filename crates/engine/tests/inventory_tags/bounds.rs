@@ -1,6 +1,6 @@
 use super::{StoreError, SweepId, Tag, TagCoverage, TagObservation, TestResult, state, support};
 use inventory_engine::inventory::ChangeStats;
-use inventory_engine::inventory::InventoryStore;
+use inventory_engine::inventory::ProjectionStore;
 
 fn numbered_snapshot(index: usize, pairs: usize) -> TestResult<TagObservation> {
     let tags = (0..pairs)

@@ -48,10 +48,7 @@ async fn execute(
     let started = std::time::Instant::now();
     let plan = read_plan(&options.input.plan)?;
     let shard = Shard::new(options.input.shard_index, options.input.shard_count)?;
-    let bytes = read_bounded(
-        &options.input.catalog,
-        inventory_core::catalog::MAX_CATALOG_BYTES,
-    )?;
+    let bytes = read_catalog(&options.input.catalog)?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?.select_services(plan.services())?;
     let accounts = plan
         .selected(shard)

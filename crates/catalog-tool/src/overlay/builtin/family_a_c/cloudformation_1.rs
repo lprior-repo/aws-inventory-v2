@@ -9,20 +9,23 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ExecuteChangeSet",
-            deferred(
-                "Model requires ChangeSetName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates a stack using the input information that was provided when the specified change set was created. After the call successfully completes, CloudFormation starts updating the stack. Use the DescribeStacks action to view the…",
+            deferred_missing_binding(
+                &["ChangeSetName"],
+                "Updates a stack using the input information that was provided when the specified change set was created. After the call successfully completes, CloudFormation starts updating the stack. Use the DescribeStacks action to view the…",
             ),
         ),
         (
             "ExecuteStackRefactor",
-            deferred(
-                "Model requires StackRefactorId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Executes the stack refactor operation.",
+            deferred_missing_binding(
+                &["StackRefactorId"],
+                "Executes the stack refactor operation.",
             ),
         ),
         (
             "GetGeneratedTemplate",
-            deferred(
-                "Model requires GeneratedTemplateName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a generated template. If the template is in an InProgress or Pending status then the template returned will be the template when the template was last in a Complete status. If the template has not yet been in a Complete…",
+            deferred_missing_binding(
+                &["GeneratedTemplateName"],
+                "Retrieves a generated template. If the template is in an InProgress or Pending status then the template returned will be the template when the template was last in a Complete status. If the template has not yet been in a Complete…",
             ),
         ),
         (
@@ -33,8 +36,9 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "GetStackPolicy",
-            deferred(
-                "Model requires StackName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the stack policy for a specified stack. If a stack doesn't have a policy, a null value is returned.",
+            deferred_missing_binding(
+                &["StackName"],
+                "Returns the stack policy for a specified stack. If a stack doesn't have a policy, a null value is returned.",
             ),
         ),
         (
@@ -51,14 +55,16 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ImportStacksToStackSet",
-            deferred(
-                "Model requires StackSetName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Import existing stacks into a new StackSets. Use the stack import operation to import up to 10 stacks into a new StackSet in the same account as the source stack or in a different administrator account and Region, by specifying…",
+            deferred_missing_binding(
+                &["StackSetName"],
+                "Import existing stacks into a new StackSets. Use the stack import operation to import up to 10 stacks into a new StackSet in the same account as the source stack or in a different administrator account and Region, by specifying…",
             ),
         ),
         (
             "ListChangeSets",
-            deferred(
-                "Model requires StackName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the ID and status of each active change set for a stack. For example, CloudFormation lists change sets that are in the CREATE_IN_PROGRESS or CREATE_PENDING state.",
+            deferred_missing_binding(
+                &["StackName"],
+                "Returns the ID and status of each active change set for a stack. For example, CloudFormation lists change sets that are in the CREATE_IN_PROGRESS or CREATE_PENDING state.",
             ),
         ),
         (
@@ -87,20 +93,23 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListImports",
-            deferred(
-                "Model requires ExportName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists all stacks that are importing an exported output value. To modify or remove an exported output value, first use this action to see which stacks are using it. To see the exported output values in your account, see…",
+            deferred_missing_binding(
+                &["ExportName"],
+                "Lists all stacks that are importing an exported output value. To modify or remove an exported output value, first use this action to see which stacks are using it. To see the exported output values in your account, see…",
             ),
         ),
         (
             "ListResourceScanRelatedResources",
-            deferred(
-                "Model requires ResourceScanId, Resources. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the related resources for a list of resources from a resource scan. The response indicates whether each returned resource is already managed by CloudFormation.",
+            deferred_missing_binding(
+                &["ResourceScanId", "Resources"],
+                "Lists the related resources for a list of resources from a resource scan. The response indicates whether each returned resource is already managed by CloudFormation.",
             ),
         ),
         (
             "ListResourceScanResources",
-            deferred(
-                "Model requires ResourceScanId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the resources from a resource scan. The results can be filtered by resource identifier, resource type prefix, tag key, and tag value. Only resources that match all specified filters are returned. The response indicates…",
+            deferred_missing_binding(
+                &["ResourceScanId"],
+                "Lists the resources from a resource scan. The results can be filtered by resource identifier, resource type prefix, tag key, and tag value. Only resources that match all specified filters are returned. The response indicates…",
             ),
         ),
         (
@@ -117,20 +126,28 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListStackInstanceResourceDrifts",
-            deferred(
-                "Model requires StackSetName, StackInstanceAccount, StackInstanceRegion, OperationId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns drift information for resources in a stack instance. ListStackInstanceResourceDrifts returns drift information for the most recent drift detection operation. If an operation is in progress, it may only return partial…",
+            deferred_missing_binding(
+                &[
+                    "StackSetName",
+                    "StackInstanceAccount",
+                    "StackInstanceRegion",
+                    "OperationId",
+                ],
+                "Returns drift information for resources in a stack instance. ListStackInstanceResourceDrifts returns drift information for the most recent drift detection operation. If an operation is in progress, it may only return partial…",
             ),
         ),
         (
             "ListStackInstances",
-            deferred(
-                "Model requires StackSetName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns summary information about stack instances that are associated with the specified StackSet. You can filter for stack instances that are associated with a specific Amazon Web Services account name or Region, or that have a…",
+            deferred_missing_binding(
+                &["StackSetName"],
+                "Returns summary information about stack instances that are associated with the specified StackSet. You can filter for stack instances that are associated with a specific Amazon Web Services account name or Region, or that have a…",
             ),
         ),
         (
             "ListStackRefactorActions",
-            deferred(
-                "Model requires StackRefactorId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the stack refactor actions that will be taken after calling the ExecuteStackRefactor action.",
+            deferred_missing_binding(
+                &["StackRefactorId"],
+                "Lists the stack refactor actions that will be taken after calling the ExecuteStackRefactor action.",
             ),
         ),
         (
@@ -141,26 +158,30 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListStackResources",
-            deferred(
-                "Model requires StackName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns descriptions of all resources of the specified stack. For deleted stacks, ListStackResources returns resource information for up to 90 days after the stack has been deleted.",
+            deferred_missing_binding(
+                &["StackName"],
+                "Returns descriptions of all resources of the specified stack. For deleted stacks, ListStackResources returns resource information for up to 90 days after the stack has been deleted.",
             ),
         ),
         (
             "ListStackSetAutoDeploymentTargets",
-            deferred(
-                "Model requires StackSetName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns summary information about deployment targets for a StackSet.",
+            deferred_missing_binding(
+                &["StackSetName"],
+                "Returns summary information about deployment targets for a StackSet.",
             ),
         ),
         (
             "ListStackSetOperationResults",
-            deferred(
-                "Model requires StackSetName, OperationId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns summary information about the results of a StackSet operation. This API provides eventually consistent reads meaning it may take some time but will eventually return the most up-to-date data.",
+            deferred_missing_binding(
+                &["StackSetName", "OperationId"],
+                "Returns summary information about the results of a StackSet operation. This API provides eventually consistent reads meaning it may take some time but will eventually return the most up-to-date data.",
             ),
         ),
         (
             "ListStackSetOperations",
-            deferred(
-                "Model requires StackSetName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns summary information about operations performed on a StackSet. This API provides eventually consistent reads meaning it may take some time but will eventually return the most up-to-date data.",
+            deferred_missing_binding(
+                &["StackSetName"],
+                "Returns summary information about operations performed on a StackSet. This API provides eventually consistent reads meaning it may take some time but will eventually return the most up-to-date data.",
             ),
         ),
         (

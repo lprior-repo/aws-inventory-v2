@@ -8,7 +8,7 @@ mod postgres_support;
 
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceKey};
 use inventory_engine::inventory::{
-    InventoryStore, PgStore, ProjectionSnapshotRead, ProjectionTag, StoreError,
+    PgStore, ProjectionSnapshotRead, ProjectionStore, ProjectionTag, StoreError,
 };
 use postgres_support::{TestResult, registry};
 use sqlx::PgPool;

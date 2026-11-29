@@ -7,14 +7,11 @@ use catalog_tool::{
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-const INPUTS: [&str; 7] = [
+const INPUTS: [&str; 4] = [
     "catalog/aws-models.report",
     "catalog/aws-plans.report",
     "catalog/aws-classes.report",
     "catalog/aws-overlay.report",
-    "catalog/aws-operations.toml",
-    "catalog/cloudcontrol-capabilities.toml",
-    "catalog/cloudcontrol-resources.toml",
 ];
 
 fn real_root() -> PathBuf {
@@ -108,7 +105,7 @@ fn digest_changes_when_a_catalog_input_changes() -> TestResult {
     let dir = copy_inputs()?;
     let before = coverage::build(dir.path())?;
 
-    let target = dir.path().join("catalog/cloudcontrol-capabilities.toml");
+    let target = dir.path().join("catalog/aws-models.report");
     let mut bytes = std::fs::read(&target)?;
     bytes.push(b'\n');
     std::fs::write(&target, bytes)?;
@@ -162,7 +159,7 @@ fn overlay_totals_that_disagree_with_rows_are_refused() -> TestResult {
 #[test]
 fn missing_catalog_input_is_refused() -> TestResult {
     let dir = copy_inputs()?;
-    std::fs::remove_file(dir.path().join("catalog/aws-operations.toml"))?;
+    std::fs::remove_file(dir.path().join("catalog/aws-overlay.report"))?;
     assert!(matches!(coverage::build(dir.path()), Err(Error::Io { .. })));
     Ok(())
 }

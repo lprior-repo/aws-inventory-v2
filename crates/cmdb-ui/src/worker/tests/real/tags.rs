@@ -53,7 +53,7 @@ fn given_committed_scoped_tags_when_real_worker_filters_then_exact_empty_value_a
         let (counts, initial, total) = snapshot(&worker).await?;
         assert_eq!((counts.resources, initial.len(), total), (3, 3, 3));
         worker.refresh(Filter {
-            tag: Some(cmdb_view::TagFilter {
+            tag: Some(inventory_read::model::TagFilter {
                 key: tag_key.into(),
                 value: Some(String::new()),
             }),
@@ -66,7 +66,7 @@ fn given_committed_scoped_tags_when_real_worker_filters_then_exact_empty_value_a
         assert_eq!(
             rows.first().map(|row| row.tags.as_slice()),
             Some(
-                [cmdb_view::ResourceTag {
+                [inventory_read::model::ResourceTag {
                     key: tag_key.into(),
                     value: String::new()
                 }]
@@ -74,7 +74,7 @@ fn given_committed_scoped_tags_when_real_worker_filters_then_exact_empty_value_a
             )
         );
         worker.refresh(Filter {
-            tag: Some(cmdb_view::TagFilter {
+            tag: Some(inventory_read::model::TagFilter {
                 key: tag_key.into(),
                 value: None,
             }),
@@ -204,7 +204,7 @@ fn given_complete_tags_when_later_observation_fails_then_real_worker_exposes_ret
         let complete = before.first().ok_or("initial resource missing")?;
         assert_eq!(
             complete.tag_observation,
-            Some(cmdb_view::StoredTagObservation {
+            Some(inventory_read::model::StoredTagObservation {
                 coverage: TagCoverage::Complete,
                 observed_at_ms: 1,
                 last_complete_at_ms: Some(1),
@@ -231,7 +231,7 @@ fn given_complete_tags_when_later_observation_fails_then_real_worker_exposes_ret
         assert_eq!(retained.tags, complete.tags);
         assert_eq!(
             retained.tag_observation,
-            Some(cmdb_view::StoredTagObservation {
+            Some(inventory_read::model::StoredTagObservation {
                 coverage: TagCoverage::Failed,
                 observed_at_ms: 2,
                 last_complete_at_ms: Some(1),

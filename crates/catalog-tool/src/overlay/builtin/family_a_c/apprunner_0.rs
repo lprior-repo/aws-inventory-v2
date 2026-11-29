@@ -4,80 +4,97 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "AssociateCustomDomain",
-            deferred(
-                "Model requires ServiceArn, DomainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Associate your own domain name with the App Runner subdomain URL of your App Runner service. After you call AssociateCustomDomain and receive a successful response, use the information in the CustomDomain record that's returned…",
+            deferred_missing_binding(
+                &["ServiceArn", "DomainName"],
+                "Associate your own domain name with the App Runner subdomain URL of your App Runner service. After you call AssociateCustomDomain and receive a successful response, use the information in the CustomDomain record that's returned…",
             ),
         ),
         (
             "CreateAutoScalingConfiguration",
-            deferred(
-                "Model requires AutoScalingConfigurationName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Create an App Runner automatic scaling configuration resource. App Runner requires this resource when you create or update App Runner services and you require non-default auto scaling settings. You can share an auto scaling…",
+            deferred_missing_binding(
+                &["AutoScalingConfigurationName"],
+                "Create an App Runner automatic scaling configuration resource. App Runner requires this resource when you create or update App Runner services and you require non-default auto scaling settings. You can share an auto scaling…",
             ),
         ),
         (
             "CreateConnection",
-            deferred(
-                "Model requires ConnectionName, ProviderType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Create an App Runner connection resource. App Runner requires a connection resource when you create App Runner services that access private repositories from certain third-party providers. You can share a connection across…",
+            deferred_missing_binding(
+                &["ConnectionName", "ProviderType"],
+                "Create an App Runner connection resource. App Runner requires a connection resource when you create App Runner services that access private repositories from certain third-party providers. You can share a connection across…",
             ),
         ),
         (
             "CreateObservabilityConfiguration",
-            deferred(
-                "Model requires ObservabilityConfigurationName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Create an App Runner observability configuration resource. App Runner requires this resource when you create or update App Runner services and you want to enable non-default observability features. You can share an observability…",
+            deferred_missing_binding(
+                &["ObservabilityConfigurationName"],
+                "Create an App Runner observability configuration resource. App Runner requires this resource when you create or update App Runner services and you want to enable non-default observability features. You can share an observability…",
             ),
         ),
         (
             "CreateService",
-            deferred(
-                "Model requires ServiceName, SourceConfiguration. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Create an App Runner service. After the service is created, the action also automatically starts a deployment. This is an asynchronous operation. On a successful call, you can use the returned OperationId and the ListOperations…",
+            deferred_missing_binding(
+                &["ServiceName", "SourceConfiguration"],
+                "Create an App Runner service. After the service is created, the action also automatically starts a deployment. This is an asynchronous operation. On a successful call, you can use the returned OperationId and the ListOperations…",
             ),
         ),
         (
             "CreateVpcConnector",
-            deferred(
-                "Model requires VpcConnectorName, Subnets. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Create an App Runner VPC connector resource. App Runner requires this resource when you want to associate your App Runner service to a custom Amazon Virtual Private Cloud (Amazon VPC).",
+            deferred_missing_binding(
+                &["VpcConnectorName", "Subnets"],
+                "Create an App Runner VPC connector resource. App Runner requires this resource when you want to associate your App Runner service to a custom Amazon Virtual Private Cloud (Amazon VPC).",
             ),
         ),
         (
             "CreateVpcIngressConnection",
-            deferred(
-                "Model requires ServiceArn, VpcIngressConnectionName, IngressVpcConfiguration. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Create an App Runner VPC Ingress Connection resource. App Runner requires this resource when you want to associate your App Runner service with an Amazon VPC endpoint.",
+            deferred_missing_binding(
+                &[
+                    "ServiceArn",
+                    "VpcIngressConnectionName",
+                    "IngressVpcConfiguration",
+                ],
+                "Create an App Runner VPC Ingress Connection resource. App Runner requires this resource when you want to associate your App Runner service with an Amazon VPC endpoint.",
             ),
         ),
         (
             "DeleteAutoScalingConfiguration",
-            deferred(
-                "Model requires AutoScalingConfigurationArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Delete an App Runner automatic scaling configuration resource. You can delete a top level auto scaling configuration, a specific revision of one, or all revisions associated with the top level configuration. You can't delete the…",
+            deferred_missing_binding(
+                &["AutoScalingConfigurationArn"],
+                "Delete an App Runner automatic scaling configuration resource. You can delete a top level auto scaling configuration, a specific revision of one, or all revisions associated with the top level configuration. You can't delete the…",
             ),
         ),
         (
             "DeleteConnection",
-            deferred(
-                "Model requires ConnectionArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Delete an App Runner connection. You must first ensure that there are no running App Runner services that use this connection. If there are any, the DeleteConnection action fails.",
+            deferred_missing_binding(
+                &["ConnectionArn"],
+                "Delete an App Runner connection. You must first ensure that there are no running App Runner services that use this connection. If there are any, the DeleteConnection action fails.",
             ),
         ),
         (
             "DeleteObservabilityConfiguration",
-            deferred(
-                "Model requires ObservabilityConfigurationArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Delete an App Runner observability configuration resource. You can delete a specific revision or the latest active revision. You can't delete a configuration that's used by one or more App Runner services.",
+            deferred_missing_binding(
+                &["ObservabilityConfigurationArn"],
+                "Delete an App Runner observability configuration resource. You can delete a specific revision or the latest active revision. You can't delete a configuration that's used by one or more App Runner services.",
             ),
         ),
         (
             "DeleteService",
-            deferred(
-                "Model requires ServiceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Delete an App Runner service. This is an asynchronous operation. On a successful call, you can use the returned OperationId and the ListOperations call to track the operation's progress. Make sure that you don't have any active…",
+            deferred_missing_binding(
+                &["ServiceArn"],
+                "Delete an App Runner service. This is an asynchronous operation. On a successful call, you can use the returned OperationId and the ListOperations call to track the operation's progress. Make sure that you don't have any active…",
             ),
         ),
         (
             "DeleteVpcConnector",
-            deferred(
-                "Model requires VpcConnectorArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Delete an App Runner VPC connector resource. You can't delete a connector that's used by one or more App Runner services.",
+            deferred_missing_binding(
+                &["VpcConnectorArn"],
+                "Delete an App Runner VPC connector resource. You can't delete a connector that's used by one or more App Runner services.",
             ),
         ),
         (
             "DeleteVpcIngressConnection",
-            deferred(
-                "Model requires VpcIngressConnectionArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Delete an App Runner VPC Ingress Connection resource that's associated with an App Runner service. The VPC Ingress Connection must be in one of the following states to be deleted: AVAILABLE FAILED_CREATION FAILED_UPDATE…",
+            deferred_missing_binding(
+                &["VpcIngressConnectionArn"],
+                "Delete an App Runner VPC Ingress Connection resource that's associated with an App Runner service. The VPC Ingress Connection must be in one of the following states to be deleted: AVAILABLE FAILED_CREATION FAILED_UPDATE…",
             ),
         ),
         (
@@ -104,8 +121,9 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "DescribeCustomDomains",
-            deferred(
-                "Model requires ServiceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Return a description of custom domain names that are associated with an App Runner service.",
+            deferred_missing_binding(
+                &["ServiceArn"],
+                "Return a description of custom domain names that are associated with an App Runner service.",
             ),
         ),
         (
@@ -182,8 +200,9 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "DisassociateCustomDomain",
-            deferred(
-                "Model requires ServiceArn, DomainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Disassociate a custom domain name from an App Runner service. Certificates tracking domain validity are associated with a custom domain and are stored in AWS Certificate Manager (ACM) . These certificates aren't deleted as part…",
+            deferred_missing_binding(
+                &["ServiceArn", "DomainName"],
+                "Disassociate a custom domain name from an App Runner service. Certificates tracking domain validity are associated with a custom domain and are stored in AWS Certificate Manager (ACM) . These certificates aren't deleted as part…",
             ),
         ),
         (
@@ -230,8 +249,9 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListOperations",
-            deferred(
-                "Model requires ServiceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Return a list of operations that occurred on an App Runner service. The resulting list of OperationSummary objects is sorted in reverse chronological order. The first object on the list represents the last started operation.",
+            deferred_missing_binding(
+                &["ServiceArn"],
+                "Return a list of operations that occurred on an App Runner service. The resulting list of OperationSummary objects is sorted in reverse chronological order. The first object on the list represents the last started operation.",
             ),
         ),
         (
@@ -248,14 +268,16 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListServicesForAutoScalingConfiguration",
-            deferred(
-                "Model requires AutoScalingConfigurationArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of the associated App Runner services using an auto scaling configuration.",
+            deferred_missing_binding(
+                &["AutoScalingConfigurationArn"],
+                "Returns a list of the associated App Runner services using an auto scaling configuration.",
             ),
         ),
         (
             "ListTagsForResource",
-            deferred(
-                "Model requires ResourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: List tags that are associated with for an App Runner resource. The response contains a list of tag key-value pairs.",
+            deferred_missing_binding(
+                &["ResourceArn"],
+                "List tags that are associated with for an App Runner resource. The response contains a list of tag key-value pairs.",
             ),
         ),
         (
@@ -289,50 +311,58 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "PauseService",
-            deferred(
-                "Model requires ServiceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Pause an active App Runner service. App Runner reduces compute capacity for the service to zero and loses state (for example, ephemeral storage is removed). This is an asynchronous operation. On a successful call, you can use the…",
+            deferred_missing_binding(
+                &["ServiceArn"],
+                "Pause an active App Runner service. App Runner reduces compute capacity for the service to zero and loses state (for example, ephemeral storage is removed). This is an asynchronous operation. On a successful call, you can use the…",
             ),
         ),
         (
             "ResumeService",
-            deferred(
-                "Model requires ServiceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Resume an active App Runner service. App Runner provisions compute capacity for the service. This is an asynchronous operation. On a successful call, you can use the returned OperationId and the ListOperations call to track the…",
+            deferred_missing_binding(
+                &["ServiceArn"],
+                "Resume an active App Runner service. App Runner provisions compute capacity for the service. This is an asynchronous operation. On a successful call, you can use the returned OperationId and the ListOperations call to track the…",
             ),
         ),
         (
             "StartDeployment",
-            deferred(
-                "Model requires ServiceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Initiate a manual deployment of the latest commit in a source code repository or the latest image in a source image repository to an App Runner service. For a source code repository, App Runner retrieves the commit and builds a…",
+            deferred_missing_binding(
+                &["ServiceArn"],
+                "Initiate a manual deployment of the latest commit in a source code repository or the latest image in a source image repository to an App Runner service. For a source code repository, App Runner retrieves the commit and builds a…",
             ),
         ),
         (
             "TagResource",
-            deferred(
-                "Model requires ResourceArn, Tags. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Add tags to, or update the tag values of, an App Runner resource. A tag is a key-value pair.",
+            deferred_missing_binding(
+                &["ResourceArn", "Tags"],
+                "Add tags to, or update the tag values of, an App Runner resource. A tag is a key-value pair.",
             ),
         ),
         (
             "UntagResource",
-            deferred(
-                "Model requires ResourceArn, TagKeys. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Remove tags from an App Runner resource.",
+            deferred_missing_binding(
+                &["ResourceArn", "TagKeys"],
+                "Remove tags from an App Runner resource.",
             ),
         ),
         (
             "UpdateDefaultAutoScalingConfiguration",
-            deferred(
-                "Model requires AutoScalingConfigurationArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Update an auto scaling configuration to be the default. The existing default auto scaling configuration will be set to non-default automatically.",
+            deferred_missing_binding(
+                &["AutoScalingConfigurationArn"],
+                "Update an auto scaling configuration to be the default. The existing default auto scaling configuration will be set to non-default automatically.",
             ),
         ),
         (
             "UpdateService",
-            deferred(
-                "Model requires ServiceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Update an App Runner service. You can update the source configuration and instance configuration of the service. You can also update the ARN of the auto scaling configuration resource that's associated with the service. However,…",
+            deferred_missing_binding(
+                &["ServiceArn"],
+                "Update an App Runner service. You can update the source configuration and instance configuration of the service. You can also update the ARN of the auto scaling configuration resource that's associated with the service. However,…",
             ),
         ),
         (
             "UpdateVpcIngressConnection",
-            deferred(
-                "Model requires VpcIngressConnectionArn, IngressVpcConfiguration. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Update an existing App Runner VPC Ingress Connection resource. The VPC Ingress Connection must be in one of the following states to be updated: AVAILABLE FAILED_CREATION FAILED_UPDATE",
+            deferred_missing_binding(
+                &["VpcIngressConnectionArn", "IngressVpcConfiguration"],
+                "Update an existing App Runner VPC Ingress Connection resource. The VPC Ingress Connection must be in one of the following states to be updated: AVAILABLE FAILED_CREATION FAILED_UPDATE",
             ),
         ),
     ])

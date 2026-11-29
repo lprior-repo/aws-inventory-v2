@@ -1,4 +1,32 @@
 #[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    #[error(transparent)]
+    Sql(#[from] sqlx::Error),
+    #[error(transparent)]
+    Identity(#[from] inventory_core::inventory::InventoryError),
+    #[error(transparent)]
+    Record(#[from] inventory_core::record::RecordError),
+    #[error("PostgreSQL connection failed")]
+    PostgresConnect,
+    #[error("PostgreSQL authentication failed")]
+    PostgresAuthentication,
+    #[error("PostgreSQL database does not exist")]
+    PostgresDatabase,
+    #[error("PostgreSQL inventory schema is missing")]
+    PostgresSchema,
+    #[error("unsupported PostgreSQL inventory schema; expected 14")]
+    PostgresVersion,
+    #[error("invalid stored resource row")]
+    StoredRow,
+    #[error("page limit must be in 1..=1000")]
+    PageLimit,
+    #[error("resource row exceeds the 10 MiB page budget")]
+    PageBudget,
+    #[error("stored SQL table name is invalid")]
+    SqlName,
+}
+
+#[derive(Debug, thiserror::Error)]
 pub enum ReadError {
     #[error("invalid inventory query: {0}")]
     Query(&'static str),
@@ -26,7 +54,7 @@ pub enum ReadError {
         cleanup: std::io::Error,
     },
     #[error(transparent)]
-    Native(#[from] cmdb_view::NativeReadError),
+    Native(#[from] crate::native::NativeReadError),
     #[error("inventory artifact I/O failed")]
     Io(#[from] std::io::Error),
     #[error("inventory artifact encoding failed")]
@@ -43,7 +71,7 @@ pub(crate) fn check_cancel(token: &tokio_util::sync::CancellationToken) -> Resul
 
 pub(crate) async fn cancel_read<T>(
     token: &tokio_util::sync::CancellationToken,
-    future: impl Future<Output = Result<T, cmdb_view::NativeReadError>>,
+    future: impl Future<Output = Result<T, crate::native::NativeReadError>>,
 ) -> Result<T, ReadError> {
     tokio::select! {
         biased;

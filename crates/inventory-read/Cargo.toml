@@ -6,10 +6,10 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-cmdb-view = { path = "../cmdb-view" }
 inventory-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sqlx.workspace = true
 sha2.workspace = true
 base16ct = { workspace = true, features = ["alloc"] }
 thiserror.workspace = true
@@ -22,7 +22,6 @@ tempfile = "3.27.0"
 [dev-dependencies]
 inventory-engine.workspace = true
 inventory-harness = { path = "../harness" }
-sqlx.workspace = true
 
 [lints]
 workspace = true

@@ -11,7 +11,9 @@ use inventory_core::{
     inventory::ResourceKey,
     record::{Key, Value},
 };
-use inventory_engine::inventory::{InventoryStore, PgStore, run_projection};
+use inventory_engine::inventory::{
+    PgStore, ProjectionSnapshotRead, ProjectionStore, run_projection,
+};
 use inventory_harness::inventory_seed::{
     FieldPath, SeedInput, SeedInputValue, SeedScenario, SeedStep, StepId,
 };
@@ -297,7 +299,7 @@ async fn assert_view_tags(
 }
 
 async fn assert_tag_filters(database: &Database, tags: &TagSets) -> TestResult {
-    use cmdb_view::{PageRequest, ResourceFilter, TagFilter};
+    use inventory_read::model::{PageRequest, ResourceFilter, TagFilter};
     for value in [
         None,
         Some(ORIGINAL),
@@ -376,10 +378,15 @@ pub(super) async fn assert_tag_only_refresh(
     targets: &[ResourceKey],
 ) -> TestResult<TagSets> {
     let target = targets.last().ok_or("no retained target")?;
-    let before = store
-        .projection_resource(target)
-        .await?
-        .ok_or("tag-only target missing")?;
+    let before = {
+        let mut snapshot = store.begin_projection_snapshot().await?;
+        let value = snapshot
+            .resource(target)
+            .await?
+            .ok_or("tag-only target missing")?;
+        snapshot.finish().await?;
+        value
+    };
     let view = Database::open(database).await?;
     let detail_before = view
         .detail(&compare::node(target))
@@ -431,10 +438,15 @@ pub(super) async fn assert_tag_only_refresh(
         )),
     )
     .await?;
-    let after = store
-        .projection_resource(target)
-        .await?
-        .ok_or("tag-only target removed resource")?;
+    let after = {
+        let mut snapshot = store.begin_projection_snapshot().await?;
+        let value = snapshot
+            .resource(target)
+            .await?
+            .ok_or("tag-only target removed resource")?;
+        snapshot.finish().await?;
+        value
+    };
     assert_eq!(
         after.content_hash, before.content_hash,
         "tag-only update must not rewrite record identity"

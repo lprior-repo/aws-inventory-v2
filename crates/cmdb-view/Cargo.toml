@@ -13,6 +13,7 @@ native-graph-integration = []
 futures-util.workspace = true
 inventory-core = { workspace = true, default-features = false }
 inventory-graph.workspace = true
+inventory-read = { path = "../inventory-read" }
 sqlx.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

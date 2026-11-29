@@ -5,14 +5,13 @@ mod script;
 #[path = "support/scope_freshness_view.rs"]
 mod view;
 
-use cmdb_view::{
-    Database, ScopeFreshness, ScopeFreshnessReport, ScopeOutcome, ScopeOutcomeCounts, ViewError,
-};
+use cmdb_view::{Database, ScopeOutcome, ViewError};
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_engine::inventory::{
     DatabaseUrl, PgStore, PgWriteConfig, SchemaRegistry, SweepId, WorkSpec,
 };
 use inventory_harness::postgres::{TestDatabase, admin_url};
+use inventory_read::model::{ScopeFreshness, ScopeFreshnessReport, ScopeOutcomeCounts};
 use modeled_catalog::{Model, modeled_catalog};
 use script::{
     Attempt, Expected, KIND, TestResult, expected, modeled, ordered_script, raw_scope_key, scope,
@@ -234,11 +233,11 @@ async fn postgres_given_scripted_engine_writes_when_paging_then_rows_bound_but_t
     assert_eq!(report.counts, outcome_counts(&want_rows));
     assert!(matches!(
         reader.scope_freshness(10_000, 0).await,
-        Err(ViewError::PageLimit)
+        Err(ViewError::Store(inventory_read::StoreError::PageLimit))
     ));
     assert!(matches!(
         reader.scope_freshness(10_000, 1001).await,
-        Err(ViewError::PageLimit)
+        Err(ViewError::Store(inventory_read::StoreError::PageLimit))
     ));
     drop(reader);
     store.close().await;

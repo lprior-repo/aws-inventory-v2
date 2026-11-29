@@ -103,7 +103,7 @@ fn fit_centres_and_zoom_keeps_the_anchor() {
 
 fn native_tag_graph(account: &str, region: &str) -> Graph {
     let mut root = projected_row(account, region, "AWS::EC2::VPC", "vpc-a", "root");
-    root.tags.push(cmdb_view::ResourceTag {
+    root.tags.push(inventory_read::model::ResourceTag {
         key: "sql-only".to_owned(),
         value: "not-native".to_owned(),
     });

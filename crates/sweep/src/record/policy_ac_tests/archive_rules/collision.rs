@@ -247,7 +247,7 @@ async fn given_two_analyzers_with_identical_rule_names_when_later_pages_and_deta
         keys.get(&("analyzer-a".to_owned(), "shared".to_owned())),
         keys.get(&("analyzer-b".to_owned(), "shared".to_owned()))
     );
-    let resources = store.projection_resources(None, 100).await?;
+    let resources = crate::test_store::projection_resources(&store, None, 100).await?;
     assert_eq!(
         resources
             .iter()
@@ -255,7 +255,7 @@ async fn given_two_analyzers_with_identical_rule_names_when_later_pages_and_deta
             .count(),
         4
     );
-    let edges = store.projection_edges(None, 100).await?;
+    let edges = crate::test_store::projection_edges(&store, None, 100).await?;
     assert_eq!(edges.edges.len(), 4);
     for edge in edges.edges {
         assert_eq!(edge.relation.as_str(), "IN_ANALYZER");

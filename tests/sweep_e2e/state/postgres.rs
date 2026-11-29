@@ -1,6 +1,6 @@
 use super::*;
 use inventory_engine::inventory::{
-    DatabaseUrl, InventoryStore, PgStore, PgWriteConfig, ProjectionResource,
+    DatabaseUrl, PgStore, PgWriteConfig, ProjectionSnapshotRead, ProjectionStore,
 };
 use sqlx::{PgPool, postgres::PgPoolOptions};
 
@@ -12,9 +12,20 @@ pub(super) async fn snapshot(url: &str) -> Result<InventorySnapshot> {
 }
 
 async fn complete_snapshot(url: &str, store: &PgStore) -> Result<InventorySnapshot> {
-    let rows = resource_rows(store).await?;
+    let mut snapshot = store.begin_projection_snapshot().await?;
+    let rows = snapshot.resources(None, 1000).await?;
+    if let Some(last) = rows.last() {
+        ensure!(
+            snapshot
+                .resources(Some(last.key.clone()), 1)
+                .await?
+                .is_empty(),
+            "E2E resources exceed the bounded one-page snapshot"
+        );
+    }
+    let page = snapshot.edges(None, 1000).await?;
+    snapshot.finish().await?;
     let miss_counters = snapshot_data(url, rows.len()).await?;
-    let page = store.projection_edges(None, 1000).await?;
     ensure!(
         page.next.is_none(),
         "E2E relationships exceed the bounded one-page snapshot"
@@ -27,23 +38,6 @@ async fn complete_snapshot(url: &str, store: &PgStore) -> Result<InventorySnapsh
         edges: page.edges,
         miss_counters,
     })
-}
-
-async fn resource_rows(store: &PgStore) -> Result<Vec<ProjectionResource>> {
-    let rows = store.projection_resources(None, 1000).await?;
-    let next = match rows.last() {
-        Some(last) => store
-            .projection_resources(Some(last.key.clone()), 1)
-            .await?
-            .into_iter()
-            .next(),
-        None => None,
-    };
-    ensure!(
-        next.is_none(),
-        "E2E resources exceed the bounded one-page snapshot"
-    );
-    Ok(rows)
 }
 
 async fn snapshot_data(url: &str, rows: usize) -> Result<MissCounters> {
@@ -73,7 +67,13 @@ async fn verify_counts(pool: &PgPool, rows: usize) -> Result<()> {
 
 pub(super) async fn edges(url: &str) -> Result<Vec<ProjectionEdgeHeader>> {
     let store = PgStore::open(&DatabaseUrl::parse(url)?, PgWriteConfig::default()).await?;
-    let result = store.projection_edges(None, 1000).await;
+    let result = async {
+        let mut snapshot = store.begin_projection_snapshot().await?;
+        let page = snapshot.edges(None, 1000).await?;
+        snapshot.finish().await?;
+        Ok::<_, inventory_engine::inventory::StoreError>(page)
+    }
+    .await;
     store.close().await;
     let page = result?;
     ensure!(

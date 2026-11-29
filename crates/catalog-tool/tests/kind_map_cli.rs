@@ -11,23 +11,24 @@ use std::{
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 const MODEL: &str = r#"{"smithy":"2.0","shapes":{
 "n#Service":{"type":"service","operations":[{"target":"n#ListWidgets"}],"traits":{
-"aws.api#service":{"sdkId":"Example Service","cloudFormationName":"Example"}}},
+"aws.api#service":{"sdkId":"Example Service","cloudFormationName":"Example"},"aws.auth#sigv4":{"name":"example"},
+"smithy.rules#endpointRuleSet":{"version":"1.0","parameters":{"Region":{"type":"string"}},"rules":[{"type":"endpoint","conditions":[],"endpoint":{"url":"https://example.test","properties":{"authSchemes":[{"name":"sigv4","signingName":"example","signingRegion":"us-east-1"}]}}}]},
+"smithy.rules#endpointTests":{"testCases":[{"params":{"Region":"us-east-1"},"expect":{"endpoint":{"url":"https://example.test","properties":{"authSchemes":[{"name":"sigv4","signingName":"example","signingRegion":"us-east-1"}]}}}}]}}},
 "n#ListWidgets":{"type":"operation","input":{"target":"n#Input"},"output":{"target":"n#Output"}},
 "n#Input":{"type":"structure","members":{}},
 "n#Output":{"type":"structure","members":{"Widgets":{"target":"n#Widgets"}}},
 "n#Widgets":{"type":"list","member":{"target":"n#Widget"}},
 "n#Widget":{"type":"structure","members":{"Arn":{"target":"smithy.api#String"},"Name":{"target":"smithy.api#String"}}}
 }}"#;
-const POLICY: &str = "format = 1\nreviewed = '2026-11-15'\nreviewer = 'generated'\n[operation.ListWidgets]\nclass = 'enumerate'\nscope = 'region'\nitems = 'Widgets'\npaginator = { kind = 'none' }\nidentity = { arn = 'Arn' }\n";
 
 fn given_root() -> Result<tempfile::TempDir> {
     let root = tempfile::tempdir()?;
     let model = root.path().join("models/example/service/2026-01-01");
-    let policy = root.path().join("catalog/overlay/generated");
+    let overlay = root.path().join("catalog/overlay");
     fs::create_dir_all(&model)?;
-    fs::create_dir_all(&policy)?;
+    fs::create_dir_all(&overlay)?;
     fs::write(model.join("model.json"), MODEL)?;
-    fs::write(policy.join("example.toml"), POLICY)?;
+    fs::write(overlay.join("generated.services"), "example\n")?;
     fs::write(
         root.path().join("catalog/cloudcontrol-universal.json"),
         include_bytes!("../../../catalog/cloudcontrol-universal.json"),
@@ -163,11 +164,10 @@ fn kind_map_given_conflicting_item_shapes_when_overlays_generated_then_second_is
 {
     let root = given_root()?;
     given_conflicting_models(root.path())?;
-    let generator = Generator::read(root.path())?;
-    let generated = generator.generate(
-        &std::collections::BTreeSet::from(["example".to_owned()]),
-        &DenyList::builtin(),
-    )?;
+    let generator = Generator::read(root.path(), |_| {
+        Ok(std::collections::BTreeSet::from(["example".to_owned()]))
+    })?;
+    let generated = generator.generate(&DenyList::builtin())?;
     let policy = generated
         .policies()
         .first()

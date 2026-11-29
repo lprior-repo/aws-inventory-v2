@@ -130,8 +130,14 @@ async fn given_equal_bindings_with_different_unbound_selected_response_and_reque
         projected_page(&reopened, fourth, Vec::new(), 7).await?,
         bindings
     );
-    assert_eq!(reopened.projection_resource(&key()?).await?, None);
-    assert_eq!(reopened.projection_resources(None, 100).await?, Vec::new());
+    assert_eq!(
+        crate::test_store::projection_resource(&reopened, &key()?).await?,
+        None
+    );
+    assert_eq!(
+        crate::test_store::projection_resources(&reopened, None, 100).await?,
+        Vec::new()
+    );
     reopened.close().await;
     pool.close().await;
     database.finish().await?;
@@ -265,8 +271,7 @@ async fn given_two_branches_owning_the_same_resource_when_one_retires_then_only_
 }
 
 async fn reopened_name(store: &PgStore) -> TestResult<String> {
-    Ok(store
-        .projection_resource(&key()?)
+    Ok(crate::test_store::projection_resource(store, &key()?)
         .await?
         .ok_or("branch resource absent")?
         .name

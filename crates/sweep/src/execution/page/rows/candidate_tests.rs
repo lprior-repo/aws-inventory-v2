@@ -33,7 +33,9 @@ async fn given_candidate_group_before_targets_when_unique_then_ambiguous_then_un
     source(&store, &catalog).await?;
     assert_eq!(status(&pool).await?, (1, "unresolved".to_owned()));
     assert_eq!(
-        store.projection_edges_for(&key()?, None, 100).await?.edges,
+        crate::test_store::projection_edges_for(&store, &key()?, None, 100)
+            .await?
+            .edges,
         Vec::new()
     );
     persist(
@@ -46,8 +48,7 @@ async fn given_candidate_group_before_targets_when_unique_then_ambiguous_then_un
     .await?;
     assert_eq!(status(&pool).await?, (1, "resolved".to_owned()));
     assert_eq!(
-        store
-            .projection_edges_for(&key()?, None, 100)
+        crate::test_store::projection_edges_for(&store, &key()?, None, 100)
             .await?
             .edges
             .first()
@@ -67,7 +68,9 @@ async fn given_candidate_group_before_targets_when_unique_then_ambiguous_then_un
     .await?;
     assert_eq!(status(&pool).await?, (1, "ambiguous".to_owned()));
     assert_eq!(
-        store.projection_edges_for(&key()?, None, 100).await?.edges,
+        crate::test_store::projection_edges_for(&store, &key()?, None, 100)
+            .await?
+            .edges,
         Vec::new()
     );
     persist(
@@ -80,8 +83,7 @@ async fn given_candidate_group_before_targets_when_unique_then_ambiguous_then_un
     .await?;
     assert_eq!(status(&pool).await?, (1, "resolved".to_owned()));
     assert_eq!(
-        store
-            .projection_edges_for(&key()?, None, 100)
+        crate::test_store::projection_edges_for(&store, &key()?, None, 100)
             .await?
             .edges
             .first()
@@ -114,13 +116,20 @@ async fn given_observed_candidate_before_group_when_reference_arrives_then_only_
     .await?;
     source(&store, &catalog).await?;
     assert_eq!(status(&pool).await?, (1, "resolved".to_owned()));
-    let edges = store.projection_edges_for(&key()?, None, 100).await?.edges;
+    let edges = crate::test_store::projection_edges_for(&store, &key()?, None, 100)
+        .await?
+        .edges;
     assert_eq!(edges.len(), 1);
     assert_eq!(
         edges.first().ok_or("target edge absent")?.to.kind.as_str(),
         "AWS::WorkSpacesWeb::UserSettings"
     );
-    assert_eq!(store.projection_resources(None, 100).await?.len(), 2);
+    assert_eq!(
+        crate::test_store::projection_resources(&store, None, 100)
+            .await?
+            .len(),
+        2
+    );
     assert_eq!(
         edges.first().ok_or("target edge absent")?.to.id.as_str(),
         USER
@@ -135,7 +144,9 @@ async fn given_observed_candidate_before_group_when_reference_arrives_then_only_
     .await?;
     assert_eq!(status(&pool).await?, (1, "ambiguous".to_owned()));
     assert_eq!(
-        store.projection_edges_for(&key()?, None, 100).await?.edges,
+        crate::test_store::projection_edges_for(&store, &key()?, None, 100)
+            .await?
+            .edges,
         Vec::new()
     );
     store.close().await;
@@ -181,7 +192,12 @@ async fn reject_decoy(account: &str, region: &str) -> TestResult {
     .await?;
     assert_eq!(status(&pool).await?, (1, "resolved".to_owned()));
     assert_eq!(edge_image(&store).await?, expected);
-    assert_eq!(store.projection_resources(None, 100).await?.len(), 3);
+    assert_eq!(
+        crate::test_store::projection_resources(&store, None, 100)
+            .await?
+            .len(),
+        3
+    );
     persist_scoped(
         &store,
         &catalog,
@@ -216,7 +232,12 @@ async fn reject_decoy(account: &str, region: &str) -> TestResult {
     .await?;
     assert_eq!(status(&pool).await?, (1, "resolved".to_owned()));
     assert_eq!(edge_image(&store).await?, expected);
-    assert_eq!(store.projection_resources(None, 100).await?.len(), 2);
+    assert_eq!(
+        crate::test_store::projection_resources(&store, None, 100)
+            .await?
+            .len(),
+        2
+    );
     store.close().await;
     pool.close().await;
     database.finish().await?;

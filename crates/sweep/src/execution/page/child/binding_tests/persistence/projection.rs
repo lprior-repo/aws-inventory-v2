@@ -1,5 +1,4 @@
 use super::*;
-use inventory_engine::inventory::InventoryStore;
 pub(in crate::execution::page::child::binding_tests) type Resource =
     (String, String, String, String);
 pub(in crate::execution::page::child::binding_tests) type Edge = (Resource, String, Resource);
@@ -42,8 +41,7 @@ pub(in crate::execution::page::child::binding_tests) async fn assert_state(
     );
     reader.close().await;
     let store = crate::test_store::open_with_catalog(database, catalog.raw_bytes()).await?;
-    let saved = store
-        .projection_edges(None, 1000)
+    let saved = crate::test_store::projection_edges(&store, None, 1000)
         .await?
         .edges
         .into_iter()

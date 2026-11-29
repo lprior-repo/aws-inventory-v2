@@ -1,6 +1,6 @@
 use super::*;
-use cmdb_view::{ResourceTag, StoredTagObservation, TagFilter};
 use inventory_core::inventory::{Tag, TagCoverage, TagObservation};
+use inventory_read::model::{ResourceTag, StoredTagObservation, TagFilter};
 
 async fn commit_tags(
     store: &PgStore,

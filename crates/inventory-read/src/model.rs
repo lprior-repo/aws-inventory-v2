@@ -1,0 +1,248 @@
+
+use crate::error::StoreError;
+use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey, TagCoverage};
+use inventory_core::record::ContentHash;
+
+pub const MAX_PAGE_LIMIT: usize = 1000;
+
+pub fn is_postgres_url(target: &str) -> bool {
+    target.split_once("://").is_some_and(|(scheme, _)| {
+        scheme.eq_ignore_ascii_case("postgres") || scheme.eq_ignore_ascii_case("postgresql")
+    })
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ResourceFilter {
+    pub account: Option<String>,
+    pub region: Option<String>,
+    pub kind: Option<String>,
+    pub text: Option<String>,
+    pub tag: Option<TagFilter>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TagFilter {
+    pub key: String,
+    pub value: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResourceTag {
+    pub key: String,
+    pub value: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StoredTagObservation {
+    pub coverage: TagCoverage,
+    pub observed_at_ms: i64,
+    pub last_complete_at_ms: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoredResource {
+    pub key: ResourceKey,
+    pub name: Option<String>,
+    pub content_hash: ContentHash,
+    pub record: inventory_core::record::Record,
+    pub tags: Vec<ResourceTag>,
+    pub tags_truncated: bool,
+    pub tag_observation: Option<StoredTagObservation>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResourceRow {
+    pub key: ResourceKey,
+    pub name: Option<String>,
+    pub content_hash: ContentHash,
+    pub record_bytes: usize,
+    pub tags: Vec<ResourceTag>,
+    pub tags_truncated: bool,
+    pub tag_observation: Option<StoredTagObservation>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PageCursor {
+    pub account: String,
+    pub region: String,
+    pub kind: String,
+    pub id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PageRequest {
+    pub limit: usize,
+    pub after: Option<PageCursor>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResourcePage {
+    pub resources: Vec<StoredResource>,
+    pub next: Option<PageCursor>,
+    pub total_matching: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResourceRowPage {
+    pub rows: Vec<ResourceRow>,
+    pub next: Option<PageCursor>,
+    pub total_matching: u64,
+    pub truncated: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DatabaseCounts {
+    pub accounts: u64,
+    pub regions: u64,
+    pub services: u64,
+    pub resources: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EdgeCursor {
+    pub edge: GraphEdge,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EdgePageRequest {
+    pub limit: usize,
+    pub after: Option<EdgeCursor>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EdgePage {
+    pub edges: Vec<GraphEdge>,
+    pub next: Option<EdgeCursor>,
+    pub total_matching: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LodSummary {
+    pub resources: u64,
+    pub edges: u64,
+    pub connected_resources: u64,
+    pub isolated_resources: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScopeFreshness {
+    pub account: String,
+    pub region: String,
+    pub service: String,
+    pub operation: String,
+    pub has_parent: bool,
+    pub sweep_id: String,
+    pub outcome: inventory_core::inventory::ScopeOutcome,
+    pub observed_at_ms: i64,
+    pub last_complete_at_ms: Option<i64>,
+    pub age_ms: u64,
+    pub complete_age_ms: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ScopeOutcomeCounts {
+    pub complete: u64,
+    pub partial: u64,
+    pub inaccessible: u64,
+    pub unsupported: u64,
+    pub failed: u64,
+    pub unobserved: u64,
+}
+
+
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScopeFreshnessReport {
+    pub now_ms: i64,
+    pub scopes: Vec<ScopeFreshness>,
+    pub total_scopes: u64,
+    pub counts: ScopeOutcomeCounts,
+}
+
+pub fn stored_hash(expected: &[u8]) -> Result<[u8; 32], StoreError> {
+    expected.try_into().map_err(|_| StoreError::StoredRow)
+}
+
+pub fn resource_key(
+    [account, region, kind, id]: [&str; 4],
+) -> Result<ResourceKey, StoreError> {
+    Ok(ResourceKey {
+        account: AccountId::parse(account)?,
+        region: Region::parse(region)?,
+        kind: Kind::parse(kind)?,
+        id: ResourceId::parse(id)?,
+    })
+}
+
+pub fn validate_page_limit(limit: usize) -> Result<(), StoreError> {
+    if limit == 0 || limit > MAX_PAGE_LIMIT {
+        return Err(StoreError::PageLimit);
+    }
+    Ok(())
+}
+
+pub fn cursor_of(resource: &StoredResource) -> PageCursor {
+    let key = &resource.key;
+    PageCursor {
+        account: key.account.as_str().to_owned(),
+        region: key.region.as_str().to_owned(),
+        kind: key.kind.as_str().to_owned(),
+        id: key.id.as_str().to_owned(),
+    }
+}
+
+pub fn cursor_of_row(row: &ResourceRow) -> PageCursor {
+    let key = &row.key;
+    PageCursor {
+        account: key.account.as_str().to_owned(),
+        region: key.region.as_str().to_owned(),
+        kind: key.kind.as_str().to_owned(),
+        id: key.id.as_str().to_owned(),
+    }
+}
+
+pub fn edge_cursor(edge: &GraphEdge) -> EdgeCursor {
+    EdgeCursor { edge: edge.clone() }
+}
+
+pub fn next_resource_cursor(
+    resources: &[StoredResource],
+    has_more: bool,
+) -> Option<PageCursor> {
+    if has_more {
+        resources.last().map(cursor_of)
+    } else {
+        None
+    }
+}
+
+pub fn next_row_cursor(rows: &[ResourceRow], has_more: bool) -> Option<PageCursor> {
+    if has_more {
+        rows.last().map(cursor_of_row)
+    } else {
+        None
+    }
+}
+
+pub fn next_edge_cursor(edges: &[GraphEdge], has_more: bool) -> Option<EdgeCursor> {
+    if has_more {
+        edges.last().map(edge_cursor)
+    } else {
+        None
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GraphNode {
+    pub account: String,
+    pub region: String,
+    pub kind: String,
+    pub id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GraphEdge {
+    pub from: GraphNode,
+    pub to: GraphNode,
+    pub relation: String,
+    pub provenance: String,
+}

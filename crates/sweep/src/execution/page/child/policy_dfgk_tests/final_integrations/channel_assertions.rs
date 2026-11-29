@@ -1,5 +1,4 @@
 use super::*;
-use inventory_engine::inventory::InventoryStore;
 
 #[tokio::test]
 async fn given_bound_channel_when_summary_parent_is_equal_absent_or_hostile_then_stream_key_pages_commit_atomically()
@@ -87,7 +86,7 @@ async fn given_bound_channel_when_summary_parent_is_equal_absent_or_hostile_then
         let keys = saved(&scenario, child.kind().as_str()).await?;
         assert_eq!(keys.len(), if accepted { 2 } else { 0 }, "{label}");
         assert_eq!(saved(&scenario, root.kind().as_str()).await?.len(), 1);
-        let edges = scenario.store.projection_edges(None, 100).await?;
+        let edges = crate::test_store::projection_edges(&scenario.store, None, 100).await?;
         assert_eq!(edges.edges.len(), if accepted { 2 } else { 0 }, "{label}");
         for edge in edges.edges {
             assert_eq!(edge.to.id.as_str(), owner);

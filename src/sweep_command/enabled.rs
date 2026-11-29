@@ -4,7 +4,7 @@ mod summary;
 use crate::cli::SweepArgs;
 use crate::graph_rebuild::drain_projection;
 use anyhow::Result;
-use inventory_engine::inventory::{InventoryStore, PgStore};
+use inventory_engine::inventory::{PgStore, ProjectionStore};
 use inventory_sweep::SweepSummary;
 
 pub(super) async fn run(options: SweepArgs) -> Result<std::process::ExitCode> {
@@ -58,12 +58,7 @@ fn exit_code(
     if drain && (state.pending > 0 || state.rebuild_required) {
         return std::process::ExitCode::from(3);
     }
-    if outcomes.partial > 0
-        || outcomes.inaccessible > 0
-        || outcomes.unsupported > 0
-        || outcomes.failed > 0
-        || outcomes.unobserved > 0
-    {
+    if outcomes.incomplete_count() != Some(0) {
         return std::process::ExitCode::from(2);
     }
     if projection_attempted && (state.pending > 0 || state.rebuild_required) {

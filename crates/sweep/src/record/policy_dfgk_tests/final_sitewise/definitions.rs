@@ -110,10 +110,11 @@ async fn given_both_dataset_sources_and_unattached_series_when_real_pages_resume
             .is_none(),
     );
     let reader = scenario.reader().await?;
-    let counts: Vec<(String, i64)> =
-        sqlx::query_as(r#"SELECT kind,COUNT(*) FROM resource_facets GROUP BY kind ORDER BY kind COLLATE "C""#)
-            .fetch_all(&reader)
-            .await?;
+    let counts: Vec<(String, i64)> = sqlx::query_as(
+        r#"SELECT kind,COUNT(*) FROM resource_facets GROUP BY kind ORDER BY kind COLLATE "C""#,
+    )
+    .fetch_all(&reader)
+    .await?;
     assert_eq!(
         counts,
         vec![
@@ -136,7 +137,7 @@ async fn given_both_dataset_sources_and_unattached_series_when_real_pages_resume
             .map(|id| arn("iotsitewise", &format!("dataset/{id}")))
             .collect::<Vec<_>>()
     );
-    let edges = scenario.store.projection_edges(None, 30).await?;
+    let edges = crate::test_store::projection_edges(&scenario.store, None, 30).await?;
     assert_eq!(edges.edges.len(), 6);
     for edge in edges.edges {
         assert_eq!(edge.relation.as_str(), "IN_WORKSPACE");
@@ -150,7 +151,7 @@ async fn given_both_dataset_sources_and_unattached_series_when_real_pages_resume
             .ok_or("workspace suffix absent")?;
         assert!(edge.from.id.as_str().contains(workspace));
     }
-    let nodes = scenario.store.projection_resources(None, 30).await?;
+    let nodes = crate::test_store::projection_resources(&scenario.store, None, 30).await?;
     assert_eq!(nodes.len(), 12);
     reader.close().await;
     scenario.finish().await?;

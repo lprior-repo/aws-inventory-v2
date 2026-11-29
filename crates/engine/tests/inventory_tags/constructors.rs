@@ -1,7 +1,7 @@
 use super::{
     InventoryError, StoreError, Tag, TagCoverage, TagObservation, TestResult, state, support,
 };
-use inventory_engine::inventory::{InventoryStore, ProjectionSnapshotRead};
+use inventory_engine::inventory::{ProjectionSnapshotRead, ProjectionStore};
 
 #[test]
 fn tags_constructor_exact_cardinality_and_char_bounds_preserve_literal_text() -> TestResult {

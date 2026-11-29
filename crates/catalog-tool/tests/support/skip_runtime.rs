@@ -10,6 +10,7 @@ pub enum Case {
     Skipped,
     AdditionalEmission,
     CrossService,
+    KindLoss,
 }
 const MODEL: &str = r#"{"smithy":"2.0","shapes":{
 "n#Skipruntime":{"type":"service","version":"1","operations":[{"target":"n#GetCallerIdentity"},{"target":"n#DescribeRegions"},{"target":"n#ListThings"},{"target":"n#DescribeThing"}],"traits":{"aws.api#service":{"sdkId":"Skipruntime","endpointPrefix":"skipruntime"},"aws.auth#sigv4":{"name":"skipruntime"},"aws.protocols#awsJson1_1":{}}},
@@ -108,6 +109,10 @@ const API_KINDS: &[kind_map::ApiOnlyMapping<'static>] = &[
         kind: "AWS::ApiOnly::SkipChild",
         reason: "Additional emission contract",
     },
+    kind_map::ApiOnlyMapping {
+        kind: "AWS::ApiOnly::SkipOther",
+        reason: "Skip kind contract",
+    },
 ];
 const BOOTSTRAPS: &[kind_map::BootstrapMapping<'static>] = &[
     kind_map::BootstrapMapping::AccountIdentity {
@@ -163,6 +168,8 @@ fn kinds(
                 operation: "DescribeThing",
                 kind: if matches!(case, Case::AdditionalEmission) {
                     "AWS::ApiOnly::SkipChild"
+                } else if matches!(case, Case::KindLoss) {
+                    "AWS::ApiOnly::SkipOther"
                 } else {
                     "AWS::ApiOnly::SkipThing"
                 },

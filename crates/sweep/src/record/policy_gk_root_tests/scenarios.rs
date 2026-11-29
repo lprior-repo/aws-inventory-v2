@@ -42,7 +42,7 @@ async fn given_unattached_safe_roots_when_empty_pages_resume_after_store_reopen_
             case.operation
         );
     }
-    let resources = store.projection_resources(None, 100).await?;
+    let resources = crate::test_store::projection_resources(&store, None, 100).await?;
     assert_eq!(resources.len(), 36);
     let actual = resources
         .iter()
@@ -58,7 +58,7 @@ async fn given_unattached_safe_roots_when_empty_pages_resume_after_store_reopen_
         .flat_map(|case| case.ids.iter().map(|id| (case.kind.to_owned(), id.clone())))
         .collect::<BTreeSet<_>>();
     assert_eq!(actual, expected);
-    let edges = store.projection_edges(None, 100).await?;
+    let edges = crate::test_store::projection_edges(&store, None, 100).await?;
     assert_eq!(edges.edges.len(), 2);
     for edge in edges.edges {
         assert_eq!(edge.from.kind.as_str(), "AWS::InspectorV2::Connector");

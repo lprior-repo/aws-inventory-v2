@@ -169,7 +169,7 @@ fn given_tag_input_actions_when_real_app_filters_then_exact_empty_and_key_only_h
         assert_eq!(status(&app, &mut cx), "Loading inventory…");
         assert_eq!(
             app.filter(&mut cx).tag,
-            Some(cmdb_view::TagFilter {
+            Some(inventory_read::model::TagFilter {
                 key: "owner".into(),
                 value: None
             })
@@ -184,7 +184,7 @@ fn given_tag_input_actions_when_real_app_filters_then_exact_empty_and_key_only_h
         })?;
         assert_eq!(
             app.filter(&mut cx).tag,
-            Some(cmdb_view::TagFilter {
+            Some(inventory_read::model::TagFilter {
                 key: "owner".into(),
                 value: Some(String::new())
             })

@@ -69,7 +69,7 @@ impl App {
     }
 
     fn enqueue_expansion(&self, row: &crate::data::Row) -> Result<(), String> {
-        let request = cmdb_view::GraphNode {
+        let request = inventory_read::model::GraphNode {
             account: row.account.clone(),
             region: row.region.clone(),
             kind: row.kind.clone(),

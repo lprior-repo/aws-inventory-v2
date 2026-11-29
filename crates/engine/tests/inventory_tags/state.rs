@@ -1,7 +1,7 @@
 use super::{PgStore, SweepId, TestResult, durable_snapshot, support};
 use inventory_core::inventory::{Observation, ResourceKey, TagObservation};
 use inventory_engine::inventory::{
-    CommitResult, InventoryStore, ProjectionSnapshotRead, ProjectionTag, WorkSpec,
+    CommitResult, ProjectionSnapshotRead, ProjectionStore, ProjectionTag, WorkSpec,
 };
 use inventory_harness::postgres::TestDatabase;
 use sqlx::{PgPool, postgres::PgPoolOptions};

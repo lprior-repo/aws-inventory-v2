@@ -155,7 +155,7 @@ async fn given_two_apis_with_empty_first_and_terminal_pages_when_position_cursor
     }
     assert_eq!((first_pages, middle_pages, terminal_pages), (2, 2, 2));
     assert!(store.claim(&sweep, 8, 10_000).await?.is_none());
-    let resources = store.projection_resources(None, 100).await?;
+    let resources = crate::test_store::projection_resources(&store, None, 100).await?;
     let actual_ids = resources
         .into_iter()
         .map(|row| (row.key.kind.to_string(), row.key.id.to_string()))
@@ -175,7 +175,7 @@ async fn given_two_apis_with_empty_first_and_terminal_pages_when_position_cursor
     .into_iter()
     .collect::<BTreeSet<_>>();
     assert_eq!(actual_ids, expected_ids);
-    let edges = store.projection_edges(None, 100).await?;
+    let edges = crate::test_store::projection_edges(&store, None, 100).await?;
     assert_eq!(edges.edges.len(), 2);
     let actual_edges = edges
         .edges

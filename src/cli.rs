@@ -33,8 +33,6 @@ pub enum Command {
         command: ReadCommand,
     },
 
-    Discover(DiscoverArgs),
-
     #[command(about = "Rebuild a FalkorDB graph from the stored inventory, with no AWS calls")]
     RebuildGraph {
         #[arg(long, help = "PostgreSQL inventory writer URL")]
@@ -66,8 +64,6 @@ pub struct SqlArgs {
     pub limit: usize,
 }
 
-mod collection;
-pub use collection::DiscoverArgs;
 pub(crate) fn parse_milli_rps(value: &str) -> Result<u32, String> {
     let value = value.strip_prefix('+').unwrap_or(value);
     let (whole, fraction) = match value.split_once('.') {
@@ -126,7 +122,9 @@ mod admission_tests;
 mod sweep;
 pub use sweep::SweepArgs;
 mod fleet;
-pub use fleet::{FleetCommand, FleetEndpointArgs, FleetPlanArgs, FleetSocketArgs, FleetValidateArgs};
+pub use fleet::{
+    FleetCommand, FleetEndpointArgs, FleetPlanArgs, FleetSocketArgs, FleetValidateArgs,
+};
 #[cfg(feature = "fleet")]
 pub use fleet::{FleetDaemonArgs, FleetE2eArgs, FleetResume, FleetRunArgs};
 

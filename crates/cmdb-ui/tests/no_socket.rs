@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 
-#[path = "../../cmdb-view/tests/postgres_support/mod.rs"]
+#[path = "../../inventory-read/tests/postgres_support/mod.rs"]
 #[allow(dead_code)]
 mod pg;
 

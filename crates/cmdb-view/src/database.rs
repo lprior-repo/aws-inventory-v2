@@ -1,27 +1,22 @@
-pub mod native;
-mod postgres;
-mod types;
-
-use crate::graph::GraphNode;
 use crate::ViewError;
-pub use types::{
-    DatabaseCounts, EdgeCursor, EdgePage, EdgePageRequest, LodSummary, MAX_PAGE_LIMIT, PageCursor,
-    PageRequest, ResourceFilter, ResourcePage, ResourceRow, ResourceRowPage, ResourceTag,
-    ScopeFreshness, ScopeFreshnessReport, ScopeOutcomeCounts, StoredResource,
-    StoredTagObservation, TagFilter, is_postgres_url,
+
+use inventory_read::model::{
+    DatabaseCounts, EdgePage, EdgePageRequest, GraphNode, LodSummary, PageRequest, ResourceFilter,
+    ResourcePage, ResourceRowPage, ScopeFreshnessReport, StoredResource,
 };
+use inventory_read::pg;
 
 pub struct Database {
-    inner: postgres::Database,
+    inner: pg::Database,
 }
 
 pub struct DatabaseSnapshot {
-    inner: postgres::Snapshot,
+    inner: pg::Snapshot,
 }
 
 impl Database {
     pub async fn open(target: &str) -> Result<Self, ViewError> {
-        let inner = postgres::Database::open(target).await?;
+        let inner = pg::Database::open(target).await?;
         Ok(Self { inner })
     }
 
@@ -98,11 +93,11 @@ impl Database {
 
 impl DatabaseSnapshot {
     pub async fn finish(self) -> Result<(), ViewError> {
-        self.inner.finish().await
+        Ok(self.inner.finish().await?)
     }
 
     pub async fn counts(&mut self) -> Result<DatabaseCounts, ViewError> {
-        self.inner.counts().await
+        Ok(self.inner.counts().await?)
     }
 
     pub async fn page(
@@ -110,7 +105,7 @@ impl DatabaseSnapshot {
         filter: &ResourceFilter,
         request: PageRequest,
     ) -> Result<ResourcePage, ViewError> {
-        self.inner.page(filter, request).await
+        Ok(self.inner.page(filter, request).await?)
     }
 
     pub async fn page_rows(
@@ -118,11 +113,11 @@ impl DatabaseSnapshot {
         filter: &ResourceFilter,
         request: PageRequest,
     ) -> Result<ResourceRowPage, ViewError> {
-        self.inner.page_rows(filter, request).await
+        Ok(self.inner.page_rows(filter, request).await?)
     }
 
     pub async fn detail(&mut self, node: &GraphNode) -> Result<Option<StoredResource>, ViewError> {
-        self.inner.detail(node).await
+        Ok(self.inner.detail(node).await?)
     }
 
     pub async fn edges_page(
@@ -130,11 +125,11 @@ impl DatabaseSnapshot {
         node: &GraphNode,
         request: EdgePageRequest,
     ) -> Result<EdgePage, ViewError> {
-        self.inner.edges_page(node, request).await
+        Ok(self.inner.edges_page(node, request).await?)
     }
 
     pub async fn lod_summary(&mut self) -> Result<LodSummary, ViewError> {
-        self.inner.lod_summary().await
+        Ok(self.inner.lod_summary().await?)
     }
 
     pub async fn scope_freshness(
@@ -142,6 +137,6 @@ impl DatabaseSnapshot {
         now_ms: i64,
         limit: usize,
     ) -> Result<ScopeFreshnessReport, ViewError> {
-        self.inner.scope_freshness(now_ms, limit).await
+        Ok(self.inner.scope_freshness(now_ms, limit).await?)
     }
 }

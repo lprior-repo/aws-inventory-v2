@@ -36,8 +36,7 @@ async fn given_live_list_when_detail_is_absent_twice_after_reopen_then_only_deta
     assert_eq!(current.1, 7);
     assert_ne!(current.2, before.2);
     assert_eq!(
-        reopened
-            .projection_resource(&key()?)
+        crate::test_store::projection_resource(&reopened, &key()?)
             .await?
             .ok_or("surviving portal absent")?
             .name
@@ -45,8 +44,7 @@ async fn given_live_list_when_detail_is_absent_twice_after_reopen_then_only_deta
         Some("list-name")
     );
     assert_eq!(
-        reopened
-            .projection_edges_for(&key()?, None, 100)
+        crate::test_store::projection_edges_for(&reopened, &key()?, None, 100)
             .await?
             .edges,
         Vec::new()

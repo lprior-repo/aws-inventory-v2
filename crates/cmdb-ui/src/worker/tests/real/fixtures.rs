@@ -60,7 +60,7 @@ pub(crate) fn arn(node: &GraphNode) -> String {
     )
 }
 
-fn foreign(edge: &cmdb_view::GraphEdge, account: &str, region: &str) -> bool {
+fn foreign(edge: &inventory_read::model::GraphEdge, account: &str, region: &str) -> bool {
     edge.to.account != account || edge.to.region != region
 }
 
@@ -69,8 +69,8 @@ pub(crate) fn edge(
     to: &GraphNode,
     relation: &str,
     provenance: &str,
-) -> cmdb_view::GraphEdge {
-    cmdb_view::GraphEdge {
+) -> inventory_read::model::GraphEdge {
+    inventory_read::model::GraphEdge {
         from: from.clone(),
         to: to.clone(),
         relation: relation.into(),
@@ -78,7 +78,7 @@ pub(crate) fn edge(
     }
 }
 
-pub(crate) fn ui_edge(edge: &cmdb_view::GraphEdge) -> TestResult<crate::data::Edge> {
+pub(crate) fn ui_edge(edge: &inventory_read::model::GraphEdge) -> TestResult<crate::data::Edge> {
     Ok(crate::data::Edge {
         from: digest(&edge.from)?,
         to: digest(&edge.to)?,
@@ -130,7 +130,7 @@ impl Fixture {
         account: &str,
         region: &str,
         rows: &[(&str, &str)],
-        links: &[cmdb_view::GraphEdge],
+        links: &[inventory_read::model::GraphEdge],
         at: i64,
     ) -> TestResult<Vec<Row>> {
         self.commit_tagged(sweep, (account, region), rows, links, vec![], at)
@@ -142,7 +142,7 @@ impl Fixture {
         sweep: &str,
         (account, region): (&str, &str),
         rows: &[(&str, &str)],
-        links: &[cmdb_view::GraphEdge],
+        links: &[inventory_read::model::GraphEdge],
         tags: Vec<TagObservation>,
         at: i64,
     ) -> TestResult<Vec<Row>> {
@@ -212,14 +212,14 @@ impl Fixture {
                         .iter()
                         .filter(|snapshot| snapshot.resource() == key)
                         .flat_map(|snapshot| snapshot.tags())
-                        .map(|tag| cmdb_view::ResourceTag {
+                        .map(|tag| inventory_read::model::ResourceTag {
                             key: tag.key().into(),
                             value: tag.value().into(),
                         })
                         .collect(),
                     tags_truncated: false,
                     tag_observation: tags.iter().find(|snapshot| snapshot.resource() == key).map(
-                        |snapshot| cmdb_view::StoredTagObservation {
+                        |snapshot| inventory_read::model::StoredTagObservation {
                             coverage: snapshot.coverage(),
                             observed_at_ms: at,
                             last_complete_at_ms: (snapshot.coverage()
@@ -327,7 +327,7 @@ pub(crate) async fn falkor_available() -> TestResult<bool> {
 }
 
 impl NativeGraph {
-    pub async fn new(edges: &[cmdb_view::GraphEdge]) -> TestResult<Self> {
+    pub async fn new(edges: &[inventory_read::model::GraphEdge]) -> TestResult<Self> {
         let endpoint = falkor_endpoint();
         let stamp = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)?
@@ -463,7 +463,10 @@ pub(crate) async fn graph(worker: &DataWorker) -> TestResult<Graph> {
     }
 }
 
-pub(crate) fn assert_edges(graph: &Graph, edges: &[cmdb_view::GraphEdge]) -> TestResult {
+pub(crate) fn assert_edges(
+    graph: &Graph,
+    edges: &[inventory_read::model::GraphEdge],
+) -> TestResult {
     let mut actual = graph.edges.clone();
     let mut expected = edges.iter().map(ui_edge).collect::<TestResult<Vec<_>>>()?;
     let sort = |edge: &crate::data::Edge| {

@@ -8,8 +8,7 @@ async fn given_equivalent_contexts_when_empty_and_positive_complete_in_either_or
     for positive_first in [false, true] {
         let (database, store, pool) = store_with_reader(&catalog).await?;
         single(&store, &catalog, "initial", 0, true, 1).await?;
-        let original = store
-            .projection_resource(&key()?)
+        let original = crate::test_store::projection_resource(&store, &key()?)
             .await?
             .ok_or("initial resource absent")?;
         let original_seen = first_seen(&pool).await?;
@@ -23,7 +22,9 @@ async fn given_equivalent_contexts_when_empty_and_positive_complete_in_either_or
         };
         page(&store, first, observations, Vec::new(), 6).await?;
         assert!(
-            store.projection_resource(&key()?).await?.is_some(),
+            crate::test_store::projection_resource(&store, &key()?)
+                .await?
+                .is_some(),
             "resource transiently tombstoned"
         );
         assert_eq!(first_seen(&pool).await?, original_seen);
@@ -34,8 +35,7 @@ async fn given_equivalent_contexts_when_empty_and_positive_complete_in_either_or
         };
         page(&store, second, observations, Vec::new(), 7).await?;
         assert_eq!(
-            store
-                .projection_resource(&key()?)
+            crate::test_store::projection_resource(&store, &key()?)
                 .await?
                 .ok_or("positive resource absent")?,
             original
@@ -49,9 +49,17 @@ async fn given_equivalent_contexts_when_empty_and_positive_complete_in_either_or
         assert_eq!(ownership(&pool).await?, (1, 1));
         let (first, second) = pair(&store, "duplicate-missing-two", 6, 11).await?;
         page(&store, first, Vec::new(), Vec::new(), 12).await?;
-        assert!(store.projection_resource(&key()?).await?.is_some());
+        assert!(
+            crate::test_store::projection_resource(&store, &key()?)
+                .await?
+                .is_some()
+        );
         page(&store, second, Vec::new(), Vec::new(), 13).await?;
-        assert!(store.projection_resource(&key()?).await?.is_none());
+        assert!(
+            crate::test_store::projection_resource(&store, &key()?)
+                .await?
+                .is_none()
+        );
         store.close().await;
         pool.close().await;
         database.finish().await?;
@@ -73,10 +81,18 @@ async fn given_equivalent_partial_and_complete_executions_when_sweep_drains_then
     store
         .finish_scope(partial, ScopeOutcome::Partial, 7, None)
         .await?;
-    assert!(store.projection_resource(&key()?).await?.is_some());
+    assert!(
+        crate::test_store::projection_resource(&store, &key()?)
+            .await?
+            .is_some()
+    );
     assert_eq!(ownership(&pool).await?, (1, 1));
     single(&store, &catalog, "actual-second-miss", 4, false, 8).await?;
-    assert!(store.projection_resource(&key()?).await?.is_none());
+    assert!(
+        crate::test_store::projection_resource(&store, &key()?)
+            .await?
+            .is_none()
+    );
     store.close().await;
     pool.close().await;
     database.finish().await?;
@@ -127,7 +143,9 @@ async fn given_pending_parent_discovery_when_late_equivalent_positive_context_is
     };
     page(&store, empty, Vec::new(), Vec::new(), 6).await?;
     assert!(
-        store.projection_resource(&key()?).await?.is_some(),
+        crate::test_store::projection_resource(&store, &key()?)
+            .await?
+            .is_some(),
         "resource deleted before discovery"
     );
     assert_eq!(first_seen(&pool).await?, original_seen);
@@ -157,7 +175,9 @@ async fn given_pending_parent_discovery_when_late_equivalent_positive_context_is
     )
     .await?;
     assert!(
-        store.projection_resource(&key()?).await?.is_some(),
+        crate::test_store::projection_resource(&store, &key()?)
+            .await?
+            .is_some(),
         "late positive lost"
     );
     assert_eq!(first_seen(&pool).await?, original_seen);
@@ -215,9 +235,12 @@ async fn given_multiple_parent_and_root_owners_when_parent_retires_then_child_ke
     let reopened = crate::test_store::open(&database).await?;
     let pool = crate::test_store::reader(&database).await?;
     persist(&reopened, &catalog, "ListPortals", surviving, 7).await?;
-    assert!(reopened.projection_resource(&two).await?.is_none());
-    let child = reopened
-        .projection_resource(&key()?)
+    assert!(
+        crate::test_store::projection_resource(&reopened, &two)
+            .await?
+            .is_none()
+    );
+    let child = crate::test_store::projection_resource(&reopened, &key()?)
         .await?
         .ok_or("independently owned child deleted")?;
     assert_eq!(first_seen(&pool).await?, original_seen);
@@ -229,8 +252,7 @@ async fn given_multiple_parent_and_root_owners_when_parent_retires_then_child_ke
     parent_detail(&reopened, &catalog, &one, "one-miss-once", 2, None, 8).await?;
     parent_detail(&reopened, &catalog, &one, "one-miss-twice", 3, None, 10).await?;
     assert_eq!(
-        reopened
-            .projection_resource(&key()?)
+        crate::test_store::projection_resource(&reopened, &key()?)
             .await?
             .ok_or("root-owned child deleted")?
             .name
@@ -256,14 +278,22 @@ async fn given_multiple_parent_and_root_owners_when_parent_retires_then_child_ke
     let child_only = json!({"portals":[{"portalArn":PORTAL,"displayName":"root"}]});
     persist(&reopened, &catalog, "ListPortals", child_only.clone(), 12).await?;
     persist(&reopened, &catalog, "ListPortals", child_only, 13).await?;
-    assert!(reopened.projection_resource(&one).await?.is_none());
-    let child = reopened
-        .projection_resource(&key()?)
+    assert!(
+        crate::test_store::projection_resource(&reopened, &one)
+            .await?
+            .is_none()
+    );
+    let child = crate::test_store::projection_resource(&reopened, &key()?)
         .await?
         .ok_or("detached root-owned child deleted")?;
     assert_eq!(first_seen(&pool).await?, original_seen);
     assert_eq!(child.name.as_deref(), Some("root"));
-    assert_eq!(reopened.projection_resources(None, 100).await?.len(), 1);
+    assert_eq!(
+        crate::test_store::projection_resources(&reopened, None, 100)
+            .await?
+            .len(),
+        1
+    );
     reopened.close().await;
     pool.close().await;
     database.finish().await?;

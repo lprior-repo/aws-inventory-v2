@@ -3,7 +3,7 @@
 #[path = "native_read/mod.rs"]
 mod cases;
 #[allow(dead_code)]
-#[path = "../../cmdb-view/tests/postgres_support/mod.rs"]
+#[path = "postgres_support/mod.rs"]
 mod support;
 
 use inventory_read::{PageBudget, QuerySpec, Reader, ReaderOptions};

@@ -1,16 +1,19 @@
 use catalog_tool::{
     classes::{self, Class, DenyList, OperationFacts},
     overlay::{
-        self, CheckError, Origin, OverlayClass, ReviewDisposition, ServiceOverlay, ViolationRule,
+        self, Binding, CheckError, ItemSelector, MemberPath, OperationName, Origin, OverlayClass,
+        ReviewDisposition, ServiceOverlay, ViolationRule,
         generate::{Generated, Generator},
     },
 };
 use serde_json::Value;
-use std::{collections::BTreeSet, fs, path::PathBuf, sync::LazyLock};
+use std::{collections::BTreeSet, path::PathBuf, sync::LazyLock};
 
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
-static MODELS: LazyLock<std::result::Result<Generator, String>> =
-    LazyLock::new(|| Generator::read(&source()).map_err(|error| error.to_string()));
+static MODELS: LazyLock<std::result::Result<Generator, String>> = LazyLock::new(|| {
+    Generator::read(&source(), |values| Ok(values.keys().cloned().collect()))
+        .map_err(|error| error.to_string())
+});
 static GENERATED: LazyLock<std::result::Result<Generated, String>> =
     LazyLock::new(|| generate_all().map_err(|error| error.to_string()));
 
@@ -33,9 +36,7 @@ fn generated() -> Result<&'static Generated> {
 }
 
 fn generate_all() -> Result<Generated> {
-    let generator = generator()?;
-    let services = generator.values().keys().cloned().collect();
-    generator.generate(&services, &DenyList::builtin())
+    generator()?.generate(&DenyList::builtin())
 }
 
 #[test]
@@ -120,7 +121,7 @@ fn given_new_deny_when_regenerated_then_previous_callable_disappears_and_check_p
     let text = format!("{service}/{name}\tsecret\n");
     let deny = DenyList::parse(&text)?;
     let selection = BTreeSet::from([service.to_owned()]);
-    let next = generator()?.generate(&selection, &deny)?;
+    let next = Generator::read(&source(), |_| Ok(selection.clone()))?.generate(&deny)?;
     let policy = next
         .policies()
         .first()
@@ -159,17 +160,12 @@ fn first_callable() -> Result<(&'static str, &'static str)> {
 #[test]
 #[ignore = "reads all 436 pinned models; run the documented overlay-safety gate"]
 fn given_all_generated_services_when_merged_then_embedded_callable_plans_are_unchanged() -> Result {
-    let root = tempfile::tempdir()?;
-    let directory = root.path().join("catalog/overlay/generated");
-    fs::create_dir_all(&directory)?;
-    for (service, text) in generated()?.files() {
-        fs::write(directory.join(format!("{service}.toml")), text)?;
-    }
     let baseline = generator()?.check(&overlay::embedded()?, &DenyList::builtin())?;
-    let merged = overlay::load(root.path())?;
+    let merged = overlay::with_generated(generated()?.policies().to_vec())?;
     let checked = generator()?.check(&merged, &DenyList::builtin())?;
     assert_embedded_unchanged(&baseline, &checked)?;
-    assert_thin_slice(&checked)
+    assert_thin_slice(&checked)?;
+    assert_comprehend_dataset_binding(&checked)
 }
 
 fn assert_embedded_unchanged(
@@ -191,6 +187,63 @@ fn assert_embedded_unchanged(
             assert_eq!(next, operation);
         }
     }
+    Ok(())
+}
+
+fn assert_comprehend_dataset_binding(checked: &overlay::CheckedOverlays) -> Result {
+    let dataset = checked
+        .services()
+        .iter()
+        .find(|entry| entry.service() == "comprehend")
+        .and_then(|review| {
+            review
+                .callable()
+                .iter()
+                .find(|entry| entry.operation() == "DescribeDataset")
+        })
+        .ok_or("DescribeDataset lost from the callable catalog")?;
+    let plan = dataset.plan();
+    assert_eq!(dataset.origin(), Origin::Generated);
+    assert_eq!(plan.class, Some(OverlayClass::Expand));
+    assert_eq!(plan.items, Some(ItemSelector::parse("DatasetProperties")?));
+    assert_eq!(
+        plan.bind,
+        std::collections::BTreeMap::from([(
+            MemberPath::new("DatasetArn")?,
+            Binding::From {
+                operation: OperationName::new("ListDatasets")?,
+                path: MemberPath::new("DatasetArn")?,
+            },
+        )])
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "reads all 436 pinned models; run the documented overlay-safety gate"]
+fn given_comprehend_expansion_when_denied_then_catalog_check_succeeds_without_it() -> Result {
+    let root = tempfile::tempdir()?;
+    std::fs::create_dir_all(root.path().join("catalog/overlay"))?;
+    std::fs::write(
+        root.path().join("catalog/overlay/generated.services"),
+        "comprehend\n",
+    )?;
+    std::fs::write(
+        root.path().join("catalog/must-deny.txt"),
+        "comprehend/DescribeDataset\tsecret\n",
+    )?;
+    let checked = overlay::check(root.path(), &source())?;
+    let comprehend = checked
+        .services()
+        .iter()
+        .find(|entry| entry.service() == "comprehend")
+        .ok_or("missing Comprehend review")?;
+    assert!(
+        !comprehend
+            .callable()
+            .iter()
+            .any(|entry| entry.operation() == "DescribeDataset")
+    );
     Ok(())
 }
 

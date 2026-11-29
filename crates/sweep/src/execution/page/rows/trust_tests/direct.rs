@@ -37,8 +37,15 @@ async fn given_reviewed_direct_trust_edge_and_current_target_when_source_is_allo
         let result = store.commit_page(page).await;
         if allow {
             result?;
-            assert_eq!(store.projection_resources(None, 100).await?.len(), 1);
-            let edges = store.projection_edges(None, 100).await?.edges;
+            assert_eq!(
+                crate::test_store::projection_resources(&store, None, 100)
+                    .await?
+                    .len(),
+                1
+            );
+            let edges = crate::test_store::projection_edges(&store, None, 100)
+                .await?
+                .edges;
             assert_eq!(edges.len(), 1);
             let edge = edges.first().ok_or("self trust edge absent")?;
             assert_eq!(edge.from.id.as_str(), SOURCE);
@@ -51,8 +58,17 @@ async fn given_reviewed_direct_trust_edge_and_current_target_when_source_is_allo
                     "relationship evidence is not permitted by the checked catalog"
                 ))
             ));
-            assert!(store.projection_resources(None, 100).await?.is_empty());
-            assert!(store.projection_edges(None, 100).await?.edges.is_empty());
+            assert!(
+                crate::test_store::projection_resources(&store, None, 100)
+                    .await?
+                    .is_empty()
+            );
+            assert!(
+                crate::test_store::projection_edges(&store, None, 100)
+                    .await?
+                    .edges
+                    .is_empty()
+            );
         }
         store.close().await;
         database.finish().await?;

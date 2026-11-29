@@ -102,13 +102,14 @@ async fn native_detail_is_filtered_and_matches_the_existing_decoder() -> TestRes
         .detail(&all, &key, 1_048_576, &cancel)
         .await?
         .ok_or("detail")?;
-    let legacy = fixture
-        .reader()
-        .await?
+    let database = inventory_read::pg::Database::open(fixture.url()).await?;
+    let mut snapshot = database.snapshot().await?;
+    let stored = snapshot
         .detail(&support::root())
         .await?
         .ok_or("existing detail")?;
-    assert_eq!(detail, legacy);
+    snapshot.finish().await?;
+    assert_eq!(detail, stored);
     let filtered = reader.prepare(QuerySpec {
         account: Some("222222222222".into()),
         ..crate::all()

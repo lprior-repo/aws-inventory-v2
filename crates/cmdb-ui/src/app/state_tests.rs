@@ -11,7 +11,7 @@ pub(super) fn row(id: &str) -> Row {
         key: format!("key-{id}"),
         record_bytes: Some(8),
         content_hash: Some("stored-hash".to_owned()),
-        tags: vec![cmdb_view::ResourceTag {
+        tags: vec![inventory_read::model::ResourceTag {
             key: "Environment".to_owned(),
             value: id.to_owned(),
         }],
@@ -52,7 +52,7 @@ fn given_failed_truncated_graph_when_inventory_recovers_then_details_and_graph_s
     data.set_graph(graph(&old), Some("connection refused".to_owned()));
     data.set_loading(true);
     data.set_error(Some("old database failure".to_owned()));
-    data.set_tag(Some(cmdb_view::TagFilter {
+    data.set_tag(Some(inventory_read::model::TagFilter {
         key: "Environment".to_owned(),
         value: None,
     }));

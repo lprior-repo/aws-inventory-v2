@@ -4,26 +4,30 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "AcceptPrimaryEmailUpdate",
-            deferred(
-                "Model requires AccountId, PrimaryEmail, Otp. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Accepts the request that originated from StartPrimaryEmailUpdate to update the primary email address (also known as the root user email address) for the specified account.",
+            deferred_missing_binding(
+                &["AccountId", "PrimaryEmail", "Otp"],
+                "Accepts the request that originated from StartPrimaryEmailUpdate to update the primary email address (also known as the root user email address) for the specified account.",
             ),
         ),
         (
             "DeleteAlternateContact",
-            deferred(
-                "Model requires AlternateContactType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes the specified alternate contact from an Amazon Web Services account. For complete details about how to use the alternate contact operations, see Update the alternate contacts for your Amazon Web Services account . Before…",
+            deferred_missing_binding(
+                &["AlternateContactType"],
+                "Deletes the specified alternate contact from an Amazon Web Services account. For complete details about how to use the alternate contact operations, see Update the alternate contacts for your Amazon Web Services account . Before…",
             ),
         ),
         (
             "DisableRegion",
-            deferred(
-                "Model requires RegionName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Disables (opts-out) a particular Region for an account. The act of disabling a Region will remove all IAM access to any resources that reside in that Region.",
+            deferred_missing_binding(
+                &["RegionName"],
+                "Disables (opts-out) a particular Region for an account. The act of disabling a Region will remove all IAM access to any resources that reside in that Region.",
             ),
         ),
         (
             "EnableRegion",
-            deferred(
-                "Model requires RegionName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Enables (opts-in) a particular Region for an account.",
+            deferred_missing_binding(
+                &["RegionName"],
+                "Enables (opts-in) a particular Region for an account.",
             ),
         ),
         (
@@ -40,8 +44,9 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "GetAlternateContact",
-            deferred(
-                "Model requires AlternateContactType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the specified alternate contact attached to an Amazon Web Services account. For complete details about how to use the alternate contact operations, see Update the alternate contacts for your Amazon Web Services account…",
+            deferred_missing_binding(
+                &["AlternateContactType"],
+                "Retrieves the specified alternate contact attached to an Amazon Web Services account. For complete details about how to use the alternate contact operations, see Update the alternate contacts for your Amazon Web Services account…",
             ),
         ),
         (
@@ -64,8 +69,9 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "GetPrimaryEmail",
-            deferred(
-                "Model requires AccountId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the primary email address for the specified account.",
+            deferred_missing_binding(
+                &["AccountId"],
+                "Retrieves the primary email address for the specified account.",
             ),
         ),
         (
@@ -76,8 +82,9 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "GetRegionOptStatus",
-            deferred(
-                "Model requires RegionName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the opt-in status of a particular Region.",
+            deferred_missing_binding(
+                &["RegionName"],
+                "Retrieves the opt-in status of a particular Region.",
             ),
         ),
         (
@@ -94,20 +101,29 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "PutAccountName",
-            deferred(
-                "Model requires AccountName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates the account name of the specified account. To use this API, IAM principals must have the account:PutAccountName IAM permission.",
+            deferred_missing_binding(
+                &["AccountName"],
+                "Updates the account name of the specified account. To use this API, IAM principals must have the account:PutAccountName IAM permission.",
             ),
         ),
         (
             "PutAlternateContact",
-            deferred(
-                "Model requires Name, Title, EmailAddress, PhoneNumber, AlternateContactType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Modifies the specified alternate contact attached to an Amazon Web Services account. For complete details about how to use the alternate contact operations, see Update the alternate contacts for your Amazon Web Services account .…",
+            deferred_missing_binding(
+                &[
+                    "Name",
+                    "Title",
+                    "EmailAddress",
+                    "PhoneNumber",
+                    "AlternateContactType",
+                ],
+                "Modifies the specified alternate contact attached to an Amazon Web Services account. For complete details about how to use the alternate contact operations, see Update the alternate contacts for your Amazon Web Services account .…",
             ),
         ),
         (
             "PutContactInformation",
-            deferred(
-                "Model requires ContactInformation. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates the primary contact information of an Amazon Web Services account. For complete details about how to use the primary contact operations, see Update the primary contact for your Amazon Web Services account .",
+            deferred_missing_binding(
+                &["ContactInformation"],
+                "Updates the primary contact information of an Amazon Web Services account. For complete details about how to use the primary contact operations, see Update the primary contact for your Amazon Web Services account .",
             ),
         ),
         (
@@ -118,14 +134,16 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "StartPrimaryEmailUpdate",
-            deferred(
-                "Model requires AccountId, PrimaryEmail. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Starts the process to update the primary email address for the specified account.",
+            deferred_missing_binding(
+                &["AccountId", "PrimaryEmail"],
+                "Starts the process to update the primary email address for the specified account.",
             ),
         ),
         (
             "VerifyPhoneNumber",
-            deferred(
-                "Model requires Otp. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Verifies the phone number in the primary contact information of an Amazon Web Services account by submitting the one-time passcode that SendPhoneNumberVerification sent to that phone number. For complete details about how to use…",
+            deferred_missing_binding(
+                &["Otp"],
+                "Verifies the phone number in the primary contact information of an Amazon Web Services account by submitting the one-time passcode that SendPhoneNumberVerification sent to that phone number. For complete details about how to use…",
             ),
         ),
     ])

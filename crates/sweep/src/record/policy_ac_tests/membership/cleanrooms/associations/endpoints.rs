@@ -256,14 +256,14 @@ async fn given_two_memberships_tables_models_and_namespaces_when_association_pag
     }
     assert_eq!(child_pages, 12);
     assert!(store.claim(&sweep, 17, 10_000).await?.is_none());
-    let resources = store.projection_resources(None, 100).await?;
+    let resources = crate::test_store::projection_resources(&store, None, 100).await?;
     assert_eq!(resources.len(), expected_resources.len());
     let actual_resources = resources
         .into_iter()
         .map(|resource| resource.key)
         .collect::<BTreeSet<_>>();
     assert_eq!(actual_resources, expected_resources);
-    let edges = store.projection_edges(None, 100).await?;
+    let edges = crate::test_store::projection_edges(&store, None, 100).await?;
     assert_eq!(edges.edges.len(), expected_edges.len());
     let actual_edges = edges
         .edges

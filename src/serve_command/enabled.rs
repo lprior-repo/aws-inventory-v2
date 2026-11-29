@@ -220,17 +220,15 @@ fn classify(result: &Result<SweepSummary, SweepError>, profile: &str) -> RunOutc
     match result {
         Ok(summary) => {
             let outcomes = &summary.outcomes;
-            if outcomes.failed > 0
-                || outcomes.partial > 0
-                || outcomes.inaccessible > 0
-                || outcomes.unsupported > 0
-            {
+            if summary.work_remaining != 0 || outcomes.incomplete_count() != Some(0) {
                 error!(
                     profile,
                     failed = outcomes.failed,
                     partial = outcomes.partial,
                     inaccessible = outcomes.inaccessible,
                     unsupported = outcomes.unsupported,
+                    unobserved = outcomes.unobserved,
+                    work_remaining = summary.work_remaining,
                     "sweep completed with issues"
                 );
                 RunOutcome::Failed
@@ -356,6 +354,23 @@ mod tests {
     fn given_an_ordinary_sweep_error_when_classified_then_it_is_a_failure() {
         let failed: Result<SweepSummary, SweepError> = Err(SweepError::Operation("boom"));
         assert_eq!(classify(&failed, "p"), RunOutcome::Failed);
+    }
+
+    #[test]
+    fn given_an_unobserved_scope_when_classified_then_the_run_is_not_completed() {
+        let mut summary = SweepSummary::default();
+        assert_eq!(classify(&Ok(summary), "p"), RunOutcome::Completed);
+        summary.outcomes.unobserved = 1;
+        assert_eq!(classify(&Ok(summary), "p"), RunOutcome::Failed);
+    }
+
+    #[test]
+    fn given_work_remaining_when_classified_then_the_run_is_not_completed() {
+        let summary = SweepSummary {
+            work_remaining: 1,
+            ..SweepSummary::default()
+        };
+        assert_eq!(classify(&Ok(summary), "p"), RunOutcome::Failed);
     }
 
     #[test]
