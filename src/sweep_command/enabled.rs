@@ -2,8 +2,9 @@ mod backend;
 mod summary;
 
 use crate::cli::SweepArgs;
+use crate::graph_rebuild::drain_projection;
 use anyhow::Result;
-use inventory_engine::inventory::{InventoryStore, run_projection};
+use inventory_engine::inventory::InventoryStore;
 use inventory_sweep::SweepSummary;
 
 pub(super) async fn run(options: SweepArgs) -> Result<std::process::ExitCode> {
@@ -21,7 +22,7 @@ async fn finish<S: InventoryStore>(
     }
     let projection_attempted = options.graph_url.is_some();
     if let Some(endpoint) = &options.graph_url {
-        project(store, endpoint, &options.graph_name).await?;
+        drain_projection(store, endpoint, &options.graph_name, Some(100_000)).await?;
     }
     let state = store.projection_state().await?;
     summary.graph_pending = state.pending;
@@ -80,21 +81,6 @@ fn exit_code(
         return std::process::ExitCode::from(5);
     }
     std::process::ExitCode::SUCCESS
-}
-
-async fn project<S: InventoryStore>(store: &S, endpoint: &str, graph: &str) -> Result<()> {
-    let backend = inventory_graph::falkor::FalkorDb::connect(endpoint, graph)?;
-    for _ in 0..100_000 {
-        let report = run_projection(store, &backend, 1000).await?;
-        if report.offline
-            || report.rebuild_incomplete
-            || report.pending == 0
-            || report.acknowledged == 0
-        {
-            return Ok(());
-        }
-    }
-    anyhow::bail!("projection exceeds its 100000-batch budget")
 }
 
 #[cfg(test)]

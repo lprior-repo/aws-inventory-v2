@@ -1,3 +1,4 @@
+use anyhow::Context as _;
 use super::*;
 use clap::Parser;
 use inventory_engine::inventory::{PendingProjection, ProjectionAck};

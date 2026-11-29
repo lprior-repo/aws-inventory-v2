@@ -2,15 +2,16 @@
 mod tests;
 
 use super::{SweepArgs, finish};
-use crate::postgres_store_config::write_config_from_env;
-use anyhow::{Context, Result, ensure};
+use crate::catalog::read_catalog;
+use crate::postgres_store_config::{open_current, write_config_from_env};
+use anyhow::{Result, ensure};
 use inventory_aws::model_credentials::ProfileCredentials;
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_engine::inventory::{
-    BinaryStore, DatabaseUrl, InventoryStore, PgStore, PgWriteConfig, SchemaRegistry, StoreState,
+    BinaryStore, DatabaseUrl, InventoryStore, PgStore, SchemaRegistry, StoreState,
 };
 use inventory_sweep::SweepConfig;
-use std::{fs::File, io::Read, path::Path};
+use std::path::Path;
 
 pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
     let bytes = read_catalog(&options.catalog)?;
@@ -69,15 +70,6 @@ async fn open_postgres(options: &SweepArgs, catalog: &RuntimeCatalog<'_>) -> Res
     Ok(PgStore::create(&url, registry, config).await?)
 }
 
-async fn open_current(url: &DatabaseUrl, config: PgWriteConfig, bytes: &[u8]) -> Result<PgStore> {
-    let store = PgStore::open(url, config).await?;
-    if let Err(error) = store.validate_catalog(bytes).await {
-        store.close().await;
-        return Err(error.into());
-    }
-    Ok(store)
-}
-
 async fn open_file(options: &SweepArgs, catalog: &RuntimeCatalog<'_>) -> Result<BinaryStore> {
     let path = Path::new(&options.database);
     if BinaryStore::probe(path).await? == StoreState::Initialized {
@@ -86,19 +78,6 @@ async fn open_file(options: &SweepArgs, catalog: &RuntimeCatalog<'_>) -> Result<
     ensure!(!options.resume, "cannot resume a missing database");
     let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
     Ok(BinaryStore::create(path, registry).await?)
-}
-
-fn read_catalog(path: &Path) -> Result<Vec<u8>> {
-    let limit = inventory_core::catalog::MAX_CATALOG_BYTES;
-    let file = File::open(path).with_context(|| format!("opening catalog {}", path.display()))?;
-    let mut bytes = Vec::new();
-    file.take(u64::try_from(limit)?.saturating_add(1))
-        .read_to_end(&mut bytes)?;
-    ensure!(
-        bytes.len() <= limit,
-        "runtime catalog exceeds {limit} bytes"
-    );
-    Ok(bytes)
 }
 
 fn config(options: &SweepArgs) -> SweepConfig {

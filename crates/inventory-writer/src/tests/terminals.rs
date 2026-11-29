@@ -71,6 +71,42 @@ async fn mixed_work_has_one_durable_batch_ordered_typed_acks_and_separate_counte
 }
 
 #[tokio::test]
+async fn page_and_finish_split_at_the_batch_byte_limit() -> TestResult {
+    let mut inputs = items(2).await?.into_iter();
+    let page = inputs.next().ok_or("page absent")?;
+    let mut terminal = finish(inputs.next().ok_or("finish absent")?);
+    terminal.detail = Some("x".repeat(1_024));
+    let cap = u64::try_from(page.payload_bytes()?.max(terminal.payload_bytes()?))?;
+    let (owner, backend) = actor(
+        Mode::Success,
+        2,
+        WriterOptions {
+            max_batch_bytes: cap,
+            ..options(4)
+        },
+    )?;
+    let page = owner.producer.enqueue(page).await?;
+    let terminal = owner.producer.enqueue_finish(terminal).await?;
+    assert_eq!(page.wait().await?.0.stats.resources_inserted, 1);
+    assert_eq!(terminal.wait().await?.resources_inserted, 2);
+    assert_eq!(
+        backend
+            .calls()?
+            .into_iter()
+            .map(|call| call.sequences)
+            .collect::<Vec<_>>(),
+        [vec![1], vec![2]]
+    );
+    let stats = owner.drain(GRACE).await?;
+    assert_eq!(stats.max_batch_bytes, cap);
+    assert_eq!(
+        (stats.successful_batches, stats.payload_bytes_reserved),
+        (2, 0)
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn rejected_terminal_isolated_without_losing_valid_page_or_finish() -> TestResult {
     for mode in [Mode::Stale(2), Mode::Invalid(2)] {
         let mut inputs = items(3).await?.into_iter();
@@ -249,14 +285,23 @@ async fn terminal_utf8_detail_and_item_count_bounds_are_atomic_before_admission(
         base.checked_add(1_024).ok_or("size overflow")?
     );
     let item = WorkCommit::Finish(valid);
-    let mut counts = BatchCounts::default();
-    for _ in 0..256 {
-        counts.try_add_work(&item)?;
+    let mut half = BatchCounts::default();
+    for _ in 0..128 {
+        half.try_add_work(&item)?;
     }
-    let before = counts;
-    assert!(counts.try_add_work(&item).is_err());
-    assert_eq!(counts, before);
+    let mut counts = half;
+    counts.try_merge(&half)?;
     assert_eq!(counts.items(), 256);
+    let before = counts;
+    let mut extra = BatchCounts::default();
+    extra.try_add_work(&item)?;
+    assert!(matches!(
+        counts.try_merge(&extra),
+        Err(StoreError::Invalid(
+            "commit batch payload or row counts exceed bounds"
+        ))
+    ));
+    assert_eq!(counts, before);
     let WorkCommit::Finish(valid) = item else {
         return Err("fixture kind changed".into());
     };

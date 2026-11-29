@@ -120,6 +120,39 @@ async fn deadline_cancels_and_drains_every_account() -> Result<(), Box<dyn std::
     Ok(())
 }
 
+#[tokio::test(start_paused = true)]
+async fn parent_cancellation_and_expired_deadline_ready_before_repoll_reports_cancelled()
+-> Result<(), Box<dyn std::error::Error>> {
+    let plan = plan(1, 1, 1)?;
+    let runner = Recorder {
+        stall: true,
+        ..Default::default()
+    };
+    let cancel = CancellationToken::new();
+    let run = inventory_fleet::run(&plan, Shard::default(), &runner, cancel.clone());
+    tokio::pin!(run);
+
+    assert!(futures_util::poll!(&mut run).is_pending());
+    assert_eq!(runner.started.load(Ordering::SeqCst), 1);
+    // Crossing the deadline fires the timer, then the parent is cancelled, so
+    // both biased select arms are ready before the account future is repolled.
+    tokio::time::advance(Duration::from_secs(2)).await;
+    cancel.cancel();
+    let report = run.await?;
+
+    assert!(!report.complete);
+    assert_eq!(report.totals.accounts_cancelled, 1);
+    assert_eq!(report.totals.accounts_timed_out, 0);
+    let account = report.accounts.first();
+    assert_eq!(account.map(|a| a.outcome), Some(Outcome::Cancelled));
+    assert_eq!(
+        account.and_then(|a| a.error_code.as_deref()),
+        Some("cancelled")
+    );
+    assert_eq!(runner.active.load(Ordering::SeqCst), 0);
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_cancelled_fleet_never_starts_credentials_or_collection()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -194,7 +227,11 @@ async fn work_completing_before_deadline_is_not_misclassified_as_timed_out()
 struct CancelWhileCompleting(CancellationToken);
 
 impl AccountRunner for CancelWhileCompleting {
-    async fn run(&self, target: &Target, _: CancellationToken) -> Result<AccountReport, RunFailure> {
+    async fn run(
+        &self,
+        target: &Target,
+        _: CancellationToken,
+    ) -> Result<AccountReport, RunFailure> {
         self.0.cancel();
         Ok(success(target))
     }
@@ -212,7 +249,10 @@ async fn caller_cancellation_in_the_completion_poll_does_not_report_success()
     assert_eq!(report.totals.accounts_complete, 0);
     assert_eq!(report.totals.accounts_cancelled, 1);
     assert_eq!(
-        report.accounts.first().and_then(|account| account.error_code.as_deref()),
+        report
+            .accounts
+            .first()
+            .and_then(|account| account.error_code.as_deref()),
         Some("cancelled")
     );
     Ok(())

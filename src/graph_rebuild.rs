@@ -1,12 +1,9 @@
+use crate::catalog::read_catalog;
 use anyhow::{Context, Result, ensure};
 use inventory_core::catalog::runtime::RuntimeCatalog;
-use inventory_engine::inventory::{BinaryStore, ProjectionReport, run_projection};
+use inventory_engine::inventory::{BinaryStore, InventoryStore, ProjectionReport, run_projection};
 use serde_json::{Value, json};
-use std::{
-    fs::File,
-    io::Read,
-    path::{Path, PathBuf},
-};
+use std::path::PathBuf;
 
 const PROJECTION_BATCH: u16 = 1000;
 
@@ -25,7 +22,7 @@ pub async fn run(
     RuntimeCatalog::from_bytes(&bytes).context("validating runtime catalog")?;
     let store = BinaryStore::open_with_catalog(&database, &bytes).await?;
     store.request_graph_rebuild().await?;
-    let last = deliver_until_settled(&store, &graph_url, &graph_name).await?;
+    let last = drain_projection(&store, &graph_url, &graph_name, None).await?;
     ensure!(
         !last.offline,
         "FalkorDB at {graph_url} is offline; graph {graph_name} was not rebuilt"
@@ -44,26 +41,19 @@ pub async fn run(
     }))
 }
 
-fn read_catalog(path: &Path) -> Result<Vec<u8>> {
-    let limit = inventory_core::catalog::MAX_CATALOG_BYTES;
-    let file = File::open(path).with_context(|| format!("opening catalog {}", path.display()))?;
-    let mut bytes = Vec::new();
-    file.take(u64::try_from(limit)?.saturating_add(1))
-        .read_to_end(&mut bytes)?;
-    ensure!(
-        bytes.len() <= limit,
-        "runtime catalog exceeds {limit} bytes"
-    );
-    Ok(bytes)
-}
-
-async fn deliver_until_settled(
-    store: &BinaryStore,
+pub(crate) async fn drain_projection<S: InventoryStore>(
+    store: &S,
     endpoint: &str,
     graph: &str,
+    max_batches: Option<u32>,
 ) -> Result<ProjectionReport> {
     let backend = inventory_graph::falkor::FalkorDb::connect(endpoint, graph)?;
+    let mut remaining = max_batches;
     loop {
+        if let (Some(left), Some(max)) = (&mut remaining, max_batches) {
+            ensure!(*left != 0, "projection exceeds its {max}-batch budget");
+            *left -= 1;
+        }
         let report = run_projection(store, &backend, PROJECTION_BATCH).await?;
         if report.offline
             || report.rebuild_incomplete

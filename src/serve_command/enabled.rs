@@ -8,7 +8,8 @@ use std::process::ExitCode;
 use tracing::{error, info};
 
 use super::config::ServeConfig;
-use super::store::{open_store, read_catalog};
+use super::store::open_store;
+use crate::catalog::read_catalog;
 use crate::cli::ServeArgs;
 
 const EXIT_FAILED: u8 = 2;
