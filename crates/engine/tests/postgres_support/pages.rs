@@ -81,15 +81,24 @@ pub fn observation(
 
 pub fn page(lease: WorkLease, observations: Vec<Observation>, token: u8, at: i64) -> PageCommit {
     PageCommit {
+        next_token: Some(vec![token]),
+        continuation_digest: Some(Sha256::digest([token]).into()),
+        done: false,
+        ..terminal_page(lease, observations, at)
+    }
+}
+
+pub fn terminal_page(lease: WorkLease, observations: Vec<Observation>, at: i64) -> PageCommit {
+    PageCommit {
         lease,
         observations,
         edges: Vec::new(),
         unresolved: Vec::new(),
         tags: Vec::new(),
-        next_token: Some(vec![token]),
-        continuation_digest: Some(Sha256::digest([token]).into()),
+        next_token: None,
+        continuation_digest: None,
         children: Vec::new(),
-        done: false,
+        done: true,
         observed_at_ms: at,
     }
 }
