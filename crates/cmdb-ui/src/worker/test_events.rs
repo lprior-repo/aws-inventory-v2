@@ -61,6 +61,10 @@ impl WaitState {
                 self.last_status = error.map(|error| (output.revision, error));
                 continue;
             }
+            if let WorkerEvent::PageMore { .. } = output.event {
+                self.pending.push(output.event);
+                continue;
+            }
             let kind = match &output.event {
                 WorkerEvent::Snapshot { .. } => "Snapshot",
                 WorkerEvent::Graph { .. } => "Graph",

@@ -54,6 +54,10 @@ impl App {
         if self.ui.button(cx, ids!(refresh_button)).clicked(actions) {
             self.request_page(cx);
         }
+        if self.ui.button(cx, ids!(load_more_button)).clicked(actions) {
+            self.set_view_mode(cx, ViewMode::Table);
+            self.request_more(cx);
+        }
     }
 
     pub(super) fn handle_filters(&mut self, cx: &mut Cx, actions: &Actions) {

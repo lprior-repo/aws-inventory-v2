@@ -6,6 +6,29 @@ impl App {
         self.request_filter(cx, filter);
     }
 
+    pub(super) fn request_more(&mut self, cx: &mut Cx) {
+        if self.shutting_down {
+            return;
+        }
+        let Some(filter) = self
+            .table(cx)
+            .borrow_mut::<ResourceTable>()
+            .and_then(|mut table| table.begin_more())
+        else {
+            return;
+        };
+        let result = self.worker.as_ref().map_or_else(
+            || Err("inventory worker is not running".to_owned()),
+            |worker| worker.load_more(filter.clone()),
+        );
+        if let Err(error) = result
+            && let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>()
+        {
+            table.apply_more(cx, &filter, Vec::new(), 0, Some(error));
+        }
+        self.refresh(cx);
+    }
+
     pub(super) fn request_filter(&mut self, cx: &mut Cx, filter: Filter) {
         if self.shutting_down {
             return;

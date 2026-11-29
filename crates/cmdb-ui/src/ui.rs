@@ -167,6 +167,7 @@ script_mod! {
                                 }
                                 table_tab := ViewTab{text: "Table"}
                                 graph_tab := ViewTab{text: "Graph"}
+                                load_more_button := ViewTab{text: "Load more"}
                                 refresh_button := ViewTab{text: "Refresh"}
                                 search_input := TextInput{
                                     width: 180 height: 28

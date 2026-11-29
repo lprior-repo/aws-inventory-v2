@@ -180,6 +180,16 @@ impl App {
                 total,
                 error,
             } => self.apply_worker_snapshot(cx, counts, rows, total, error),
+            WorkerEvent::PageMore {
+                filter,
+                rows,
+                total,
+                error,
+            } => {
+                if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
+                    table.apply_more(cx, &filter, rows, total, error);
+                }
+            }
             WorkerEvent::GraphStatus { error } => self.apply_worker_graph_status(cx, error),
             WorkerEvent::Graph { graph, error } => {
                 let successful = error.is_none();
