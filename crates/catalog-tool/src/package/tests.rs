@@ -35,8 +35,8 @@ const TREE: [(&str, &str); 23] = [
     ("inventory.db", "database\n"),
     ("inventory.db-wal", "database journal\n"),
     (
-        "artifacts/emulator-v04/inventory.sqlite",
-        "legacy database\n",
+        "artifacts/emulator-v04/inventory.db-shm",
+        "database sidecar\n",
     ),
 ];
 

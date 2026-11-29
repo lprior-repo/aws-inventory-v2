@@ -15,9 +15,9 @@ fn exceptions_cannot_create_a_digit_initial_sql_identifier() -> TestResult {
 }
 
 #[test]
-fn sqlite_prefix_is_not_reserved_for_postgresql() -> TestResult {
-    let name = sql_name("Sqlite::Thing", &Exceptions::none())?;
-    assert_eq!(name.as_str(), "sqlite_thing");
+fn ordinary_prefix_is_not_reserved_for_postgresql() -> TestResult {
+    let name = sql_name("Ledger::Thing", &Exceptions::none())?;
+    assert_eq!(name.as_str(), "ledger_thing");
     Ok(())
 }
 
@@ -44,8 +44,8 @@ fn plain_names_reject_multiword_postgresql_keywords() -> TestResult {
 #[test]
 fn names_similar_to_reserved_sql_identifiers_remain_usable() -> TestResult {
     [
-        ("Sqlite::Thing", "sqlite_thing"),
-        ("Sqlite2::Thing", "sqlite2_thing"),
+        ("Ledger::Thing", "ledger_thing"),
+        ("Ledger2::Thing", "ledger2_thing"),
         ("Current::DateTime", "current_date_time"),
         ("Current::Timestamped", "current_timestamped"),
     ]
@@ -105,9 +105,9 @@ fn constructor_itself_enforces_the_inclusive_sql_byte_limit() -> TestResult {
 #[test]
 fn used_and_catalog_naming_share_the_sql_safety_constructor() -> TestResult {
     let mut used = vec![true];
-    let exceptions = Exceptions::from_entries(&[("Example", "sqlite"), ("Asset", "thing")])?;
+    let exceptions = Exceptions::from_entries(&[("Example", "ledger"), ("Asset", "thing")])?;
     let name = sql_name_used("Example::Asset", &exceptions, &mut used)?;
-    assert_eq!(name.as_str(), "sqlite_thing");
+    assert_eq!(name.as_str(), "ledger_thing");
     assert_eq!(used, vec![true, true]);
     assert_eq!(
         render_names(&["Current::Time"], &Exceptions::none()),

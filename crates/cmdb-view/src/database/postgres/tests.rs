@@ -9,6 +9,15 @@ use inventory_harness::postgres::{TestDatabase, admin_url};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
+#[test]
+fn postgres_url_rejects_non_postgres_targets() {
+    assert!(!crate::is_postgres_url("/srv/inventory"));
+    assert!(!crate::is_postgres_url("postgres-not-a-url"));
+    assert!(!crate::is_postgres_url("mysql://localhost/inventory"));
+    assert!(crate::is_postgres_url("postgres://localhost/inventory"));
+    assert!(crate::is_postgres_url("postgresql://localhost/inventory"));
+}
+
 async fn database() -> TestResult<TestDatabase> {
     let database = TestDatabase::create(&admin_url()?).await?;
     let (registry, _) = catalog::registry(1, None)?;
@@ -138,9 +147,6 @@ async fn postgres_given_mixed_case_schemes_when_opening_then_dispatch_uses_postg
         assert_eq!(reader.counts().await?, DatabaseCounts::default());
         assert!(crate::is_postgres_url(&format!("{scheme}://{authority}")));
     }
-    assert!(!crate::is_postgres_url("inventory.sqlite"));
-    assert!(!crate::is_postgres_url("postgres-not-a-url.sqlite"));
-    assert!(!crate::is_postgres_url("mysql://localhost/inventory"));
     database.finish().await?;
     Ok(())
 }
