@@ -1,6 +1,6 @@
 use crate::catalog::read_catalog;
 use crate::postgres_store_config::{open_current, write_config_from_env};
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use inventory_engine::inventory::{
     DatabaseUrl, InventoryStore, PgStore, ProjectionReport, run_projection,
 };
@@ -54,8 +54,9 @@ pub(crate) async fn drain_projection<S: InventoryStore>(
     let mut remaining = max_batches;
     loop {
         if let (Some(left), Some(max)) = (&mut remaining, max_batches) {
-            ensure!(*left != 0, "projection exceeds its {max}-batch budget");
-            *left -= 1;
+            *left = left
+                .checked_sub(1)
+                .with_context(|| format!("projection exceeds its {max}-batch budget"))?;
         }
         let report = run_projection(store, &backend, PROJECTION_BATCH).await?;
         if report.offline
