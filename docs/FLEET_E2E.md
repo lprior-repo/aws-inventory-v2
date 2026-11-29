@@ -61,6 +61,7 @@ The output directory must not already exist. If collection is partial (exit 2), 
 ```sh
 (cd "$work/smoke-001" && sha256sum --check checksums.sha256)
 cat "$work/smoke-001/e2e.json"
+# e2e.json separates collection (phases.collect_ms) from export (phases.export_ms).
 "$bin" read page --database-env INVENTORY_DATABASE_URL \
   --account "$TARGET_ACCOUNT_ID" --region "$AWS_INVENTORY_HOME_REGION" --page-rows 10
 ```
@@ -93,6 +94,12 @@ the rest of the collector, PostgreSQL, and the OS. A concurrency limit is not
 a throughput guarantee: pagination, latency, quotas and retries still apply.
 
 Verify `full-001/checksums.sha256` and inspect `full-001/e2e.json` as in the smoke test. Retries use the same plan, database and catalog with a new output directory. The default `--resume if-present` resumes eligible work or starts the next sweep; `--resume fresh` requests a new sweep under the store's active-work rules.
+
+Documented unavailable AWS service/Region pairs are recorded as unobserved and not called. These exclusions do not make an otherwise complete run partial. Unknown pairs remain eligible; network and authorization failures are not availability evidence.
+
+To browse the collected data, run `cargo run -p cmdb-ui -- --database "$INVENTORY_DATABASE_URL"` against a read-only role on the inventory database. The table searches the database, not just its loaded rows. Use **Load more** to continue the current results. Add `--graph-url` and `--graph-name` for an existing FalkorDB projection, then select a row to inspect its recorded relationships.
+
+EC2 AMI collection covers images owned by the scanned account, including deprecated and disabled images. An empty AMI result does not imply that public, shared or Marketplace images are unavailable to that account.
 
 When finished inspecting the private local database, run `pg_ctl -D "$work/pgdata" -m fast -w stop`, then `rmdir "$socket_dir"`. Keep reports and full-record exports private.
 

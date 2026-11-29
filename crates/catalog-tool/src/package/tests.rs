@@ -34,10 +34,7 @@ const TREE: [(&str, &str); 23] = [
     ("leaf.key", "secret\n"),
     ("inventory.db", "database\n"),
     ("inventory.db-wal", "database journal\n"),
-    (
-        "artifacts/emulator-v04/inventory.sqlite",
-        "legacy database\n",
-    ),
+    ("artifacts/emulator-v04/inventory.db", "database\n"),
 ];
 
 fn synthetic_tree(root: &Path) -> TestResult {

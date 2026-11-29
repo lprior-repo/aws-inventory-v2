@@ -15,7 +15,7 @@ fn postgres_given_password_when_rendered_then_url_is_redacted() -> TestResult {
     let invalid = DatabaseUrl::parse("postgres://user:secret@localhost:invalid/db");
     assert!(invalid.is_err());
     assert!(!format!("{invalid:?}").contains("secret"));
-    assert!(DatabaseUrl::parse("sqlite://secret").is_err());
+    assert!(DatabaseUrl::parse("mysql://secret").is_err());
     assert!(DatabaseUrl::parse(&"p".repeat(8_193)).is_err());
     assert_eq!(PgWriteConfig::default().max_connections(), 8);
     assert!(PgWriteConfig::new(0).is_err());

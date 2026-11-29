@@ -5,9 +5,8 @@ HTTP transport, protocol codecs) driven by the pinned official AWS API models,
 a bounded group-commit PostgreSQL writer, a fleet runner across many accounts,
 and a PostgreSQL keyset reader/exporter.
 
-PostgreSQL 18 or newer is required. SQLite files are no longer opened or
-created. Existing files are left untouched; collect into PostgreSQL with
-`sweep` or `fleet run`.
+PostgreSQL 18 or newer is required. Collect into PostgreSQL with `sweep` or
+`fleet run`.
 
 ## Test against one real AWS account
 
