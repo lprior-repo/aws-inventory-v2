@@ -1,9 +1,0 @@
-{
-  "lanes": 2,
-  "queue_pages_per_lane": 256,
-  "max_batch_pages": 200,
-  "max_batch_bytes": 67108864,
-  "max_pending_bytes": 268435456,
-  "flush_interval_us": 1000,
-  "enqueue_timeout_ms": 30000
-}

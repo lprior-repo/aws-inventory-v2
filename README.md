@@ -8,48 +8,36 @@ keyset reader/exporter. Build with `cargo build --locked --release --features fl
 PostgreSQL 18 or newer is required by the inventory engine; the recorded real-engine
 validation uses PostgreSQL 19 with durability enabled.
 
-- [End-to-end collection, SQL verification, snapshot exports, and local reproduction](docs/FLEET_E2E.md)
-- [Fleet execution and group-commit configuration](docs/fleet-execution.md)
-- [Prepared worker, submission, cancellation and report commands](docs/fleet-warm-worker.md)
 - [Native PostgreSQL reader/export API](crates/inventory-read/README.md)
 - [Reference locking and sweep completion contract](crates/engine/src/inventory/postgres/CONCURRENCY.md)
-- [Paired catalog startup measurements](docs/validation/catalog-startup/README.md)
-- [Warm quota retention and 10,000-account bounded-state tests](docs/validation/warm-quota/README.md)
-- [Performance design and measurement boundaries](docs/performance-build.md)
-- [Executed build and integration gates](docs/validation/performance/FINAL_GATES.md)
 
-Use `deploy/fleet-budget-single-account.json` for the explicit 512-call single-account
-profile and `deploy/fleet-writer-options.json` for group-commit limits. These are bounded
-starting configurations; no 12-second live-AWS or 10,000-account completion SLA is claimed.
-The sections below also document older adapters and earlier project milestones.
+`fleet` accepts optional JSON budget (`BudgetSpec`) and writer-option files;
+omitted fields use bounded defaults. No 12-second live-AWS or 10,000-account
+completion SLA is claimed. The sections below also document older adapters and
+earlier project milestones.
 
 `fleet e2e --plan PLAN --output-dir NEW_DIRECTORY` now combines collection,
 durable writer drain, statistics refresh, account-scoped SQL probes, and
 checksummed record exports. Partial coverage remains explicit in its exit status
 and final receipt. Terminal scope finishes (denied, unsupported, and failed
-listings) use the same bounded writer lanes as page commits. The optional
-`deploy/fleet-writer-options-200.json` raises the batch-item ceiling without
-changing the existing defaults. See the end-to-end guide for the executable
-local TLS/PostgreSQL fixture and live-account configuration.
+listings) use the same bounded writer lanes as page commits.
 
 
-For the compiled-catalog PostgreSQL collector across many accounts, see
-[Fleet execution](docs/fleet-execution.md). The `fleet` feature adds bounded
-CPU workers, shared transport and account-fenced PostgreSQL coordination.
+For the compiled-catalog PostgreSQL collector across many accounts, the `fleet`
+feature adds bounded CPU workers, shared transport and account-fenced PostgreSQL
+coordination.
 
 ## Earlier baseline and roadmap context
 
 The description below records the earlier SDK/Cloud Control collector and the
 roadmap that led to the native engine. Its historical milestone counts and
 laptop architecture are separate from the current PostgreSQL fleet build above.
-The original plan is retained in [docs/e2e/](docs/e2e/README.md).
 
 The original CMDB plan called for reading AWS through service endpoint APIs
 with a model-driven wire engine and keeping inventory current through repeated
 sweeps. Its first deployment target was one laptop with about ten profiles,
 binary SQLite records, a FalkorDB graph projection and a native Makepad viewer.
 It planned current state without history and ownership derived from tags.
-The plan, build steps and decisions are in [docs/e2e/](docs/e2e/README.md).
 
 **The earlier baseline collector** used hand-written adapters. Its
 `catalog` and `coverage` commands report 39 native resource kinds collected by
