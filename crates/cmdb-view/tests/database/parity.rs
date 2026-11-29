@@ -78,12 +78,10 @@ async fn postgres_given_budget_truncation_when_paging_then_every_row_remains_rea
         .bind(hash.as_bytes().as_slice())
         .execute(&fixture.pool)
         .await?;
-    sqlx::query(
-        "UPDATE inventory.resources SET content_hash=$1 WHERE kind='AWS::Example::Kind0'",
-    )
-    .bind(hash.as_bytes().as_slice())
-    .execute(&fixture.pool)
-    .await?;
+    sqlx::query("UPDATE inventory.resources SET content_hash=$1 WHERE kind='AWS::Example::Kind0'")
+        .bind(hash.as_bytes().as_slice())
+        .execute(&fixture.pool)
+        .await?;
     budget_pages(&reader, record.as_bytes().len()).await?;
     fixture.finish().await
 }
@@ -100,12 +98,10 @@ async fn postgres_given_oversized_first_row_when_paging_then_budget_failure_is_e
         .bind(hash.as_bytes().as_slice())
         .execute(&fixture.pool)
         .await?;
-    sqlx::query(
-        "UPDATE inventory.resources SET content_hash=$1 WHERE kind='AWS::Example::Kind0'",
-    )
-    .bind(hash.as_bytes().as_slice())
-    .execute(&fixture.pool)
-    .await?;
+    sqlx::query("UPDATE inventory.resources SET content_hash=$1 WHERE kind='AWS::Example::Kind0'")
+        .bind(hash.as_bytes().as_slice())
+        .execute(&fixture.pool)
+        .await?;
     let oversized_value = "x".repeat(5_242_880);
     sqlx::query("INSERT INTO inventory.tags SELECT account,region,kind,id,'oversized',$1 FROM inventory.resources WHERE region='global'")
         .bind(oversized_value.as_str())
@@ -152,8 +148,8 @@ async fn missing_record(reader: &Database) -> TestResult {
 }
 
 #[tokio::test]
-async fn postgres_given_missing_record_or_mapping_when_reading_then_failure_is_typed()
--> TestResult {
+async fn postgres_given_missing_record_or_mapping_when_reading_then_failure_is_typed() -> TestResult
+{
     let fixture = pg::Fixture::new().await?;
     let reader = fixture.reader().await?;
     sqlx::query("DELETE FROM inventory.kind_0")
@@ -366,8 +362,7 @@ async fn postgres_given_excess_tags_when_reading_then_caps_are_explicit_without_
 }
 
 #[tokio::test]
-async fn postgres_given_case_variants_when_searching_then_only_ascii_case_folds()
--> TestResult {
+async fn postgres_given_case_variants_when_searching_then_only_ascii_case_folds() -> TestResult {
     let fixture = pg::Fixture::new().await?;
     let reader = fixture.reader().await?;
     sqlx::query("UPDATE inventory.resources SET name='Ä Ab' WHERE region='global'")
@@ -428,8 +423,8 @@ async fn postgres_given_wildcard_decoys_when_searching_then_escape_characters_ar
 }
 
 #[tokio::test]
-async fn postgres_given_exact_tag_limit_when_reading_then_no_truncation_is_reported()
--> TestResult {
+async fn postgres_given_exact_tag_limit_when_reading_then_no_truncation_is_reported() -> TestResult
+{
     let fixture = pg::Fixture::new().await?;
     let reader = fixture.reader().await?;
     sqlx::query("INSERT INTO inventory.tags SELECT account,region,kind,id,'t'||lpad(i::text,4,'0'),'v' FROM inventory.resources CROSS JOIN generate_series(0,999) i WHERE region='global'")

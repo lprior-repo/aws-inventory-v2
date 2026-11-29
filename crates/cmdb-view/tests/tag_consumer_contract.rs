@@ -535,7 +535,10 @@ async fn given_over_one_thousand_literal_tag_matches_when_paging_at_both_limits_
         let first = database.page(&key_only, page(1000)).await?;
         assert_eq!(first.total_matching, 1004);
         assert_eq!(first.resources.len(), 1000);
-        let next = first.next.clone().ok_or("key-only traversal cursor missing")?;
+        let next = first
+            .next
+            .clone()
+            .ok_or("key-only traversal cursor missing")?;
         let second = database
             .page(
                 &key_only,
@@ -558,9 +561,14 @@ async fn given_over_one_thousand_literal_tag_matches_when_paging_at_both_limits_
             .chain(ids.iter().map(String::as_str))
             .collect::<Vec<_>>();
         assert_eq!(actual, expected);
-        assert!(first.resources.iter().chain(&second.resources).all(
-            |row| row.tags.len() == 1 && row.tags.first().is_some_and(|tag| tag.key == literal_key)
-        ));
+        assert!(
+            first
+                .resources
+                .iter()
+                .chain(&second.resources)
+                .all(|row| row.tags.len() == 1
+                    && row.tags.first().is_some_and(|tag| tag.key == literal_key))
+        );
         let mut snapshot = database.snapshot().await?;
         for invalid in [0, 1001] {
             let error = match database.page(&literal, page(invalid)).await {
@@ -571,7 +579,9 @@ async fn given_over_one_thousand_literal_tag_matches_when_paging_at_both_limits_
             assert_eq!(error.to_string(), "page limit must be in 1..=1000");
             let error = match snapshot.page(&literal, page(invalid)).await {
                 Err(error) => error,
-                Ok(page) => return Err(format!("snapshot limit {invalid} returned {page:?}").into()),
+                Ok(page) => {
+                    return Err(format!("snapshot limit {invalid} returned {page:?}").into());
+                }
             };
             assert!(matches!(error, ViewError::PageLimit));
             assert_eq!(error.to_string(), "page limit must be in 1..=1000");

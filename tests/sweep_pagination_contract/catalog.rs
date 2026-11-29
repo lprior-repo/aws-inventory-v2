@@ -81,11 +81,14 @@ fn ec2_fixture_policy() -> Result<overlay::ServiceOverlay> {
         plan.class = Some(overlay::OverlayClass::Enumerate);
         plan.scope = Some(scope);
         plan.items = Some(overlay::ItemSelector::parse(items)?);
-        plan.identity = Some(overlay::Identity::Key(vec![overlay::MemberPath::new(identity)?]));
+        plan.identity = Some(overlay::Identity::Key(vec![overlay::MemberPath::new(
+            identity,
+        )?]));
         plan.paginator = Some(overlay::Paginator::None);
         Ok(plan)
     };
-    let instances = overlay::embedded()?.iter()
+    let instances = overlay::embedded()?
+        .iter()
         .find(|service| service.service() == "ec2")
         .and_then(|service| service.operations().get("DescribeInstances"))
         .cloned()
@@ -329,7 +332,10 @@ impl Fixture {
             .lookup("ec2", "DescribeInstances")
             .context("nested EC2 plan absent")?;
         ensure!(
-            matches!(instances.items(), inventory_core::catalog::runtime::ItemPlan::Nested { .. }),
+            matches!(
+                instances.items(),
+                inventory_core::catalog::runtime::ItemPlan::Nested { .. }
+            ),
             "DescribeInstances did not compile as a nested item plan"
         );
         std::fs::write(&catalog, bytes)?;
@@ -412,7 +418,8 @@ fn verified_endpoint() -> Result<endpoints::VerifiedEndpoint> {
 
 fn verified_endpoint_for(service: &str) -> Result<endpoints::VerifiedEndpoint> {
     let url = format!("https://{service}.invalid");
-    let properties = json!({"authSchemes":[{"name":"sigv4","signingName":service,"signingRegion":REGION}]});
+    let properties =
+        json!({"authSchemes":[{"name":"sigv4","signingName":service,"signingRegion":REGION}]});
     let endpoint = json!({"url":url,"properties":properties});
     let document = json!({"version":"1.0","parameters":{"Region":{"type":"string"}},"rules":[{"type":"endpoint","conditions":[],"endpoint":endpoint}]});
     let rules = endpoints::RuleSet::parse(Path::new("fixture-endpoint.json"), &document)?;

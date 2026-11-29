@@ -125,7 +125,10 @@ fn supervise(owner: &mut ChildOwner, pid: u32) -> TestResult<(ExitStatus, Observ
             return Ok((status, observed));
         }
         if Instant::now() >= deadline {
-            return Err("cmdb-ui exceeded its 120-second deadline; child is terminated and reaped on drop".into());
+            return Err(
+                "cmdb-ui exceeded its 120-second deadline; child is terminated and reaped on drop"
+                    .into(),
+            );
         }
         if let Err(error) = observe(pid, &mut observed) {
             return match owner.0.try_wait()? {

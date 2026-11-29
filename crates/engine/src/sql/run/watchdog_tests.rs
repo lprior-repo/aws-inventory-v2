@@ -132,9 +132,10 @@ async fn dropped_query_case(pool: &PgPool, owner_url: &str, role: &str) -> TestR
         .to_url_lossy()
         .to_string();
     let reader = ReaderUrl::establish(&reader_url).await?;
-    let task = tokio::spawn(async move {
-        run(&reader, "SELECT pg_sleep(60)::text", Bounds::default()).await
-    });
+    let task =
+        tokio::spawn(
+            async move { run(&reader, "SELECT pg_sleep(60)::text", Bounds::default()).await },
+        );
     let sleeping = wait_for_sleeping_backend(pool, role).await;
     task.abort();
     let joined = task.await;

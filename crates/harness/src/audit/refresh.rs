@@ -21,7 +21,7 @@ pub async fn run_refresh(
         }
         None => matrix,
     };
-    write_rollup(&matrix, &root.join("docs/CLOUDCONTROL_EVIDENCE.md"))?;
+    write_rollup(&matrix, &root.join("catalog/cloudcontrol-evidence.report"))?;
     let summary = matrix
         .get("summary")
         .cloned()

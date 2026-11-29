@@ -1,9 +1,7 @@
-use super::{close, ReaderUrl};
+use super::{ReaderUrl, close};
 use crate::sql::{Bounds, SqlError, run};
 use inventory_harness::postgres::{TestDatabase, admin_url};
-use sqlx::{
-    ConnectOptions, Connection, PgConnection, PgPool, postgres::PgConnectOptions,
-};
+use sqlx::{ConnectOptions, Connection, PgConnection, PgPool, postgres::PgConnectOptions};
 use std::{str::FromStr, time::Duration};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -103,7 +101,8 @@ async fn close_stalled(
 }
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn given_native_only_reader_when_querying_then_namespace_and_write_gate_apply() -> TestResult {
+async fn given_native_only_reader_when_querying_then_namespace_and_write_gate_apply() -> TestResult
+{
     let database = TestDatabase::create(&admin_url()?).await?;
     let pool = PgPool::connect(database.url()).await?;
     let role = format!("{}_native_reader", database.name());
@@ -117,7 +116,9 @@ async fn given_native_only_reader_when_querying_then_namespace_and_write_gate_ap
 }
 
 async fn native_reader_case(pool: &PgPool, owner_url: &str, role: &str) -> TestResult {
-    sqlx::query("CREATE SCHEMA native_scan").execute(pool).await?;
+    sqlx::query("CREATE SCHEMA native_scan")
+        .execute(pool)
+        .await?;
     sqlx::query("CREATE TABLE native_scan.items (id integer PRIMARY KEY)")
         .execute(pool)
         .await?;
@@ -157,7 +158,10 @@ async fn native_reader_case(pool: &PgPool, owner_url: &str, role: &str) -> TestR
     )))
     .execute(pool)
     .await?;
-    if !matches!(ReaderUrl::establish_native(&url).await, Err(SqlError::ReaderRequired)) {
+    if !matches!(
+        ReaderUrl::establish_native(&url).await,
+        Err(SqlError::ReaderRequired)
+    ) {
         return Err("native reader accepted an inventory write grant".into());
     }
     Ok(())

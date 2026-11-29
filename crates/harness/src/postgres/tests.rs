@@ -1,7 +1,7 @@
 use super::{TestDatabase, admin_url, database, names, prune};
 use crate::HarnessError;
-use sqlx::postgres::PgSslMode;
 use sqlx::Connection;
+use sqlx::postgres::PgSslMode;
 
 async fn exists(admin: &str, name: &str) -> Result<bool, HarnessError> {
     let mut connection = database::connect(admin).await?;
@@ -64,7 +64,10 @@ fn postgres_url_retarget_drops_dbname_overrides() -> Result<(), HarnessError> {
 
     let without_path = "postgres://inv:p%40ss@localhost?dbname=postgres";
     let url = database::database_url(without_path, FIXTURE)?;
-    assert_eq!(url, "postgres://inv:p%40ss@localhost/inv_t_00000000_1_deadbeef");
+    assert_eq!(
+        url,
+        "postgres://inv:p%40ss@localhost/inv_t_00000000_1_deadbeef"
+    );
     assert_eq!(database::options(&url)?.get_database(), Some(FIXTURE));
     Ok(())
 }
@@ -81,7 +84,9 @@ fn postgres_url_retarget_refuses_names_that_are_not_fixtures() -> Result<(), Har
 fn postgres_url_errors_do_not_echo_credentials() -> Result<(), HarnessError> {
     let admin = "postgres://inv:s3cret-pass@localhost/postgres?sslmode=bogus";
     let Err(error) = database::database_url(admin, FIXTURE) else {
-        return Err(HarnessError::invalid("invalid sslmode unexpectedly accepted"));
+        return Err(HarnessError::invalid(
+            "invalid sslmode unexpectedly accepted",
+        ));
     };
     assert!(!error.to_string().contains("s3cret-pass"));
     Ok(())

@@ -1,6 +1,4 @@
-use super::support::{
-    arn, excluded, inventory, key, queried, reviewed, scoped, tagged, token,
-};
+use super::support::{arn, excluded, inventory, key, queried, reviewed, scoped, tagged, token};
 use crate::overlay::{
     ContextSource, FixedValue, MemberPath, NameError, RowOperand, RowPredicate, RowValueType,
     Scope, ServiceOverlay,

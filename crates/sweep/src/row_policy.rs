@@ -121,12 +121,8 @@ fn evaluate<'a>(
             }
         },
         RowPredicatePlan::BooleanEquals { operand, value } => boolean(operand, *value, read),
-        RowPredicatePlan::StringNotIn { operand, values } => {
-            string_not_in(operand, values, read)
-        }
-        RowPredicatePlan::StringIn { operand, values } => {
-            string_in(operand, values, read)
-        }
+        RowPredicatePlan::StringNotIn { operand, values } => string_not_in(operand, values, read),
+        RowPredicatePlan::StringIn { operand, values } => string_in(operand, values, read),
         RowPredicatePlan::SelectedRequestEquals {
             selected,
             request,

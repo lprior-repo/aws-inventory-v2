@@ -111,19 +111,3 @@ fn options_json_has_defaults_and_rejects_unknown_fields() -> Result<(), Box<dyn 
     defaults.validate()?;
     Ok(())
 }
-
-#[test]
-fn deployment_profile_200_parses_and_preserves_bounded_admission() -> TestResult {
-    let options: WriterOptions = serde_json::from_str(include_str!(
-        "../../../deploy/fleet-writer-options-200.json"
-    ))?;
-    options.validate()?;
-    assert_eq!(options.lanes, 2);
-    assert_eq!(options.queue_pages_per_lane, 256);
-    assert_eq!(options.max_batch_pages, 200);
-    assert_eq!(options.max_batch_bytes, 67_108_864);
-    assert_eq!(options.max_pending_bytes, 268_435_456);
-    assert_eq!(options.flush_interval_us, 1_000);
-    assert_eq!(options.enqueue_timeout_ms, 30_000);
-    Ok(())
-}

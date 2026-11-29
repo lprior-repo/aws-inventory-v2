@@ -103,7 +103,9 @@ fn take_text(input: &mut &[u8]) -> TestResult<String> {
         .split_at_checked(4)
         .ok_or("truncated scope text length")?;
     let length = usize::try_from(u32::from_be_bytes(length.try_into()?))?;
-    let (text, tail) = tail.split_at_checked(length).ok_or("truncated scope text")?;
+    let (text, tail) = tail
+        .split_at_checked(length)
+        .ok_or("truncated scope text")?;
     *input = tail;
     Ok(std::str::from_utf8(text)?.to_owned())
 }

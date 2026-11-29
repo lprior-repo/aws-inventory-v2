@@ -4,7 +4,8 @@ use crate::{
     classes::DenyReason,
     overlay::{
         self, Binding, ContextSource, Identity, MemberPath, OperationName, OperationOverlay,
-        OverlayClass, Paginator, RowOperand, RowPredicate, RowValueType, Scope, ServiceOverlay, TokenPair,
+        OverlayClass, Paginator, RowOperand, RowPredicate, RowValueType, Scope, ServiceOverlay,
+        TokenPair,
     },
 };
 use std::collections::BTreeSet;
@@ -131,12 +132,17 @@ fn completion_preserves_wisdom_denials_and_quick_response_type_filter() -> TestR
     assert_eq!(quick_responses.identity, None);
     assert!(quick_responses.queryable.is_empty());
 
-    assert!(!quick_responses
-        .queryable
-        .contains(&MemberPath::selected("channels")?));
+    assert!(
+        !quick_responses
+            .queryable
+            .contains(&MemberPath::selected("channels")?)
+    );
 
     let contents = policy(&services, "wisdom", "ListContents")?;
-    assert_eq!(contents.class, Some(OverlayClass::Deny(DenyReason::Content)));
+    assert_eq!(
+        contents.class,
+        Some(OverlayClass::Deny(DenyReason::Content))
+    );
     assert_eq!(contents.items, None);
     assert_eq!(contents.identity, None);
 
@@ -165,12 +171,13 @@ fn completion_preserves_wisdom_denials_and_quick_response_type_filter() -> TestR
     assert_eq!(qconnect_responses.class, Some(OverlayClass::Defer));
     assert_eq!(qconnect_responses.items, None);
     assert_eq!(qconnect_responses.identity, None);
-    assert!(!qconnect_responses
-        .queryable
-        .contains(&MemberPath::selected("channels")?));
+    assert!(
+        !qconnect_responses
+            .queryable
+            .contains(&MemberPath::selected("channels")?)
+    );
     Ok(())
 }
-
 
 #[test]
 fn classic_waf_uses_documented_markers_and_distinguishes_global_from_regional() -> TestResult {

@@ -14,3 +14,6 @@ iam-read-only-policy.json
 aws-kinds-generated.report
 aws-names.report
 kinds.generated.tsv
+cloudcontrol-evidence.report
+read-only-role.yaml
+read-only-policy-gaps.txt

@@ -97,7 +97,11 @@ fn source<'a>(record: &'a Record, plan: &ItemPlan) -> Result<Source<'a>, SweepEr
             parents,
             items,
             owner,
-        } => return Ok(Source::Owned(nested_records(record, parents, *items, *owner)?)),
+        } => {
+            return Ok(Source::Owned(nested_records(
+                record, parents, *items, *owner,
+            )?));
+        }
     };
     let value = if kind.is_some() && path.is_empty() {
         Some(ValueRef::Map(record.root()))
@@ -139,11 +143,17 @@ fn nested_parent(
     owner_field: inventory_core::record::FieldId,
 ) -> Result<Vec<Record>, SweepError> {
     let ValueRef::Map(parent) = parent else {
-        return Err(SweepError::Operation("nested item parent is not a structure"));
+        return Err(SweepError::Operation(
+            "nested item parent is not a structure",
+        ));
     };
     let owner = match parent.get_field(owner_field)? {
         Some(ValueRef::Text(owner)) => owner,
-        _ => return Err(SweepError::Operation("nested item owner is missing or invalid")),
+        _ => {
+            return Err(SweepError::Operation(
+                "nested item owner is missing or invalid",
+            ));
+        }
     };
     inventory_core::inventory::AccountId::parse(owner)
         .map_err(|_| SweepError::Operation("nested item owner is invalid"))?;
@@ -182,7 +192,11 @@ fn nested_item(
     let owner_key = Key::Field(owner_field);
     match fields.get(&owner_key) {
         Some(Value::Text(value)) if value == owner => {}
-        Some(_) => return Err(SweepError::Operation("nested item owner conflicts with parent")),
+        Some(_) => {
+            return Err(SweepError::Operation(
+                "nested item owner conflicts with parent",
+            ));
+        }
         None => {
             fields.insert(owner_key, Value::Text(owner.to_owned()));
         }

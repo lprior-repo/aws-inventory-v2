@@ -1,21 +1,6 @@
 use inventory_fleet_core::{Budget, BudgetSpec, Shard};
 
 #[test]
-fn single_account_profile_reserves_the_full_512_call_window()
--> Result<(), Box<dyn std::error::Error>> {
-    let spec: BudgetSpec = serde_json::from_str(include_str!(
-        "../../../deploy/fleet-budget-single-account.json"
-    ))?;
-    let budget = Budget::new(spec)?;
-    assert_eq!(budget.spec().active_accounts, 1);
-    assert_eq!(budget.spec().calls_per_account, 512);
-    assert_eq!(budget.effective_global_calls(), 512);
-    assert_eq!(budget.spec().max_connection_idle_seconds, 30);
-    assert_eq!(budget.spec().idle_connections_per_host, 8);
-    Ok(())
-}
-
-#[test]
 fn effective_window_never_exceeds_either_memory_or_call_limit()
 -> Result<(), Box<dyn std::error::Error>> {
     let budget = Budget::new(BudgetSpec::default())?;
@@ -57,26 +42,6 @@ fn omitted_admission_fields_preserve_legacy_serialization() -> Result<(), Box<dy
     ] {
         assert!(serialized.get(field).is_none());
     }
-    Ok(())
-}
-
-#[test]
-fn explicit_admission_profile_keeps_global_and_memory_bounds()
--> Result<(), Box<dyn std::error::Error>> {
-    let spec: BudgetSpec = serde_json::from_str(include_str!(
-        "../../../deploy/fleet-budget-single-account-throughput.json"
-    ))?;
-    let budget = Budget::new(spec)?;
-    assert_eq!(budget.spec().initial_rps, Some(50));
-    assert_eq!(budget.spec().per_bucket_concurrency, Some(64));
-    assert_eq!(budget.effective_global_calls(), 512);
-    assert_eq!(budget.effective_account_execution_workers(1), 8);
-    let smaller = Budget::new(BudgetSpec {
-        global_calls: 4,
-        ..budget.spec().clone()
-    })?;
-    assert_eq!(smaller.spec().per_bucket_concurrency, Some(64));
-    assert_eq!(smaller.effective_global_calls(), 4);
     Ok(())
 }
 

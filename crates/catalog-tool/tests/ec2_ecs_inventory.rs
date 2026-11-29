@@ -72,5 +72,4 @@ fn task_definition_plan_projects_status_product_page_bound_and_read_only_rows() 
     Ok(())
 }
 
-
 const STATUSES: [&str; 3] = ["ACTIVE", "INACTIVE", "DELETE_IN_PROGRESS"];

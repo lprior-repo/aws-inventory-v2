@@ -20,7 +20,8 @@ const STATUSES: [&str; 3] = ["ACTIVE", "INACTIVE", "DELETE_IN_PROGRESS"];
 const REQUEST_COUNT: usize = 6;
 
 #[tokio::test]
-async fn status_branches_encode_tokens_decode_pages_and_persist_task_definition_arns() -> TestResult {
+async fn status_branches_encode_tokens_decode_pages_and_persist_task_definition_arns() -> TestResult
+{
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let address = listener.local_addr()?;
     let directory = tempfile::tempdir()?;
@@ -98,11 +99,13 @@ async fn process_status_branches(
     }
     assert_eq!(pages, REQUEST_COUNT);
     assert_eq!(completed, u64::try_from(STATUSES.len())?);
-    assert!(context
-        .store
-        .claim(sweep, crate::execution::now_ms()?, 60_000)
-        .await?
-        .is_none());
+    assert!(
+        context
+            .store
+            .claim(sweep, crate::execution::now_ms()?, 60_000)
+            .await?
+            .is_none()
+    );
     Ok(())
 }
 
@@ -115,7 +118,8 @@ fn assert_encoded_requests(
         .iter()
         .map(|request| {
             request.assert_route(address, REGION, "ecs")?;
-            request.assert_operation("AmazonEC2ContainerServiceV20141113", "ListTaskDefinitions")?;
+            request
+                .assert_operation("AmazonEC2ContainerServiceV20141113", "ListTaskDefinitions")?;
             let body: Value = serde_json::from_str(request.body())?;
             let status = body
                 .get("status")
@@ -183,10 +187,14 @@ fn compile_catalog(directory: &Path, address: SocketAddr) -> TestResult<Vec<u8>>
     let checked = overlay::check_policies(&source, &policies, &DenyList::builtin())?;
     let registry = smithy::Registry::parse(include_str!("../../../../../catalog/field-ids.txt"))?;
     let base = smithy::build_catalog(&source, &registry, "ecs-status-product")?;
-    let kinds = kind_map::embedded(include_bytes!("../../../../../catalog/cloudcontrol-universal.json"))?;
+    let kinds = kind_map::embedded(include_bytes!(
+        "../../../../../catalog/cloudcontrol-universal.json"
+    ))?;
     let endpoints = BTreeMap::from([(
         "ecs".to_owned(),
         test_catalog::loopback_endpoint("ecs", address)?,
     )]);
-    Ok(runtime_catalog::augment(&base, &checked, &kinds, &endpoints)?)
+    Ok(runtime_catalog::augment(
+        &base, &checked, &kinds, &endpoints,
+    )?)
 }

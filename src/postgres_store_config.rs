@@ -7,7 +7,10 @@ const MIN_ROWS: &str = "INVENTORY_POSTGRES_COPY_MIN_ROWS";
 const DIRECT: &str = "INVENTORY_POSTGRES_COPY_DIRECT";
 
 pub fn write_config_from_env() -> Result<PgWriteConfig> {
-    write_config(env_value(MIN_ROWS)?.as_deref(), env_value(DIRECT)?.as_deref())
+    write_config(
+        env_value(MIN_ROWS)?.as_deref(),
+        env_value(DIRECT)?.as_deref(),
+    )
 }
 
 fn write_config(min_rows: Option<&str>, direct: Option<&str>) -> Result<PgWriteConfig> {
@@ -65,7 +68,8 @@ mod tests {
     }
 
     #[test]
-    fn given_direct_copy_zero_without_threshold_when_configured_then_config_is_default() -> Result<()> {
+    fn given_direct_copy_zero_without_threshold_when_configured_then_config_is_default()
+    -> Result<()> {
         assert_eq!(write_config(None, Some("0"))?, PgWriteConfig::default());
         Ok(())
     }
@@ -83,7 +87,8 @@ mod tests {
     }
 
     #[test]
-    fn given_direct_copy_one_with_threshold_when_configured_then_direct_copy_is_enabled() -> Result<()> {
+    fn given_direct_copy_one_with_threshold_when_configured_then_direct_copy_is_enabled()
+    -> Result<()> {
         assert_eq!(
             write_config(Some("1"), Some("1"))?,
             PgWriteConfig::default()

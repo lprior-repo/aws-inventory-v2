@@ -72,11 +72,10 @@ async fn install_rejection_and_run(
             .fetch_one(pool)
             .await?;
     assert_eq!(completed, 1);
-    let tagged: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM inventory.tags WHERE account='000000000002'",
-    )
-    .fetch_one(pool)
-    .await?;
+    let tagged: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM inventory.tags WHERE account='000000000002'")
+            .fetch_one(pool)
+            .await?;
     assert_eq!(tagged, 6);
     Ok(())
 }

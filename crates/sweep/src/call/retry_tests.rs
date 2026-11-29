@@ -301,7 +301,11 @@ impl SignedRequest {
             authorization,
             signed_headers,
             content_sha256,
-            request_line: headers.lines().next().ok_or("request line absent")?.to_owned(),
+            request_line: headers
+                .lines()
+                .next()
+                .ok_or("request line absent")?
+                .to_owned(),
             host: header("host")?,
         })
     }

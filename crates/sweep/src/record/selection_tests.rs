@@ -8,11 +8,19 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
 fn compiled_ec2_query_xml_projects_instance_ids_and_reservation_owners() -> TestResult {
-    use aws_wire::{request::Protocol, response::{DecodeLimits, ResponseContext}};
+    use aws_wire::{
+        request::Protocol,
+        response::{DecodeLimits, ResponseContext},
+    };
     use inventory_core::catalog::runtime::{RuntimeCatalog, RuntimeProtocol};
-    let catalog = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../catalog/aws-api.catalog"))?;
+    let catalog = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../catalog/aws-api.catalog"
+    ))?;
     let catalog = RuntimeCatalog::from_bytes(&catalog)?;
-    let plan = catalog.lookup("ec2", "DescribeInstances").ok_or("DescribeInstances absent")?;
+    let plan = catalog
+        .lookup("ec2", "DescribeInstances")
+        .ok_or("DescribeInstances absent")?;
     assert_eq!(plan.kind().as_str(), "AWS::EC2::Instance");
     assert_eq!(plan.protocol(), RuntimeProtocol::Ec2Query);
     let xml = br#"<DescribeInstancesResponse xmlns="http://ec2.amazonaws.com/doc/2016-11-15/"><reservationSet>
@@ -20,12 +28,17 @@ fn compiled_ec2_query_xml_projects_instance_ids_and_reservation_owners() -> Test
       <item><ownerId>999999999999</ownerId><instancesSet><item><instanceId>i-other</instanceId></item></instancesSet></item>
       </reservationSet><nextToken>page-two</nextToken></DescribeInstancesResponse>"#;
     let record = aws_wire::response::decode(ResponseContext {
-        service: plan.service(), operation: plan.operation(), protocol: Protocol::Ec2Query,
-        body: xml, headers: &http::HeaderMap::new(), status: http::StatusCode::OK,
+        service: plan.service(),
+        operation: plan.operation(),
+        protocol: Protocol::Ec2Query,
+        body: xml,
+        headers: &http::HeaderMap::new(),
+        status: http::StatusCode::OK,
         limits: DecodeLimits::default(),
     })?;
     use crate::execution::page::cursor::Cursor;
-    let next = Cursor::default().next(plan.pagination(), &record, &http::HeaderMap::new(), 10)?
+    let next = Cursor::default()
+        .next(plan.pagination(), &record, &http::HeaderMap::new(), 10)?
         .ok_or("XML nextToken did not produce a checkpoint")?;
     let resumed = Cursor::decode(Some(next.cursor.as_bytes()))?;
     let fields = resumed.request_fields(plan.pagination())?;
@@ -33,8 +46,16 @@ fn compiled_ec2_query_xml_projects_instance_ids_and_reservation_owners() -> Test
     let request = crate::request::encode(plan, "https://ec2.example.test", &base, &fields)?;
     assert_eq!(request.method(), http::Method::POST);
     let form = std::str::from_utf8(request.body())?;
-    assert!(form.split('&').any(|field| field == "Action=DescribeInstances"));
-    assert_eq!(form.split('&').filter(|field| field.starts_with("NextToken=")).collect::<Vec<_>>(), ["NextToken=page-two"]);
+    assert!(
+        form.split('&')
+            .any(|field| field == "Action=DescribeInstances")
+    );
+    assert_eq!(
+        form.split('&')
+            .filter(|field| field.starts_with("NextToken="))
+            .collect::<Vec<_>>(),
+        ["NextToken=page-two"]
+    );
     let account = AccountId::parse("123456789012")?;
     let expected = [("i-one", false), ("i-two", false), ("i-other", true)];
     let rows = item_records(&record, plan.items())?;

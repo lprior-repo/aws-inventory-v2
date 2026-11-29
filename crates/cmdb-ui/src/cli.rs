@@ -150,7 +150,11 @@ mod tests {
         assert_eq!(parse(&args(&["--help"])), Ok(Command::Help));
         assert_eq!(parse(&args(&["-h"])), Ok(Command::Help));
         assert_eq!(
-            parse(&args(&["--database", "postgres://localhost/inventory", "--help"])),
+            parse(&args(&[
+                "--database",
+                "postgres://localhost/inventory",
+                "--help"
+            ])),
             Ok(Command::Help)
         );
     }

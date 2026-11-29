@@ -20,7 +20,10 @@ fn document(actions: &[&str]) -> Result<String, Error> {
 
 #[derive(Clone, Copy)]
 enum SensitiveResourceMode<'a> {
-    Concrete { partition: &'a str, account: &'a str },
+    Concrete {
+        partition: &'a str,
+        account: &'a str,
+    },
     CloudFormation,
 }
 
@@ -35,9 +38,7 @@ pub(super) fn sensitive_policy(
     )
 }
 
-pub(super) fn sensitive_template_policy(
-    actions: &BTreeSet<String>,
-) -> Result<String, Error> {
+pub(super) fn sensitive_template_policy(actions: &BTreeSet<String>) -> Result<String, Error> {
     render_sensitive_policy(actions, SensitiveResourceMode::CloudFormation)
 }
 
@@ -59,7 +60,10 @@ fn render_sensitive_policy(
                 ("eks:DescribeCluster", SensitiveResourceMode::Concrete { partition, account }) => {
                     json!(format!("arn:{partition}:eks:*:{account}:cluster/*"))
                 }
-                ("lambda:ListVersionsByFunction", SensitiveResourceMode::Concrete { partition, account }) => {
+                (
+                    "lambda:ListVersionsByFunction",
+                    SensitiveResourceMode::Concrete { partition, account },
+                ) => {
                     json!(format!("arn:{partition}:lambda:*:{account}:function:*"))
                 }
                 ("eks:DescribeCluster", SensitiveResourceMode::CloudFormation) => {
@@ -68,9 +72,11 @@ fn render_sensitive_policy(
                 ("lambda:ListVersionsByFunction", SensitiveResourceMode::CloudFormation) => {
                     json!({"Fn::Sub":"arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:function:*"})
                 }
-                _ => return Err(Error::EmptyResourceScope {
-                    action: action.clone(),
-                }),
+                _ => {
+                    return Err(Error::EmptyResourceScope {
+                        action: action.clone(),
+                    });
+                }
             };
             Ok(json!({
                 "Effect":"Allow",
@@ -123,7 +129,9 @@ pub(super) fn split(
     if !current.is_empty() {
         policies.push(document(&current)?);
     }
-    let count = policies.len().saturating_add(usize::from(include_sensitive_policy));
+    let count = policies
+        .len()
+        .saturating_add(usize::from(include_sensitive_policy));
     if count > ROLE_LIMIT {
         return Err(Error::TooManyPolicies {
             count,
@@ -172,7 +180,6 @@ pub(super) fn template(policies: &[String], sensitive_policy: Option<&str>) -> S
         .replace("@ATTACHMENTS@\n", &attachments)
         .replace("@POLICY_COUNT@", &policies.len().to_string())
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -229,8 +236,10 @@ mod tests {
     #[test]
     fn given_sensitive_actions_when_rendered_then_only_six_verified_reads_are_in_policy()
     -> Result<(), Error> {
-        let actions: BTreeSet<String> =
-            super::super::SENSITIVE_ACTIONS.iter().map(|action| (*action).to_owned()).collect();
+        let actions: BTreeSet<String> = super::super::SENSITIVE_ACTIONS
+            .iter()
+            .map(|action| (*action).to_owned())
+            .collect();
         let expected = BTreeSet::from([
             "ec2:DescribeVpnConnections".to_owned(),
             "eks:DescribeCluster".to_owned(),
@@ -259,8 +268,14 @@ mod tests {
         assert!(role.contains("AttachSensitiveReadPolicy: !Equals"));
         assert!(role.contains("!If [AttachSensitiveReadPolicy"));
         assert!(role.contains("PolicyDocument: {"));
-        assert!(role.contains("\"Fn::Sub\":\"arn:${AWS::Partition}:eks:*:${AWS::AccountId}:cluster/*\""));
-        assert!(role.contains("\"Fn::Sub\":\"arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:function:*\""));
+        assert!(
+            role.contains(
+                "\"Fn::Sub\":\"arn:${AWS::Partition}:eks:*:${AWS::AccountId}:cluster/*\""
+            )
+        );
+        assert!(role.contains(
+            "\"Fn::Sub\":\"arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:function:*\""
+        ));
         Ok(())
     }
 

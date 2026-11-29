@@ -44,8 +44,7 @@ pub async fn compose(runtime: Option<Runtime>, action: Action) -> Result<(), Har
     let path =
         std::env::var_os("PATH").ok_or_else(|| HarnessError::invalid(NATIVE_INSTRUCTIONS))?;
     let executable = detect_in(&path, runtime).await?;
-    let compose_file =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/local/compose.yaml");
+    let compose_file = Path::new(env!("CARGO_MANIFEST_DIR")).join("compose.yaml");
     compose_at(&executable, &compose_file, action).await
 }
 

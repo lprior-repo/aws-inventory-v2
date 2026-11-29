@@ -22,10 +22,7 @@ fn fixture_account() -> Result<AccountId, iam_policy::Error> {
     Ok("123456789012".parse()?)
 }
 
-fn run_fixture(
-    root: &Path,
-    mode: catalog_tool::ReportMode,
-) -> Result<(), iam_policy::Error> {
+fn run_fixture(root: &Path, mode: catalog_tool::ReportMode) -> Result<(), iam_policy::Error> {
     let account = fixture_account()?;
     iam_policy::run_scoped(root, mode, Partition::Aws, &account)
 }
@@ -130,8 +127,8 @@ fn given_generated_files_when_checking_then_byte_drift_in_either_file_fails() ->
     [
         "catalog/iam-read-only-policy.json",
         "catalog/iam-sensitive-read-policy.json",
-        "deploy/read-only-role.yaml",
-        "deploy/read-only-policy-gaps.txt",
+        "catalog/read-only-role.yaml",
+        "catalog/read-only-policy-gaps.txt",
     ]
     .iter()
     .try_for_each(|path| -> TestResult {
@@ -415,9 +412,12 @@ fn given_fresh_catalog_when_written_then_bundle_and_role_match_the_callable_cata
     run_fixture(directory.path(), catalog_tool::ReportMode::Write)?;
     run_fixture(directory.path(), catalog_tool::ReportMode::Check)?;
     let bundle = fs::read_to_string(directory.path().join("catalog/iam-read-only-policy.json"))?;
-    let sensitive =
-        fs::read_to_string(directory.path().join("catalog/iam-sensitive-read-policy.json"))?;
-    let role = fs::read_to_string(directory.path().join("deploy/read-only-role.yaml"))?;
+    let sensitive = fs::read_to_string(
+        directory
+            .path()
+            .join("catalog/iam-sensitive-read-policy.json"),
+    )?;
+    let role = fs::read_to_string(directory.path().join("catalog/read-only-role.yaml"))?;
     assert_eq!(bundle, expected.text);
     assert_eq!(role, expected.template);
     assert_eq!(
@@ -552,7 +552,11 @@ fn given_print_mode_when_invoked_then_stdout_is_only_the_json_bundle() -> TestRe
     assert!(output.status.success());
     let printed: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout)?;
     let bundle: Vec<serde_json::Value> = serde_json::from_str(&fixture_policy()?.text)?;
-    assert_eq!(printed.len(), 1, "single-action fixture should yield one policy");
+    assert_eq!(
+        printed.len(),
+        1,
+        "single-action fixture should yield one policy"
+    );
     assert_eq!(printed, bundle);
     Ok(())
 }
@@ -611,7 +615,6 @@ fn given_real_unconfirmed_rows_when_rendered_then_each_read_named_default_is_gra
 fn fixture_root() -> Result<tempfile::TempDir, Box<dyn Error>> {
     let directory = tempfile::tempdir()?;
     fs::create_dir_all(directory.path().join("catalog/overlay"))?;
-    fs::create_dir_all(directory.path().join("deploy"))?;
     fs::write(
         directory.path().join("catalog/aws-api.catalog"),
         callable_catalog(false)?,
@@ -645,7 +648,7 @@ fn given_shared_actions_when_written_then_denied_findings_precede_deferred_rows(
          \"ec2/DescribeDeferred\" = \"ec2:DescribeVpcs\"\n",
     )?;
     run_fixture(root.path(), catalog_tool::ReportMode::Write)?;
-    let report = fs::read_to_string(root.path().join("deploy/read-only-policy-gaps.txt"))?;
+    let report = fs::read_to_string(root.path().join("catalog/read-only-policy-gaps.txt"))?;
     assert!(
         report.ends_with(
             "\nshared\nActions use explicit operation overrides or model signing-name:operation; \
@@ -687,7 +690,7 @@ fn given_two_callable_owners_when_shared_then_rows_are_sorted_and_operations_cou
          \"ec2/DescribeDeferred\" = \"ec2:DescribeVpcs\"\n",
     )?;
     run_fixture(root.path(), catalog_tool::ReportMode::Write)?;
-    let report = fs::read_to_string(root.path().join("deploy/read-only-policy-gaps.txt"))?;
+    let report = fs::read_to_string(root.path().join("catalog/read-only-policy-gaps.txt"))?;
     assert!(
         report.contains("\nbroad\n"),
         "shared alias grants must identify their broader request surface: {report}"

@@ -62,11 +62,7 @@ fn continues(
 
 #[test]
 fn numeric_datetime_fixture_is_accepted_only_for_explicit_endpoint_override() -> TestResult {
-    let compiled = fixture::compile(
-        "resource-explorer-2",
-        "2022-07-28",
-        &["GetIndex"],
-    )?;
+    let compiled = fixture::compile("resource-explorer-2", "2022-07-28", &["GetIndex"])?;
     let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
     let plan = catalog
         .lookup("resource-explorer-2", "GetIndex")
@@ -214,7 +210,8 @@ fn given_s3_path_mode_when_selecting_payload_header_then_checksum_is_included() 
     );
 }
 #[test]
-fn given_standard_path_s3_list_buckets_when_signed_then_empty_hash_is_outgoing_and_signed() -> TestResult {
+fn given_standard_path_s3_list_buckets_when_signed_then_empty_hash_is_outgoing_and_signed()
+-> TestResult {
     let credentials = aws_wire::sign::Credentials::new("AKIDEXAMPLE", "fixture-secret", None)?;
     let scope = Scope {
         region: Region::new("us-east-1")?,

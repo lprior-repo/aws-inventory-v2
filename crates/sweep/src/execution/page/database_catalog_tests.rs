@@ -57,16 +57,34 @@ async fn given_database_catalogs_when_swept_then_rows_are_owned_and_excluded_val
         .await
         .map_err(|error| std::io::Error::other(format!("loopback peer task failed: {error}")))?
         .map_err(std::io::Error::other)?;
-    assert_eq!(seen, CALLS.into_iter().map(|(s, o)| (s.to_owned(), o.to_owned())).collect());
+    assert_eq!(
+        seen,
+        CALLS
+            .into_iter()
+            .map(|(s, o)| (s.to_owned(), o.to_owned()))
+            .collect()
+    );
     assert_persisted_rows(directory.path()).await?;
     Ok(())
 }
 
 fn compile_catalog(address: SocketAddr) -> TestResult<Vec<u8>> {
     const SERVICES: [(&str, &str, &[&str]); 3] = [
-        ("rds", "2014-10-31", &["DescribeDBClusters", "DescribeDBInstances"]),
-        ("docdb", "2014-10-31", &["DescribeDBClusters", "DescribeDBInstances"]),
-        ("neptune", "2014-10-31", &["DescribeDBClusters", "DescribeDBInstances"]),
+        (
+            "rds",
+            "2014-10-31",
+            &["DescribeDBClusters", "DescribeDBInstances"],
+        ),
+        (
+            "docdb",
+            "2014-10-31",
+            &["DescribeDBClusters", "DescribeDBInstances"],
+        ),
+        (
+            "neptune",
+            "2014-10-31",
+            &["DescribeDBClusters", "DescribeDBInstances"],
+        ),
     ];
     let source = tempfile::tempdir()?;
     let models = source.path().join("models");
@@ -105,13 +123,20 @@ fn compile_catalog(address: SocketAddr) -> TestResult<Vec<u8>> {
         env!("CARGO_MANIFEST_DIR"),
         "/../../catalog/cloudcontrol-universal.json"
     )))?;
-    Ok(runtime_catalog::augment(&base, &checked, &kinds, &endpoint_map)?)
+    Ok(runtime_catalog::augment(
+        &base,
+        &checked,
+        &kinds,
+        &endpoint_map,
+    )?)
 }
 
 fn namespaces(catalog: &RuntimeCatalog<'_>) -> TestResult<BTreeMap<String, String>> {
     let mut result = BTreeMap::new();
     for (service, operation) in CALLS {
-        let plan = catalog.lookup(service, operation).ok_or("database plan absent")?;
+        let plan = catalog
+            .lookup(service, operation)
+            .ok_or("database plan absent")?;
         let namespace = plan
             .service()
             .wire()?
@@ -130,7 +155,9 @@ async fn seed_calls(
     let account = AccountId::parse("123456789012")?;
     let region_id = RegionId::parse("us-east-1")?;
     for (service, operation) in CALLS {
-        let plan = catalog.lookup(service, operation).ok_or("database plan absent")?;
+        let plan = catalog
+            .lookup(service, operation)
+            .ok_or("database plan absent")?;
         let scope = ScopeKey::new(
             account.clone(),
             Region::Regional(region_id.clone()),
@@ -161,8 +188,11 @@ async fn serve_query(
         let (headers, body) = read_request(&mut socket).await?;
         let service = request_service(&headers)?.to_owned();
         let operation = request_action(&body)?.to_owned();
-        if service == "docdb" && operation == "DescribeDBInstances"
-            && body.split('&').any(|pair| pair.starts_with("Filters.") || pair.starts_with("Filter."))
+        if service == "docdb"
+            && operation == "DescribeDBInstances"
+            && body
+                .split('&')
+                .any(|pair| pair.starts_with("Filters.") || pair.starts_with("Filter."))
         {
             return Err("DocumentDB instance discovery sent an unsupported filter".into());
         }
@@ -186,7 +216,10 @@ async fn read_request(socket: &mut TcpStream) -> Result<(String, String), String
     let mut bytes = Vec::new();
     let mut buffer = [0; 2048];
     for _ in 0..16 {
-        let count = socket.read(&mut buffer).await.map_err(|error| error.to_string())?;
+        let count = socket
+            .read(&mut buffer)
+            .await
+            .map_err(|error| error.to_string())?;
         if count == 0 {
             return Err("request ended before body".to_owned());
         }
@@ -254,12 +287,32 @@ fn query_response(service: &str, operation: &str, namespace: &str) -> String {
 fn cluster_items(service: &str) -> String {
     let rows = match service {
         "rds" => vec![
-            ("rds-cluster-1", "arn:aws:rds:us-east-1:123456789012:cluster:rds-1", "postgres"),
-            ("docdb-cluster-1", "arn:aws:rds:us-east-1:123456789012:cluster:docdb-1", "docdb"),
-            ("neptune-cluster-1", "arn:aws:rds:us-east-1:123456789012:cluster:neptune-1", "neptune"),
+            (
+                "rds-cluster-1",
+                "arn:aws:rds:us-east-1:123456789012:cluster:rds-1",
+                "postgres",
+            ),
+            (
+                "docdb-cluster-1",
+                "arn:aws:rds:us-east-1:123456789012:cluster:docdb-1",
+                "docdb",
+            ),
+            (
+                "neptune-cluster-1",
+                "arn:aws:rds:us-east-1:123456789012:cluster:neptune-1",
+                "neptune",
+            ),
         ],
-        "docdb" => vec![("docdb-cluster-1", "arn:aws:rds:us-east-1:123456789012:cluster:docdb-1", "docdb")],
-        "neptune" => vec![("neptune-cluster-1", "arn:aws:rds:us-east-1:123456789012:cluster:neptune-1", "neptune")],
+        "docdb" => vec![(
+            "docdb-cluster-1",
+            "arn:aws:rds:us-east-1:123456789012:cluster:docdb-1",
+            "docdb",
+        )],
+        "neptune" => vec![(
+            "neptune-cluster-1",
+            "arn:aws:rds:us-east-1:123456789012:cluster:neptune-1",
+            "neptune",
+        )],
         _ => Vec::new(),
     };
     rows.into_iter()
@@ -316,7 +369,11 @@ async fn assert_persisted_rows(directory: &Path) -> TestResult {
             let kind: String = row.try_get("kind")?;
             let id: String = row.try_get("id")?;
             let name: Option<String> = row.try_get("name")?;
-            assert!(!name.as_deref().is_some_and(|value| contains_marker(value.as_bytes())));
+            assert!(
+                !name
+                    .as_deref()
+                    .is_some_and(|value| contains_marker(value.as_bytes()))
+            );
             Ok((kind, id))
         })
         .collect::<Result<BTreeSet<_>, sqlx::Error>>()?;
@@ -327,12 +384,18 @@ async fn assert_persisted_rows(directory: &Path) -> TestResult {
             "AWS::DocDB::DBCluster".to_owned(),
             "arn:aws:rds:us-east-1:123456789012:cluster:docdb-1".to_owned(),
         ),
-        ("AWS::ApiOnly::DocDBDBInstance".to_owned(), "dbi-docdb-1".to_owned()),
+        (
+            "AWS::ApiOnly::DocDBDBInstance".to_owned(),
+            "dbi-docdb-1".to_owned(),
+        ),
         (
             "AWS::Neptune::DBCluster".to_owned(),
             "arn:aws:rds:us-east-1:123456789012:cluster:neptune-1".to_owned(),
         ),
-        ("AWS::Neptune::DBInstance".to_owned(), "dbi-neptune-1".to_owned()),
+        (
+            "AWS::Neptune::DBInstance".to_owned(),
+            "dbi-neptune-1".to_owned(),
+        ),
     ]);
     assert_eq!(actual, expected);
     assert_marker_absent_from_facets(&reader).await?;
@@ -353,7 +416,11 @@ async fn assert_marker_absent_from_facets(reader: &sqlx::SqlitePool) -> TestResu
             assert!(!contains_marker(&value));
         }
         let name: Option<String> = row.try_get("name")?;
-        assert!(!name.as_deref().is_some_and(|value| contains_marker(value.as_bytes())));
+        assert!(
+            !name
+                .as_deref()
+                .is_some_and(|value| contains_marker(value.as_bytes()))
+        );
     }
     Ok(())
 }
@@ -362,17 +429,25 @@ async fn assert_marker_absent_from_tags(reader: &sqlx::SqlitePool) -> TestResult
     let rows = sqlx::query_as::<_, (String, String, String, String)>(
         "SELECT kind,id,tag_key,tag_value FROM tags ORDER BY kind,id,tag_key",
     )
-        .fetch_all(reader)
-        .await?;
+    .fetch_all(reader)
+    .await?;
     // Of the six pinned response shapes, only the two RDS shapes include TagList.
     let actual: Vec<_> = rows
         .iter()
         .map(|(kind, id, key, value)| (kind.as_str(), id.as_str(), key.as_str(), value.as_str()))
         .collect();
-    assert_eq!(actual, [
-        ("AWS::RDS::DBCluster", "rds-cluster-1", "fixture", "synthetic"),
-        ("AWS::RDS::DBInstance", "dbi-rds-1", "fixture", "synthetic"),
-    ]);
+    assert_eq!(
+        actual,
+        [
+            (
+                "AWS::RDS::DBCluster",
+                "rds-cluster-1",
+                "fixture",
+                "synthetic"
+            ),
+            ("AWS::RDS::DBInstance", "dbi-rds-1", "fixture", "synthetic"),
+        ]
+    );
     Ok(())
 }
 
@@ -382,8 +457,16 @@ async fn assert_marker_absent_from_edges(reader: &sqlx::SqlitePool) -> TestResul
         .await?;
     for row in rows {
         for column in [
-            "from_account", "from_region", "from_kind", "from_id", "to_account", "to_region",
-            "to_kind", "to_id", "relation", "source",
+            "from_account",
+            "from_region",
+            "from_kind",
+            "from_id",
+            "to_account",
+            "to_region",
+            "to_kind",
+            "to_id",
+            "relation",
+            "source",
         ] {
             let value: String = row.try_get(column)?;
             assert!(!contains_marker(value.as_bytes()));

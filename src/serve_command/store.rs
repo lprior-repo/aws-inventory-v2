@@ -63,16 +63,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn given_a_non_postgres_scheme_when_opening_then_the_url_is_rejected_before_any_store_access() {
-        let error = open_store("sqlite:///var/lib/inventory.db", &[]).await.err();
+    async fn given_a_non_postgres_scheme_when_opening_then_the_url_is_rejected_before_any_store_access()
+     {
+        let error = open_store("sqlite:///var/lib/inventory.db", &[])
+            .await
+            .err();
         assert!(is_invalid_url(error.as_ref()));
     }
 
     #[tokio::test]
     async fn given_an_invalid_url_with_a_secret_when_opening_then_the_error_omits_the_secret() {
-        let error = open_store("postgres://reader:hunter2@db.example:notaport/inventory", &[])
-            .await
-            .err();
+        let error = open_store(
+            "postgres://reader:hunter2@db.example:notaport/inventory",
+            &[],
+        )
+        .await
+        .err();
         assert!(is_invalid_url(error.as_ref()));
         let text = error.map(|e| format!("{e:#}")).unwrap_or_default();
         assert!(!text.contains("hunter2"), "error leaked the secret: {text}");

@@ -18,10 +18,10 @@ use thiserror::Error;
 pub const REFERENCE_PATH: &str = "catalog/iam-actions.tsv";
 pub const MAPPINGS_PATH: &str = "catalog/overlay/iam-actions.toml";
 pub const EXCEPTIONS_PATH: &str = "catalog/overlay/iam-reference-exceptions.tsv";
-const GAPS_PATH: &str = "deploy/read-only-policy-gaps.txt";
+const GAPS_PATH: &str = "catalog/read-only-policy-gaps.txt";
 const POLICY_PATH: &str = "catalog/iam-read-only-policy.json";
 const SENSITIVE_POLICY_PATH: &str = "catalog/iam-sensitive-read-policy.json";
-const ROLE_PATH: &str = "deploy/read-only-role.yaml";
+const ROLE_PATH: &str = "catalog/read-only-role.yaml";
 const SENSITIVE_ACTIONS: [&str; 6] = [
     "ec2:DescribeVpnConnections",
     "eks:DescribeCluster",
@@ -179,7 +179,6 @@ pub fn operations<'a>(catalog: &'a RuntimeCatalog<'_>) -> Result<Vec<Operation<'
         .collect()
 }
 
-
 pub fn render_scoped(
     operations: &[Operation<'_>],
     mappings: &str,
@@ -188,7 +187,9 @@ pub fn render_scoped(
     partition: Partition,
     account: &AccountId,
 ) -> Result<Rendered, Error> {
-    render_with_sensitive(operations, mappings, reference, exceptions, partition, account)
+    render_with_sensitive(
+        operations, mappings, reference, exceptions, partition, account,
+    )
 }
 
 fn render_with_sensitive(
@@ -250,17 +251,19 @@ fn validate_sensitive_actions(
     actions: &BTreeSet<String>,
     known: &BTreeMap<String, &str>,
 ) -> Result<(), Error> {
-    actions.iter().try_for_each(|action| match known.get(action) {
-        Some(&"read") => Ok(()),
-        Some(_) => Err(Error::NotReadOnly {
-            operation: "sensitive collector opt-in".into(),
-            action: action.clone(),
-        }),
-        None => Err(Error::Unmapped {
-            operation: "sensitive collector opt-in".into(),
-            action: action.clone(),
-        }),
-    })
+    actions
+        .iter()
+        .try_for_each(|action| match known.get(action) {
+            Some(&"read") => Ok(()),
+            Some(_) => Err(Error::NotReadOnly {
+                operation: "sensitive collector opt-in".into(),
+                action: action.clone(),
+            }),
+            None => Err(Error::Unmapped {
+                operation: "sensitive collector opt-in".into(),
+                action: action.clone(),
+            }),
+        })
 }
 
 fn resolve_action(
@@ -305,7 +308,6 @@ fn resolve_action(
     }
     Ok((id, action))
 }
-
 
 pub fn run_scoped(
     root: &Path,
@@ -494,8 +496,8 @@ mod refusal_tests {
                 Partition::Aws,
                 &account,
             )
-                .err()
-                .ok_or("invalid input was accepted")?;
+            .err()
+            .ok_or("invalid input was accepted")?;
             let kind = match error {
                 Error::Unmapped { operation, action }
                     if operation == "s3/ListBuckets" && action == "s3:ListBuckets" =>
@@ -540,8 +542,16 @@ mod refusal_tests {
             ordinary_output.actions,
             BTreeSet::from(["s3:ListBuckets".to_owned()])
         );
-        assert!(!ordinary_output.template.contains("InventorySensitiveReadPolicy"));
-        assert!(!ordinary_output.template.contains("AttachSensitiveReadPolicy"));
+        assert!(
+            !ordinary_output
+                .template
+                .contains("InventorySensitiveReadPolicy")
+        );
+        assert!(
+            !ordinary_output
+                .template
+                .contains("AttachSensitiveReadPolicy")
+        );
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&ordinary_output.sensitive_text)?,
             serde_json::json!({"Version":"2012-10-17", "Statement":[]})
@@ -559,7 +569,11 @@ mod refusal_tests {
         assert!(sensitive_output.actions.is_empty());
         assert!(sensitive_output.policies.is_empty());
         assert_eq!(sensitive_output.text, "[]\n");
-        assert!(sensitive_output.template.contains("InventorySensitiveReadPolicy"));
+        assert!(
+            sensitive_output
+                .template
+                .contains("InventorySensitiveReadPolicy")
+        );
         Ok(())
     }
 
@@ -735,8 +749,10 @@ mod catalog_tests {
                 }
             }
         }
-        let sensitive: BTreeSet<String> =
-            SENSITIVE_ACTIONS.iter().map(|action| (*action).to_owned()).collect();
+        let sensitive: BTreeSet<String> = SENSITIVE_ACTIONS
+            .iter()
+            .map(|action| (*action).to_owned())
+            .collect();
         let default_required: BTreeSet<_> = required.difference(&sensitive).cloned().collect();
         assert_eq!(policy, default_required);
         assert_eq!(policy, output.actions);

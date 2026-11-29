@@ -33,8 +33,9 @@ fn output_shape<'a>(model: &'a serde_json::Value, operation: &str) -> Option<&'a
 }
 
 fn resolve_path<'a>(model: &'a serde_json::Value, from: &'a str, path: &str) -> Option<&'a str> {
-    path.split('.')
-        .try_fold(from, |container, member| member_target(model, container, member))
+    path.split('.').try_fold(from, |container, member| {
+        member_target(model, container, member)
+    })
 }
 
 fn list_member<'a>(model: &'a serde_json::Value, target: &'a str) -> Option<&'a str> {

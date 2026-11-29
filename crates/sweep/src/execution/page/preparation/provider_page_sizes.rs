@@ -114,19 +114,14 @@ fn assert_ec2_cap_and_token(plan: &CallablePlan<'_>, cap: u32) -> TestResult {
         .first()
         .copied()
         .ok_or("EC2 page token response path missing")?;
-    let response = inventory_core::record::Record::encode(
-        &inventory_core::record::Value::Map(std::collections::BTreeMap::from([(
+    let response = inventory_core::record::Record::encode(&inventory_core::record::Value::Map(
+        std::collections::BTreeMap::from([(
             inventory_core::record::Key::Field(token_field),
             inventory_core::record::Value::Text("next-cursor".to_owned()),
-        )])),
-    )?;
+        )]),
+    ))?;
     let next = cursor::Cursor::default()
-        .next(
-            plan.pagination(),
-            &response,
-            &http::HeaderMap::new(),
-            10,
-        )?
+        .next(plan.pagination(), &response, &http::HeaderMap::new(), 10)?
         .ok_or("expected EC2 continuation")?;
     let resumed = cursor::Cursor::decode(Some(next.cursor.as_bytes()))?;
     let continuation = request_with_cursor(plan, &resumed)?;
@@ -154,13 +149,10 @@ fn given_ec2_page_caps_when_requests_are_prepared_then_caps_and_next_tokens_reac
         ("DescribeVerifiedAccessGroups", 200),
     ];
     let operations = cases.each_ref().map(|(operation, _)| *operation);
-    let compiled = crate::execution::test_catalog::compile(
-        "ec2",
-        "2016-11-15",
-        &operations,
-        None,
-        |_, _| Ok(()),
-    )?;
+    let compiled =
+        crate::execution::test_catalog::compile("ec2", "2016-11-15", &operations, None, |_, _| {
+            Ok(())
+        })?;
     let catalog = RuntimeCatalog::from_bytes(&compiled)?;
     for (operation, cap) in cases {
         let plan = catalog.lookup("ec2", operation).ok_or(operation)?;

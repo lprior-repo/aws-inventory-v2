@@ -1,5 +1,7 @@
 #[path = "support/bindings.rs"]
 mod fixture;
+use catalog_tool::classes::DenyList;
+use catalog_tool::kind_map;
 use catalog_tool::overlay::{
     self, ContextSource, FixedValue, Identity, MemberPath, OperationName, OverlayClass, Paginator,
     RowOperand, RowPredicate, RowValueType, Scope,
@@ -9,8 +11,6 @@ use inventory_core::{
     catalog::runtime::{RowPredicatePlan, RuntimeCatalog, RuntimeCatalogError},
     record::{FieldId, Key, MapRef, Record, Value, ValueRef},
 };
-use catalog_tool::classes::DenyList;
-use catalog_tool::kind_map;
 use std::{collections::BTreeMap, path::Path};
 
 fn absent(source: ContextSource, path: &str) -> TestResult<RowPredicate> {
@@ -43,8 +43,6 @@ fn engine_predicate(allowed: bool) -> TestResult<RowPredicate> {
         Ok(RowPredicate::StringNotIn { operand, values })
     }
 }
-
-
 
 fn embedded_operation<'a>(
     services: &'a [overlay::ServiceOverlay],
@@ -88,7 +86,11 @@ fn assert_database_operation_kinds() -> TestResult {
         ("rds", "DescribeDBClusters", "AWS::RDS::DBCluster"),
         ("rds", "DescribeDBInstances", "AWS::RDS::DBInstance"),
         ("docdb", "DescribeDBClusters", "AWS::DocDB::DBCluster"),
-        ("docdb", "DescribeDBInstances", "AWS::ApiOnly::DocDBDBInstance"),
+        (
+            "docdb",
+            "DescribeDBInstances",
+            "AWS::ApiOnly::DocDBDBInstance",
+        ),
         ("neptune", "DescribeDBClusters", "AWS::Neptune::DBCluster"),
         ("neptune", "DescribeDBInstances", "AWS::Neptune::DBInstance"),
     ] {
@@ -122,10 +124,7 @@ fn assert_marker_pagination(plan: &overlay::OperationOverlay) -> TestResult {
     Ok(())
 }
 
-fn assert_database_instance(
-    plan: &overlay::OperationOverlay,
-    service_engine: &str,
-) -> TestResult {
+fn assert_database_instance(plan: &overlay::OperationOverlay, service_engine: &str) -> TestResult {
     assert_eq!(plan.class, Some(OverlayClass::Enumerate));
     assert_eq!(plan.scope, Some(Scope::Region));
     assert!(plan.items.is_some());
@@ -146,7 +145,9 @@ fn assert_database_instance(
     );
     assert_eq!(
         plan.exclude_response_members,
-        vec![MemberPath::selected("DBInstances.PendingModifiedValues.MasterUserPassword")?]
+        vec![MemberPath::selected(
+            "DBInstances.PendingModifiedValues.MasterUserPassword"
+        )?]
     );
     Ok(())
 }
@@ -165,7 +166,11 @@ fn assert_database_cluster(plan: &overlay::OperationOverlay, engine: &str) -> Te
     Ok(())
 }
 
-fn assert_rds_resource(plan: &overlay::OperationOverlay, items: &str, stable_id: &str) -> TestResult {
+fn assert_rds_resource(
+    plan: &overlay::OperationOverlay,
+    items: &str,
+    stable_id: &str,
+) -> TestResult {
     assert_eq!(plan.class, Some(OverlayClass::Enumerate));
     assert_eq!(plan.scope, Some(Scope::Region));
     assert!(plan.items.is_some());
@@ -177,14 +182,19 @@ fn assert_rds_resource(plan: &overlay::OperationOverlay, items: &str, stable_id:
     );
     assert_eq!(
         plan.exclude_response_members,
-        vec![MemberPath::selected(&format!("{items}.PendingModifiedValues.MasterUserPassword"))?]
+        vec![MemberPath::selected(&format!(
+            "{items}.PendingModifiedValues.MasterUserPassword"
+        ))?]
     );
     match plan.row_policy.owned.as_ref() {
         Some(RowPredicate::StringNotIn { operand, values })
             if operand.source == ContextSource::SelectedItem
                 && operand.path.as_str() == "Engine"
                 && operand.value_type == RowValueType::String
-                && values.iter().map(String::as_str).eq(["docdb", "neptune"]) => Ok(()),
+                && values.iter().map(String::as_str).eq(["docdb", "neptune"]) =>
+        {
+            Ok(())
+        }
         _ => Err("RDS database engine exclusion is missing".into()),
     }
 }
@@ -237,7 +247,8 @@ fn given_database_catalogs_when_loaded_then_rds_filters_overlapping_engines_and_
     Ok(())
 }
 #[test]
-fn given_string_membership_predicates_when_compiled_then_native_loader_retains_bounded_values() -> TestResult {
+fn given_string_membership_predicates_when_compiled_then_native_loader_retains_bounded_values()
+-> TestResult {
     let excluded_predicate = engine_predicate(false)?;
     let included_predicate = engine_predicate(true)?;
     let excluded = compiled(1, |plan| {

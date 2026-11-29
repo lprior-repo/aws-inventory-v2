@@ -69,7 +69,8 @@ async fn partial_sweep(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestR
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn postgres_work_given_inflight_and_failed_scopes_when_drained_then_not_fresh() -> TestResult {
+async fn postgres_work_given_inflight_and_failed_scopes_when_drained_then_not_fresh() -> TestResult
+{
     run(mixed_sweep).await
 }
 
@@ -100,12 +101,10 @@ async fn manifest(store: &PgStore, sweep: &str, regions: &[&str]) -> TestResult 
 }
 
 async fn freshness(pool: &PgPool, sweep: &str) -> TestResult<(i64, i64)> {
-    Ok(
-        sqlx::query_as::<_, (i64, i64)>(
-            "SELECT completed,ended_at FROM inventory.sweeps WHERE sweep_id=$1",
-        )
-        .bind(sweep)
-        .fetch_one(pool)
-        .await?,
+    Ok(sqlx::query_as::<_, (i64, i64)>(
+        "SELECT completed,ended_at FROM inventory.sweeps WHERE sweep_id=$1",
     )
+    .bind(sweep)
+    .fetch_one(pool)
+    .await?)
 }

@@ -35,7 +35,11 @@ async fn seed(database: &TestDatabase) -> TestResult<PgStore> {
     for attempt in ordered.iter().filter(|attempt| modeled(attempt)) {
         seed_modeled(&store, attempt).await?;
     }
-    seed_raw(database.url(), ordered.iter().filter(|attempt| !modeled(attempt))).await?;
+    seed_raw(
+        database.url(),
+        ordered.iter().filter(|attempt| !modeled(attempt)),
+    )
+    .await?;
     Ok(store)
 }
 

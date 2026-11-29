@@ -169,7 +169,8 @@ async fn cli_advisory_columns(fixture: &Fixture) -> TestResult {
 }
 
 #[tokio::test]
-async fn given_non_postgres_path_when_invoking_sql_then_no_database_file_is_created() -> TestResult {
+async fn given_non_postgres_path_when_invoking_sql_then_no_database_file_is_created() -> TestResult
+{
     let path = std::env::temp_dir().join(format!(
         "aws-inventory-sql-cli-{}.sqlite",
         std::process::id()

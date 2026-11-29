@@ -52,7 +52,14 @@ async fn assert_agreements(scenario: &Scenario<'_, '_>) -> TestResult {
         .assert_ids_at(
             "AWS::ApiOnly::MarketplaceAgreement",
             "global",
-            ["Acceptor-one", "Acceptor-two", "Proposer-one", "Proposer-two"].map(str::to_owned).into(),
+            [
+                "Acceptor-one",
+                "Acceptor-two",
+                "Proposer-one",
+                "Proposer-two",
+            ]
+            .map(str::to_owned)
+            .into(),
         )
         .await
 }
@@ -70,10 +77,17 @@ async fn seeded<'a, 'catalog>(
     catalog: &'a RuntimeCatalog<'catalog>,
 ) -> TestResult<Scenario<'a, 'catalog>> {
     let scenario = Scenario::new(catalog, "marketplace-required-filter").await?;
-    let plan = catalog.lookup("marketplace-agreement", "SearchAgreements").ok_or("missing SearchAgreements")?;
+    let plan = catalog
+        .lookup("marketplace-agreement", "SearchAgreements")
+        .ok_or("missing SearchAgreements")?;
     let mut work = Vec::new();
     crate::execution::draining::append_plan_work(
-        &scenario.account, &scenario.home, &scenario.sweep, plan, &[Region::Global], &mut work,
+        &scenario.account,
+        &scenario.home,
+        &scenario.sweep,
+        plan,
+        &[Region::Global],
+        &mut work,
     )?;
     scenario.store.seed_works(&work).await?;
     Ok(scenario)

@@ -49,7 +49,11 @@ pub(crate) fn nested_foreign_owned(
     let owner = match row.root().get_field(*owner)? {
         Some(ValueRef::Text(owner)) => AccountId::parse(owner)
             .map_err(|_| SweepError::Operation("nested item owner is invalid"))?,
-        _ => return Err(SweepError::Operation("nested item owner is missing or invalid")),
+        _ => {
+            return Err(SweepError::Operation(
+                "nested item owner is missing or invalid",
+            ));
+        }
     };
     Ok(&owner != account)
 }

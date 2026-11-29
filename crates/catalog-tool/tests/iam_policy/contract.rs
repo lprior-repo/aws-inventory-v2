@@ -1,12 +1,7 @@
 use super::{fixture_endpoint, fixture_kinds, fixture_root, iam_policy};
 use catalog_tool::{overlay, runtime_catalog, smithy};
 use serde_json::{Value, json};
-use std::{
-    collections::BTreeSet,
-    error::Error,
-    fs,
-    process::Command,
-};
+use std::{collections::BTreeSet, error::Error, fs, process::Command};
 
 const ACCOUNT: &str = "210987654321";
 const PARTITION: &str = "aws-us-gov";
@@ -39,7 +34,10 @@ const MAPPINGS: &str = "[operation]\n\
 fn given_six_catalog_reads_when_written_then_only_opt_in_policy_grants_them()
 -> Result<(), Box<dyn Error>> {
     let root = fixture_root()?;
-    fs::write(root.path().join("catalog/aws-api.catalog"), catalog_bytes()?)?;
+    fs::write(
+        root.path().join("catalog/aws-api.catalog"),
+        catalog_bytes()?,
+    )?;
     fs::write(root.path().join(iam_policy::MAPPINGS_PATH), MAPPINGS)?;
     fs::write(root.path().join(iam_policy::REFERENCE_PATH), REFERENCE)?;
     fs::write(root.path().join(iam_policy::EXCEPTIONS_PATH), "")?;
@@ -70,7 +68,7 @@ fn given_six_catalog_reads_when_written_then_only_opt_in_policy_grants_them()
     let standalone: Value = serde_json::from_slice(&fs::read(
         root.path().join("catalog/iam-sensitive-read-policy.json"),
     )?)?;
-    let template = fs::read_to_string(root.path().join("deploy/read-only-role.yaml"))?;
+    let template = fs::read_to_string(root.path().join("catalog/read-only-role.yaml"))?;
     assert_grants_are_separated(&default, &standalone)?;
     assert_template_attachment(&template, &default)?;
     assert_scoped_standalone_policy(&standalone, &template)?;
@@ -130,10 +128,15 @@ fn catalog_bytes() -> Result<Vec<u8>, Box<dyn Error>> {
     plan.scope = Some(overlay::Scope::Region);
     plan.paginator = Some(overlay::Paginator::None);
     plan.items = Some(overlay::ItemSelector::parse("Items")?);
-    plan.identity = Some(overlay::Identity::Key(vec![overlay::MemberPath::new("Id")?]));
+    plan.identity = Some(overlay::Identity::Key(vec![overlay::MemberPath::new(
+        "Id",
+    )?]));
     let policies = [overlay::ServiceOverlay::new(
         "ec2",
-        OPERATIONS.iter().map(|name| (*name, plan.clone())).collect(),
+        OPERATIONS
+            .iter()
+            .map(|name| (*name, plan.clone()))
+            .collect(),
     )?];
     let checked = overlay::check_policies(
         directory.path(),
@@ -144,7 +147,9 @@ fn catalog_bytes() -> Result<Vec<u8>, Box<dyn Error>> {
     let base = smithy::build_catalog(directory.path(), &fields, "iam-contract-fixture")?;
     let kinds = fixture_kinds(&OPERATIONS)?;
     let endpoints = std::collections::BTreeMap::from([("ec2".to_owned(), fixture_endpoint()?)]);
-    Ok(runtime_catalog::augment(&base, &checked, &kinds, &endpoints)?)
+    Ok(runtime_catalog::augment(
+        &base, &checked, &kinds, &endpoints,
+    )?)
 }
 
 fn assert_grants_are_separated(default: &Value, standalone: &Value) -> Result<(), Box<dyn Error>> {
@@ -195,7 +200,10 @@ fn assert_scoped_resource(
     resource: &str,
 ) -> Result<(), Box<dyn Error>> {
     let statement = statement_for(policy, action)?;
-    assert_eq!(statement.get("Resource"), Some(&Value::String(resource.to_owned())));
+    assert_eq!(
+        statement.get("Resource"),
+        Some(&Value::String(resource.to_owned()))
+    );
     Ok(())
 }
 fn assert_template_resource_substitution(
@@ -204,25 +212,27 @@ fn assert_template_resource_substitution(
     resource: &str,
 ) -> Result<(), Box<dyn Error>> {
     let statement = statement_for(policy, action)?;
-    assert_eq!(statement.get("Resource"), Some(&json!({"Fn::Sub": resource})));
+    assert_eq!(
+        statement.get("Resource"),
+        Some(&json!({"Fn::Sub": resource}))
+    );
     Ok(())
 }
 
-fn assert_template_attachment(
-    template: &str,
-    default: &Value,
-) -> Result<(), Box<dyn Error>> {
+fn assert_template_attachment(template: &str, default: &Value) -> Result<(), Box<dyn Error>> {
     assert!(
         template.contains("Default: 'false'"),
         "sensitive attachment must default off"
     );
     assert!(template.lines().any(|line| {
-        line.trim()
-            == "AttachSensitiveReadPolicy: !Equals [!Ref AttachSensitiveReadPolicy, 'true']"
+        line.trim() == "AttachSensitiveReadPolicy: !Equals [!Ref AttachSensitiveReadPolicy, 'true']"
     }));
-    assert!(template.lines().any(|line| {
-        line.trim() == "Condition: AttachSensitiveReadPolicy"
-    }), "sensitive managed policy must carry its condition");
+    assert!(
+        template
+            .lines()
+            .any(|line| { line.trim() == "Condition: AttachSensitiveReadPolicy" }),
+        "sensitive managed policy must carry its condition"
+    );
     let sensitive_attachments = template
         .lines()
         .filter(|line| {
@@ -231,9 +241,12 @@ fn assert_template_attachment(
         })
         .count();
     assert_eq!(sensitive_attachments, 1);
-    assert!(!template.lines().any(|line| {
-        line.trim() == "- !Ref InventorySensitiveReadPolicy"
-    }), "sensitive policy must not be attached unconditionally");
+    assert!(
+        !template
+            .lines()
+            .any(|line| { line.trim() == "- !Ref InventorySensitiveReadPolicy" }),
+        "sensitive policy must not be attached unconditionally"
+    );
 
     let documents = template_documents(template)?;
     let default_documents = documents
@@ -260,7 +273,10 @@ fn assert_template_attachment(
     let actions = actions(&conditional)?;
     assert_eq!(
         actions,
-        SENSITIVE_ACTIONS.iter().map(|action| (*action).to_owned()).collect(),
+        SENSITIVE_ACTIONS
+            .iter()
+            .map(|action| (*action).to_owned())
+            .collect(),
         "conditional role policy must match the standalone opt-in policy",
     );
     let statements = conditional
@@ -308,7 +324,9 @@ fn assert_scoped_standalone_policy(
 }
 
 fn assert_template_policy_shape(policy: &Value) -> Result<(), Box<dyn Error>> {
-    let object = policy.as_object().ok_or("PolicyDocument is not an object")?;
+    let object = policy
+        .as_object()
+        .ok_or("PolicyDocument is not an object")?;
     let keys = object.keys().map(String::as_str).collect::<BTreeSet<_>>();
     assert_eq!(keys, BTreeSet::from(["Statement", "Version"]));
     assert_eq!(
@@ -333,7 +351,6 @@ fn assert_template_policy_shape(policy: &Value) -> Result<(), Box<dyn Error>> {
     })?;
     Ok(())
 }
-
 
 fn assert_policy_quotas(
     default: &Value,
@@ -367,19 +384,21 @@ fn assert_policy_quotas(
 
 pub(super) fn template_documents(template: &str) -> Result<Vec<(String, Value)>, Box<dyn Error>> {
     let mut resource = String::new();
-    template.lines().try_fold(Vec::new(), |mut documents, line| {
-        if line.starts_with("  ") && !line.starts_with("    ") && line.ends_with(':') {
-            resource = line
-                .strip_prefix("  ")
-                .and_then(|name| name.strip_suffix(':'))
-                .ok_or("invalid resource declaration")?
-                .to_owned();
-        }
-        if let Some(encoded) = line.trim().strip_prefix("PolicyDocument: ") {
-            documents.push((resource.clone(), parse_cfn_policy(encoded)?));
-        }
-        Ok::<_, Box<dyn Error>>(documents)
-    })
+    template
+        .lines()
+        .try_fold(Vec::new(), |mut documents, line| {
+            if line.starts_with("  ") && !line.starts_with("    ") && line.ends_with(':') {
+                resource = line
+                    .strip_prefix("  ")
+                    .and_then(|name| name.strip_suffix(':'))
+                    .ok_or("invalid resource declaration")?
+                    .to_owned();
+            }
+            if let Some(encoded) = line.trim().strip_prefix("PolicyDocument: ") {
+                documents.push((resource.clone(), parse_cfn_policy(encoded)?));
+            }
+            Ok::<_, Box<dyn Error>>(documents)
+        })
 }
 
 fn parse_cfn_policy(encoded: &str) -> Result<Value, Box<dyn Error>> {
@@ -395,13 +414,14 @@ fn parse_cfn_policy(encoded: &str) -> Result<Value, Box<dyn Error>> {
 
 fn actions(policy: &Value) -> Result<BTreeSet<String>, Box<dyn Error>> {
     match policy {
-        Value::Array(documents) => documents.iter().try_fold(
-            BTreeSet::new(),
-            |mut names, document| {
-                names.extend(document_actions(document)?);
-                Ok(names)
-            },
-        ),
+        Value::Array(documents) => {
+            documents
+                .iter()
+                .try_fold(BTreeSet::new(), |mut names, document| {
+                    names.extend(document_actions(document)?);
+                    Ok(names)
+                })
+        }
         Value::Object(_) => document_actions(policy),
         _ => Err("policy must be an object or array".into()),
     }
@@ -412,33 +432,37 @@ fn document_actions(document: &Value) -> Result<BTreeSet<String>, Box<dyn Error>
         .get("Statement")
         .and_then(Value::as_array)
         .ok_or("policy statements absent")?;
-    statements.iter().try_fold(BTreeSet::new(), |mut names, statement| {
-        let action = statement.get("Action").ok_or("statement Action absent")?;
-        match action {
-            Value::String(name) => {
-                names.insert(name.clone());
+    statements
+        .iter()
+        .try_fold(BTreeSet::new(), |mut names, statement| {
+            let action = statement.get("Action").ok_or("statement Action absent")?;
+            match action {
+                Value::String(name) => {
+                    names.insert(name.clone());
+                }
+                Value::Array(values) => values.iter().try_for_each(|value| {
+                    names.insert(value.as_str().ok_or("non-string IAM action")?.to_owned());
+                    Ok::<(), Box<dyn Error>>(())
+                })?,
+                _ => return Err("unsupported IAM Action shape".into()),
             }
-            Value::Array(values) => values.iter().try_for_each(|value| {
-                names.insert(value.as_str().ok_or("non-string IAM action")?.to_owned());
-                Ok::<(), Box<dyn Error>>(())
-            })?,
-            _ => return Err("unsupported IAM Action shape".into()),
-        }
-        Ok(names)
-    })
+            Ok(names)
+        })
 }
 
 fn statement_for<'a>(policy: &'a Value, action: &str) -> Result<&'a Value, Box<dyn Error>> {
     policy
         .get("Statement")
         .and_then(Value::as_array)
-        .and_then(|statements| statements.iter().find(|statement| {
-            statement.get("Action").is_some_and(|actions| {
-                actions.as_str() == Some(action)
-                    || actions.as_array().is_some_and(|values| {
-                        values.iter().any(|value| value.as_str() == Some(action))
-                    })
+        .and_then(|statements| {
+            statements.iter().find(|statement| {
+                statement.get("Action").is_some_and(|actions| {
+                    actions.as_str() == Some(action)
+                        || actions.as_array().is_some_and(|values| {
+                            values.iter().any(|value| value.as_str() == Some(action))
+                        })
+                })
             })
-        }))
+        })
         .ok_or_else(|| format!("statement for {action} absent").into())
 }

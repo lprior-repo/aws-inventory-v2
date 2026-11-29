@@ -4,7 +4,9 @@ async fn given_mixed_knowledge_bases_when_completion_runs_then_only_quick_respon
 -> TestResult {
     let catalog = RuntimeCatalog::from_bytes(catalog::bytes()?)?;
     let scenario = Scenario::new(&catalog, "tz-wisdom-completion").await?;
-    scenario.seed(&catalog, "wisdom", &["ListKnowledgeBases"]).await?;
+    scenario
+        .seed(&catalog, "wisdom", &["ListKnowledgeBases"])
+        .await?;
     let (scenario, seen) = scenario.drain(&catalog, "wisdom", |plan, request, wire, resumed| {
         assert_token(wire, "nextToken", resumed)?;
         if plan.operation_name() == "ListKnowledgeBases" {
@@ -37,8 +39,12 @@ async fn given_mixed_knowledge_bases_when_completion_runs_then_only_quick_respon
     assert_eq!(seen.get("ListImportJobs"), Some(&2));
     assert!(!seen.contains_key("ListContents"));
     assert!(!seen.contains_key("ListQuickResponses"));
-    scenario.assert_ids("AWS::Wisdom::Content", Vec::new()).await?;
-    scenario.assert_ids("AWS::Wisdom::QuickResponse", Vec::new()).await?;
+    scenario
+        .assert_ids("AWS::Wisdom::Content", Vec::new())
+        .await?;
+    scenario
+        .assert_ids("AWS::Wisdom::QuickResponse", Vec::new())
+        .await?;
     let expected = ["1", "2"]
         .map(|p| correlated(&["kb-one", &format!("import-{p}")]))
         .into_iter()
@@ -55,8 +61,7 @@ async fn given_mixed_knowledge_bases_when_completion_runs_then_only_quick_respon
                     (
                         correlated(&["kb-one", &format!("import-{p}")]),
                         "AWS::Wisdom::KnowledgeBase".to_owned(),
-                        "arn:aws:wisdom:us-east-1:123456789012:knowledge-base/kb-one"
-                            .to_owned(),
+                        "arn:aws:wisdom:us-east-1:123456789012:knowledge-base/kb-one".to_owned(),
                     )
                 })
                 .into_iter()
@@ -129,19 +134,31 @@ async fn given_voice_id_domains_when_swept_then_denied_directory_operations_are_
         ]}))
     }).await?;
     assert_eq!(seen.get("ListDomains"), Some(&1));
-    scenario.assert_ids(
-        "AWS::VoiceID::Domain",
-        ["domain-one", "domain-two"].map(|id| format!("arn:aws:voiceid:us-east-1:123456789012:domain/{id}")).into(),
-    ).await?;
+    scenario
+        .assert_ids(
+            "AWS::VoiceID::Domain",
+            ["domain-one", "domain-two"]
+                .map(|id| format!("arn:aws:voiceid:us-east-1:123456789012:domain/{id}"))
+                .into(),
+        )
+        .await?;
     for (operation, kind) in [
         ("ListWatchlists", "VoiceIDWatchlist"),
         ("ListSpeakers", "VoiceIDSpeaker"),
         ("ListFraudsters", "VoiceIDFraudster"),
-        ("ListFraudsterRegistrationJobs", "VoiceIDFraudsterRegistrationJob"),
+        (
+            "ListFraudsterRegistrationJobs",
+            "VoiceIDFraudsterRegistrationJob",
+        ),
         ("ListSpeakerEnrollmentJobs", "VoiceIDSpeakerEnrollmentJob"),
     ] {
-        assert!(catalog.lookup("voice-id", operation).is_none(), "{operation} is denied");
-        scenario.assert_ids(&format!("AWS::ApiOnly::{kind}"), Vec::new()).await?;
+        assert!(
+            catalog.lookup("voice-id", operation).is_none(),
+            "{operation} is denied"
+        );
+        scenario
+            .assert_ids(&format!("AWS::ApiOnly::{kind}"), Vec::new())
+            .await?;
     }
     Ok(())
 }

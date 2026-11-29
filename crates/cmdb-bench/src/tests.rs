@@ -4,7 +4,9 @@ use crate::measure::measure;
 use cmdb_view::{Database, PageRequest, ResourceFilter};
 use inventory_core::catalog::MAX_CATALOG_BYTES;
 use inventory_core::catalog::runtime::compiled_inputs_sha256;
-use inventory_core::record::{FieldId, Key, MapRef, RecordError, Value, ValueRef, encode_container};
+use inventory_core::record::{
+    FieldId, Key, MapRef, RecordError, Value, ValueRef, encode_container,
+};
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use sha2::{Digest, Sha256};
 use sqlx::{Connection, PgConnection};
@@ -185,9 +187,15 @@ async fn generator_refuses_occupied_postgres_database() -> TestResult {
 fn command_parser_rejects_zero_and_extra_arguments() {
     assert!(
         parse_command(
-            ["generate", "postgresql://localhost/bench", "catalog.bin", "0", "3"]
-                .map(str::to_owned)
-                .into_iter()
+            [
+                "generate",
+                "postgresql://localhost/bench",
+                "catalog.bin",
+                "0",
+                "3"
+            ]
+            .map(str::to_owned)
+            .into_iter()
         )
         .is_err()
     );
@@ -216,9 +224,15 @@ fn command_parser_rejects_non_postgres_targets() {
 #[test]
 fn parser_preserves_explicit_workload_parameters() -> TestResult {
     let command = parse_command(
-        ["generate", "postgresql://localhost/bench", "catalog.bin", "4", "25"]
-            .map(str::to_owned)
-            .into_iter(),
+        [
+            "generate",
+            "postgresql://localhost/bench",
+            "catalog.bin",
+            "4",
+            "25",
+        ]
+        .map(str::to_owned)
+        .into_iter(),
     )?;
     assert!(matches!(
         command,
@@ -240,11 +254,10 @@ fn database_target_debug_redacts_credentials() -> TestResult {
 
 async fn inventory_schema_exists(url: &str) -> Result<bool, Box<dyn Error>> {
     let mut connection = PgConnection::connect(url).await?;
-    let exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname = 'inventory')",
-    )
-    .fetch_one(&mut connection)
-    .await?;
+    let exists: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname = 'inventory')")
+            .fetch_one(&mut connection)
+            .await?;
     connection.close().await?;
     Ok(exists)
 }
@@ -268,7 +281,11 @@ async fn assert_cli_generation_refused(url: &str, path: &Path) -> TestResult {
     else {
         return Err("generate command did not parse".into());
     };
-    assert!(generate(target, catalog, accounts, per_account).await.is_err());
+    assert!(
+        generate(target, catalog, accounts, per_account)
+            .await
+            .is_err()
+    );
     assert!(!inventory_schema_exists(url).await?);
     Ok(())
 }

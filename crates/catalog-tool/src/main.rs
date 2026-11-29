@@ -52,10 +52,12 @@ fn iam_policy_arguments(
         match flag.as_str() {
             "--root" => root = PathBuf::from(next_value(arguments, "--root")?),
             "--partition" => {
-                partition = Some(next_value(arguments, "--partition")?.parse::<iam_policy::Partition>()?)
+                partition =
+                    Some(next_value(arguments, "--partition")?.parse::<iam_policy::Partition>()?)
             }
             "--account" => {
-                account = Some(next_value(arguments, "--account")?.parse::<iam_policy::AccountId>()?)
+                account =
+                    Some(next_value(arguments, "--account")?.parse::<iam_policy::AccountId>()?)
             }
             "--write" => mode = ReportMode::Write,
             "--check" => mode = ReportMode::Check,

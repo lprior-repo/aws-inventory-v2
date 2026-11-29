@@ -98,9 +98,27 @@ pub(super) async fn assert_nested_resources(path: &Path, owner: FieldId) -> Resu
     assert_eq!(
         actual,
         vec![
-            (ACCOUNT, REGION, "AWS::ApiOnly::NestedEc2Instance", "i-owned-one", ACCOUNT),
-            (ACCOUNT, REGION, "AWS::ApiOnly::NestedEc2Instance", "i-owned-three", ACCOUNT),
-            (ACCOUNT, REGION, "AWS::ApiOnly::NestedEc2Instance", "i-owned-two", ACCOUNT),
+            (
+                ACCOUNT,
+                REGION,
+                "AWS::ApiOnly::NestedEc2Instance",
+                "i-owned-one",
+                ACCOUNT
+            ),
+            (
+                ACCOUNT,
+                REGION,
+                "AWS::ApiOnly::NestedEc2Instance",
+                "i-owned-three",
+                ACCOUNT
+            ),
+            (
+                ACCOUNT,
+                REGION,
+                "AWS::ApiOnly::NestedEc2Instance",
+                "i-owned-two",
+                ACCOUNT
+            ),
         ]
     );
     let options = SqliteConnectOptions::new()
@@ -119,9 +137,21 @@ pub(super) async fn assert_nested_resources(path: &Path, owner: FieldId) -> Resu
     assert_eq!(
         tags,
         vec![
-            ("i-owned-one".to_owned(), "Name".to_owned(), "owned-one".to_owned()),
-            ("i-owned-three".to_owned(), "Name".to_owned(), "owned-three".to_owned()),
-            ("i-owned-two".to_owned(), "Name".to_owned(), "owned-two".to_owned()),
+            (
+                "i-owned-one".to_owned(),
+                "Name".to_owned(),
+                "owned-one".to_owned()
+            ),
+            (
+                "i-owned-three".to_owned(),
+                "Name".to_owned(),
+                "owned-three".to_owned()
+            ),
+            (
+                "i-owned-two".to_owned(),
+                "Name".to_owned(),
+                "owned-two".to_owned()
+            ),
         ]
     );
     Ok(())

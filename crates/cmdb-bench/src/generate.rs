@@ -9,9 +9,7 @@ use std::path::PathBuf;
 
 const BENCH_KINDS: [&str; 2] = ["AWS::IAM::Role", "AWS::EC2::Instance"];
 
-fn benchmark_tables(
-    registry: &SchemaRegistry,
-) -> Result<BTreeMap<String, String>, Box<dyn Error>> {
+fn benchmark_tables(registry: &SchemaRegistry) -> Result<BTreeMap<String, String>, Box<dyn Error>> {
     let tables: BTreeMap<String, String> = registry
         .schemas()
         .iter()
@@ -102,16 +100,8 @@ async fn insert_resource(
 fn bench_shape(index: usize) -> (&'static str, &'static str, String) {
     match index % 3 {
         0 => ("global", "AWS::IAM::Role", format!("role-{index}")),
-        1 => (
-            "eu-west-1",
-            "AWS::EC2::Instance",
-            format!("i-{index:012x}"),
-        ),
-        _ => (
-            "us-east-1",
-            "AWS::EC2::Instance",
-            format!("i-{index:012x}"),
-        ),
+        1 => ("eu-west-1", "AWS::EC2::Instance", format!("i-{index:012x}")),
+        _ => ("us-east-1", "AWS::EC2::Instance", format!("i-{index:012x}")),
     }
 }
 

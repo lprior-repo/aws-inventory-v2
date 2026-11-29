@@ -95,7 +95,6 @@ fn nested_selected<'m>(
     model.unwrap_aggregates(item_list).ok()
 }
 
-
 fn root_selection<'m>(
     model: &Model<'m>,
     operation: &str,

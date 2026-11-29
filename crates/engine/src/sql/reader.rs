@@ -107,12 +107,11 @@ impl ReaderUrl {
         sqlx::query("SET search_path = pg_catalog")
             .execute(&mut connection)
             .await?;
-        let (reader, pid, started) =
-            sqlx::query_as::<_, (bool, i32, Option<i64>)>(READER_CHECK)
-                .bind(self.namespace.schema())
-                .bind(PRODUCT_SCHEMAS.to_vec())
-                .fetch_one(&mut connection)
-                .await?;
+        let (reader, pid, started) = sqlx::query_as::<_, (bool, i32, Option<i64>)>(READER_CHECK)
+            .bind(self.namespace.schema())
+            .bind(PRODUCT_SCHEMAS.to_vec())
+            .fetch_one(&mut connection)
+            .await?;
         if !reader {
             return Err(SqlError::ReaderRequired);
         }
@@ -131,7 +130,13 @@ impl ReaderUrl {
                 required: "on",
             });
         }
-        Ok((connection, Backend { pid, started_us: started }))
+        Ok((
+            connection,
+            Backend {
+                pid,
+                started_us: started,
+            },
+        ))
     }
 
     pub(super) async fn terminate(&self, backend: &Backend) -> Result<(), SqlError> {

@@ -58,7 +58,7 @@ async fn postgres_runtime_falls_back_to_docker() -> Result<(), HarnessError> {
 async fn postgres_runtime_missing_names_native_instructions() -> Result<(), HarnessError> {
     let directory = tempfile::tempdir()?;
     let result = detect_in(directory.path().as_os_str(), None).await;
-    assert!(result.is_err_and(|error| error.to_string().contains("deploy/local/README.md")));
+    assert!(result.is_err_and(|error| error.to_string().contains("INVENTORY_POSTGRES_URL")));
     Ok(())
 }
 

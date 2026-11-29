@@ -3,8 +3,8 @@ mod pipeline_test_catalog;
 #[cfg(test)]
 mod pipeline_tests;
 use generate::generate;
-use pipeline::BenchDatabase;
 use measure::measure;
+use pipeline::BenchDatabase;
 use std::error::Error;
 use std::path::PathBuf;
 
@@ -24,7 +24,6 @@ mod tests;
 
 const USAGE: &str = "usage: cmdb-bench generate <postgres-url> <catalog> <accounts> <resources-per-account> | measure <postgres-url> | pipeline <postgres-url> <compiled-catalog> <pages-per-scope> <rows-per-page:0..1000> <concurrency:1..64> [<loopback-redis-url> <fresh-cmdb_bench_graph>] | sweep --collector <path> --profile thin|full|proxy [--runs <1..100>] [--proxy latency_ms=<n>,rps=<n>] [--concurrency <n>] [--idle-timeout-ms <1..90000>] [--pool-idle-per-host <n>] [--max-rps <n|decimal>] [--out <file>] [--catalog <file>] [--work <empty-dir>] [--service <recipe>]... [--server container|native|managed] [--volume named|bind|native-disk] [--build release|debug] | layout <target-nodes:1..4000000> | open --catalog <file> | compare <before> <after>";
 const MAX_RESOURCES: usize = 10_000_000;
-
 
 #[derive(Debug)]
 enum Command {

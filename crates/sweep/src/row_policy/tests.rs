@@ -241,8 +241,11 @@ fn given_string_membership_predicates_when_value_is_missing_or_present_then_only
         path: Box::new([engine]),
         value_type: RowValueType::String,
     };
-    let values = vec!["docdb".to_owned().into_boxed_str(), "neptune".to_owned().into_boxed_str()]
-        .into_boxed_slice();
+    let values = vec![
+        "docdb".to_owned().into_boxed_str(),
+        "neptune".to_owned().into_boxed_str(),
+    ]
+    .into_boxed_slice();
     let excluded = RowPredicatePlan::StringNotIn {
         operand: operand.clone(),
         values: values.clone(),
