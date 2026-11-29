@@ -93,7 +93,6 @@ mod codeguru_reviewer_0;
 mod codeguru_security_0;
 mod codeguruprofiler_0;
 mod codepipeline_0;
-mod codestar_connections_0;
 mod codestar_notifications_0;
 mod cognito_identity_0;
 mod cognito_identity_provider_0;

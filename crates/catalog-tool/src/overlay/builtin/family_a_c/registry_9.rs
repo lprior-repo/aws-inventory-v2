@@ -15,8 +15,8 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
         service(
             "codestar-connections",
             [
-                super::codestar_connections_0::part_0()?,
-                super::codestar_connections_0::part_1()?,
+                super::codeconnections_0::part_0()?,
+                super::codeconnections_0::part_1()?,
             ]
             .into_iter()
             .flatten()
