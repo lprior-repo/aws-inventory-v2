@@ -38,3 +38,6 @@ __pycache__/
 
 # Repository snapshots must not be committed
 /*.zip
+
+# Beads / Dolt files (added by bd init)
+.beads/proxieddb/

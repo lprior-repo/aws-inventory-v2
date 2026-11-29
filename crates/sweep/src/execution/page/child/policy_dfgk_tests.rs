@@ -2,6 +2,7 @@ mod accelerators;
 pub(super) mod complete_df;
 mod ecr_images;
 mod final_integrations;
+mod firehose_names;
 mod iot_names;
 mod scenario;
 

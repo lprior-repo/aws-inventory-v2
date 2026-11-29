@@ -1,9 +1,10 @@
 # Portable handoff — AWS Inventory in Rust 0.6.0
 
-> Status: Baseline being replaced. This is the build-and-verify handoff for
-> the baseline collector, version 0.6.0 (typed SDK adapters and Cloud Control);
-> new work starts at the first unfinished package in the e2e plan
-> ([docs/e2e/](docs/e2e/README.md)), not from this file.
+> For a real AWS account, use the
+> [native fleet runbook](docs/FLEET_E2E.md#run-against-a-configured-aws-account).
+> The rest of this file describes the historical 0.6.0 baseline (typed SDK
+> adapters and Cloud Control). The original replacement plan is in
+> [docs/e2e/](docs/e2e/README.md).
 
 The product is becoming a CMDB of every AWS resource, read through the
 services' own endpoint APIs by our own wire engine driven by the pinned AWS API

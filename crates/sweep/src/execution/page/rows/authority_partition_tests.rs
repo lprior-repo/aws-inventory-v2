@@ -58,13 +58,13 @@ fn projected_work(
 }
 
 async fn projected_page(
-    store: &BinaryStore,
+    store: &PgStore,
     work: WorkSpec,
     observations: Vec<Observation>,
     at: i64,
 ) -> TestResult<Vec<u8>> {
     let sweep = work.sweep().clone();
-    store.seed_work(work).await?;
+    store.seed_works(&[work]).await?;
     let lease = store
         .claim(&sweep, at, 100)
         .await?
@@ -79,7 +79,7 @@ async fn given_equal_bindings_with_different_unbound_selected_response_and_reque
 -> TestResult {
     let bytes = compiled()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let (directory, store) = store(&catalog).await?;
+    let (database, store, pool) = store(&catalog).await?;
     let first = projected_work(&SweepId::new("projection-one".to_owned())?, 1, None, "old")?;
     let first_scope = first.scope().clone();
     let bindings = projected_page(
@@ -101,8 +101,8 @@ async fn given_equal_bindings_with_different_unbound_selected_response_and_reque
         .await?,
         bindings
     );
-    assert_eq!(ownership(&directory).await?, (1, 0));
-    let seen = first_seen(&directory).await?;
+    assert_eq!(ownership(&pool).await?, (1, 0));
+    let seen = first_seen(&pool).await?;
     let third = projected_work(
         &SweepId::new("projection-miss-one".to_owned())?,
         18,
@@ -113,10 +113,13 @@ async fn given_equal_bindings_with_different_unbound_selected_response_and_reque
         projected_page(&store, third, Vec::new(), 5).await?,
         bindings
     );
-    assert_eq!(ownership(&directory).await?, (1, 1));
-    assert_eq!(first_seen(&directory).await?, seen);
-    drop(store);
-    let reopened = BinaryStore::open(&directory.path().join("inventory.sqlite")).await?;
+    assert_eq!(ownership(&pool).await?, (1, 1));
+    assert_eq!(first_seen(&pool).await?, seen);
+    store.close().await;
+    pool.close().await;
+    let url = DatabaseUrl::parse(database.url())?;
+    let reopened = PgStore::open(&url, PgWriteConfig::default()).await?;
+    let pool = PgPool::connect(database.url()).await?;
     let fourth = projected_work(
         &SweepId::new("projection-miss-two".to_owned())?,
         27,
@@ -129,6 +132,9 @@ async fn given_equal_bindings_with_different_unbound_selected_response_and_reque
     );
     assert_eq!(reopened.projection_resource(&key()?).await?, None);
     assert_eq!(reopened.projection_resources(None, 100).await?, Vec::new());
+    reopened.close().await;
+    pool.close().await;
+    database.finish().await?;
     Ok(())
 }
 
@@ -165,7 +171,7 @@ async fn given_two_branches_owning_the_same_resource_when_one_retires_then_only_
     for reverse in [false, true] {
         let bytes = fixture::compiled_branched()?;
         let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-        let (directory, store) = store(&catalog).await?;
+        let (database, store, pool) = store(&catalog).await?;
         let mut owners = [
             ("alpha", "branch-A", Some("alpha-metadata")),
             ("omega", "branch-B", None),
@@ -190,11 +196,11 @@ async fn given_two_branches_owning_the_same_resource_when_one_retires_then_only_
         }
         assert_eq!(reopened_name(&store).await?, "branch-B");
         assert_eq!(
-            field(&state(&directory, &catalog).await?.0, 7)?,
+            field(&state(&pool, &catalog).await?.0, 7)?,
             Some(Value::Text("alpha-metadata".to_owned()))
         );
-        assert_eq!(ownership(&directory).await?, (2, 0));
-        let seen = first_seen(&directory).await?;
+        assert_eq!(ownership(&pool).await?, (2, 0));
+        let seen = first_seen(&pool).await?;
         projected_page(
             &store,
             projected_work(
@@ -208,11 +214,14 @@ async fn given_two_branches_owning_the_same_resource_when_one_retires_then_only_
         )
         .await?;
         assert_eq!(
-            field(&state(&directory, &catalog).await?.0, 7)?,
+            field(&state(&pool, &catalog).await?.0, 7)?,
             Some(Value::Text("alpha-metadata".to_owned()))
         );
-        drop(store);
-        let reopened = BinaryStore::open(&directory.path().join("inventory.sqlite")).await?;
+        store.close().await;
+        pool.close().await;
+        let url = DatabaseUrl::parse(database.url())?;
+        let reopened = PgStore::open(&url, PgWriteConfig::default()).await?;
+        let pool = PgPool::connect(database.url()).await?;
         projected_page(
             &reopened,
             projected_work(
@@ -227,38 +236,35 @@ async fn given_two_branches_owning_the_same_resource_when_one_retires_then_only_
         .await?;
         assert_eq!(reopened_name(&reopened).await?, "branch-B");
         assert_eq!(
-            field(&state(&directory, &catalog).await?.0, 3)?,
+            field(&state(&pool, &catalog).await?.0, 3)?,
             Some(Value::Text("branch-B".to_owned()))
         );
-        assert_eq!(field(&state(&directory, &catalog).await?.0, 7)?, None);
-        assert_eq!(first_seen(&directory).await?, seen);
-        let db = sqlx::SqlitePool::connect(&format!(
-            "sqlite://{}",
-            directory.path().join("inventory.sqlite").display()
-        ))
-        .await?;
+        assert_eq!(field(&state(&pool, &catalog).await?.0, 7)?, None);
+        assert_eq!(first_seen(&pool).await?, seen);
         assert_eq!(
-            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_facets WHERE id=?1")
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_facets WHERE id=$1")
                 .bind(PORTAL)
-                .fetch_one(&db)
+                .fetch_one(&pool)
                 .await?,
             1
         );
         assert_eq!(
             sqlx::query_scalar::<_, i64>(
-                "SELECT count(*) FROM resource_scopes WHERE id=?1 AND missing_complete=0"
+                "SELECT count(*) FROM resource_scopes WHERE id=$1 AND missing_complete=0"
             )
             .bind(PORTAL)
-            .fetch_one(&db)
+            .fetch_one(&pool)
             .await?,
             1
         );
-        db.close().await;
+        reopened.close().await;
+        pool.close().await;
+        database.finish().await?;
     }
     Ok(())
 }
 
-async fn reopened_name(store: &BinaryStore) -> TestResult<String> {
+async fn reopened_name(store: &PgStore) -> TestResult<String> {
     Ok(store
         .projection_resource(&key()?)
         .await?

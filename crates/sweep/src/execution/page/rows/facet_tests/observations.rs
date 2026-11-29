@@ -4,9 +4,9 @@ async fn given_native_list_detail_and_metadata_when_sparse_list_repeats_then_can
 -> TestResult {
     let bytes = compiled()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let (directory, store) = store(&catalog).await?;
+    let (database, store, pool) = store(&catalog).await?;
     full(&store, &catalog, false).await?;
-    let before = state(&directory, &catalog).await?;
+    let before = state(&pool, &catalog).await?;
     persist(
         &store,
         &catalog,
@@ -15,7 +15,7 @@ async fn given_native_list_detail_and_metadata_when_sparse_list_repeats_then_can
         10,
     )
     .await?;
-    assert_eq!(state(&directory, &catalog).await?, before);
+    assert_eq!(state(&pool, &catalog).await?, before);
     assert_eq!(
         store
             .projection_resource(&key()?)
@@ -42,6 +42,9 @@ async fn given_native_list_detail_and_metadata_when_sparse_list_repeats_then_can
             .as_str(),
         BROWSER
     );
+    store.close().await;
+    pool.close().await;
+    database.finish().await?;
     Ok(())
 }
 
@@ -50,12 +53,12 @@ async fn given_identical_native_facets_when_completion_order_reverses_then_final
 -> TestResult {
     let bytes = compiled()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let (left_dir, left) = store(&catalog).await?;
-    let (right_dir, right) = store(&catalog).await?;
+    let (left_db, left, left_pool) = store(&catalog).await?;
+    let (right_db, right, right_pool) = store(&catalog).await?;
     full(&left, &catalog, false).await?;
     full(&right, &catalog, true).await?;
-    let left_state = state(&left_dir, &catalog).await?;
-    let right_state = state(&right_dir, &catalog).await?;
+    let left_state = state(&left_pool, &catalog).await?;
+    let right_state = state(&right_pool, &catalog).await?;
     assert_eq!(left_state.0, right_state.0);
     assert_eq!(left_state.2, right_state.2);
     assert_eq!(
@@ -66,6 +69,12 @@ async fn given_identical_native_facets_when_completion_order_reverses_then_final
         left.projection_edges_for(&key()?, None, 100).await?.edges,
         right.projection_edges_for(&key()?, None, 100).await?.edges
     );
+    left.close().await;
+    right.close().await;
+    left_pool.close().await;
+    right_pool.close().await;
+    left_db.finish().await?;
+    right_db.finish().await?;
     Ok(())
 }
 
@@ -74,7 +83,7 @@ async fn given_previous_detail_fields_when_that_source_omits_them_then_only_owne
 -> TestResult {
     let bytes = compiled()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let (directory, store) = store(&catalog).await?;
+    let (database, store, pool) = store(&catalog).await?;
     full(&store, &catalog, false).await?;
     persist(
         &store,
@@ -84,7 +93,7 @@ async fn given_previous_detail_fields_when_that_source_omits_them_then_only_owne
         10,
     )
     .await?;
-    let cleared = state(&directory, &catalog).await?;
+    let cleared = state(&pool, &catalog).await?;
     assert_eq!(field(&cleared.0, 2)?, None);
     assert_eq!(field(&cleared.0, 3)?, None);
     assert_eq!(
@@ -111,7 +120,10 @@ async fn given_previous_detail_fields_when_that_source_omits_them_then_only_owne
         11,
     )
     .await?;
-    assert_eq!(field(&state(&directory, &catalog).await?.0, 7)?, None);
+    assert_eq!(field(&state(&pool, &catalog).await?.0, 7)?, None);
+    store.close().await;
+    pool.close().await;
+    database.finish().await?;
     Ok(())
 }
 

@@ -2,7 +2,7 @@ use super::*;
 use inventory_core::record::{Exclusions, Key, MapKeyExclusion};
 
 async fn commit_masked(
-    store: &BinaryStore,
+    store: &PgStore,
     catalog: &RuntimeCatalog<'_>,
     operation: &str,
     record: Record,
@@ -24,7 +24,7 @@ async fn commit_masked(
         None,
     )?;
     store
-        .seed_work(WorkSpec::new(sweep.clone(), scope, None, vec![1])?)
+        .seed_works(&[WorkSpec::new(sweep.clone(), scope, None, vec![1])?])
         .await?;
     let lease = store
         .claim(&sweep, at, 10_000)
@@ -71,7 +71,7 @@ async fn given_named_map_hash_mask_when_facets_reload_then_only_that_exact_entry
 -> TestResult {
     let bytes = compiled()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let (directory, store) = store(&catalog).await?;
+    let (database, store, pool) = store(&catalog).await?;
     let mask = Exclusions::none().with_map_keys(vec![MapKeyExclusion::new(
         vec![FieldId::new(1000)?],
         "Endpoint",
@@ -85,7 +85,7 @@ async fn given_named_map_hash_mask_when_facets_reload_then_only_that_exact_entry
         1,
     )
     .await?;
-    assert_eq!(state(&directory, &catalog).await?.2, expected);
+    assert_eq!(state(&pool, &catalog).await?.2, expected);
     commit_masked(
         &store,
         &catalog,
@@ -95,8 +95,11 @@ async fn given_named_map_hash_mask_when_facets_reload_then_only_that_exact_entry
         2,
     )
     .await?;
-    drop(store);
-    let reopened = BinaryStore::open(&directory.path().join("inventory.sqlite")).await?;
+    store.close().await;
+    pool.close().await;
+    let url = DatabaseUrl::parse(database.url())?;
+    let reopened = PgStore::open(&url, PgWriteConfig::default()).await?;
+    let pool = PgPool::connect(database.url()).await?;
     persist(
         &reopened,
         &catalog,
@@ -105,7 +108,7 @@ async fn given_named_map_hash_mask_when_facets_reload_then_only_that_exact_entry
         3,
     )
     .await?;
-    let current = state(&directory, &catalog).await?;
+    let current = state(&pool, &catalog).await?;
     assert_eq!(current.2, expected);
     assert_eq!(current.1, 1);
     assert_eq!(
@@ -121,13 +124,16 @@ async fn given_named_map_hash_mask_when_facets_reload_then_only_that_exact_entry
         4,
     )
     .await?;
-    let changed = state(&directory, &catalog).await?;
+    let changed = state(&pool, &catalog).await?;
     assert_ne!(changed.2, expected);
     assert_eq!(changed.1, 4);
     assert_eq!(
         changed.0.as_bytes(),
         masked_record("secret-c", "changed")?.as_bytes()
     );
+    reopened.close().await;
+    pool.close().await;
+    database.finish().await?;
     Ok(())
 }
 
@@ -152,7 +158,7 @@ async fn given_numeric_hash_mask_when_store_reopens_then_only_exact_numeric_leaf
 -> TestResult {
     let bytes = compiled()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let (directory, store) = store(&catalog).await?;
+    let (database, store, pool) = store(&catalog).await?;
     let mask = Exclusions::new([vec![FieldId::new(1000)?, FieldId::new(1001)?]])?;
     let expected = commit_masked(
         &store,
@@ -172,8 +178,11 @@ async fn given_numeric_hash_mask_when_store_reopens_then_only_exact_numeric_leaf
         2,
     )
     .await?;
-    drop(store);
-    let reopened = BinaryStore::open(&directory.path().join("inventory.sqlite")).await?;
+    store.close().await;
+    pool.close().await;
+    let url = DatabaseUrl::parse(database.url())?;
+    let reopened = PgStore::open(&url, PgWriteConfig::default()).await?;
+    let pool = PgPool::connect(database.url()).await?;
     persist(
         &reopened,
         &catalog,
@@ -182,7 +191,7 @@ async fn given_numeric_hash_mask_when_store_reopens_then_only_exact_numeric_leaf
         3,
     )
     .await?;
-    let current = state(&directory, &catalog).await?;
+    let current = state(&pool, &catalog).await?;
     assert_eq!(current.2, expected);
     assert_eq!(current.1, 1);
     assert_eq!(
@@ -198,13 +207,16 @@ async fn given_numeric_hash_mask_when_store_reopens_then_only_exact_numeric_leaf
         4,
     )
     .await?;
-    let changed = state(&directory, &catalog).await?;
+    let changed = state(&pool, &catalog).await?;
     assert_ne!(changed.2, expected);
     assert_eq!(changed.1, 4);
     assert_eq!(
         changed.0.as_bytes(),
         numeric_record(3, "changed")?.as_bytes()
     );
+    reopened.close().await;
+    pool.close().await;
+    database.finish().await?;
     Ok(())
 }
 
@@ -226,7 +238,7 @@ async fn given_nested_sibling_owners_when_detail_omits_its_leaf_then_live_list_l
 -> TestResult {
     let bytes = compiled()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let (directory, store) = store(&catalog).await?;
+    let (database, store, pool) = store(&catalog).await?;
     commit_masked(
         &store,
         &catalog,
@@ -245,7 +257,7 @@ async fn given_nested_sibling_owners_when_detail_omits_its_leaf_then_live_list_l
         2,
     )
     .await?;
-    let before = state(&directory, &catalog).await?.0;
+    let before = state(&pool, &catalog).await?.0;
     let ValueRef::Map(nested) = before
         .root()
         .get_field(FieldId::new(1000)?)?
@@ -267,8 +279,11 @@ async fn given_nested_sibling_owners_when_detail_omits_its_leaf_then_live_list_l
             .transpose()?,
         Some(Value::Text("old".to_owned()))
     );
-    drop(store);
-    let reopened = BinaryStore::open(&directory.path().join("inventory.sqlite")).await?;
+    store.close().await;
+    pool.close().await;
+    let url = DatabaseUrl::parse(database.url())?;
+    let reopened = PgStore::open(&url, PgWriteConfig::default()).await?;
+    let pool = PgPool::connect(database.url()).await?;
     persist(
         &reopened,
         &catalog,
@@ -277,11 +292,14 @@ async fn given_nested_sibling_owners_when_detail_omits_its_leaf_then_live_list_l
         3,
     )
     .await?;
-    let current = state(&directory, &catalog).await?;
+    let current = state(&pool, &catalog).await?;
     assert_eq!(
         current.0.as_bytes(),
         named_leaf("ListLeaf", "live")?.as_bytes()
     );
     assert_eq!(current.1, 3);
+    reopened.close().await;
+    pool.close().await;
+    database.finish().await?;
     Ok(())
 }

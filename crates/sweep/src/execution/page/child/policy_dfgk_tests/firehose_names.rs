@@ -2,6 +2,7 @@ mod cases;
 mod model;
 use super::*;
 use catalog_tool::{endpoints, kind_map, overlay, runtime_catalog, smithy};
+use inventory_engine::inventory::InventoryStore;
 use model::compile;
 use std::sync::LazyLock;
 
@@ -197,18 +198,17 @@ async fn reopen<'a, 'catalog>(
     scenario: Scenario<'a, 'catalog>,
 ) -> TestResult<Scenario<'a, 'catalog>> {
     let Scenario {
-        directory,
+        database,
         store,
         sweep,
         account,
         home,
         consumers,
     } = scenario;
-    let path = directory.path().join("inventory.db");
     drop(store);
-    let store = BinaryStore::open(&path).await?;
+    let store = crate::test_store::open(&database).await?;
     Ok(Scenario {
-        directory,
+        database,
         store,
         sweep,
         account,

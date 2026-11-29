@@ -1,12 +1,20 @@
 # AWS Inventory in Rust
 
+## Test against one real AWS account
+
+Start with the [live-account runbook](docs/FLEET_E2E.md#run-against-a-configured-aws-account).
+It verifies the profile's account, starts a private local PostgreSQL instance if
+needed, and runs a one-Region EC2 smoke test before expanding to all reviewed
+callable operations. Collection is read-only in AWS; reports and full-record
+exports are written locally and should be kept private.
+
 ## Current fleet performance build
 
-The complete source now includes the native Rust fleet path, a bounded group-commit
-writer, a prepared long-running worker with durable local jobs, and a PostgreSQL
-keyset reader/exporter. Build with `cargo build --locked --release --features fleet`.
-PostgreSQL 18 or newer is required by the inventory engine; the recorded real-engine
-validation uses PostgreSQL 19 with durability enabled.
+The native fleet path uses a bounded group-commit writer, a long-running worker
+with durable local jobs, and a PostgreSQL keyset reader/exporter. Build with
+`cargo build --locked --release --features fleet`. PostgreSQL 18 or newer is
+required; the recorded performance validation uses PostgreSQL 19 with
+durability enabled.
 
 - [End-to-end collection, SQL verification, snapshot exports, and local reproduction](docs/FLEET_E2E.md)
 - [Fleet execution and group-commit configuration](docs/fleet-execution.md)
@@ -352,6 +360,8 @@ collection or automatic source discovery is selected. A global-only scan does
 not need regional discovery. Explicit source names/ARNs take precedence over
 automatic source discovery. All infrastructure and cross-account roles must
 already exist.
+
+### Deploy the read-only role
 
 `catalog-tool iam-policy --partition aws --account 123456789012 --write`
 regenerates the repository's example policy bundle and deployment template.

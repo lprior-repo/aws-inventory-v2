@@ -5,15 +5,15 @@ async fn given_equivalent_contexts_when_empty_and_positive_complete_in_either_or
     let bytes = compiled()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     for positive_first in [false, true] {
-        let (directory, store) = store(&catalog).await?;
+        let (database, store, pool) = store(&catalog).await?;
         single(&store, &catalog, "initial", 0, true, 1).await?;
         let original = store
             .projection_resource(&key()?)
             .await?
             .ok_or("initial resource absent")?;
-        let original_seen = first_seen(&directory).await?;
+        let original_seen = first_seen(&pool).await?;
         single(&store, &catalog, "missing-once", 1, false, 3).await?;
-        assert_eq!(ownership(&directory).await?, (1, 1));
+        assert_eq!(ownership(&pool).await?, (1, 1));
         let (first, second) = pair(&store, "duplicate-positive", 2, 5).await?;
         let observations = if positive_first {
             vec![portal_observation(&catalog, "GetPortal", PORTAL, "stable")?]
@@ -25,7 +25,7 @@ async fn given_equivalent_contexts_when_empty_and_positive_complete_in_either_or
             store.projection_resource(&key()?).await?.is_some(),
             "resource transiently tombstoned"
         );
-        assert_eq!(first_seen(&directory).await?, original_seen);
+        assert_eq!(first_seen(&pool).await?, original_seen);
         let observations = if positive_first {
             Vec::new()
         } else {
@@ -39,18 +39,21 @@ async fn given_equivalent_contexts_when_empty_and_positive_complete_in_either_or
                 .ok_or("positive resource absent")?,
             original
         );
-        assert_eq!(first_seen(&directory).await?, original_seen);
-        assert_eq!(ownership(&directory).await?, (1, 0));
+        assert_eq!(first_seen(&pool).await?, original_seen);
+        assert_eq!(ownership(&pool).await?, (1, 0));
         let (first, second) = pair(&store, "duplicate-missing-one", 4, 8).await?;
         page(&store, first, Vec::new(), Vec::new(), 9).await?;
-        assert_eq!(ownership(&directory).await?, (1, 0));
+        assert_eq!(ownership(&pool).await?, (1, 0));
         page(&store, second, Vec::new(), Vec::new(), 10).await?;
-        assert_eq!(ownership(&directory).await?, (1, 1));
+        assert_eq!(ownership(&pool).await?, (1, 1));
         let (first, second) = pair(&store, "duplicate-missing-two", 6, 11).await?;
         page(&store, first, Vec::new(), Vec::new(), 12).await?;
         assert!(store.projection_resource(&key()?).await?.is_some());
         page(&store, second, Vec::new(), Vec::new(), 13).await?;
         assert!(store.projection_resource(&key()?).await?.is_none());
+        store.close().await;
+        pool.close().await;
+        database.finish().await?;
     }
     Ok(())
 }
@@ -60,7 +63,7 @@ async fn given_equivalent_partial_and_complete_executions_when_sweep_drains_then
 -> TestResult {
     let bytes = compiled()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let (directory, store) = store(&catalog).await?;
+    let (database, store, pool) = store(&catalog).await?;
     single(&store, &catalog, "initial", 0, true, 1).await?;
     single(&store, &catalog, "missing-once", 1, false, 3).await?;
     let (complete, partial) = pair(&store, "partial-and-complete", 2, 5).await?;
@@ -69,9 +72,12 @@ async fn given_equivalent_partial_and_complete_executions_when_sweep_drains_then
         .finish_scope(partial, ScopeOutcome::Partial, 7, None)
         .await?;
     assert!(store.projection_resource(&key()?).await?.is_some());
-    assert_eq!(ownership(&directory).await?, (1, 1));
+    assert_eq!(ownership(&pool).await?, (1, 1));
     single(&store, &catalog, "actual-second-miss", 4, false, 8).await?;
     assert!(store.projection_resource(&key()?).await?.is_none());
+    store.close().await;
+    pool.close().await;
+    database.finish().await?;
     Ok(())
 }
 
@@ -80,12 +86,14 @@ async fn given_pending_parent_discovery_when_late_equivalent_positive_context_is
 -> TestResult {
     let bytes = compiled()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let (directory, store) = store(&catalog).await?;
+    let (database, store, pool) = store(&catalog).await?;
     single(&store, &catalog, "initial", 0, true, 1).await?;
-    let original_seen = first_seen(&directory).await?;
+    let original_seen = first_seen(&pool).await?;
     single(&store, &catalog, "missing-once", 1, false, 3).await?;
     let sweep = SweepId::new("late-discovery".to_owned())?;
-    store.seed_work(contextual_work(&sweep, 2, None)?).await?;
+    store
+        .seed_works(&[contextual_work(&sweep, 2, None)?])
+        .await?;
     let root = ScopeKey::new(
         AccountId::parse("123456789012")?,
         Region::parse("us-east-1")?,
@@ -94,12 +102,12 @@ async fn given_pending_parent_discovery_when_late_equivalent_positive_context_is
         None,
     )?;
     store
-        .seed_work(WorkSpec::new(
+        .seed_works(&[WorkSpec::new(
             sweep.clone(),
             root,
             None,
             Record::encode(&Value::Map(BTreeMap::new()))?.into_bytes(),
-        )?)
+        )?])
         .await?;
     let left = store
         .claim(&sweep, 5, 10_000)
@@ -119,7 +127,7 @@ async fn given_pending_parent_discovery_when_late_equivalent_positive_context_is
         store.projection_resource(&key()?).await?.is_some(),
         "resource deleted before discovery"
     );
-    assert_eq!(first_seen(&directory).await?, original_seen);
+    assert_eq!(first_seen(&pool).await?, original_seen);
     page(
         &store,
         discovery,
@@ -149,7 +157,10 @@ async fn given_pending_parent_discovery_when_late_equivalent_positive_context_is
         store.projection_resource(&key()?).await?.is_some(),
         "late positive lost"
     );
-    assert_eq!(first_seen(&directory).await?, original_seen);
+    assert_eq!(first_seen(&pool).await?, original_seen);
+    store.close().await;
+    pool.close().await;
+    database.finish().await?;
     Ok(())
 }
 #[tokio::test]
@@ -159,11 +170,11 @@ async fn given_multiple_parent_and_root_owners_when_parent_retires_then_child_ke
     const PARENT_TWO: &str = "arn:aws:workspaces-web:us-east-1:123456789012:portal/parent-2";
     let bytes = compiled()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let (directory, store) = store(&catalog).await?;
+    let (database, store, pool) = store(&catalog).await?;
     persist(&store, &catalog, "ListPortals", json!({"portals":[
         {"portalArn":PARENT_ONE}, {"portalArn":PARENT_TWO}, {"portalArn":PORTAL,"displayName":"root"}
     ]}), 1).await?;
-    let original_seen = first_seen(&directory).await?;
+    let original_seen = first_seen(&pool).await?;
     let mut one = key()?;
     one.id = ResourceId::parse(PARENT_ONE)?;
     let mut two = key()?;
@@ -189,24 +200,27 @@ async fn given_multiple_parent_and_root_owners_when_parent_retires_then_child_ke
     )
     .await?;
     assert_eq!(
-        field(&state(&directory, &catalog).await?.0, 3)?,
+        field(&state(&pool, &catalog).await?.0, 3)?,
         Some(Value::Text("parent-two".to_owned()))
     );
     let surviving =
         json!({"portals":[{"portalArn":PARENT_ONE},{"portalArn":PORTAL,"displayName":"root"}]});
     persist(&store, &catalog, "ListPortals", surviving.clone(), 6).await?;
-    drop(store);
-    let reopened = BinaryStore::open(&directory.path().join("inventory.sqlite")).await?;
+    store.close().await;
+    pool.close().await;
+    let url = DatabaseUrl::parse(database.url())?;
+    let reopened = PgStore::open(&url, PgWriteConfig::default()).await?;
+    let pool = PgPool::connect(database.url()).await?;
     persist(&reopened, &catalog, "ListPortals", surviving, 7).await?;
     assert!(reopened.projection_resource(&two).await?.is_none());
     let child = reopened
         .projection_resource(&key()?)
         .await?
         .ok_or("independently owned child deleted")?;
-    assert_eq!(first_seen(&directory).await?, original_seen);
+    assert_eq!(first_seen(&pool).await?, original_seen);
     assert_eq!(child.name.as_deref(), Some("parent-one"));
     assert_eq!(
-        field(&state(&directory, &catalog).await?.0, 3)?,
+        field(&state(&pool, &catalog).await?.0, 3)?,
         Some(Value::Text("parent-one".to_owned()))
     );
     parent_detail(&reopened, &catalog, &one, "one-miss-once", 2, None, 8).await?;
@@ -220,13 +234,8 @@ async fn given_multiple_parent_and_root_owners_when_parent_retires_then_child_ke
             .as_deref(),
         Some("root")
     );
-    let pool = sqlx::SqlitePool::connect(&format!(
-        "sqlite://{}",
-        directory.path().join("inventory.sqlite").display()
-    ))
-    .await?;
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_parents WHERE child_id=?1")
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_parents WHERE child_id=$1")
             .bind(PORTAL)
             .fetch_one(&pool)
             .await?,
@@ -234,14 +243,13 @@ async fn given_multiple_parent_and_root_owners_when_parent_retires_then_child_ke
     );
     assert_eq!(
         sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM resource_scopes WHERE id=?1 AND missing_complete<2"
+            "SELECT count(*) FROM resource_scopes WHERE id=$1 AND missing_complete<2"
         )
         .bind(PORTAL)
         .fetch_one(&pool)
         .await?,
         1
     );
-    pool.close().await;
     let child_only = json!({"portals":[{"portalArn":PORTAL,"displayName":"root"}]});
     persist(&reopened, &catalog, "ListPortals", child_only.clone(), 12).await?;
     persist(&reopened, &catalog, "ListPortals", child_only, 13).await?;
@@ -250,8 +258,11 @@ async fn given_multiple_parent_and_root_owners_when_parent_retires_then_child_ke
         .projection_resource(&key()?)
         .await?
         .ok_or("detached root-owned child deleted")?;
-    assert_eq!(first_seen(&directory).await?, original_seen);
+    assert_eq!(first_seen(&pool).await?, original_seen);
     assert_eq!(child.name.as_deref(), Some("root"));
     assert_eq!(reopened.projection_resources(None, 100).await?.len(), 1);
+    reopened.close().await;
+    pool.close().await;
+    database.finish().await?;
     Ok(())
 }

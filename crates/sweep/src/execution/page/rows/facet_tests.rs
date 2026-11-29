@@ -10,19 +10,25 @@ use inventory_core::{
     inventory::{AccountId, OperationId, ScopeKey, ServiceId},
     record::{FieldId, Value},
 };
-use inventory_engine::inventory::{BinaryStore, PageCommit, SchemaRegistry, SweepId, WorkSpec};
+use inventory_engine::inventory::{
+    DatabaseUrl, InventoryStore, PageCommit, PgStore, PgWriteConfig, SchemaRegistry, SweepId,
+    WorkSpec,
+};
+use inventory_harness::postgres::{TestDatabase, admin_url};
 use serde_json::json;
-use sqlx::Row;
+use sqlx::{PgPool, Row};
 use std::collections::BTreeMap;
 
 const PORTAL: &str = "arn:aws:workspaces-web:us-east-1:123456789012:portal/p-1";
 const BROWSER: &str = "arn:aws:workspaces-web:us-east-1:123456789012:browserSettings/b-1";
 
-async fn store(catalog: &RuntimeCatalog<'_>) -> TestResult<(tempfile::TempDir, BinaryStore)> {
-    let directory = tempfile::tempdir()?;
+async fn store(catalog: &RuntimeCatalog<'_>) -> TestResult<(TestDatabase, PgStore, PgPool)> {
+    let database = TestDatabase::create(&admin_url()?).await?;
+    let url = DatabaseUrl::parse(database.url())?;
     let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
-    let store = BinaryStore::create(&directory.path().join("inventory.sqlite"), registry).await?;
-    Ok((directory, store))
+    let store = PgStore::create(&url, registry, PgWriteConfig::default()).await?;
+    let pool = PgPool::connect(database.url()).await?;
+    Ok((database, store, pool))
 }
 
 fn key() -> TestResult<ResourceKey> {
@@ -35,7 +41,7 @@ fn key() -> TestResult<ResourceKey> {
 }
 
 async fn persist(
-    store: &BinaryStore,
+    store: &PgStore,
     catalog: &RuntimeCatalog<'_>,
     operation: &str,
     body: serde_json::Value,
@@ -54,7 +60,7 @@ async fn persist(
 }
 
 async fn persist_scoped(
-    store: &BinaryStore,
+    store: &PgStore,
     catalog: &RuntimeCatalog<'_>,
     operation: &str,
     body: serde_json::Value,
@@ -109,12 +115,12 @@ async fn persist_scoped(
         None,
     )?;
     store
-        .seed_work(WorkSpec::new(
+        .seed_works(&[WorkSpec::new(
             sweep.clone(),
             scope,
             None,
             request.into_bytes(),
-        )?)
+        )?])
         .await?;
     let lease = store
         .claim(&sweep, at, 10_000)
@@ -137,37 +143,29 @@ async fn persist_scoped(
     Ok(())
 }
 
-async fn state(
-    directory: &tempfile::TempDir,
-    catalog: &RuntimeCatalog<'_>,
-) -> TestResult<(Record, i64, Vec<u8>)> {
-    let pool = sqlx::SqlitePool::connect(&format!(
-        "sqlite://{}",
-        directory.path().join("inventory.sqlite").display()
-    ))
-    .await?;
+async fn state(pool: &PgPool, catalog: &RuntimeCatalog<'_>) -> TestResult<(Record, i64, Vec<u8>)> {
     let schema = catalog
         .schemas()
         .iter()
         .find(|schema| schema.kind().as_str() == "AWS::WorkSpacesWeb::Portal")
         .ok_or("portal schema absent")?;
-    let mut query =
-        sqlx::QueryBuilder::<sqlx::Sqlite>::new("SELECT record,last_changed,content_hash FROM \"");
+    let mut query = sqlx::QueryBuilder::<sqlx::Postgres>::new(
+        "SELECT record,last_changed,content_hash FROM \"",
+    );
     query
         .push(schema.table().as_str())
         .push("\" WHERE id=")
         .push_bind(PORTAL);
-    let row = query.build().fetch_one(&pool).await?;
+    let row = query.build().fetch_one(pool).await?;
     let result = (
         Record::from_bytes(row.try_get("record")?)?,
         row.try_get("last_changed")?,
         row.try_get("content_hash")?,
     );
-    pool.close().await;
     Ok(result)
 }
 
-async fn full(store: &BinaryStore, catalog: &RuntimeCatalog<'_>, reverse: bool) -> TestResult {
+async fn full(store: &PgStore, catalog: &RuntimeCatalog<'_>, reverse: bool) -> TestResult {
     persist(
         store,
         catalog,
@@ -224,7 +222,7 @@ fn field(record: &Record, field: u32) -> TestResult<Option<Value>> {
         .transpose()?)
 }
 
-async fn edge_image(store: &BinaryStore) -> TestResult<Vec<(String, String, String)>> {
+async fn edge_image(store: &PgStore) -> TestResult<Vec<(String, String, String)>> {
     let edges = store.projection_edges_for(&key()?, None, 100).await?.edges;
     let mut image = edges
         .into_iter()

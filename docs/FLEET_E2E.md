@@ -51,61 +51,126 @@ The target 16-core / 128-GB machine is a separate performance validation target.
 
 ## Run against a configured AWS account
 
-Use an existing credential provider or named AWS profile on the execution host.
-Supply the PostgreSQL URL through `INVENTORY_DATABASE_URL`; keep its value out
-of command-line arguments and report files. Use certificate verification with
-the database's real CA and endpoint. The account must match the identity
-returned by AWS, and the configured role/profile needs the selected read APIs.
+Start with an existing **read-only** AWS profile for the intended account and
+one enabled Region with a known EC2 instance, if available. The smoke test
+uses `DescribeInstances`, `DescribeRegions` and `GetCallerIdentity`. The
+collector does not provision AWS resources or change IAM. A cross-account run
+needs an already configured role; see [fleet credentials](fleet-execution.md#build-and-run).
 
-The following commands assume the operator has set `TARGET_ACCOUNT_ID`,
-`AWS_INVENTORY_PROFILE`, and `AWS_INVENTORY_HOME_REGION`. The profile may point
-directly at the target account. A cross-account setup can add `--role-name` to
-the plan command and use a source profile that can assume that role.
+From the repository root, build the CLI as above. If `catalog/aws-api.catalog`
+is missing, follow the [catalog bootstrap instructions](../README.md#build).
+Run the blocks below in the same shell. Set `AWS_INVENTORY_PROFILE`,
+`TARGET_ACCOUNT_ID` and `AWS_INVENTORY_HOME_REGION` to your test values first.
+If the profile uses SSO, sign in with `aws sso login --profile
+"$AWS_INVENTORY_PROFILE"` first. Stop if the identity check fails.
 
 ```sh
-printf '["%s"]\n' "$TARGET_ACCOUNT_ID" > accounts.json
-
-target/release/aws-inventory fleet plan \
-  --accounts accounts.json \
-  --home-region "$AWS_INVENTORY_HOME_REGION" \
-  --source-profile "$AWS_INVENTORY_PROFILE" \
-  --budget deploy/fleet-budget-single-account-throughput.json \
-  > single-account-plan.json
-
-target/release/aws-inventory fleet validate \
-  --plan single-account-plan.json \
-  --catalog catalog/aws-api.catalog
-
-target/release/aws-inventory fleet e2e \
-  --plan single-account-plan.json \
-  --catalog catalog/aws-api.catalog \
-  --writer-options deploy/fleet-writer-options-200.json \
-  --copy-min-rows 64 --direct-copy \
-  --output-dir run-001
+actual_account="$(aws sts get-caller-identity --profile "$AWS_INVENTORY_PROFILE" \
+  --region "$AWS_INVENTORY_HOME_REGION" --query Account --output text)" &&
+  test "$actual_account" = "$TARGET_ACCOUNT_ID"
 ```
 
-The output directory must not already exist; its parent must exist. The command
-reserves it before any database initialization or AWS request. A later run uses
-a new directory. `--resume if-present` is the default; it resumes remaining work
-when the persisted account contract permits it and starts the next sweep when
-appropriate. `--resume fresh` explicitly requests a new sweep under the store's
-existing active-work rules.
+Create a private workspace for the plan, reports and exports:
 
-The single-account throughput budget permits up to 512 page slots, subject to
-the other admission limits, and requests four collectors for the account.
-Its page-memory reservation is 18 GiB, so use a host
-with adequate memory for the process, PostgreSQL, and the OS. The functional
-fixture uses a much smaller plan. A concurrency cap is not a request-rate
-guarantee: pagination dependencies, per-operation quotas, latency, and retries
-still determine completion time.
+```sh
+umask 077
+mkdir -p .local/runs
+work="$(mktemp -d "$PWD/.local/runs/live.XXXXXXXX")"
+bin=./target/release/aws-inventory
+printf '["%s"]\n' "$TARGET_ACCOUNT_ID" > "$work/accounts.json"
+printf '{"max_rps_milli":10000}\n' > "$work/budget.json"
+```
 
-`fleet-writer-options-200.json` is an opt-in 200-item ceiling with two writer
-lanes, 64 MiB per batch, a 256 MiB pending-payload limit, and a 1-ms flush timer.
-It keeps the existing 32-item default profile available for comparisons.
-`max_batch_pages` and `queue_pages_per_lane` retain their existing JSON names;
-their item counts now include terminal scope finishes as well as pages. The
-byte and row bounds can force smaller batches. This profile is not a claim
-that every workload has an optimal batch size of 200.
+### PostgreSQL on this machine
+
+Use a dedicated database on PostgreSQL 18 or newer. On a remote server, set
+`INVENTORY_DATABASE_URL` to a dedicated database owner's URL with
+`sslmode=verify-full` and the correct CA; keep credentials out of shell
+history and process arguments. Skip the block below if using that server.
+
+For a private local server on Linux, run the following as a non-root user with
+`initdb`, `pg_ctl` and `createdb` on `PATH`. Trust authentication is confined
+to the owner-only Unix socket directory; there is no TCP listener. The database
+and its log stay under `$work` for inspection.
+
+```sh
+socket_dir="$(mktemp -d /tmp/awsinv.XXXXXXXX)"
+initdb -D "$work/pgdata" -U inventory \
+  --auth-local=trust --auth-host=reject --encoding=UTF8 --locale=C
+pg_ctl -D "$work/pgdata" -l "$work/postgres.log" \
+  -o "-c listen_addresses='' -c unix_socket_directories=$socket_dir" -w start
+createdb -h "$socket_dir" -U inventory inventory_smoke
+export INVENTORY_DATABASE_URL="postgresql://inventory@localhost/inventory_smoke?host=$socket_dir&sslmode=disable"
+```
+
+### One-Region smoke test
+
+```sh
+"$bin" fleet plan --accounts "$work/accounts.json" \
+  --home-region "$AWS_INVENTORY_HOME_REGION" --region "$AWS_INVENTORY_HOME_REGION" \
+  --source-profile "$AWS_INVENTORY_PROFILE" --service ec2:DescribeInstances \
+  --budget "$work/budget.json" > "$work/smoke-plan.json"
+"$bin" fleet validate --plan "$work/smoke-plan.json"
+"$bin" fleet e2e --plan "$work/smoke-plan.json" --output-dir "$work/smoke-001"
+```
+
+The output directory must not already exist. Inspect the final report and
+verify checksums before expanding the test. If collection is partial (exit 2),
+SQL and exports can still be usable; inspect `fleet.json` for account outcomes.
+SQL readiness alone does not prove that a known instance was collected.
+
+```sh
+(cd "$work/smoke-001" && sha256sum --check checksums.sha256)
+cat "$work/smoke-001/e2e.json"
+"$bin" read page --database-env INVENTORY_DATABASE_URL \
+  --account "$TARGET_ACCOUNT_ID" --region "$AWS_INVENTORY_HOME_REGION" --page-rows 10
+```
+
+### Broad single-account test
+
+Once the smoke test returns exit 0 and the expected records are present, point
+`INVENTORY_DATABASE_URL` at a **different empty database** for the broad run.
+This keeps smoke observations and resume state out of the broad test. If using
+the local server, switch databases with:
+
+```sh
+createdb -h "$socket_dir" -U inventory inventory_full
+export INVENTORY_DATABASE_URL="postgresql://inventory@localhost/inventory_full?host=$socket_dir&sslmode=disable"
+```
+
+```sh
+"$bin" fleet plan --accounts "$work/accounts.json" \
+  --home-region "$AWS_INVENTORY_HOME_REGION" --source-profile "$AWS_INVENTORY_PROFILE" \
+  --budget "$work/budget.json" > "$work/full-plan.json"
+"$bin" fleet validate --plan "$work/full-plan.json"
+"$bin" fleet e2e --plan "$work/full-plan.json" --output-dir "$work/full-001"
+```
+
+Verify `full-001/checksums.sha256` and inspect `full-001/e2e.json` using the
+same checks as for `smoke-001`.
+
+Omitting `--service` selects all reviewed callable operations; omitting
+`--region` selects all enabled Regions for regional work. This is not a claim
+of every AWS API or resource type. The role must cover the selected operations;
+see the [read-only policy guidance](../README.md#deploy-the-read-only-role)
+before interpreting permission failures. Both examples use the default
+16-call account window and cap admission at 10 requests/second per quota
+bucket, not across all AWS services combined. Tune only after checking
+permissions, coverage and actual quotas.
+
+For a retry, use the same plan, database and catalog with a new output
+directory. `--resume if-present` is the default; it resumes eligible remaining
+work or starts the next sweep when appropriate. `--resume fresh` requests a
+new sweep under the store's active-work rules.
+
+When finished inspecting the local database, stop the server with
+`pg_ctl -D "$work/pgdata" -m fast -w stop` and remove the now-empty socket
+directory with `rmdir "$socket_dir"`. Keep the live data private.
+
+The optional `fleet-writer-options-200.json` sets a 200-item ceiling with two
+writer lanes, 64 MiB per batch, a 256 MiB pending-payload limit, and a 1-ms
+flush timer. `max_batch_pages` and `queue_pages_per_lane` count terminal scope
+finishes as well as pages; byte and row bounds can force smaller batches.
 
 ## Output contract
 
@@ -224,15 +289,13 @@ requesting its continuation.
 The new `deploy/fleet-budget-single-account-throughput.json` profile requests
 four account workers, 512 account/global calls, 64 calls per bucket, a 50-RPS
 adaptive start, and a 100-RPS ceiling per bucket. Its response-memory budget is
-18 GiB. Use it with a service selection and applied quotas appropriate to the
-deployment. It keeps up to 64 idle connections per host for 30 seconds to avoid
-discarding most connections after a concurrent response burst. These numbers
-are configuration choices, not a universal AWS rate or a measured completion
-guarantee. The planning example above selects this profile; substitute
-`deploy/fleet-budget-single-account.json` for the preserved legacy settings.
-The resulting plan remains usable by `fleet run`,
-`fleet e2e`, and the daemon. `fleet validate` and each runtime report expose
-the effective admission configuration.
+18 GiB. Use it only with sufficient host memory and a service selection and
+applied quotas appropriate to the deployment. It keeps up to 64 idle connections
+per host for 30 seconds after a concurrent response burst. These are tuning
+choices, not a universal AWS rate or measured completion time. To opt in,
+select it with `fleet plan --budget`; the resulting plan remains usable by
+`fleet run`, `fleet e2e` and the daemon. `fleet validate` and each runtime
+report expose the effective admission configuration.
 
 For a fleet on the intended 16-core / 128-GiB host,
 `deploy/fleet-budget-16c128g-throughput.json` is a separate opt-in starting
