@@ -50,6 +50,7 @@ pub(crate) enum Command {
 pub(crate) struct Envelope {
     pub item: WorkCommit,
     pub delivery: Delivery,
+    pub counts: BatchCounts,
 }
 
 pub(crate) struct Delivery {
@@ -157,6 +158,7 @@ impl Producer {
                     _payload: payload,
                     counters: Arc::clone(&self.shared.counters),
                 },
+                counts,
             })),
             admission,
         ));

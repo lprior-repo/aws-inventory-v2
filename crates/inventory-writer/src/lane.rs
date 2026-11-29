@@ -37,7 +37,7 @@ pub(crate) async fn run<B: Backend>(
             Some(Command::Work(envelope)) => {
                 let mut batch = Batch::new(shared.options);
                 if let Err(envelope) = batch.push(envelope, shared.options) {
-                    let crate::producer::Envelope { item, delivery } = *envelope;
+                    let crate::producer::Envelope { item, delivery, .. } = *envelope;
                     let kind = stats::Kind::of(&item);
                     drop(item);
                     stats::add(&shared.counters.outcomes(kind).rejected, 1);

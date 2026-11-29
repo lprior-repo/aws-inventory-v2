@@ -71,19 +71,20 @@ impl BatchCounts {
         }
     }
 
-    fn add_counts(
-        &mut self,
-        additions: [usize; 6],
-        bytes: usize,
-        page: bool,
-    ) -> Result<(), StoreError> {
+    /// Merges another counts accumulator into this one, validating all bounds.
+    ///
+    /// Individual items must have been validated and accounted for before being
+    /// merged. This operation checks only the cumulative batch limits; it does
+    /// not re-walk item payloads or re-validate item invariants. A rejected
+    /// merge leaves this accumulator unchanged.
+    pub fn try_merge(&mut self, other: &BatchCounts) -> Result<(), StoreError> {
         let mut next = *self;
-        for (count, addition) in next.rows.iter_mut().zip(additions) {
+        for (count, addition) in next.rows.iter_mut().zip(other.rows) {
             *count = add(*count, addition)?;
         }
-        next.pages = add(next.pages, usize::from(page))?;
-        next.items = add(next.items, 1)?;
-        next.payload = add(next.payload, bytes)?;
+        next.pages = add(next.pages, other.pages)?;
+        next.items = add(next.items, other.items)?;
+        next.payload = add(next.payload, other.payload)?;
         if next
             .rows
             .iter()
@@ -98,6 +99,20 @@ impl BatchCounts {
         }
         *self = next;
         Ok(())
+    }
+
+    fn add_counts(
+        &mut self,
+        rows: [usize; 6],
+        payload: usize,
+        page: bool,
+    ) -> Result<(), StoreError> {
+        self.try_merge(&Self {
+            rows,
+            pages: usize::from(page),
+            items: 1,
+            payload,
+        })
     }
 
     pub fn pages(&self) -> usize {

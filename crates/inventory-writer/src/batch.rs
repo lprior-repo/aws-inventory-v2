@@ -34,14 +34,14 @@ impl Batch {
             return Err(envelope);
         }
         let mut counts = self.counts;
-        if counts.try_add_work(&envelope.item).is_err()
+        if counts.try_merge(&envelope.counts).is_err()
             || counts.payload_bytes() > options.max_batch_bytes
         {
             return Err(envelope);
         }
         self.scopes.insert(key);
         self.counts = counts;
-        let Envelope { item, delivery } = *envelope;
+        let Envelope { item, delivery, .. } = *envelope;
         self.items.push(item);
         self.deliveries.push(delivery);
         Ok(())
