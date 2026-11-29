@@ -1,6 +1,6 @@
 mod manifest;
 mod resume;
-mod seed;
+pub(super) mod seed;
 
 use super::{PgStore, accounts, fleet, lease};
 use crate::inventory::work::transitions::encode_scope;
@@ -27,8 +27,9 @@ impl PgStore {
         fleet::validate(&mut tx, guard, first.scope().account()).await?;
         accounts::validate(&mut tx, first.sweep(), first.scope().account(), false).await?;
         accounts::active(&mut tx, first.scope().account(), Some(first.sweep())).await?;
+        let observed_at = now()?;
         for batch in works.chunks(5_000) {
-            seed::insert(&mut tx, first.sweep(), batch).await?;
+            seed::insert(&mut tx, first.sweep(), batch, observed_at, true).await?;
         }
         tx.commit().await?;
         Ok(())

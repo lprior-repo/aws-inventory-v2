@@ -95,6 +95,19 @@ async fn process_lease(
         Err(error) => return settled(finish_error(store, lease, error, None).await),
     };
     let plan = setup.plan;
+    if context.bootstrap.config.endpoint.is_none()
+        && super::availability::excludes(plan, lease.scope())
+    {
+        return settled(
+            finalize(
+                store,
+                lease,
+                StoredOutcome::Unobserved,
+                Some(inventory_engine::inventory::WorkSpec::REGION_UNAVAILABLE_DETAIL),
+            )
+            .await,
+        );
+    }
     let cursor = &setup.cursor;
     if cursor.partial || cursor.pages >= context.bootstrap.config.max_pages {
         return settled(finalize(store, lease, StoredOutcome::Partial, None).await);
@@ -250,10 +263,23 @@ async fn commit_parts(
     context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
     lease: WorkLease,
     keep: bool,
-    parts: PageParts,
+    mut parts: PageParts,
 ) -> Result<Paged, SweepError> {
     if let Err(error) = assembly::checkpoint(context.bootstrap.executor).await {
         return settled(finish_error(context.store, lease, error, None).await);
+    }
+    if context.bootstrap.config.endpoint.is_none() {
+        for work in &mut parts.children {
+            let scope = work.scope();
+            if super::availability::unavailable_pair(scope)
+                && let Some(plan) = context
+                    .bootstrap
+                    .catalog
+                    .lookup(scope.service().as_str(), scope.operation().as_str())
+            {
+                super::availability::mark(work, plan);
+            }
+        }
     }
     let done = parts.next.is_none();
     let rows = parts.rows;
