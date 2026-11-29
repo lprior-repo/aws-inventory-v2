@@ -10,22 +10,28 @@ use inventory_core::{
     inventory::{AccountId, OperationId, ScopeKey, ServiceId},
     record::{FieldId, Value},
 };
-use inventory_engine::inventory::{InventoryStore, PageCommit, SchemaRegistry, SweepId, WorkSpec};
+use inventory_engine::inventory::{
+    InventoryStore, PageCommit, PgStore, SchemaRegistry, SweepId, WorkSpec,
+};
+use inventory_harness::postgres::TestDatabase;
 use serde_json::json;
-use sqlx::Row;
+use sqlx::{PgPool, Row};
 use std::collections::BTreeMap;
 
 const PORTAL: &str = "arn:aws:workspaces-web:us-east-1:123456789012:portal/p-1";
 const BROWSER: &str = "arn:aws:workspaces-web:us-east-1:123456789012:browserSettings/b-1";
 
-async fn store(
-    catalog: &RuntimeCatalog<'_>,
-) -> TestResult<(
-    inventory_harness::postgres::TestDatabase,
-    inventory_engine::inventory::PgStore,
-)> {
+async fn store(catalog: &RuntimeCatalog<'_>) -> TestResult<(TestDatabase, PgStore)> {
     let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
     crate::test_store::create(registry).await
+}
+
+async fn store_with_reader(
+    catalog: &RuntimeCatalog<'_>,
+) -> TestResult<(TestDatabase, PgStore, PgPool)> {
+    let (database, store) = store(catalog).await?;
+    let pool = crate::test_store::reader(&database).await?;
+    Ok((database, store, pool))
 }
 
 fn key() -> TestResult<ResourceKey> {
@@ -38,7 +44,7 @@ fn key() -> TestResult<ResourceKey> {
 }
 
 async fn persist(
-    store: &inventory_engine::inventory::PgStore,
+    store: &PgStore,
     catalog: &RuntimeCatalog<'_>,
     operation: &str,
     body: serde_json::Value,
@@ -57,7 +63,7 @@ async fn persist(
 }
 
 async fn persist_scoped(
-    store: &inventory_engine::inventory::PgStore,
+    store: &PgStore,
     catalog: &RuntimeCatalog<'_>,
     operation: &str,
     body: serde_json::Value,
@@ -140,11 +146,7 @@ async fn persist_scoped(
     Ok(())
 }
 
-async fn state(
-    database: &inventory_harness::postgres::TestDatabase,
-    catalog: &RuntimeCatalog<'_>,
-) -> TestResult<(Record, i64, Vec<u8>)> {
-    let pool = crate::test_store::reader(database).await?;
+async fn state(pool: &PgPool, catalog: &RuntimeCatalog<'_>) -> TestResult<(Record, i64, Vec<u8>)> {
     let schema = catalog
         .schemas()
         .iter()
@@ -157,21 +159,16 @@ async fn state(
         .push(schema.table().as_str())
         .push("\" WHERE id=")
         .push_bind(PORTAL);
-    let row = query.build().fetch_one(&pool).await?;
+    let row = query.build().fetch_one(pool).await?;
     let result = (
         Record::from_bytes(row.try_get("record")?)?,
         row.try_get("last_changed")?,
         row.try_get("content_hash")?,
     );
-    pool.close().await;
     Ok(result)
 }
 
-async fn full(
-    store: &inventory_engine::inventory::PgStore,
-    catalog: &RuntimeCatalog<'_>,
-    reverse: bool,
-) -> TestResult {
+async fn full(store: &PgStore, catalog: &RuntimeCatalog<'_>, reverse: bool) -> TestResult {
     persist(
         store,
         catalog,
@@ -228,9 +225,7 @@ fn field(record: &Record, field: u32) -> TestResult<Option<Value>> {
         .transpose()?)
 }
 
-async fn edge_image(
-    store: &inventory_engine::inventory::PgStore,
-) -> TestResult<Vec<(String, String, String)>> {
+async fn edge_image(store: &PgStore) -> TestResult<Vec<(String, String, String)>> {
     let edges = store.projection_edges_for(&key()?, None, 100).await?.edges;
     let mut image = edges
         .into_iter()

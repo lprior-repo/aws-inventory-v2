@@ -1,0 +1,83 @@
+# Fleet end-to-end runbook
+
+## Run against a configured AWS account
+
+Build from the repository root using the [catalog bootstrap and build instructions](../README.md#build). Use an existing **read-only** AWS CLI profile for the intended AWS account and an enabled Region with a known EC2 instance, if available. The smoke test uses `DescribeInstances`, `DescribeRegions` and `GetCallerIdentity`. It does not provision AWS resources or change IAM.
+
+Set `AWS_INVENTORY_PROFILE`, `TARGET_ACCOUNT_ID` and `AWS_INVENTORY_HOME_REGION` to your test values. For an expired AWS login profile use `aws login --profile "$AWS_INVENTORY_PROFILE" --region "$AWS_INVENTORY_HOME_REGION"`. For an IAM Identity Center profile use `aws sso login --profile "$AWS_INVENTORY_PROFILE"`. Run the following blocks in the same shell and stop if any command fails. In particular, do not collect if the account check fails:
+
+```sh
+actual_account="$(aws sts get-caller-identity --profile "$AWS_INVENTORY_PROFILE" \
+  --region "$AWS_INVENTORY_HOME_REGION" --query Account --output text)" &&
+  test "$actual_account" = "$TARGET_ACCOUNT_ID"
+```
+
+Create a private workspace for plans, reports and exports:
+
+```sh
+umask 077
+mkdir -p .local/runs
+work="$(mktemp -d "$PWD/.local/runs/live.XXXXXXXX")"
+bin=./target/release/aws-inventory
+printf '["%s"]\n' "$TARGET_ACCOUNT_ID" > "$work/accounts.json"
+printf '{"max_rps_milli":10000}\n' > "$work/budget.json"
+```
+
+### PostgreSQL on this machine
+
+Use a dedicated PostgreSQL 18 or newer database. For a remote server, set `INVENTORY_DATABASE_URL` through your usual secret mechanism to a dedicated database owner's URL with `sslmode=verify-full` and the correct CA. Keep credentials out of command arguments, shell history and reports. Skip the local setup if using that server.
+
+For a private local PostgreSQL instance on Linux, run as a non-root user with `initdb`, `pg_ctl` and `createdb` on `PATH`. Trust authentication is confined to the owner-only Unix socket directory; there is no TCP listener. The database and its log stay under `$work` for inspection.
+
+```sh
+socket_dir="$(mktemp -d /tmp/awsinv.XXXXXXXX)"
+initdb -D "$work/pgdata" -U inventory \
+  --auth-local=trust --auth-host=reject --encoding=UTF8 --locale=C
+pg_ctl -D "$work/pgdata" -l "$work/postgres.log" \
+  -o "-c listen_addresses='' -c unix_socket_directories=$socket_dir" -w start
+createdb -h "$socket_dir" -U inventory inventory_smoke
+export INVENTORY_DATABASE_URL="postgresql://inventory@localhost/inventory_smoke?host=$socket_dir&sslmode=disable"
+```
+
+### One-Region smoke test
+
+```sh
+"$bin" fleet plan --accounts "$work/accounts.json" \
+  --home-region "$AWS_INVENTORY_HOME_REGION" --region "$AWS_INVENTORY_HOME_REGION" \
+  --source-profile "$AWS_INVENTORY_PROFILE" --service ec2:DescribeInstances \
+  --budget "$work/budget.json" > "$work/smoke-plan.json"
+"$bin" fleet validate --plan "$work/smoke-plan.json"
+"$bin" fleet e2e --plan "$work/smoke-plan.json" --output-dir "$work/smoke-001"
+```
+
+The output directory must not already exist. If collection is partial (exit 2), SQL and exports can still be usable; inspect the account outcome in `fleet.json` and do not expand the run. SQL readiness alone does not prove that a known instance was collected. Verify the checksums and look for the expected instance in the inventory:
+
+```sh
+(cd "$work/smoke-001" && sha256sum --check checksums.sha256)
+cat "$work/smoke-001/e2e.json"
+"$bin" read page --database-env INVENTORY_DATABASE_URL \
+  --account "$TARGET_ACCOUNT_ID" --region "$AWS_INVENTORY_HOME_REGION" --page-rows 10
+```
+
+### Broad single-account test
+
+Expand only after the smoke test succeeds and the expected records are present. Point `INVENTORY_DATABASE_URL` at a **different empty database** so smoke data and resume state stay out of the broad run. If using the local server:
+
+```sh
+createdb -h "$socket_dir" -U inventory inventory_full
+export INVENTORY_DATABASE_URL="postgresql://inventory@localhost/inventory_full?host=$socket_dir&sslmode=disable"
+```
+
+```sh
+"$bin" fleet plan --accounts "$work/accounts.json" \
+  --home-region "$AWS_INVENTORY_HOME_REGION" --source-profile "$AWS_INVENTORY_PROFILE" \
+  --budget "$work/budget.json" > "$work/full-plan.json"
+"$bin" fleet validate --plan "$work/full-plan.json"
+"$bin" fleet e2e --plan "$work/full-plan.json" --output-dir "$work/full-001"
+```
+
+Omitting `--service` selects all reviewed callable operations, not every AWS API or resource type. Omitting `--region` selects all enabled Regions for regional work. The profile must cover the selected operations; see the [read-only role guidance](../README.md#deploy-the-read-only-role). The example budget caps admission at 10 requests per second per quota bucket, not across all AWS services combined. Tune only after checking permissions, coverage and actual quotas.
+
+Verify `full-001/checksums.sha256` and inspect `full-001/e2e.json` as in the smoke test. Retries use the same plan, database and catalog with a new output directory. The default `--resume if-present` resumes eligible work or starts the next sweep; `--resume fresh` requests a new sweep under the store's active-work rules.
+
+When finished inspecting the private local database, run `pg_ctl -D "$work/pgdata" -m fast -w stop`, then `rmdir "$socket_dir"`. Keep reports and full-record exports private.

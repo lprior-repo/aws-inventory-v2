@@ -58,7 +58,7 @@ fn projected_work(
 }
 
 async fn projected_page(
-    store: &inventory_engine::inventory::PgStore,
+    store: &PgStore,
     work: WorkSpec,
     observations: Vec<Observation>,
     at: i64,
@@ -80,7 +80,7 @@ async fn given_equal_bindings_with_different_unbound_selected_response_and_reque
 -> TestResult {
     let bytes = compiled()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let (database, store) = store(&catalog).await?;
+    let (database, store, pool) = store_with_reader(&catalog).await?;
     let first = projected_work(&SweepId::new("projection-one".to_owned())?, 1, None, "old")?;
     let first_scope = first.scope().clone();
     let bindings = projected_page(
@@ -102,8 +102,8 @@ async fn given_equal_bindings_with_different_unbound_selected_response_and_reque
         .await?,
         bindings
     );
-    assert_eq!(ownership(&database).await?, (1, 0));
-    let seen = first_seen(&database).await?;
+    assert_eq!(ownership(&pool).await?, (1, 0));
+    let seen = first_seen(&pool).await?;
     let third = projected_work(
         &SweepId::new("projection-miss-one".to_owned())?,
         18,
@@ -114,10 +114,12 @@ async fn given_equal_bindings_with_different_unbound_selected_response_and_reque
         projected_page(&store, third, Vec::new(), 5).await?,
         bindings
     );
-    assert_eq!(ownership(&database).await?, (1, 1));
-    assert_eq!(first_seen(&database).await?, seen);
-    drop(store);
+    assert_eq!(ownership(&pool).await?, (1, 1));
+    assert_eq!(first_seen(&pool).await?, seen);
+    store.close().await;
+    pool.close().await;
     let reopened = crate::test_store::open(&database).await?;
+    let pool = crate::test_store::reader(&database).await?;
     let fourth = projected_work(
         &SweepId::new("projection-miss-two".to_owned())?,
         27,
@@ -130,6 +132,9 @@ async fn given_equal_bindings_with_different_unbound_selected_response_and_reque
     );
     assert_eq!(reopened.projection_resource(&key()?).await?, None);
     assert_eq!(reopened.projection_resources(None, 100).await?, Vec::new());
+    reopened.close().await;
+    pool.close().await;
+    database.finish().await?;
     Ok(())
 }
 
@@ -167,7 +172,7 @@ async fn given_two_branches_owning_the_same_resource_when_one_retires_then_only_
     for reverse in [false, true] {
         let bytes = fixture::compiled_branched()?;
         let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-        let (database, store) = store(&catalog).await?;
+        let (database, store, pool) = store_with_reader(&catalog).await?;
         let mut owners = [
             ("alpha", "branch-A", Some("alpha-metadata")),
             ("omega", "branch-B", None),
@@ -192,11 +197,11 @@ async fn given_two_branches_owning_the_same_resource_when_one_retires_then_only_
         }
         assert_eq!(reopened_name(&store).await?, "branch-B");
         assert_eq!(
-            field(&state(&database, &catalog).await?.0, 7)?,
+            field(&state(&pool, &catalog).await?.0, 7)?,
             Some(Value::Text("alpha-metadata".to_owned()))
         );
-        assert_eq!(ownership(&database).await?, (2, 0));
-        let seen = first_seen(&database).await?;
+        assert_eq!(ownership(&pool).await?, (2, 0));
+        let seen = first_seen(&pool).await?;
         projected_page(
             &store,
             projected_work(
@@ -210,11 +215,13 @@ async fn given_two_branches_owning_the_same_resource_when_one_retires_then_only_
         )
         .await?;
         assert_eq!(
-            field(&state(&database, &catalog).await?.0, 7)?,
+            field(&state(&pool, &catalog).await?.0, 7)?,
             Some(Value::Text("alpha-metadata".to_owned()))
         );
-        drop(store);
+        store.close().await;
+        pool.close().await;
         let reopened = crate::test_store::open(&database).await?;
+        let pool = crate::test_store::reader(&database).await?;
         projected_page(
             &reopened,
             projected_work(
@@ -229,16 +236,15 @@ async fn given_two_branches_owning_the_same_resource_when_one_retires_then_only_
         .await?;
         assert_eq!(reopened_name(&reopened).await?, "branch-B");
         assert_eq!(
-            field(&state(&database, &catalog).await?.0, 3)?,
+            field(&state(&pool, &catalog).await?.0, 3)?,
             Some(Value::Text("branch-B".to_owned()))
         );
-        assert_eq!(field(&state(&database, &catalog).await?.0, 7)?, None);
-        assert_eq!(first_seen(&database).await?, seen);
-        let db = crate::test_store::reader(&database).await?;
+        assert_eq!(field(&state(&pool, &catalog).await?.0, 7)?, None);
+        assert_eq!(first_seen(&pool).await?, seen);
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_facets WHERE id=$1")
                 .bind(PORTAL)
-                .fetch_one(&db)
+                .fetch_one(&pool)
                 .await?,
             1
         );
@@ -247,16 +253,18 @@ async fn given_two_branches_owning_the_same_resource_when_one_retires_then_only_
                 "SELECT count(*) FROM resource_scopes WHERE id=$1 AND missing_complete=0"
             )
             .bind(PORTAL)
-            .fetch_one(&db)
+            .fetch_one(&pool)
             .await?,
             1
         );
-        db.close().await;
+        reopened.close().await;
+        pool.close().await;
+        database.finish().await?;
     }
     Ok(())
 }
 
-async fn reopened_name(store: &inventory_engine::inventory::PgStore) -> TestResult<String> {
+async fn reopened_name(store: &PgStore) -> TestResult<String> {
     Ok(store
         .projection_resource(&key()?)
         .await?

@@ -5,7 +5,7 @@ async fn given_ambiguous_group_when_candidates_are_tombstoned_then_resolution_re
 -> TestResult {
     let bytes = fixture::compiled_candidates()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let (database, store) = store(&catalog).await?;
+    let (database, store, pool) = store_with_reader(&catalog).await?;
     source(&store, &catalog).await?;
     persist(
         &store,
@@ -23,7 +23,7 @@ async fn given_ambiguous_group_when_candidates_are_tombstoned_then_resolution_re
         4,
     )
     .await?;
-    assert_eq!(status(&database).await?, (1, "ambiguous".to_owned()));
+    assert_eq!(status(&pool).await?, (1, "ambiguous".to_owned()));
     persist(
         &store,
         &catalog,
@@ -32,7 +32,7 @@ async fn given_ambiguous_group_when_candidates_are_tombstoned_then_resolution_re
         5,
     )
     .await?;
-    assert_eq!(status(&database).await?, (1, "ambiguous".to_owned()));
+    assert_eq!(status(&pool).await?, (1, "ambiguous".to_owned()));
     persist(
         &store,
         &catalog,
@@ -41,7 +41,7 @@ async fn given_ambiguous_group_when_candidates_are_tombstoned_then_resolution_re
         6,
     )
     .await?;
-    assert_eq!(status(&database).await?, (1, "resolved".to_owned()));
+    assert_eq!(status(&pool).await?, (1, "resolved".to_owned()));
     assert_eq!(
         store
             .projection_edges_for(&key()?, None, 100)
@@ -70,13 +70,14 @@ async fn given_ambiguous_group_when_candidates_are_tombstoned_then_resolution_re
         8,
     )
     .await?;
-    assert_eq!(status(&database).await?, (1, "unresolved".to_owned()));
+    assert_eq!(status(&pool).await?, (1, "unresolved".to_owned()));
     assert_eq!(
         store.projection_edges_for(&key()?, None, 100).await?.edges,
         Vec::new()
     );
     assert_eq!(store.projection_resources(None, 100).await?.len(), 1);
-    drop(store);
+    store.close().await;
+    pool.close().await;
     let reopened = crate::test_store::open(&database).await?;
     persist(
         &reopened,
@@ -86,7 +87,8 @@ async fn given_ambiguous_group_when_candidates_are_tombstoned_then_resolution_re
         9,
     )
     .await?;
-    assert_eq!(status(&database).await?, (1, "resolved".to_owned()));
+    let pool = crate::test_store::reader(&database).await?;
+    assert_eq!(status(&pool).await?, (1, "resolved".to_owned()));
     assert_eq!(reopened.projection_resources(None, 100).await?.len(), 2);
     assert_eq!(
         reopened
@@ -116,7 +118,7 @@ async fn given_ambiguous_group_when_candidates_are_tombstoned_then_resolution_re
         10,
     )
     .await?;
-    assert_eq!(status(&database).await?, (1, "ambiguous".to_owned()));
+    assert_eq!(status(&pool).await?, (1, "ambiguous".to_owned()));
     assert_eq!(
         reopened
             .projection_edges_for(&key()?, None, 100)
@@ -124,5 +126,8 @@ async fn given_ambiguous_group_when_candidates_are_tombstoned_then_resolution_re
             .edges,
         Vec::new()
     );
+    reopened.close().await;
+    pool.close().await;
+    database.finish().await?;
     Ok(())
 }

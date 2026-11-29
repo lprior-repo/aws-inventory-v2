@@ -9,6 +9,13 @@ PostgreSQL 18 or newer is required. SQLite files are no longer opened or
 created. Existing files are left untouched; collect into PostgreSQL with
 `sweep` or `fleet run`.
 
+## Test against one real AWS account
+
+Follow the [live-account runbook](docs/FLEET_E2E.md#run-against-a-configured-aws-account).
+It checks the account identity, sets up private local PostgreSQL if needed,
+and runs a one-Region EC2 smoke test before expanding to reviewed operations.
+Collection is read-only in AWS. Keep live reports and record exports private.
+
 ## Build
 
 Rust 1.100 stable (`rustup toolchain install 1.100.0`), a C toolchain, and CMake.
@@ -68,6 +75,19 @@ without contacting AWS:
 aws-inventory rebuild-graph --database "$INVENTORY_DATABASE_URL" \
   --graph-url "$FALKORDB_URL" --graph-name aws_inventory
 ```
+
+### Deploy the read-only role
+
+If you administer a cross-account deployment, generate the reviewed policies
+and CloudFormation role template for the destination partition and account:
+
+```sh
+cargo run --locked --release -p catalog-tool -- iam-policy --partition aws --account 123456789012 --write
+```
+
+Review `catalog/read-only-role.yaml` and the generated IAM policies before an
+administrator deploys the role. A same-account smoke test can use an existing
+read-only profile; deploying a role is not part of the test.
 
 ## License
 

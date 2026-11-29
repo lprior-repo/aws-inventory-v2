@@ -3,21 +3,16 @@ use super::*;
 mod retirement;
 const USER: &str = "arn:aws:workspaces-web:us-east-1:123456789012:userSettings/u-1";
 
-async fn status(database: &inventory_harness::postgres::TestDatabase) -> TestResult<(i64, String)> {
-    let pool = crate::test_store::reader(database).await?;
+async fn status(pool: &PgPool) -> TestResult<(i64, String)> {
     let row = sqlx::query("SELECT count(*) AS count,min(resolution) AS resolution FROM unresolved_refs WHERE from_id=$1")
         .bind(PORTAL)
-        .fetch_one(&pool)
+        .fetch_one(pool)
         .await?;
     let result = (row.try_get("count")?, row.try_get("resolution")?);
-    pool.close().await;
     Ok(result)
 }
 
-async fn source(
-    store: &inventory_engine::inventory::PgStore,
-    catalog: &RuntimeCatalog<'_>,
-) -> TestResult {
+async fn source(store: &PgStore, catalog: &RuntimeCatalog<'_>) -> TestResult {
     persist(
         store,
         catalog,
@@ -34,9 +29,9 @@ async fn given_candidate_group_before_targets_when_unique_then_ambiguous_then_un
 -> TestResult {
     let bytes = fixture::compiled_candidates()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let (database, store) = store(&catalog).await?;
+    let (database, store, pool) = store_with_reader(&catalog).await?;
     source(&store, &catalog).await?;
-    assert_eq!(status(&database).await?, (1, "unresolved".to_owned()));
+    assert_eq!(status(&pool).await?, (1, "unresolved".to_owned()));
     assert_eq!(
         store.projection_edges_for(&key()?, None, 100).await?.edges,
         Vec::new()
@@ -49,7 +44,7 @@ async fn given_candidate_group_before_targets_when_unique_then_ambiguous_then_un
         3,
     )
     .await?;
-    assert_eq!(status(&database).await?, (1, "resolved".to_owned()));
+    assert_eq!(status(&pool).await?, (1, "resolved".to_owned()));
     assert_eq!(
         store
             .projection_edges_for(&key()?, None, 100)
@@ -70,7 +65,7 @@ async fn given_candidate_group_before_targets_when_unique_then_ambiguous_then_un
         4,
     )
     .await?;
-    assert_eq!(status(&database).await?, (1, "ambiguous".to_owned()));
+    assert_eq!(status(&pool).await?, (1, "ambiguous".to_owned()));
     assert_eq!(
         store.projection_edges_for(&key()?, None, 100).await?.edges,
         Vec::new()
@@ -83,7 +78,7 @@ async fn given_candidate_group_before_targets_when_unique_then_ambiguous_then_un
         5,
     )
     .await?;
-    assert_eq!(status(&database).await?, (1, "resolved".to_owned()));
+    assert_eq!(status(&pool).await?, (1, "resolved".to_owned()));
     assert_eq!(
         store
             .projection_edges_for(&key()?, None, 100)
@@ -96,6 +91,9 @@ async fn given_candidate_group_before_targets_when_unique_then_ambiguous_then_un
             .as_str(),
         BROWSER
     );
+    store.close().await;
+    pool.close().await;
+    database.finish().await?;
     Ok(())
 }
 
@@ -105,7 +103,7 @@ async fn given_observed_candidate_before_group_when_reference_arrives_then_only_
 -> TestResult {
     let bytes = fixture::compiled_candidates()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let (database, store) = store(&catalog).await?;
+    let (database, store, pool) = store_with_reader(&catalog).await?;
     persist(
         &store,
         &catalog,
@@ -115,7 +113,7 @@ async fn given_observed_candidate_before_group_when_reference_arrives_then_only_
     )
     .await?;
     source(&store, &catalog).await?;
-    assert_eq!(status(&database).await?, (1, "resolved".to_owned()));
+    assert_eq!(status(&pool).await?, (1, "resolved".to_owned()));
     let edges = store.projection_edges_for(&key()?, None, 100).await?.edges;
     assert_eq!(edges.len(), 1);
     assert_eq!(
@@ -135,18 +133,21 @@ async fn given_observed_candidate_before_group_when_reference_arrives_then_only_
         2,
     )
     .await?;
-    assert_eq!(status(&database).await?, (1, "ambiguous".to_owned()));
+    assert_eq!(status(&pool).await?, (1, "ambiguous".to_owned()));
     assert_eq!(
         store.projection_edges_for(&key()?, None, 100).await?.edges,
         Vec::new()
     );
+    store.close().await;
+    pool.close().await;
+    database.finish().await?;
     Ok(())
 }
 
 async fn reject_decoy(account: &str, region: &str) -> TestResult {
     let bytes = fixture::compiled_candidates()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let (database, store) = store(&catalog).await?;
+    let (database, store, pool) = store_with_reader(&catalog).await?;
     source(&store, &catalog).await?;
     persist(
         &store,
@@ -178,7 +179,7 @@ async fn reject_decoy(account: &str, region: &str) -> TestResult {
         3,
     )
     .await?;
-    assert_eq!(status(&database).await?, (1, "resolved".to_owned()));
+    assert_eq!(status(&pool).await?, (1, "resolved".to_owned()));
     assert_eq!(edge_image(&store).await?, expected);
     assert_eq!(store.projection_resources(None, 100).await?.len(), 3);
     persist_scoped(
@@ -191,7 +192,7 @@ async fn reject_decoy(account: &str, region: &str) -> TestResult {
         4,
     )
     .await?;
-    assert_eq!(status(&database).await?, (1, "resolved".to_owned()));
+    assert_eq!(status(&pool).await?, (1, "resolved".to_owned()));
     assert_eq!(edge_image(&store).await?, expected);
     persist_scoped(
         &store,
@@ -213,9 +214,12 @@ async fn reject_decoy(account: &str, region: &str) -> TestResult {
         6,
     )
     .await?;
-    assert_eq!(status(&database).await?, (1, "resolved".to_owned()));
+    assert_eq!(status(&pool).await?, (1, "resolved".to_owned()));
     assert_eq!(edge_image(&store).await?, expected);
     assert_eq!(store.projection_resources(None, 100).await?.len(), 2);
+    store.close().await;
+    pool.close().await;
+    database.finish().await?;
     Ok(())
 }
 
