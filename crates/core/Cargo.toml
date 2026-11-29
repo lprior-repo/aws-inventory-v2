@@ -5,31 +5,17 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
-[features]
-default = ["legacy"]
-legacy = ["dep:serde", "dep:serde_json", "dep:percent-encoding"]
-
 [dependencies]
-serde = { workspace = true, optional = true }
-serde_json = { workspace = true, optional = true }
-toml.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 minicbor.workspace = true
 blake3.workspace = true
 regex = "=1.13.1"
 sha2.workspace = true
-percent-encoding = { version = "2.3.2", optional = true }
+percent-encoding = "2.3.2"
 
 [dev-dependencies]
 proptest.workspace = true
-
-[[test]]
-name = "bounds"
-required-features = ["legacy"]
-
-[[test]]
-name = "properties"
-required-features = ["legacy"]
 
 [lints]
 workspace = true

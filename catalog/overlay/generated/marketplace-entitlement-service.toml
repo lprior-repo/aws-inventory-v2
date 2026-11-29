@@ -1,7 +1,0 @@
-format = 1
-reviewed = "2026-11-15"
-reviewer = "generated"
-
-[operation.GetEntitlements]
-class = "defer"
-defer_reason = "GetEntitlements requires seller ProductCode; no product discovery or account-scoped inventory operation supplies it."

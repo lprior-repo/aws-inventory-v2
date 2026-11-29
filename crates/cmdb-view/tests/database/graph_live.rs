@@ -1,7 +1,8 @@
 use super::postgres_support::{self as pg, TestResult};
-use cmdb_view::{Database, GraphConnection, GraphEdge, GraphLimits, GraphNode};
+use cmdb_view::{Database, GraphConnection, GraphLimits};
 use inventory_core::inventory::{AccountId, Kind, Region, Relation, ResourceId, ResourceKey};
 use inventory_graph::{EdgeRow, NodeRow, Provenance};
+use inventory_read::model::{GraphEdge, GraphNode};
 use std::error::Error;
 
 fn nodes() -> [GraphNode; 4] {
@@ -180,7 +181,7 @@ async fn compare_sql(db: &Database, graph: &GraphConnection) -> TestResult {
     let sql_edges = db
         .edges_page(
             &root,
-            cmdb_view::EdgePageRequest {
+            inventory_read::model::EdgePageRequest {
                 limit: 10,
                 after: None,
             },
@@ -208,7 +209,7 @@ async fn given_seeded_native_graph_when_reading_then_neighbors_paths_blast_and_s
     let graph = GraphConnection::connect(&endpoint, &name)?;
     let fixture = pg::Fixture::new().await?;
     let result = async {
-        let db = fixture.reader().await?;
+        let db = Database::open(fixture.url()).await?;
         seed_graph(&mut connection, &name).await?;
         check_neighbors(&graph).await?;
         check_path_and_blast(&graph).await?;

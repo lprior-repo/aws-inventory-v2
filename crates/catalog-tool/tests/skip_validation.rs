@@ -1,18 +1,11 @@
-#[path = "../src/smithy/compile/tests/git.rs"]
-mod git;
 #[path = "support/skip_runtime.rs"]
 mod skip_runtime;
 use catalog_tool::overlay::{Origin, ServiceOverlay};
 use catalog_tool::runtime_catalog::RuntimeCatalogCompileError;
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use skip_runtime::Case;
-use std::{fs, process::Command};
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 const ENTRY: &str = "[operation.ListThings]\nclass = \"enumerate\"\nskip = [\"DescribeThing\"]\n";
-const MODEL: &str = r#"{"smithy":"2.0","shapes":{
-"n#Svc":{"type":"service","version":"1","operations":[{"target":"n#ListThings"}],"traits":{"aws.api#service":{"sdkId":"Example","endpointPrefix":"example"},"aws.protocols#awsJson1_1":{}}},
-"n#ListThings":{"type":"operation"}
-}}"#;
 
 #[test]
 fn given_hand_written_skip_without_evidence_when_parsed_then_evidence_error_is_returned()
@@ -27,121 +20,6 @@ fn given_hand_written_skip_without_evidence_when_parsed_then_evidence_error_is_r
             error.to_string().contains(
                 "skip_evidence: each skip requires compared, positive resources, and when"
             ),
-            "{error}"
-        );
-    }
-    Ok(())
-}
-
-#[test]
-fn given_hand_written_skip_without_evidence_when_cli_checks_or_compiles_then_evidence_error_is_returned()
--> TestResult {
-    let source = git::repository(MODEL)?;
-    let root = tempfile::tempdir()?;
-    let directory = root.path().join("catalog/overlay/generated");
-    fs::create_dir_all(&directory)?;
-    fs::write(
-        directory.join("example.toml"),
-        format!("format = 1\nreviewed = \"2026-11-24\"\nreviewer = \"generated\"\n{ENTRY}"),
-    )?;
-    fs::write(root.path().join("catalog/field-ids.txt"), "Name\n")?;
-    fs::write(
-        root.path().join("catalog/cloudcontrol-universal.json"),
-        include_bytes!("../../../catalog/cloudcontrol-universal.json"),
-    )?;
-    fs::write(root.path().join(catalog_tool::relations::ROWS_PATH), b"")?;
-    for arguments in [
-        vec!["overlay", "--check"],
-        vec!["models", "compile", "--check"],
-    ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_catalog-tool"))
-            .args(arguments)
-            .arg("--root")
-            .arg(root.path())
-            .arg("--source")
-            .arg(source.path())
-            .output()?;
-        assert!(!output.status.success());
-        let error = String::from_utf8(output.stderr)?;
-        assert!(
-            error.contains(
-                "skip_evidence: each skip requires compared, positive resources, and when"
-            ),
-            "{error}"
-        );
-    }
-    Ok(())
-}
-
-const KIND_OVERLAY: &str = r#"format = 1
-reviewed = "2026-11-24"
-reviewer = "generated"
-[operation.ListThings]
-class = "enumerate"
-scope = "region"
-items = "Items"
-skip = ["DescribeThing"]
-identity = { key = ["Id"] }
-paginator = { kind = "none" }
-[operation.ListThings.skip_evidence.DescribeThing]
-service = "example"
-list = "ListThings"
-describe = "DescribeThing"
-inputs_sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-compared = "seeded modeled members and raw values"
-resources = 1
-when = "2026-11-24"
-[operation.DescribeThing]
-class = "expand"
-scope = "region"
-items = "Items"
-identity = { key = ["Id"] }
-paginator = { kind = "none" }
-bind = { Id = { from = "ListThings", path = "Id" } }
-"#;
-
-#[test]
-fn given_different_kind_skip_when_cli_checks_and_compiles_then_kind_loss_is_refused() -> TestResult
-{
-    let model = serde_json::json!({"smithy":"2.0","shapes":{
-        "n#Svc":{"type":"service","version":"1","operations":[{"target":"n#ListThings"},{"target":"n#DescribeThing"}],"traits":{"aws.api#service":{"sdkId":"Example","endpointPrefix":"example"},"aws.protocols#awsJson1_1":{}}},
-        "n#ListThings":{"type":"operation","output":{"target":"n#Output"}},
-        "n#DescribeThing":{"type":"operation","input":{"target":"n#Input"},"output":{"target":"n#Output"}},
-        "n#Input":{"type":"structure","members":{"Id":{"target":"smithy.api#String","traits":{"smithy.api#required":{}}}}},
-        "n#Output":{"type":"structure","members":{"Items":{"target":"n#Items"}}},
-        "n#Items":{"type":"list","member":{"target":"n#Item"}},
-        "n#Item":{"type":"structure","members":{"Id":{"target":"smithy.api#String"}}}
-    }});
-    let source = git::repository(&serde_json::to_string(&model)?)?;
-    let root = tempfile::tempdir()?;
-    let directory = root.path().join("catalog/overlay/generated");
-    fs::create_dir_all(&directory)?;
-    fs::write(directory.join("example.toml"), KIND_OVERLAY)?;
-    fs::write(
-        root.path().join("catalog/kinds.generated.tsv"),
-        "api\tAWS::ApiOnly::SkipExampleParent\tkind\tSkip kind contract\napi\tAWS::ApiOnly::SkipExampleChild\tkind\tSkip kind contract\noperation\texample\tListThings\tAWS::ApiOnly::SkipExampleParent\noperation\texample\tDescribeThing\tAWS::ApiOnly::SkipExampleChild\n",
-    )?;
-    fs::write(root.path().join("catalog/field-ids.txt"), "Id\nItems\n")?;
-    fs::write(
-        root.path().join("catalog/cloudcontrol-universal.json"),
-        include_bytes!("../../../catalog/cloudcontrol-universal.json"),
-    )?;
-    fs::write(root.path().join(catalog_tool::relations::ROWS_PATH), b"")?;
-    for arguments in [
-        vec!["overlay", "--check"],
-        vec!["models", "compile", "--check"],
-    ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_catalog-tool"))
-            .args(arguments)
-            .arg("--root")
-            .arg(root.path())
-            .arg("--source")
-            .arg(source.path())
-            .output()?;
-        assert!(!output.status.success());
-        let error = String::from_utf8(output.stderr)?;
-        assert!(
-            error.contains("skip parent does not emit child kind"),
             "{error}"
         );
     }
@@ -288,5 +166,22 @@ fn given_bootstrap_carrier_when_generating_catalog_then_skip_is_refused_before_e
                 if operation == "skip"
         ));
     }
+    Ok(())
+}
+
+#[test]
+fn given_different_kind_skip_when_compiled_then_kind_loss_is_refused() -> TestResult {
+    let ordinary_bytes = skip_runtime::catalog(Case::Ordinary)?;
+    let ordinary = RuntimeCatalog::from_bytes(&ordinary_bytes)?;
+    let receipt = skip_runtime::receipt(&ordinary)?;
+    let error = skip_runtime::catalog_with(Case::KindLoss, Some(&receipt), None, |_| {})
+        .err()
+        .ok_or("child kind loss accepted")?;
+    assert!(
+        error
+            .to_string()
+            .contains("skip parent does not emit child kind"),
+        "{error}"
+    );
     Ok(())
 }

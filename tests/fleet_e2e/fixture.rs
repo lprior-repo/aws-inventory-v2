@@ -7,6 +7,7 @@ use tokio::{io::AsyncReadExt, process::Command};
 use super::{DEADLINE, REGION, catalog, peer::Peer};
 
 const OUTPUT_LIMIT: u64 = 1_048_576;
+pub(super) const LOGIN_SESSION_TOKEN: &str = "local-only-fleet-login-session";
 
 pub(super) struct Fixture {
     pub(super) root: tempfile::TempDir,
@@ -31,6 +32,7 @@ impl Fixture {
             .env_clear()
             .env("AWS_CONFIG_FILE", &self.config)
             .env("AWS_SHARED_CREDENTIALS_FILE", &self.credentials)
+            .env("AWS_LOGIN_CACHE_DIRECTORY", self.root.path().join("login-cache"))
             .env("AWS_EC2_METADATA_DISABLED", "true")
             .env("AWS_SDK_LOAD_CONFIG", "1")
             .env("INVENTORY_DATABASE_URL", database)
@@ -144,6 +146,36 @@ impl Fixture {
             binary: PathBuf::from(env!("CARGO_BIN_EXE_aws-inventory")),
             writer_options: None,
         })
+    }
+
+    #[cfg(unix)]
+    pub(super) fn use_cached_login(&self, account: &str) -> Result<()> {
+        use sha2::{Digest, Sha256};
+
+        let session = format!("arn:aws:iam::{account}:root");
+        std::fs::write(
+            &self.config,
+            format!("[profile account-{account}]\nregion={REGION}\nlogin_session={session}\n"),
+        )?;
+        std::fs::write(&self.credentials, "")?;
+        let cache = self.root.path().join("login-cache");
+        std::fs::create_dir(&cache)?;
+        let key = base16ct::lower::encode_string(&Sha256::digest(session));
+        let token = json!({
+            "accessToken": {
+                "accessKeyId": format!("ASIAFLEET{account}"),
+                "secretAccessKey": format!("local-only-fleet-secret-{account}"),
+                "sessionToken": LOGIN_SESSION_TOKEN,
+                "accountId": account,
+                "expiresAt": "2199-12-25T21:30:00Z"
+            },
+            "tokenType": "aws_sigv4",
+            "refreshToken": "unused-in-unexpired-test",
+            "clientId": "arn:aws:signin:::devtools/same-device",
+            "dpopKey": "unused-in-unexpired-test"
+        });
+        std::fs::write(cache.join(format!("{key}.json")), serde_json::to_vec(&token)?)?;
+        Ok(())
     }
 
     pub(super) fn configure_probe(

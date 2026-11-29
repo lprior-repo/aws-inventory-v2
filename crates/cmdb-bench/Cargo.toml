@@ -8,6 +8,7 @@ rust-version.workspace = true
 [dependencies]
 cmdb-ui = { path = "../cmdb-ui" }
 cmdb-view = { path = "../cmdb-view" }
+inventory-read.workspace = true
 inventory-core.workspace = true
 inventory-engine = { workspace = true, default-features = false }
 inventory-graph.workspace = true

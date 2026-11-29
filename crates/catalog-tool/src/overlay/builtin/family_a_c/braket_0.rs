@@ -4,62 +4,81 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "CancelJob",
-            deferred(
-                "Model requires jobArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Cancels an Amazon Braket hybrid job.",
-            ),
+            deferred_missing_binding(&["jobArn"], "Cancels an Amazon Braket hybrid job."),
         ),
         (
             "CancelQuantumTask",
-            deferred(
-                "Model requires quantumTaskArn, clientToken. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Cancels the specified task.",
+            deferred_missing_binding(
+                &["quantumTaskArn", "clientToken"],
+                "Cancels the specified task.",
             ),
         ),
         (
             "CreateJob",
-            deferred(
-                "Model requires clientToken, algorithmSpecification, outputDataConfig, jobName, roleArn, instanceConfig, deviceConfig. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates an Amazon Braket hybrid job.",
+            deferred_missing_binding(
+                &[
+                    "clientToken",
+                    "algorithmSpecification",
+                    "outputDataConfig",
+                    "jobName",
+                    "roleArn",
+                    "instanceConfig",
+                    "deviceConfig",
+                ],
+                "Creates an Amazon Braket hybrid job.",
             ),
         ),
         (
             "CreateQuantumTask",
-            deferred(
-                "Model requires clientToken, deviceArn, shots, outputS3Bucket, outputS3KeyPrefix, action. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a quantum task.",
+            deferred_missing_binding(
+                &[
+                    "clientToken",
+                    "deviceArn",
+                    "shots",
+                    "outputS3Bucket",
+                    "outputS3KeyPrefix",
+                    "action",
+                ],
+                "Creates a quantum task.",
             ),
         ),
         (
             "CreateSpendingLimit",
-            deferred(
-                "Model requires clientToken, deviceArn, spendingLimit. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a spending limit for a specified quantum device. Spending limits help you control costs by setting maximum amounts that can be spent on quantum computing tasks within a specified time period. Simulators do not support…",
+            deferred_missing_binding(
+                &["clientToken", "deviceArn", "spendingLimit"],
+                "Creates a spending limit for a specified quantum device. Spending limits help you control costs by setting maximum amounts that can be spent on quantum computing tasks within a specified time period. Simulators do not support…",
             ),
         ),
         (
             "DeleteSpendingLimit",
-            deferred(
-                "Model requires spendingLimitArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes an existing spending limit. This operation permanently removes the spending limit and cannot be undone. After deletion, the associated device becomes unrestricted for spending.",
+            deferred_missing_binding(
+                &["spendingLimitArn"],
+                "Deletes an existing spending limit. This operation permanently removes the spending limit and cannot be undone. After deletion, the associated device becomes unrestricted for spending.",
             ),
         ),
         (
             "GetDevice",
-            deferred(
-                "Model requires deviceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the devices available in Amazon Braket. For backwards compatibility with older versions of BraketSchemas, OpenQASM information is omitted from GetDevice API calls. To get this information the user-agent needs to present…",
+            deferred_missing_binding(
+                &["deviceArn"],
+                "Retrieves the devices available in Amazon Braket. For backwards compatibility with older versions of BraketSchemas, OpenQASM information is omitted from GetDevice API calls. To get this information the user-agent needs to present…",
             ),
         ),
         (
             "GetJob",
-            deferred(
-                "Model requires jobArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the specified Amazon Braket hybrid job.",
+            deferred_missing_binding(
+                &["jobArn"],
+                "Retrieves the specified Amazon Braket hybrid job.",
             ),
         ),
         (
             "GetQuantumTask",
-            deferred(
-                "Model requires quantumTaskArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the specified quantum task.",
-            ),
+            deferred_missing_binding(&["quantumTaskArn"], "Retrieves the specified quantum task."),
         ),
         (
             "ListTagsForResource",
-            deferred(
-                "Model requires resourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Shows the tags associated with this resource.",
+            deferred_missing_binding(
+                &["resourceArn"],
+                "Shows the tags associated with this resource.",
             ),
         ),
         (
@@ -70,14 +89,16 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "SearchJobs",
-            deferred(
-                "Model requires filters. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches for Amazon Braket hybrid jobs that match the specified filter values.",
+            deferred_missing_binding(
+                &["filters"],
+                "Searches for Amazon Braket hybrid jobs that match the specified filter values.",
             ),
         ),
         (
             "SearchQuantumTasks",
-            deferred(
-                "Model requires filters. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches for tasks that match the specified filter values.",
+            deferred_missing_binding(
+                &["filters"],
+                "Searches for tasks that match the specified filter values.",
             ),
         ),
         (
@@ -88,20 +109,20 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "TagResource",
-            deferred(
-                "Model requires resourceArn, tags. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Add a tag to the specified resource.",
+            deferred_missing_binding(
+                &["resourceArn", "tags"],
+                "Add a tag to the specified resource.",
             ),
         ),
         (
             "UntagResource",
-            deferred(
-                "Model requires resourceArn, tagKeys. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Remove tags from a resource.",
-            ),
+            deferred_missing_binding(&["resourceArn", "tagKeys"], "Remove tags from a resource."),
         ),
         (
             "UpdateSpendingLimit",
-            deferred(
-                "Model requires spendingLimitArn, clientToken. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates an existing spending limit. You can modify the spending amount or time period. Changes take effect immediately.",
+            deferred_missing_binding(
+                &["spendingLimitArn", "clientToken"],
+                "Updates an existing spending limit. You can modify the spending amount or time period. Changes take effect immediately.",
             ),
         ),
     ])

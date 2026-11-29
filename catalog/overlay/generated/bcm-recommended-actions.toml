@@ -1,7 +1,0 @@
-format = 1
-reviewed = "2026-11-15"
-reviewer = "generated"
-
-[operation.ListRecommendedActions]
-class = "defer"
-defer_reason = "Recommendation, cost-analysis, or enrollment data is not an owned resource enumeration; automatic enrollment, exports, or recommendation generation are not authorized. Model: Returns a list of recommended actions that match the filter criteria."

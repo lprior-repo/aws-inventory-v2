@@ -1,8 +1,9 @@
-use super::super::{empty, name, path, service};
+use super::super::{empty, lowering, path, service};
 use crate::overlay::{
-    Binding, FixedValue, Identity, IdentityChoice, IdentityField, IdentityLeaf, ItemSelector,
-    NameError, OperationOverlay, OverlayClass, Paginator, Scope, ServiceOverlay, TokenPair,
+    FixedValue, Identity, IdentityChoice, IdentityLeaf, MemberPath, NameError, OperationOverlay,
+    OverlayClass, Scope, ServiceOverlay,
 };
+use std::collections::BTreeMap;
 
 pub(super) enum Id {
     Arn(&'static str),
@@ -63,80 +64,32 @@ pub(super) fn compile(
 
 fn inventory(resource: &Resource) -> Result<OperationOverlay, NameError> {
     let identity = match resource.id {
-        Id::Arn(member) => Identity::Arn(path(member)?),
+        Id::Arn(member) => lowering::identity_arn(path, member)?,
         Id::PreferArn(member, template, review) => Identity::Choice(IdentityChoice::PreferArn {
             path: path(member)?,
             fallback: IdentityLeaf::Template(template.to_owned()),
             review: review.to_owned(),
         }),
-        Id::Key(members) => Identity::Key(
-            members
-                .iter()
-                .map(|member| path(member))
-                .collect::<Result<_, _>>()?,
-        ),
-        Id::Correlated(request, selected) => Identity::CorrelatedKey(
-            request
-                .iter()
-                .map(|member| Ok(IdentityField::Request(path(member)?)))
-                .chain(
-                    selected
-                        .iter()
-                        .map(|member| Ok(IdentityField::Selected(path(member)?))),
-                )
-                .collect::<Result<_, NameError>>()?,
-        ),
+        Id::Key(members) => lowering::identity_key(path, members)?,
+        Id::Correlated(request, selected) => {
+            lowering::identity_correlated(path, request, selected)?
+        }
     };
-    let paginator = match resource.tokens {
-        Some((input, output)) => Paginator::Token(TokenPair {
-            input: path(input)?,
-            output: path(output)?,
-            optional: false,
-        }),
-        None => Paginator::None,
-    };
-    Ok(OperationOverlay {
-        class: Some(if resource.bindings.is_empty() {
-            OverlayClass::Enumerate
-        } else {
-            OverlayClass::Expand
-        }),
-        scope: Some(resource.scope),
-        items: Some(ItemSelector::parse(resource.items)?),
-        identity: Some(identity),
-        paginator: Some(paginator),
-        queryable: resource
-            .query
-            .iter()
-            .map(|member| path(member))
-            .collect::<Result<_, _>>()?,
-        tags: resource.tags.map(path).transpose()?,
-        bind: bindings(resource.bindings)?,
-        fixed: fixed(resource.fixed)?,
-        ..empty()
-    })
+    let mut overlay = lowering::operation(
+        lowering::class(!resource.bindings.is_empty()),
+        resource.scope,
+        resource.items,
+        identity,
+        lowering::paginator(path, resource.tokens)?,
+    )?;
+    overlay.queryable = lowering::members(path, resource.query)?;
+    overlay.tags = resource.tags.map(path).transpose()?;
+    overlay.bind = lowering::from_entries(path, path, resource.bindings)?;
+    overlay.fixed = fixed(resource.fixed)?;
+    Ok(overlay)
 }
 
-fn bindings(
-    values: &[(&str, &str, &str)],
-) -> Result<std::collections::BTreeMap<crate::overlay::MemberPath, Binding>, NameError> {
-    values
-        .iter()
-        .map(|(input, operation, member)| {
-            Ok((
-                path(input)?,
-                Binding::From {
-                    operation: name(operation)?,
-                    path: path(member)?,
-                },
-            ))
-        })
-        .collect()
-}
-
-fn fixed(
-    values: &[Input],
-) -> Result<std::collections::BTreeMap<crate::overlay::MemberPath, FixedValue>, NameError> {
+fn fixed(values: &[Input]) -> Result<BTreeMap<MemberPath, FixedValue>, NameError> {
     values
         .iter()
         .map(|value| match value {
@@ -144,18 +97,9 @@ fn fixed(
                 Ok((path(member)?, FixedValue::String((*value).to_owned())))
             }
             Input::Boolean(member, value) => Ok((path(member)?, FixedValue::Boolean(*value))),
-            Input::Filter(member, name, values) => Ok((
-                path(member)?,
-                FixedValue::list([FixedValue::structure([
-                    ("Name", FixedValue::String((*name).to_owned())),
-                    (
-                        "Values",
-                        FixedValue::Strings(
-                            values.iter().map(|value| (*value).to_owned()).collect(),
-                        ),
-                    ),
-                ])?]),
-            )),
+            Input::Filter(member, key, values) => {
+                Ok((path(member)?, lowering::filter("Name", key, values)?))
+            }
         })
         .collect()
 }

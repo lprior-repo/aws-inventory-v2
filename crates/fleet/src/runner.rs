@@ -10,7 +10,9 @@ use inventory_core::{
     catalog::runtime::RuntimeCatalog,
     inventory::{AccountId, RegionId},
 };
-use inventory_engine::inventory::{FleetOwner, InventoryStore, PgStore, StoreError};
+use inventory_engine::inventory::{
+    FleetOwner, InventoryStore, PgStore, ProjectionStore, StoreError,
+};
 use inventory_fleet_core::{AccountReport, FleetPlan, Outcome, Shard, Target};
 use inventory_sweep::{
     AccountSweepSummary, ResumeMode, SharedSweep, SharedSweepConfig, SweepConfig, SweepControl,

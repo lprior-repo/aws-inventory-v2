@@ -23,37 +23,10 @@ inventory-harness postgres up [--runtime docker|podman] | down [--volumes] | url
 
 pub(super) enum Command {
     HeadToHead(inventory_harness::head_to_head::Args),
-    Install {
-        destination: PathBuf,
-        root: PathBuf,
-    },
-    CatalogBootstrap {
-        root: PathBuf,
-    },
-    InstallGraph {
-        destination: PathBuf,
-        jobs: usize,
-    },
-    CatalogUniversal {
-        root: PathBuf,
-        check: bool,
-    },
-    Mutate {
-        emulator: PathBuf,
-        binary: PathBuf,
-        branch_probe: PathBuf,
-        output: PathBuf,
-        workspace: PathBuf,
-        redis_server: Option<PathBuf>,
-        falkor_module: Option<PathBuf>,
-        command_deadline: i64,
-        command: Vec<String>,
-    },
-    SeedS3 {
-        bucket: String,
-    },
-    SeedCloudControl {
-        prefix: String,
-        count: usize,
-    },
+    Install { destination: PathBuf, root: PathBuf },
+    CatalogBootstrap { root: PathBuf },
+    InstallGraph { destination: PathBuf, jobs: usize },
+    CatalogUniversal { root: PathBuf, check: bool },
+    SeedS3 { bucket: String },
+    SeedCloudControl { prefix: String, count: usize },
 }

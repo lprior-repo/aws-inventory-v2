@@ -227,8 +227,11 @@ pub(super) fn exact_filter(value: &str) -> Option<String> {
     (!value.is_empty()).then(|| value.to_owned())
 }
 
-pub(super) fn tag_filter(key: &str, value: Option<&str>) -> Option<cmdb_view::TagFilter> {
-    (!key.is_empty()).then(|| cmdb_view::TagFilter {
+pub(super) fn tag_filter(
+    key: &str,
+    value: Option<&str>,
+) -> Option<inventory_read::model::TagFilter> {
+    (!key.is_empty()).then(|| inventory_read::model::TagFilter {
         key: key.to_owned(),
         value: value.map(str::to_owned),
     })
@@ -245,7 +248,7 @@ pub(super) fn dim_tab(cx: &mut Cx, mut button: ButtonRef) {
 #[cfg(test)]
 mod tests {
     use super::tag_filter;
-    use cmdb_view::TagFilter;
+    use inventory_read::model::TagFilter;
 
     #[test]
     fn given_tag_value_mode_when_filtering_then_empty_exact_values_and_key_only_are_distinct() {

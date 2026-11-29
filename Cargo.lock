@@ -210,6 +210,7 @@ checksum = "16ec023cac0d0c0432e606a2d14f04eb70d09c71a739a406141e7be6b923ab95"
 dependencies = [
  "aws-credential-types",
  "aws-runtime",
+ "aws-sdk-signin",
  "aws-sdk-sso",
  "aws-sdk-ssooidc",
  "aws-sdk-sts",
@@ -221,15 +222,20 @@ dependencies = [
  "aws-smithy-schema",
  "aws-smithy-types",
  "aws-types",
+ "base64-simd",
  "bytes",
  "fastrand",
  "hex",
  "http",
+ "p256",
+ "rand",
  "sha1 0.10.7",
+ "sha2 0.10.9",
  "time",
  "tokio",
  "tracing",
  "url",
+ "uuid",
  "zeroize",
 ]
 
@@ -273,7 +279,7 @@ dependencies = [
  "rustls-pki-types",
  "serde",
  "serde_json",
- "sha2",
+ "sha2 0.11.1",
  "sqlx",
  "tempfile",
  "tokio",
@@ -358,77 +364,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "aws-sdk-config"
-version = "1.134.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20267e015a3c8cfde6f92177007299289f534b47a27f7cbe9bcbbd4db4c3029a"
-dependencies = [
- "arc-swap",
- "aws-credential-types",
- "aws-runtime",
- "aws-smithy-async",
- "aws-smithy-http",
- "aws-smithy-json",
- "aws-smithy-observability",
- "aws-smithy-runtime",
- "aws-smithy-runtime-api",
- "aws-smithy-schema",
- "aws-smithy-types",
- "aws-types",
- "fastrand",
- "regex-lite",
- "tracing",
-]
-
-[[package]]
-name = "aws-sdk-organizations"
-version = "1.140.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "12b2cc17ebfecff0f1296596af0ea9d9ffd02948b7987ec200a9defee2b846cc"
-dependencies = [
- "arc-swap",
- "aws-credential-types",
- "aws-runtime",
- "aws-smithy-async",
- "aws-smithy-http",
- "aws-smithy-json",
- "aws-smithy-observability",
- "aws-smithy-runtime",
- "aws-smithy-runtime-api",
- "aws-smithy-schema",
- "aws-smithy-types",
- "aws-types",
- "fastrand",
- "regex-lite",
- "tracing",
-]
-
-[[package]]
-name = "aws-sdk-resourceexplorer2"
-version = "1.126.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4c95bfe5fbf866fce0e0f33a5f833ab4a7c0d5ad2c034dbeba3e4c7924e46ad0"
-dependencies = [
- "arc-swap",
- "aws-credential-types",
- "aws-runtime",
- "aws-smithy-async",
- "aws-smithy-http",
- "aws-smithy-json",
- "aws-smithy-observability",
- "aws-smithy-runtime",
- "aws-smithy-runtime-api",
- "aws-smithy-schema",
- "aws-smithy-types",
- "aws-types",
- "bytes",
- "fastrand",
- "http",
- "regex-lite",
- "tracing",
-]
-
-[[package]]
 name = "aws-sdk-s3"
 version = "1.159.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -459,9 +394,34 @@ dependencies = [
  "lru",
  "percent-encoding",
  "regex-lite",
- "sha2",
+ "sha2 0.11.1",
  "tracing",
  "url",
+]
+
+[[package]]
+name = "aws-sdk-signin"
+version = "1.35.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9a97b7a1ffefc05b86d3c809da3368f8ee7bd015b4c0da133aa456ae6922eb40"
+dependencies = [
+ "arc-swap",
+ "aws-credential-types",
+ "aws-runtime",
+ "aws-smithy-async",
+ "aws-smithy-http",
+ "aws-smithy-json",
+ "aws-smithy-observability",
+ "aws-smithy-runtime",
+ "aws-smithy-runtime-api",
+ "aws-smithy-schema",
+ "aws-smithy-types",
+ "aws-types",
+ "bytes",
+ "fastrand",
+ "http",
+ "regex-lite",
+ "tracing",
 ]
 
 [[package]]
@@ -550,19 +510,14 @@ dependencies = [
  "aws-smithy-runtime-api",
  "aws-smithy-types",
  "bytes",
- "crypto-bigint",
- "ecdsa",
  "form_urlencoded",
  "hex",
  "hmac",
  "http",
- "p256",
  "percent-encoding",
- "sha2",
- "subtle",
+ "sha2 0.11.1",
  "time",
  "tracing",
- "zeroize",
 ]
 
 [[package]]
@@ -593,7 +548,7 @@ dependencies = [
  "md-5",
  "pin-project-lite",
  "sha1 0.11.0",
- "sha2",
+ "sha2 0.11.1",
  "tracing",
 ]
 
@@ -829,7 +784,7 @@ dependencies = [
  "rustls-native-certs",
  "rustls-pki-types",
  "serde_json",
- "sha2",
+ "sha2 0.11.1",
  "tempfile",
  "thiserror",
  "tokio",
@@ -991,7 +946,7 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
- "sha2",
+ "sha2 0.11.1",
  "sqlx",
  "tempfile",
  "thiserror",
@@ -1125,10 +1080,11 @@ dependencies = [
  "inventory-engine",
  "inventory-graph",
  "inventory-harness",
+ "inventory-read",
  "rcgen",
  "redis",
  "rustls-pki-types",
- "sha2",
+ "sha2 0.11.1",
  "sqlx",
  "tempfile",
  "tokio",
@@ -1146,10 +1102,11 @@ dependencies = [
  "inventory-engine",
  "inventory-graph",
  "inventory-harness",
+ "inventory-read",
  "makepad-widgets",
  "proptest",
  "redis",
- "sha2",
+ "sha2 0.11.1",
  "sqlx",
  "tempfile",
  "tokio",
@@ -1165,8 +1122,9 @@ dependencies = [
  "inventory-engine",
  "inventory-graph",
  "inventory-harness",
+ "inventory-read",
  "redis",
- "sha2",
+ "sha2 0.11.1",
  "sqlx",
  "tempfile",
  "thiserror",
@@ -2219,21 +2177,9 @@ version = "0.6.0"
 dependencies = [
  "aws-config",
  "aws-credential-types",
- "aws-sdk-config",
- "aws-sdk-organizations",
- "aws-sdk-resourceexplorer2",
- "aws-sdk-sts",
- "aws-smithy-types",
  "aws-types",
  "aws-wire",
- "futures-util",
- "inventory-engine",
  "inventory-sweep",
- "proptest",
- "serde",
- "serde_json",
- "sha2",
- "thiserror",
  "tokio",
  "tracing",
 ]
@@ -2245,7 +2191,7 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
- "sha2",
+ "sha2 0.11.1",
  "sqlx",
  "subtle",
  "tempfile",
@@ -2265,11 +2211,9 @@ dependencies = [
  "percent-encoding",
  "proptest",
  "regex",
- "serde",
  "serde_json",
- "sha2",
+ "sha2 0.11.1",
  "thiserror",
- "toml",
 ]
 
 [[package]]
@@ -2285,7 +2229,7 @@ dependencies = [
  "redis",
  "serde",
  "serde_json",
- "sha2",
+ "sha2 0.11.1",
  "sqlx",
  "tempfile",
  "thiserror",
@@ -2310,7 +2254,7 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
- "sha2",
+ "sha2 0.11.1",
  "tempfile",
  "thiserror",
  "tokio",
@@ -2364,6 +2308,7 @@ dependencies = [
  "inventory-core",
  "inventory-engine",
  "inventory-graph",
+ "inventory-read",
  "inventory-sweep",
  "libc",
  "minicbor",
@@ -2374,7 +2319,7 @@ dependencies = [
  "rustls",
  "rustls-pki-types",
  "serde_json",
- "sha2",
+ "sha2 0.11.1",
  "sqlx",
  "tempfile",
  "thiserror",
@@ -2392,14 +2337,13 @@ name = "inventory-read"
 version = "0.6.0"
 dependencies = [
  "base16ct",
- "cmdb-view",
  "futures-util",
  "inventory-core",
  "inventory-engine",
  "inventory-harness",
  "serde",
  "serde_json",
- "sha2",
+ "sha2 0.11.1",
  "sqlx",
  "tempfile",
  "thiserror",
@@ -2424,7 +2368,7 @@ dependencies = [
  "proptest",
  "rcgen",
  "serde_json",
- "sha2",
+ "sha2 0.11.1",
  "sqlx",
  "tempfile",
  "thiserror",
@@ -2445,7 +2389,7 @@ dependencies = [
  "inventory-harness",
  "serde",
  "serde_json",
- "sha2",
+ "sha2 0.11.1",
  "sqlx",
  "thiserror",
  "tokio",
@@ -3513,7 +3457,7 @@ dependencies = [
  "elliptic-curve",
  "primefield",
  "primeorder",
- "sha2",
+ "sha2 0.11.1",
 ]
 
 [[package]]
@@ -4189,6 +4133,17 @@ checksum = "bbfa15b3dddfee50a0fff136974b3e1bde555604ba463834a7eb7deb6417705d"
 
 [[package]]
 name = "sha2"
+version = "0.10.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283"
+dependencies = [
+ "cfg-if",
+ "cpufeatures 0.2.17",
+ "digest 0.10.7",
+]
+
+[[package]]
+name = "sha2"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47d7069beb7d6ac7b9acd1039986e73443f24234f41074da099d6f994ac9ad19"
@@ -4344,7 +4299,7 @@ dependencies = [
  "rustls-native-certs",
  "serde",
  "serde_json",
- "sha2",
+ "sha2 0.11.1",
  "smallvec 1.16.5",
  "thiserror",
  "tokio",
@@ -4381,7 +4336,7 @@ dependencies = [
  "quote",
  "serde",
  "serde_json",
- "sha2",
+ "sha2 0.11.1",
  "sqlx-core",
  "sqlx-postgres",
  "syn 2.0.119",
@@ -4415,7 +4370,7 @@ dependencies = [
  "rand",
  "serde",
  "serde_json",
- "sha2",
+ "sha2 0.11.1",
  "smallvec 1.16.5",
  "sqlx-core",
  "stringprep",

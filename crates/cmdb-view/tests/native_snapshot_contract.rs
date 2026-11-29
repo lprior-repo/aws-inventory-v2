@@ -4,7 +4,7 @@ use modeled_catalog::{Model, modeled_catalog};
 #[path = "database/tag_snapshot_contract.rs"]
 mod tag_snapshot_contract;
 
-use cmdb_view::{Database, EdgePageRequest, GraphEdge, GraphNode, PageRequest, ResourceFilter};
+use cmdb_view::Database;
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
     inventory::{
@@ -17,6 +17,7 @@ use inventory_engine::inventory::{
     DatabaseUrl, PageCommit, PgStore, PgWriteConfig, SchemaRegistry, SweepId, WorkSpec,
 };
 use inventory_harness::postgres::{TestDatabase, admin_url};
+use inventory_read::model::{EdgePageRequest, GraphEdge, GraphNode, PageRequest, ResourceFilter};
 use std::{collections::BTreeMap, error::Error, sync::Arc, time::Duration};
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;

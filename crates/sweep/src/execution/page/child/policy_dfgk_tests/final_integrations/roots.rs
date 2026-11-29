@@ -1,5 +1,4 @@
 use super::*;
-use inventory_engine::inventory::InventoryStore;
 mod definitions;
 use definitions::roots;
 
@@ -150,7 +149,7 @@ async fn given_two_named_destinations_sharing_delivery_target_when_notification_
             .collect::<Vec<_>>(),
         ["first", "second"]
     );
-    let edges = scenario.store.projection_edges(None, 100).await?;
+    let edges = crate::test_store::projection_edges(&scenario.store, None, 100).await?;
     assert_eq!(edges.edges.len(), 1);
     let edge = edges.edges.first().ok_or("destination edge absent")?;
     assert_eq!(edge.relation.as_str(), "DELIVERS_TO");

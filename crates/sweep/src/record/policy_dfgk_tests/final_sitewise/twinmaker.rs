@@ -78,10 +78,11 @@ async fn given_two_workspaces_when_scene_and_sync_job_pages_resume_then_same_nam
             .is_none(),
     );
     let reader = scenario.reader().await?;
-    let rows: Vec<(String, String)> =
-        sqlx::query_as(r#"SELECT kind,id FROM resource_facets ORDER BY kind COLLATE "C",id COLLATE "C""#)
-            .fetch_all(&reader)
-            .await?;
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        r#"SELECT kind,id FROM resource_facets ORDER BY kind COLLATE "C",id COLLATE "C""#,
+    )
+    .fetch_all(&reader)
+    .await?;
     let expected = ["Scene", "SyncJob", "Workspace"]
         .iter()
         .flat_map(|kind| {
@@ -99,7 +100,7 @@ async fn given_two_workspaces_when_scene_and_sync_job_pages_resume_then_same_nam
         })
         .collect::<Vec<_>>();
     assert_eq!(rows, expected);
-    let edges = scenario.store.projection_edges(None, 20).await?;
+    let edges = crate::test_store::projection_edges(&scenario.store, None, 20).await?;
     assert_eq!(edges.edges.len(), 4);
     for edge in edges.edges {
         assert_eq!(edge.relation.as_str(), "IN_WORKSPACE");
@@ -112,7 +113,9 @@ async fn given_two_workspaces_when_scene_and_sync_job_pages_resume_then_same_nam
         );
     }
     assert_eq!(
-        scenario.store.projection_resources(None, 20).await?.len(),
+        crate::test_store::projection_resources(&scenario.store, None, 20)
+            .await?
+            .len(),
         6
     );
     reader.close().await;

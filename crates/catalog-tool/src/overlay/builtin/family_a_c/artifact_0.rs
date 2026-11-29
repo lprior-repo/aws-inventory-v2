@@ -4,14 +4,16 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "CreateComplianceInquiry",
-            deferred(
-                "Model requires name, inquiryContent. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Create a new compliance inquiry.",
+            deferred_missing_binding(
+                &["name", "inquiryContent"],
+                "Create a new compliance inquiry.",
             ),
         ),
         (
             "ExportComplianceInquiry",
-            deferred(
-                "Model requires complianceInquiryId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Export a compliance inquiry report.",
+            deferred_missing_binding(
+                &["complianceInquiryId"],
+                "Export a compliance inquiry report.",
             ),
         ),
         (
@@ -22,26 +24,27 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "GetComplianceInquiryMetadata",
-            deferred(
-                "Model requires complianceInquiryId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Get the metadata for a single compliance inquiry.",
+            deferred_missing_binding(
+                &["complianceInquiryId"],
+                "Get the metadata for a single compliance inquiry.",
             ),
         ),
         (
             "GetReport",
-            deferred(
-                "Model requires reportId, termToken. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Get the content for a single report.",
+            deferred_missing_binding(
+                &["reportId", "termToken"],
+                "Get the content for a single report.",
             ),
         ),
         (
             "GetReportMetadata",
-            deferred(
-                "Model requires reportId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Get the metadata for a single report.",
-            ),
+            deferred_missing_binding(&["reportId"], "Get the metadata for a single report."),
         ),
         (
             "GetTermForReport",
-            deferred(
-                "Model requires reportId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Get the Term content associated with a single report.",
+            deferred_missing_binding(
+                &["reportId"],
+                "Get the Term content associated with a single report.",
             ),
         ),
         (
@@ -52,8 +55,9 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListComplianceInquiryQueries",
-            deferred(
-                "Model requires complianceInquiryId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: List queries within a compliance inquiry.",
+            deferred_missing_binding(
+                &["complianceInquiryId"],
+                "List queries within a compliance inquiry.",
             ),
         ),
         (
@@ -64,8 +68,9 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListReportVersions",
-            deferred(
-                "Model requires reportId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: List available report versions for a given report.",
+            deferred_missing_binding(
+                &["reportId"],
+                "List available report versions for a given report.",
             ),
         ),
         (
@@ -76,9 +81,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListTagsForResource",
-            deferred(
-                "Model requires resourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: List tags for a resource.",
-            ),
+            deferred_missing_binding(&["resourceArn"], "List tags for a resource."),
         ),
         (
             "PutAccountSettings",
@@ -88,21 +91,18 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "PutComplianceInquiryFeedback",
-            deferred(
-                "Model requires complianceInquiryId, rating. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Submits feedback on a compliance inquiry response.",
+            deferred_missing_binding(
+                &["complianceInquiryId", "rating"],
+                "Submits feedback on a compliance inquiry response.",
             ),
         ),
         (
             "TagResource",
-            deferred(
-                "Model requires resourceArn, tags. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Add tags to a resource.",
-            ),
+            deferred_missing_binding(&["resourceArn", "tags"], "Add tags to a resource."),
         ),
         (
             "UntagResource",
-            deferred(
-                "Model requires resourceArn, tagKeys. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Remove tags from a resource.",
-            ),
+            deferred_missing_binding(&["resourceArn", "tagKeys"], "Remove tags from a resource."),
         ),
     ])
 }

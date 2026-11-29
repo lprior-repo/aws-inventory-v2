@@ -1,4 +1,3 @@
-pub mod audit;
 pub mod catalog;
 pub mod e2e;
 pub mod emulator;
@@ -7,7 +6,6 @@ pub mod head_to_head;
 pub mod install;
 pub mod inventory_seed;
 pub mod json;
-pub mod mutate;
 pub mod package;
 pub mod postgres;
 pub mod probe;

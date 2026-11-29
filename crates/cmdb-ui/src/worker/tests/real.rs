@@ -95,7 +95,7 @@ fn given_divergent_stores_and_concurrent_sweep_when_expanding_then_native_topolo
             let sql = database
                 .edges_page(
                     &a,
-                    cmdb_view::EdgePageRequest {
+                    inventory_read::model::EdgePageRequest {
                         limit: 20,
                         after: None,
                     },

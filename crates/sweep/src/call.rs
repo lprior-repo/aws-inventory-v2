@@ -7,7 +7,7 @@ use aws_wire::{
     transport::{Client, Response},
 };
 use inventory_core::catalog::runtime::{
-    CallablePlan, PlanPurpose, ResolvedEndpoint, RuntimeProtocol,
+    CallablePlan, PlanPurpose, ResolvedEndpoint, RuntimeProtocol, TokenPlacement, TokenSelection,
 };
 use inventory_core::record::Record;
 use inventory_engine::limiter::{ApiError, ApiExecutor, RetryKind};
@@ -238,7 +238,18 @@ fn decode_record(
         limits
     };
     let limits = if preserve_presence {
-        limits.preserve_field_presence()
+        let limits = limits.preserve_field_presence();
+        // A tag endpoint may end with an explicit null cursor (X-Ray).
+        // Keep tag data strict; only the reviewed root cursor may be null.
+        if let [token] = plan.pagination().tokens.as_ref()
+            && token.selection == TokenSelection::Value
+            && let TokenPlacement::Body(path) = &token.response_placement
+            && let [field] = path.as_ref()
+        {
+            limits.preserve_json_null_root_field(*field)
+        } else {
+            limits
+        }
     } else {
         limits
     };

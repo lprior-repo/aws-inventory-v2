@@ -13,7 +13,7 @@ pub(super) fn validate(graph: &str, endpoint: &str, limit: u16) -> Result<(), Pr
     Ok(())
 }
 
-pub(super) async fn pending_report<S: InventoryStore>(
+pub(super) async fn pending_report<S: ProjectionStore>(
     store: &S,
     acknowledged: u64,
     offline: bool,
@@ -49,7 +49,7 @@ pub(super) fn entry_graph_error(error: GraphError) -> EntryError {
     }
 }
 
-pub(super) async fn failed_delivery<S: InventoryStore>(
+pub(super) async fn failed_delivery<S: ProjectionStore>(
     store: &S,
     error: GraphError,
     acknowledged: u64,
@@ -77,7 +77,7 @@ impl From<GraphError> for EntryError {
     }
 }
 
-pub(super) async fn rebuild_graph<S: InventoryStore, G: GraphBackend>(
+pub(super) async fn rebuild_graph<S: ProjectionStore, G: GraphBackend>(
     store: &S,
     client: &G,
     marker: &PendingProjection,

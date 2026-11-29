@@ -55,7 +55,7 @@ impl Engine<'_, '_> {
             return self.end_object(object);
         };
         let (target, key) = member_target(self.context, object.target, name)?;
-        let (target, key) = self.null_child(object.target, target, key)?;
+        let (target, key) = self.null_child(object.target, target, key, object.role)?;
         object.variants.observe(&key)?;
         object.remember(&key)?;
         object.position = Position::Next;
@@ -73,12 +73,18 @@ impl Engine<'_, '_> {
         parent: Option<Target>,
         target: Option<Target>,
         key: Key,
+        role: MapRole,
     ) -> Result<(Option<Target>, Key), DecodeError> {
         if self.parser.peek().map_err(syntax)? == Peek::Null
             && !self.context.limits.raw_values
             && !schema::preserves_null(self.context, parent)?
         {
             if self.context.limits.preserve_fields && target.is_some() {
+                if matches!(role, MapRole::Root)
+                    && matches!(key, Key::Field(id, _, _) if Some(id) == self.context.limits.json_null_root_field)
+                {
+                    return Ok((target, key));
+                }
                 return Err(DecodeError::Invalid(
                     "null modeled member has no inventory value",
                 ));

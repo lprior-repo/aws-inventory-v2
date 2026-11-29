@@ -69,7 +69,12 @@ async fn given_declared_catalog_when_sweep_commits_to_engine_then_late_target_re
         [EdgeSource::Model]
     );
     commit(&store, "ListSources", vec![source], references, 1000).await?;
-    assert_eq!(store.projection_edges_for(&key, None, 10).await?.edges, []);
+    assert_eq!(
+        crate::test_store::projection_edges_for(&store, &key, None, 10)
+            .await?
+            .edges,
+        []
+    );
     let target = observation(
         &catalog,
         "ListTargets",
@@ -77,7 +82,7 @@ async fn given_declared_catalog_when_sweep_commits_to_engine_then_late_target_re
     )?;
     let target_key = target.key().clone();
     commit(&store, "ListTargets", vec![target], Vec::new(), 1002).await?;
-    let edges = store.projection_edges_for(&key, None, 10).await?;
+    let edges = crate::test_store::projection_edges_for(&store, &key, None, 10).await?;
     assert_eq!(edges.edges.len(), 1);
     let edge = edges.edges.first().ok_or("declared edge missing")?;
     assert_eq!(edge.from, key);
@@ -118,7 +123,7 @@ async fn given_declared_self_reference_when_two_sweeps_commit_then_exactly_one_s
         )?;
         assert_eq!(references.len(), 1);
         commit(&store, "ListSources", vec![source], references, time).await?;
-        let actual = store.projection_edges_for(&key, None, 10).await?;
+        let actual = crate::test_store::projection_edges_for(&store, &key, None, 10).await?;
         assert_eq!(actual.edges.len(), 1);
         let edge = actual.edges.first().ok_or("declared self edge absent")?;
         assert_eq!(edge.from, key);
@@ -163,7 +168,7 @@ async fn given_identity_and_separate_reference_fields_when_swept_then_only_the_s
         )?;
         assert_eq!(references.len(), usize::from(separate_reference));
         commit(&store, "ListSources", vec![source], references, at).await?;
-        let actual = store.projection_edges_for(&key, None, 10).await?;
+        let actual = crate::test_store::projection_edges_for(&store, &key, None, 10).await?;
         if separate_reference {
             let [edge] = actual.edges.as_slice() else {
                 return Err("expected exactly one separate-reference edge".into());

@@ -5,249 +5,212 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "CreateApi",
-            deferred(
-                "Model requires Name, ProtocolType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates an Api resource.",
-            ),
+            deferred_missing_binding(&["Name", "ProtocolType"], "Creates an Api resource."),
         ),
         (
             "CreateApiMapping",
-            deferred(
-                "Model requires ApiId, DomainName, Stage. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates an API mapping.",
-            ),
+            deferred_missing_binding(&["ApiId", "DomainName", "Stage"], "Creates an API mapping."),
         ),
         (
             "CreateAuthorizer",
-            deferred(
-                "Model requires ApiId, AuthorizerType, IdentitySource, Name. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates an Authorizer for an API.",
+            deferred_missing_binding(
+                &["ApiId", "AuthorizerType", "IdentitySource", "Name"],
+                "Creates an Authorizer for an API.",
             ),
         ),
         (
             "CreateDeployment",
-            deferred(
-                "Model requires ApiId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a Deployment for an API.",
-            ),
+            deferred_missing_binding(&["ApiId"], "Creates a Deployment for an API."),
         ),
         (
             "CreateDomainName",
-            deferred(
-                "Model requires DomainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a domain name.",
-            ),
+            deferred_missing_binding(&["DomainName"], "Creates a domain name."),
         ),
         (
             "CreateIntegration",
-            deferred(
-                "Model requires ApiId, IntegrationType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates an Integration.",
-            ),
+            deferred_missing_binding(&["ApiId", "IntegrationType"], "Creates an Integration."),
         ),
         (
             "CreateIntegrationResponse",
-            deferred(
-                "Model requires ApiId, IntegrationId, IntegrationResponseKey. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates an IntegrationResponses.",
+            deferred_missing_binding(
+                &["ApiId", "IntegrationId", "IntegrationResponseKey"],
+                "Creates an IntegrationResponses.",
             ),
         ),
         (
             "CreateModel",
-            deferred(
-                "Model requires ApiId, Name, Schema. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a Model for an API.",
-            ),
+            deferred_missing_binding(&["ApiId", "Name", "Schema"], "Creates a Model for an API."),
         ),
         (
             "CreatePortal",
-            deferred(
-                "Model requires Authorization, EndpointConfiguration, PortalContent. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a portal.",
+            deferred_missing_binding(
+                &["Authorization", "EndpointConfiguration", "PortalContent"],
+                "Creates a portal.",
             ),
         ),
         (
             "CreatePortalProduct",
-            deferred(
-                "Model requires DisplayName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a new portal product.",
-            ),
+            deferred_missing_binding(&["DisplayName"], "Creates a new portal product."),
         ),
         (
             "CreateProductPage",
-            deferred(
-                "Model requires DisplayContent, PortalProductId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a new product page for a portal product.",
+            deferred_missing_binding(
+                &["DisplayContent", "PortalProductId"],
+                "Creates a new product page for a portal product.",
             ),
         ),
         (
             "CreateProductRestEndpointPage",
-            deferred(
-                "Model requires PortalProductId, RestEndpointIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a product REST endpoint page for a portal product.",
+            deferred_missing_binding(
+                &["PortalProductId", "RestEndpointIdentifier"],
+                "Creates a product REST endpoint page for a portal product.",
             ),
         ),
         (
             "CreateRoute",
-            deferred(
-                "Model requires ApiId, RouteKey. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a Route for an API.",
-            ),
+            deferred_missing_binding(&["ApiId", "RouteKey"], "Creates a Route for an API."),
         ),
         (
             "CreateRouteResponse",
-            deferred(
-                "Model requires ApiId, RouteId, RouteResponseKey. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a RouteResponse for a Route.",
+            deferred_missing_binding(
+                &["ApiId", "RouteId", "RouteResponseKey"],
+                "Creates a RouteResponse for a Route.",
             ),
         ),
         (
             "CreateRoutingRule",
-            deferred(
-                "Model requires Actions, Conditions, DomainName, Priority. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a RoutingRule.",
+            deferred_missing_binding(
+                &["Actions", "Conditions", "DomainName", "Priority"],
+                "Creates a RoutingRule.",
             ),
         ),
         (
             "CreateStage",
-            deferred(
-                "Model requires ApiId, StageName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a Stage for an API.",
-            ),
+            deferred_missing_binding(&["ApiId", "StageName"], "Creates a Stage for an API."),
         ),
         (
             "CreateVpcLink",
-            deferred(
-                "Model requires Name, SubnetIds. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a VPC link.",
-            ),
+            deferred_missing_binding(&["Name", "SubnetIds"], "Creates a VPC link."),
         ),
         (
             "DeleteAccessLogSettings",
-            deferred(
-                "Model requires ApiId, StageName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes the AccessLogSettings for a Stage. To disable access logging for a Stage, delete its AccessLogSettings.",
+            deferred_missing_binding(
+                &["ApiId", "StageName"],
+                "Deletes the AccessLogSettings for a Stage. To disable access logging for a Stage, delete its AccessLogSettings.",
             ),
         ),
         (
             "DeleteApi",
-            deferred(
-                "Model requires ApiId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes an Api resource.",
-            ),
+            deferred_missing_binding(&["ApiId"], "Deletes an Api resource."),
         ),
         (
             "DeleteApiMapping",
-            deferred(
-                "Model requires ApiMappingId, DomainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes an API mapping.",
-            ),
+            deferred_missing_binding(&["ApiMappingId", "DomainName"], "Deletes an API mapping."),
         ),
         (
             "DeleteAuthorizer",
-            deferred(
-                "Model requires ApiId, AuthorizerId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes an Authorizer.",
-            ),
+            deferred_missing_binding(&["ApiId", "AuthorizerId"], "Deletes an Authorizer."),
         ),
         (
             "DeleteCorsConfiguration",
-            deferred(
-                "Model requires ApiId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes a CORS configuration.",
-            ),
+            deferred_missing_binding(&["ApiId"], "Deletes a CORS configuration."),
         ),
         (
             "DeleteDeployment",
-            deferred(
-                "Model requires ApiId, DeploymentId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes a Deployment.",
-            ),
+            deferred_missing_binding(&["ApiId", "DeploymentId"], "Deletes a Deployment."),
         ),
         (
             "DeleteDomainName",
-            deferred(
-                "Model requires DomainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes a domain name.",
-            ),
+            deferred_missing_binding(&["DomainName"], "Deletes a domain name."),
         ),
         (
             "DeleteIntegration",
-            deferred(
-                "Model requires ApiId, IntegrationId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes an Integration.",
-            ),
+            deferred_missing_binding(&["ApiId", "IntegrationId"], "Deletes an Integration."),
         ),
         (
             "DeleteIntegrationResponse",
-            deferred(
-                "Model requires ApiId, IntegrationId, IntegrationResponseId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes an IntegrationResponses.",
+            deferred_missing_binding(
+                &["ApiId", "IntegrationId", "IntegrationResponseId"],
+                "Deletes an IntegrationResponses.",
             ),
         ),
         (
             "DeleteModel",
-            deferred(
-                "Model requires ApiId, ModelId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes a Model.",
-            ),
+            deferred_missing_binding(&["ApiId", "ModelId"], "Deletes a Model."),
         ),
         (
             "DeletePortal",
-            deferred(
-                "Model requires PortalId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes a portal.",
-            ),
+            deferred_missing_binding(&["PortalId"], "Deletes a portal."),
         ),
         (
             "DeletePortalProduct",
-            deferred(
-                "Model requires PortalProductId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes a portal product.",
-            ),
+            deferred_missing_binding(&["PortalProductId"], "Deletes a portal product."),
         ),
         (
             "DeletePortalProductSharingPolicy",
-            deferred(
-                "Model requires PortalProductId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes the sharing policy for a portal product.",
+            deferred_missing_binding(
+                &["PortalProductId"],
+                "Deletes the sharing policy for a portal product.",
             ),
         ),
         (
             "DeleteProductPage",
-            deferred(
-                "Model requires PortalProductId, ProductPageId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes a product page of a portal product.",
+            deferred_missing_binding(
+                &["PortalProductId", "ProductPageId"],
+                "Deletes a product page of a portal product.",
             ),
         ),
         (
             "DeleteProductRestEndpointPage",
-            deferred(
-                "Model requires PortalProductId, ProductRestEndpointPageId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes a product REST endpoint page.",
+            deferred_missing_binding(
+                &["PortalProductId", "ProductRestEndpointPageId"],
+                "Deletes a product REST endpoint page.",
             ),
         ),
         (
             "DeleteRoute",
-            deferred(
-                "Model requires ApiId, RouteId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes a Route.",
-            ),
+            deferred_missing_binding(&["ApiId", "RouteId"], "Deletes a Route."),
         ),
         (
             "DeleteRouteRequestParameter",
-            deferred(
-                "Model requires ApiId, RequestParameterKey, RouteId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes a route request parameter. Supported only for WebSocket APIs.",
+            deferred_missing_binding(
+                &["ApiId", "RequestParameterKey", "RouteId"],
+                "Deletes a route request parameter. Supported only for WebSocket APIs.",
             ),
         ),
         (
             "DeleteRouteResponse",
-            deferred(
-                "Model requires ApiId, RouteId, RouteResponseId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes a RouteResponse.",
+            deferred_missing_binding(
+                &["ApiId", "RouteId", "RouteResponseId"],
+                "Deletes a RouteResponse.",
             ),
         ),
         (
             "DeleteRouteSettings",
-            deferred(
-                "Model requires ApiId, RouteKey, StageName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes the RouteSettings for a stage.",
+            deferred_missing_binding(
+                &["ApiId", "RouteKey", "StageName"],
+                "Deletes the RouteSettings for a stage.",
             ),
         ),
         (
             "DeleteRoutingRule",
-            deferred(
-                "Model requires DomainName, RoutingRuleId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes a routing rule.",
-            ),
+            deferred_missing_binding(&["DomainName", "RoutingRuleId"], "Deletes a routing rule."),
         ),
         (
             "DeleteStage",
-            deferred(
-                "Model requires ApiId, StageName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes a Stage.",
-            ),
+            deferred_missing_binding(&["ApiId", "StageName"], "Deletes a Stage."),
         ),
         (
             "DeleteVpcLink",
-            deferred(
-                "Model requires VpcLinkId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes a VPC link.",
-            ),
+            deferred_missing_binding(&["VpcLinkId"], "Deletes a VPC link."),
         ),
         (
             "DisablePortal",
-            deferred(
-                "Model requires PortalId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes the publication of a portal portal.",
-            ),
+            deferred_missing_binding(&["PortalId"], "Deletes the publication of a portal portal."),
         ),
         (
             "ExportApi",
-            deferred(
-                "Model requires ApiId, OutputType, Specification. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: ",
-            ),
+            deferred_missing_binding(&["ApiId", "OutputType", "Specification"], ""),
         ),
     ])
 }
@@ -279,15 +242,11 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "GetApiMapping",
-            deferred(
-                "Model requires ApiMappingId, DomainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets an API mapping.",
-            ),
+            deferred_missing_binding(&["ApiMappingId", "DomainName"], "Gets an API mapping."),
         ),
         (
             "GetApiMappings",
-            deferred(
-                "Model requires DomainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets API mappings.",
-            ),
+            deferred_missing_binding(&["DomainName"], "Gets API mappings."),
         ),
         (
             "GetApis",
@@ -304,9 +263,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "GetAuthorizer",
-            deferred(
-                "Model requires ApiId, AuthorizerId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets an Authorizer.",
-            ),
+            deferred_missing_binding(&["ApiId", "AuthorizerId"], "Gets an Authorizer."),
         ),
         (
             "GetAuthorizers",
@@ -334,15 +291,11 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "GetDeployment",
-            deferred(
-                "Model requires ApiId, DeploymentId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets a Deployment.",
-            ),
+            deferred_missing_binding(&["ApiId", "DeploymentId"], "Gets a Deployment."),
         ),
         (
             "GetDeployments",
-            deferred(
-                "Model requires ApiId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets the Deployments for an API.",
-            ),
+            deferred_missing_binding(&["ApiId"], "Gets the Deployments for an API."),
         ),
         (
             "GetDomainName",
@@ -382,51 +335,41 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "GetIntegration",
-            deferred(
-                "Model requires ApiId, IntegrationId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets an Integration.",
-            ),
+            deferred_missing_binding(&["ApiId", "IntegrationId"], "Gets an Integration."),
         ),
         (
             "GetIntegrationResponse",
-            deferred(
-                "Model requires ApiId, IntegrationId, IntegrationResponseId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets an IntegrationResponses.",
+            deferred_missing_binding(
+                &["ApiId", "IntegrationId", "IntegrationResponseId"],
+                "Gets an IntegrationResponses.",
             ),
         ),
         (
             "GetIntegrationResponses",
-            deferred(
-                "Model requires ApiId, IntegrationId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets the IntegrationResponses for an Integration.",
+            deferred_missing_binding(
+                &["ApiId", "IntegrationId"],
+                "Gets the IntegrationResponses for an Integration.",
             ),
         ),
         (
             "GetIntegrations",
-            deferred(
-                "Model requires ApiId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets the Integrations for an API.",
-            ),
+            deferred_missing_binding(&["ApiId"], "Gets the Integrations for an API."),
         ),
         (
             "GetModel",
-            deferred(
-                "Model requires ApiId, ModelId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets a Model.",
-            ),
+            deferred_missing_binding(&["ApiId", "ModelId"], "Gets a Model."),
         ),
         (
             "GetModelTemplate",
-            deferred(
-                "Model requires ApiId, ModelId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets a model template.",
-            ),
+            deferred_missing_binding(&["ApiId", "ModelId"], "Gets a model template."),
         ),
         (
             "GetModels",
-            deferred(
-                "Model requires ApiId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets the Models for an API.",
-            ),
+            deferred_missing_binding(&["ApiId"], "Gets the Models for an API."),
         ),
         (
             "GetPortal",
-            deferred(
-                "Model requires PortalId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets a portal.",
-            ),
+            deferred_missing_binding(&["PortalId"], "Gets a portal."),
         ),
     ])
 }
@@ -435,44 +378,45 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "GetPortalProduct",
-            deferred(
-                "Model requires PortalProductId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets a portal product.",
-            ),
+            deferred_missing_binding(&["PortalProductId"], "Gets a portal product."),
         ),
         (
             "GetPortalProductSharingPolicy",
-            deferred(
-                "Model requires PortalProductId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets the sharing policy for a portal product.",
+            deferred_missing_binding(
+                &["PortalProductId"],
+                "Gets the sharing policy for a portal product.",
             ),
         ),
         (
             "GetProductPage",
-            deferred(
-                "Model requires PortalProductId, ProductPageId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets a product page of a portal product.",
+            deferred_missing_binding(
+                &["PortalProductId", "ProductPageId"],
+                "Gets a product page of a portal product.",
             ),
         ),
         (
             "GetProductRestEndpointPage",
-            deferred(
-                "Model requires PortalProductId, ProductRestEndpointPageId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets a product REST endpoint page.",
+            deferred_missing_binding(
+                &["PortalProductId", "ProductRestEndpointPageId"],
+                "Gets a product REST endpoint page.",
             ),
         ),
         (
             "GetRoute",
-            deferred(
-                "Model requires ApiId, RouteId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets a Route.",
-            ),
+            deferred_missing_binding(&["ApiId", "RouteId"], "Gets a Route."),
         ),
         (
             "GetRouteResponse",
-            deferred(
-                "Model requires ApiId, RouteId, RouteResponseId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets a RouteResponse.",
+            deferred_missing_binding(
+                &["ApiId", "RouteId", "RouteResponseId"],
+                "Gets a RouteResponse.",
             ),
         ),
         (
             "GetRouteResponses",
-            deferred(
-                "Model requires ApiId, RouteId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets the RouteResponses for a Route.",
+            deferred_missing_binding(
+                &["ApiId", "RouteId"],
+                "Gets the RouteResponses for a Route.",
             ),
         ),
         (
@@ -501,27 +445,19 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "GetRoutingRule",
-            deferred(
-                "Model requires DomainName, RoutingRuleId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets a routing rule.",
-            ),
+            deferred_missing_binding(&["DomainName", "RoutingRuleId"], "Gets a routing rule."),
         ),
         (
             "GetStage",
-            deferred(
-                "Model requires ApiId, StageName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets a Stage.",
-            ),
+            deferred_missing_binding(&["ApiId", "StageName"], "Gets a Stage."),
         ),
         (
             "GetStages",
-            deferred(
-                "Model requires ApiId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets the Stages for an API.",
-            ),
+            deferred_missing_binding(&["ApiId"], "Gets the Stages for an API."),
         ),
         (
             "GetTags",
-            deferred(
-                "Model requires ResourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets a collection of Tag resources.",
-            ),
+            deferred_missing_binding(&["ResourceArn"], "Gets a collection of Tag resources."),
         ),
         (
             "GetVpcLink",
@@ -561,9 +497,7 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ImportApi",
-            deferred(
-                "Model requires Body. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Imports an API.",
-            ),
+            deferred_missing_binding(&["Body"], "Imports an API."),
         ),
         (
             "ListPortalProducts",
@@ -593,51 +527,53 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListProductPages",
-            deferred(
-                "Model requires PortalProductId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the product pages for a portal product.",
+            deferred_missing_binding(
+                &["PortalProductId"],
+                "Lists the product pages for a portal product.",
             ),
         ),
         (
             "ListProductRestEndpointPages",
-            deferred(
-                "Model requires PortalProductId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the product REST endpoint pages of a portal product.",
+            deferred_missing_binding(
+                &["PortalProductId"],
+                "Lists the product REST endpoint pages of a portal product.",
             ),
         ),
         (
             "ListRoutingRules",
-            deferred(
-                "Model requires DomainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists routing rules.",
-            ),
+            deferred_missing_binding(&["DomainName"], "Lists routing rules."),
         ),
         (
             "PreviewPortal",
-            deferred(
-                "Model requires PortalId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a portal preview.",
-            ),
+            deferred_missing_binding(&["PortalId"], "Creates a portal preview."),
         ),
         (
             "PublishPortal",
-            deferred(
-                "Model requires PortalId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Publishes a portal.",
-            ),
+            deferred_missing_binding(&["PortalId"], "Publishes a portal."),
         ),
         (
             "PutPortalProductSharingPolicy",
-            deferred(
-                "Model requires PolicyDocument, PortalProductId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates the sharing policy for a portal product.",
+            deferred_missing_binding(
+                &["PolicyDocument", "PortalProductId"],
+                "Updates the sharing policy for a portal product.",
             ),
         ),
         (
             "PutRoutingRule",
-            deferred(
-                "Model requires Actions, Conditions, DomainName, Priority, RoutingRuleId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates a routing rule.",
+            deferred_missing_binding(
+                &[
+                    "Actions",
+                    "Conditions",
+                    "DomainName",
+                    "Priority",
+                    "RoutingRuleId",
+                ],
+                "Updates a routing rule.",
             ),
         ),
         (
             "ReimportApi",
-            deferred(
-                "Model requires ApiId, Body. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Puts an Api resource.",
-            ),
+            deferred_missing_binding(&["ApiId", "Body"], "Puts an Api resource."),
         ),
     ])
 }
@@ -646,117 +582,97 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "ResetAuthorizersCache",
-            deferred(
-                "Model requires ApiId, StageName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Resets all authorizer cache entries on a stage. Supported only for HTTP APIs.",
+            deferred_missing_binding(
+                &["ApiId", "StageName"],
+                "Resets all authorizer cache entries on a stage. Supported only for HTTP APIs.",
             ),
         ),
         (
             "TagResource",
-            deferred(
-                "Model requires ResourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a new Tag resource to represent a tag.",
+            deferred_missing_binding(
+                &["ResourceArn"],
+                "Creates a new Tag resource to represent a tag.",
             ),
         ),
         (
             "UntagResource",
-            deferred(
-                "Model requires ResourceArn, TagKeys. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes a Tag.",
-            ),
+            deferred_missing_binding(&["ResourceArn", "TagKeys"], "Deletes a Tag."),
         ),
         (
             "UpdateApi",
-            deferred(
-                "Model requires ApiId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates an Api resource.",
-            ),
+            deferred_missing_binding(&["ApiId"], "Updates an Api resource."),
         ),
         (
             "UpdateApiMapping",
-            deferred(
-                "Model requires ApiId, ApiMappingId, DomainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: The API mapping.",
-            ),
+            deferred_missing_binding(&["ApiId", "ApiMappingId", "DomainName"], "The API mapping."),
         ),
         (
             "UpdateAuthorizer",
-            deferred(
-                "Model requires ApiId, AuthorizerId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates an Authorizer.",
-            ),
+            deferred_missing_binding(&["ApiId", "AuthorizerId"], "Updates an Authorizer."),
         ),
         (
             "UpdateDeployment",
-            deferred(
-                "Model requires ApiId, DeploymentId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates a Deployment.",
-            ),
+            deferred_missing_binding(&["ApiId", "DeploymentId"], "Updates a Deployment."),
         ),
         (
             "UpdateDomainName",
-            deferred(
-                "Model requires DomainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates a domain name.",
-            ),
+            deferred_missing_binding(&["DomainName"], "Updates a domain name."),
         ),
         (
             "UpdateIntegration",
-            deferred(
-                "Model requires ApiId, IntegrationId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates an Integration.",
-            ),
+            deferred_missing_binding(&["ApiId", "IntegrationId"], "Updates an Integration."),
         ),
         (
             "UpdateIntegrationResponse",
-            deferred(
-                "Model requires ApiId, IntegrationId, IntegrationResponseId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates an IntegrationResponses.",
+            deferred_missing_binding(
+                &["ApiId", "IntegrationId", "IntegrationResponseId"],
+                "Updates an IntegrationResponses.",
             ),
         ),
         (
             "UpdateModel",
-            deferred(
-                "Model requires ApiId, ModelId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates a Model.",
-            ),
+            deferred_missing_binding(&["ApiId", "ModelId"], "Updates a Model."),
         ),
         (
             "UpdatePortal",
-            deferred(
-                "Model requires PortalId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates a portal.",
-            ),
+            deferred_missing_binding(&["PortalId"], "Updates a portal."),
         ),
         (
             "UpdatePortalProduct",
-            deferred(
-                "Model requires PortalProductId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates the portal product.",
-            ),
+            deferred_missing_binding(&["PortalProductId"], "Updates the portal product."),
         ),
         (
             "UpdateProductPage",
-            deferred(
-                "Model requires PortalProductId, ProductPageId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates a product page of a portal product.",
+            deferred_missing_binding(
+                &["PortalProductId", "ProductPageId"],
+                "Updates a product page of a portal product.",
             ),
         ),
         (
             "UpdateProductRestEndpointPage",
-            deferred(
-                "Model requires PortalProductId, ProductRestEndpointPageId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates a product REST endpoint page.",
+            deferred_missing_binding(
+                &["PortalProductId", "ProductRestEndpointPageId"],
+                "Updates a product REST endpoint page.",
             ),
         ),
         (
             "UpdateRoute",
-            deferred(
-                "Model requires ApiId, RouteId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates a Route.",
-            ),
+            deferred_missing_binding(&["ApiId", "RouteId"], "Updates a Route."),
         ),
         (
             "UpdateRouteResponse",
-            deferred(
-                "Model requires ApiId, RouteId, RouteResponseId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates a RouteResponse.",
+            deferred_missing_binding(
+                &["ApiId", "RouteId", "RouteResponseId"],
+                "Updates a RouteResponse.",
             ),
         ),
         (
             "UpdateStage",
-            deferred(
-                "Model requires ApiId, StageName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates a Stage.",
-            ),
+            deferred_missing_binding(&["ApiId", "StageName"], "Updates a Stage."),
         ),
         (
             "UpdateVpcLink",
-            deferred(
-                "Model requires VpcLinkId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates a VPC link.",
-            ),
+            deferred_missing_binding(&["VpcLinkId"], "Updates a VPC link."),
         ),
     ])
 }

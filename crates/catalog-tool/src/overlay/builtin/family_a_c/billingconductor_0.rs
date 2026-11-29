@@ -4,98 +4,111 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "AssociateAccounts",
-            deferred(
-                "Model requires Arn, AccountIds. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Connects an array of account IDs in a consolidated billing family to a predefined billing group. The account IDs must be a part of the consolidated billing family during the current month, and not already associated with another…",
+            deferred_missing_binding(
+                &["Arn", "AccountIds"],
+                "Connects an array of account IDs in a consolidated billing family to a predefined billing group. The account IDs must be a part of the consolidated billing family during the current month, and not already associated with another…",
             ),
         ),
         (
             "AssociatePricingRules",
-            deferred(
-                "Model requires Arn, PricingRuleArns. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Connects an array of PricingRuleArns to a defined PricingPlan . The maximum number PricingRuleArn that can be associated in one call is 30.",
+            deferred_missing_binding(
+                &["Arn", "PricingRuleArns"],
+                "Connects an array of PricingRuleArns to a defined PricingPlan . The maximum number PricingRuleArn that can be associated in one call is 30.",
             ),
         ),
         (
             "BatchAssociateResourcesToCustomLineItem",
-            deferred(
-                "Model requires TargetArn, ResourceArns. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Associates a batch of resources to a percentage custom line item.",
+            deferred_missing_binding(
+                &["TargetArn", "ResourceArns"],
+                "Associates a batch of resources to a percentage custom line item.",
             ),
         ),
         (
             "BatchDisassociateResourcesFromCustomLineItem",
-            deferred(
-                "Model requires TargetArn, ResourceArns. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Disassociates a batch of resources from a percentage custom line item.",
+            deferred_missing_binding(
+                &["TargetArn", "ResourceArns"],
+                "Disassociates a batch of resources from a percentage custom line item.",
             ),
         ),
         (
             "CreateBillingGroup",
-            deferred(
-                "Model requires Name, AccountGrouping, ComputationPreference. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a billing group that resembles a consolidated billing family that Amazon Web Services charges, based off of the predefined pricing plan computation.",
+            deferred_missing_binding(
+                &["Name", "AccountGrouping", "ComputationPreference"],
+                "Creates a billing group that resembles a consolidated billing family that Amazon Web Services charges, based off of the predefined pricing plan computation.",
             ),
         ),
         (
             "CreateCustomLineItem",
-            deferred(
-                "Model requires Name, Description, BillingGroupArn, ChargeDetails. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a custom line item that can be used to create a one-time fixed charge that can be applied to a single billing group for the current or previous billing period. The one-time fixed charge is either a fee or discount.",
+            deferred_missing_binding(
+                &["Name", "Description", "BillingGroupArn", "ChargeDetails"],
+                "Creates a custom line item that can be used to create a one-time fixed charge that can be applied to a single billing group for the current or previous billing period. The one-time fixed charge is either a fee or discount.",
             ),
         ),
         (
             "CreatePricingPlan",
-            deferred(
-                "Model requires Name. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a pricing plan that is used for computing Amazon Web Services charges for billing groups.",
+            deferred_missing_binding(
+                &["Name"],
+                "Creates a pricing plan that is used for computing Amazon Web Services charges for billing groups.",
             ),
         ),
         (
             "CreatePricingRule",
-            deferred(
-                "Model requires Name, Scope, Type. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a pricing rule can be associated to a pricing plan, or a set of pricing plans.",
+            deferred_missing_binding(
+                &["Name", "Scope", "Type"],
+                "Creates a pricing rule can be associated to a pricing plan, or a set of pricing plans.",
             ),
         ),
         (
             "DeleteBillingGroup",
-            deferred(
-                "Model requires Arn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes a billing group.",
-            ),
+            deferred_missing_binding(&["Arn"], "Deletes a billing group."),
         ),
         (
             "DeleteCustomLineItem",
-            deferred(
-                "Model requires Arn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes the custom line item identified by the given ARN in the current, or previous billing period.",
+            deferred_missing_binding(
+                &["Arn"],
+                "Deletes the custom line item identified by the given ARN in the current, or previous billing period.",
             ),
         ),
         (
             "DeletePricingPlan",
-            deferred(
-                "Model requires Arn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes a pricing plan. The pricing plan must not be associated with any billing groups to delete successfully.",
+            deferred_missing_binding(
+                &["Arn"],
+                "Deletes a pricing plan. The pricing plan must not be associated with any billing groups to delete successfully.",
             ),
         ),
         (
             "DeletePricingRule",
-            deferred(
-                "Model requires Arn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes the pricing rule that's identified by the input Amazon Resource Name (ARN).",
+            deferred_missing_binding(
+                &["Arn"],
+                "Deletes the pricing rule that's identified by the input Amazon Resource Name (ARN).",
             ),
         ),
         (
             "DisassociateAccounts",
-            deferred(
-                "Model requires Arn, AccountIds. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Removes the specified list of account IDs from the given billing group.",
+            deferred_missing_binding(
+                &["Arn", "AccountIds"],
+                "Removes the specified list of account IDs from the given billing group.",
             ),
         ),
         (
             "DisassociatePricingRules",
-            deferred(
-                "Model requires Arn, PricingRuleArns. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Disassociates a list of pricing rules from a pricing plan.",
+            deferred_missing_binding(
+                &["Arn", "PricingRuleArns"],
+                "Disassociates a list of pricing rules from a pricing plan.",
             ),
         ),
         (
             "GetBillingGroupCostReport",
-            deferred(
-                "Model requires Arn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the margin summary report, which includes the Amazon Web Services cost and charged amount (pro forma cost) by Amazon Web Services service for a specific billing group.",
+            deferred_missing_binding(
+                &["Arn"],
+                "Retrieves the margin summary report, which includes the Amazon Web Services cost and charged amount (pro forma cost) by Amazon Web Services service for a specific billing group.",
             ),
         ),
         (
             "GetBillingTransferPreference",
-            deferred(
-                "Model requires ResponsibilityTransferArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the auto billing group creation preference for a billing transfer.",
+            deferred_missing_binding(
+                &["ResponsibilityTransferArn"],
+                "Retrieves the auto billing group creation preference for a billing transfer.",
             ),
         ),
         (
@@ -124,8 +137,9 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListCustomLineItemVersions",
-            deferred(
-                "Model requires Arn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: A paginated call to get a list of all custom line item versions.",
+            deferred_missing_binding(
+                &["Arn"],
+                "A paginated call to get a list of all custom line item versions.",
             ),
         ),
         (
@@ -154,8 +168,9 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListPricingPlansAssociatedWithPricingRule",
-            deferred(
-                "Model requires PricingRuleArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: A list of the pricing plans that are associated with a pricing rule.",
+            deferred_missing_binding(
+                &["PricingRuleArn"],
+                "A list of the pricing plans that are associated with a pricing rule.",
             ),
         ),
         (
@@ -172,14 +187,16 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListPricingRulesAssociatedToPricingPlan",
-            deferred(
-                "Model requires PricingPlanArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the pricing rules that are associated with a pricing plan.",
+            deferred_missing_binding(
+                &["PricingPlanArn"],
+                "Lists the pricing rules that are associated with a pricing plan.",
             ),
         ),
         (
             "ListResourcesAssociatedToCustomLineItem",
-            deferred(
-                "Model requires Arn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: List the resources that are associated to a custom line item.",
+            deferred_missing_binding(
+                &["Arn"],
+                "List the resources that are associated to a custom line item.",
             ),
         ),
     ])
@@ -189,51 +206,50 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "ListTagsForResource",
-            deferred(
-                "Model requires ResourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: A list the tags for a resource.",
-            ),
+            deferred_missing_binding(&["ResourceArn"], "A list the tags for a resource."),
         ),
         (
             "TagResource",
-            deferred(
-                "Model requires ResourceArn, Tags. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Associates the specified tags to a resource with the specified resourceArn . If existing tags on a resource are not specified in the request parameters, they are not changed.",
+            deferred_missing_binding(
+                &["ResourceArn", "Tags"],
+                "Associates the specified tags to a resource with the specified resourceArn . If existing tags on a resource are not specified in the request parameters, they are not changed.",
             ),
         ),
         (
             "UntagResource",
-            deferred(
-                "Model requires ResourceArn, TagKeys. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes specified tags from a resource.",
+            deferred_missing_binding(
+                &["ResourceArn", "TagKeys"],
+                "Deletes specified tags from a resource.",
             ),
         ),
         (
             "UpdateBillingGroup",
-            deferred(
-                "Model requires Arn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This updates an existing billing group.",
-            ),
+            deferred_missing_binding(&["Arn"], "This updates an existing billing group."),
         ),
         (
             "UpdateBillingTransferPreference",
-            deferred(
-                "Model requires ResponsibilityTransferArn, AutoBillingTransferBillingGroupCreation. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Sets the auto billing group creation preference for a billing transfer. When the preference is enabled, Billing Conductor automatically creates an indirect billing transfer billing group in your account, with the pricing plan…",
+            deferred_missing_binding(
+                &[
+                    "ResponsibilityTransferArn",
+                    "AutoBillingTransferBillingGroupCreation",
+                ],
+                "Sets the auto billing group creation preference for a billing transfer. When the preference is enabled, Billing Conductor automatically creates an indirect billing transfer billing group in your account, with the pricing plan…",
             ),
         ),
         (
             "UpdateCustomLineItem",
-            deferred(
-                "Model requires Arn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Update an existing custom line item in the current or previous billing period.",
+            deferred_missing_binding(
+                &["Arn"],
+                "Update an existing custom line item in the current or previous billing period.",
             ),
         ),
         (
             "UpdatePricingPlan",
-            deferred(
-                "Model requires Arn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This updates an existing pricing plan.",
-            ),
+            deferred_missing_binding(&["Arn"], "This updates an existing pricing plan."),
         ),
         (
             "UpdatePricingRule",
-            deferred(
-                "Model requires Arn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates an existing pricing rule.",
-            ),
+            deferred_missing_binding(&["Arn"], "Updates an existing pricing rule."),
         ),
     ])
 }

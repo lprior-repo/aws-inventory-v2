@@ -114,10 +114,14 @@ async fn given_foreign_oam_sink_reference_when_equal_value_wrong_owner_or_region
             )
             .await?;
             assert_eq!(
-                store.projection_resource(&decoy).await?.is_some(),
+                crate::test_store::projection_resource(&store, &decoy)
+                    .await?
+                    .is_some(),
                 index < 3
             );
-            let edges = store.projection_edges(None, 100).await?.edges;
+            let edges = crate::test_store::projection_edges(&store, None, 100)
+                .await?
+                .edges;
             assert_eq!(
                 edges.len(),
                 1,

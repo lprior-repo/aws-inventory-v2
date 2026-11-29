@@ -1,4 +1,5 @@
-use cmdb_view::{Database, ScopeFreshness, ScopeFreshnessReport, ScopeOutcomeCounts, ViewError};
+use cmdb_view::{Database, ViewError};
+use inventory_read::model::{ScopeFreshness, ScopeFreshnessReport, ScopeOutcomeCounts};
 use std::time::Duration;
 
 const SECONDS_PER_MINUTE: u64 = 60;

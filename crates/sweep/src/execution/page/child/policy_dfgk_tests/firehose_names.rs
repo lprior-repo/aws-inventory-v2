@@ -204,8 +204,8 @@ async fn reopen<'a, 'catalog>(
         home,
         consumers,
     } = scenario;
-    drop(store);
-    let store = crate::test_store::open_with_catalog(&database, catalog.raw_bytes()).await?;
+    store.close().await;
+    let store = crate::test_store::open_with_catalog(&database, catalog()?.raw_bytes()).await?;
     Ok(Scenario {
         database,
         store,

@@ -96,35 +96,3 @@ fn given_only_sweep_when_resolved_then_only_profile_loader_sdks_are_present() ->
     );
     Ok(())
 }
-
-const ADAPTERS: [&str; 21] = [
-    "cloudcontrol",
-    "cloudfront",
-    "config",
-    "dynamodb",
-    "ec2",
-    "ecs",
-    "eks",
-    "elasticloadbalancingv2",
-    "iam",
-    "kms",
-    "lambda",
-    "organizations",
-    "resourceexplorer2",
-    "route53",
-    "s3",
-    "sfn",
-    "sns",
-    "sqs",
-    "sts",
-    "sso",
-    "ssooidc",
-];
-
-#[test]
-fn given_aws_when_resolved_then_every_legacy_adapter_remains_available() -> Result<()> {
-    let names = normal_sdk_dependencies("aws")?;
-    let adapters = ADAPTERS.map(|service| format!("aws-sdk-{service}"));
-    assert_eq!(names, BTreeSet::from(adapters));
-    Ok(())
-}

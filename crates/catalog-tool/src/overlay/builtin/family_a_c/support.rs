@@ -37,9 +37,48 @@ pub(super) fn deferred(reason: &str) -> OperationOverlay {
     }
 }
 
+/// A reviewed operation whose request/identity binding is not yet approved.
+/// The rendered text is the operator-facing defer reason.
+struct MissingBinding<'a> {
+    requires: &'a [&'a str],
+    model: &'a str,
+}
+
+impl MissingBinding<'_> {
+    fn render(&self) -> String {
+        let requires = self.requires.join(", ");
+        let model = self.model;
+        format!(
+            "Model requires {requires}. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: {model}"
+        )
+    }
+}
+
+pub(super) fn deferred_missing_binding(requires: &[&str], model: &str) -> OperationOverlay {
+    deferred(&MissingBinding { requires, model }.render())
+}
+
 pub(super) fn denied(reason: DenyReason) -> OperationOverlay {
     OperationOverlay {
         class: Some(OverlayClass::Deny(reason)),
         ..empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_binding_renders_the_reviewed_explanation_verbatim() {
+        let overlay =
+            deferred_missing_binding(&["analyzerArn", "ruleName"], "Creates an \"archive\" rule.");
+        assert!(matches!(overlay.class, Some(OverlayClass::Defer)));
+        assert_eq!(
+            overlay.defer_reason.as_deref(),
+            Some(
+                "Model requires analyzerArn, ruleName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates an \"archive\" rule."
+            )
+        );
     }
 }

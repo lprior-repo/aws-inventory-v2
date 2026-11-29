@@ -1,7 +1,0 @@
-format = 1
-reviewed = "2026-11-15"
-reviewer = "generated"
-
-[operation.GetLatestConfiguration]
-class = "defer"
-defer_reason = "Model requires ConfigurationToken. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the latest deployed configuration. This API may return empty configuration data if the client already has the latest version. For more information about this API action and to view example CLI commands that show how to…"

@@ -18,7 +18,7 @@ pub const GENERATED_RULES_DATE: &str = "2026-11-15";
 pub use engine::{Generated, Generator};
 pub use render::render_skip_receipts;
 
-use crate::{ReportMode, classes::DenyList};
+use crate::{ReportMode, classes::DenyList, overlay::ServiceOverlay};
 use std::{collections::BTreeSet, path::Path};
 
 type Failure = Box<dyn std::error::Error>;
@@ -30,12 +30,21 @@ pub fn run(
     mode: ReportMode,
 ) -> Result<(), Failure> {
     let snapshot = publish::Snapshot::read(root)?;
-    let generator = Generator::read(source)?;
-    let selected = selection::services(root, services, generator.values())?;
+    let generator = Generator::read(source, |values| selection::services(root, services, values))?;
     let text = selection::deny_text(root)?;
     let deny = DenyList::parse(&text)?;
-    let generated = generator.generate(&selected, &deny)?;
+    let generated = generator.generate(&deny)?;
     snapshot.publish(root, &generated, mode)
+}
+
+/// Generated policies for the configured selection, without TOML round trip.
+pub(super) fn policies(
+    root: &Path,
+    source: &Path,
+    deny: &DenyList<'_>,
+) -> Result<Vec<ServiceOverlay>, Failure> {
+    let generator = Generator::read(source, |values| selection::compiled_services(root, values))?;
+    generator.compile(deny)
 }
 
 use super::OperationOverlay;

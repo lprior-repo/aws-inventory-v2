@@ -6,7 +6,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 fn given_reviewed_suspect_claims_when_loading_policy_then_safety_decisions_are_explicit()
 -> TestResult {
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let services = overlay::load(&root)?;
+    let services = overlay::compile(&root, &root.join(".local/aws-models"))?;
     include_str!("suspect_policy.tsv")
         .lines()
         .filter(|line| !line.starts_with('#') && !line.is_empty())

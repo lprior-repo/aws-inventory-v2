@@ -47,7 +47,7 @@ async fn given_five_native_constraint_types_in_one_page_when_dispatched_then_eac
             kind: inventory_core::inventory::Kind::parse(kind)?,
             id: ResourceId::parse(&id)?,
         };
-        let edges = store.projection_edges_for(&key, None, 10).await?;
+        let edges = crate::test_store::projection_edges_for(&store, &key, None, 10).await?;
         assert_eq!(edges.edges.len(), 1, "{kind}");
         let edge = edges.edges.first().ok_or("portfolio edge absent")?;
         assert_eq!(edge.from, key);

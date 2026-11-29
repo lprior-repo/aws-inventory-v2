@@ -3,7 +3,7 @@ use super::{
     runtime::{self, NativeRuntime},
 };
 use inventory_core::inventory::ResourceKey;
-use inventory_engine::inventory::{InventoryStore, PgStore, run_projection};
+use inventory_engine::inventory::{PgStore, ProjectionStore, run_projection};
 use inventory_harness::{install::graph, inventory_seed::SeedScenario};
 use std::{
     path::{Path, PathBuf},

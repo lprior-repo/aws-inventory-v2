@@ -3,7 +3,7 @@ use super::{
     pipeline_fixture,
 };
 use futures_util::{TryStreamExt, stream};
-use inventory_engine::inventory::{InventoryStore, PgStore, run_projection};
+use inventory_engine::inventory::{PgStore, ProjectionStore, run_projection};
 use inventory_graph::falkor::{FalkorDb, inspect};
 use redis::aio::MultiplexedConnection;
 use std::time::{Duration, Instant};

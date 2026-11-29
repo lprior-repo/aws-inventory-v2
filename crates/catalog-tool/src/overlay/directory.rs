@@ -1,4 +1,3 @@
-use super::{Origin, ServiceOverlay};
 use std::{
     fs,
     io::Read,
@@ -24,24 +23,6 @@ pub enum OverlayError {
     Invalid(String),
     #[error("overlay resource limit exceeded: {0}")]
     Limit(PathBuf),
-}
-
-pub fn load(root: &Path) -> Result<Vec<ServiceOverlay>, OverlayError> {
-    super::merge::merge(super::embedded()?, load_generated_dir(root)?)
-}
-
-pub fn load_generated_dir(root: &Path) -> Result<Vec<ServiceOverlay>, OverlayError> {
-    let directory = root.join("catalog/overlay/generated");
-    let mut policies = Vec::new();
-    for file in generated_files(&directory)? {
-        let service = file
-            .file_stem()
-            .and_then(|name| name.to_str())
-            .ok_or_else(|| OverlayError::Invalid(file.display().to_string()))?;
-        let text = read_text(&file)?;
-        policies.push(ServiceOverlay::parse(service, &text, Origin::Generated)?);
-    }
-    Ok(policies)
 }
 
 pub(crate) fn generated_files(directory: &Path) -> Result<Vec<PathBuf>, OverlayError> {

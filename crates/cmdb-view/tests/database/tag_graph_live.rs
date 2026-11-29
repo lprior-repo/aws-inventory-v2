@@ -1,8 +1,7 @@
 use super::postgres_support::{self as pg, TestResult};
-use cmdb_view::{
-    Database, GraphConnection, GraphLimits, GraphNode, ResourceTag, ScopedTag, TagAffiliation,
-};
+use cmdb_view::{Database, GraphConnection, GraphLimits, ScopedTag, TagAffiliation};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use inventory_read::model::{GraphNode, ResourceTag};
 use std::fmt::Write;
 
 const ACCOUNT: &str = "111111111111";
@@ -197,7 +196,7 @@ async fn given_real_native_tags_when_reading_then_affiliations_are_scoped_bounde
         .bind(HOSTILE)
         .execute(&fixture.pool)
         .await?;
-        let db = fixture.reader().await?;
+        let db = Database::open(fixture.url()).await?;
         check_membership(&graph, &db).await
     }
     .await;

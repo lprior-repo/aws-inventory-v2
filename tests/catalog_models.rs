@@ -6,6 +6,7 @@ fn catalog_models_reports_embedded_bytes_without_json() -> Result<(), Box<dyn st
     );
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_aws-inventory"))
         .args(["catalog", "--models"])
+        .env("TOKIO_WORKER_THREADS", "0")
         .output()?;
     assert_eq!(
         output.status.code(),

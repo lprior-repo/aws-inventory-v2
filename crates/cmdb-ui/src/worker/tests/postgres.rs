@@ -1,5 +1,5 @@
 mod enrichment;
-#[path = "../../../../cmdb-view/tests/postgres_support/mod.rs"]
+#[path = "../../../../inventory-read/tests/postgres_support/mod.rs"]
 mod pg;
 
 use super::super::*;
@@ -111,7 +111,7 @@ async fn postgres_given_native_graph_when_worker_expands_then_details_come_from_
             .map_err(|error| format!("expand rejected: {error}"))?;
         let expanded = graph(&worker).await?;
         assert_edges(&expanded, &edges)?;
-        let reader = fixture.reader().await?;
+        let reader = Database::open(fixture.url()).await?;
         let actual = expanded
             .nodes
             .iter()
@@ -140,7 +140,7 @@ async fn assert_pg_startup_record(worker: &DataWorker, fixture: &pg::Fixture) ->
         .iter()
         .find(|row| row.region == "global")
         .ok_or("missing startup root")?;
-    let reader = fixture.reader().await?;
+    let reader = Database::open(fixture.url()).await?;
     let stored = reader
         .detail(&pg::root())
         .await?

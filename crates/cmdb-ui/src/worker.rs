@@ -11,8 +11,9 @@ mod test_events;
 pub(crate) mod tests;
 
 use crate::data::{Counts, Filter, Graph, Row};
-use cmdb_view::{Database, GraphConnection, GraphLimits, GraphNode, PageRequest, ResourceFilter};
+use cmdb_view::{Database, GraphConnection, GraphLimits};
 use graph_tasks::{GraphAccess, database_error, graph_failure};
+use inventory_read::model::{GraphNode, PageRequest, ResourceFilter};
 use lifecycle::{Cancellation, Shutdown, shutdown_channel};
 use makepad_widgets::makepad_platform::thread::SignalToUI;
 use projection::{graph_from_edges, row_from_resource};
@@ -68,7 +69,7 @@ pub struct WorkerConfig {
 impl std::fmt::Debug for WorkerConfig {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let database = self.database.as_deref().map(|target| {
-            if cmdb_view::is_postgres_url(target) {
+            if inventory_read::model::is_postgres_url(target) {
                 "[PostgreSQL URL redacted]"
             } else {
                 target

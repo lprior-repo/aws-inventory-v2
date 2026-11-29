@@ -1,8 +1,9 @@
 use super::postgres_support::{self as pg, TestResult};
-use cmdb_view::{
-    Database, DatabaseCounts, LodSummary, PageRequest, ResourceFilter, ResourceRow, TagFilter,
-};
+use cmdb_view::Database;
 use inventory_core::record::{Exclusions, FieldId, Key, Record, Value};
+use inventory_read::model::{
+    DatabaseCounts, LodSummary, PageRequest, ResourceFilter, ResourceRow, TagFilter,
+};
 use std::collections::BTreeMap;
 
 pub(super) fn record_with_padding(id: &str, at: i64, padding: usize) -> TestResult<Record> {
@@ -17,7 +18,7 @@ pub(super) fn record_with_padding(id: &str, at: i64, padding: usize) -> TestResu
     Ok(Record::encode(&Value::Map(fields))?)
 }
 
-fn request(after: Option<cmdb_view::PageCursor>) -> PageRequest {
+fn request(after: Option<inventory_read::model::PageCursor>) -> PageRequest {
     PageRequest { limit: 1000, after }
 }
 
@@ -73,7 +74,7 @@ async fn budget_pages(reader: &Database, bytes: usize) -> TestResult {
 async fn postgres_given_budget_truncation_when_paging_then_every_row_remains_reachable()
 -> TestResult {
     let fixture = pg::Fixture::new().await?;
-    let reader = fixture.reader().await?;
+    let reader = Database::open(fixture.url()).await?;
     let record = record_with_padding("shared", 10, 6_291_456)?;
     let hash = record.content_hash(&Exclusions::none())?;
     sqlx::query("UPDATE inventory.kind_0 SET record=$1,content_hash=$2")
@@ -94,7 +95,7 @@ async fn postgres_given_budget_truncation_when_paging_then_every_row_remains_rea
 async fn postgres_given_oversized_first_row_when_paging_then_budget_failure_is_explicit()
 -> TestResult {
     let fixture = pg::Fixture::new().await?;
-    let reader = fixture.reader().await?;
+    let reader = Database::open(fixture.url()).await?;
     let record = record_with_padding("shared", 10, 6_291_456)?;
     let hash = record.content_hash(&Exclusions::none())?;
     sqlx::query("UPDATE inventory.kind_0 SET record=$1,content_hash=$2")
@@ -156,7 +157,7 @@ async fn missing_record(reader: &Database) -> TestResult {
 async fn postgres_given_missing_record_or_mapping_when_reading_then_failure_is_typed() -> TestResult
 {
     let fixture = pg::Fixture::new().await?;
-    let reader = fixture.reader().await?;
+    let reader = Database::open(fixture.url()).await?;
     sqlx::query("DELETE FROM inventory.kind_0")
         .execute(&fixture.pool)
         .await?;
@@ -173,7 +174,7 @@ async fn postgres_given_missing_record_or_mapping_when_reading_then_failure_is_t
 async fn postgres_given_empty_store_when_reading_then_counts_pages_details_and_lod_are_empty()
 -> TestResult {
     let fixture = pg::Fixture::new().await?;
-    let reader = fixture.reader().await?;
+    let reader = Database::open(fixture.url()).await?;
     sqlx::query("DELETE FROM inventory.resources")
         .execute(&fixture.pool)
         .await?;
@@ -196,7 +197,7 @@ async fn postgres_given_empty_store_when_reading_then_counts_pages_details_and_l
     let edges = reader
         .edges_page(
             &pg::root(),
-            cmdb_view::EdgePageRequest {
+            inventory_read::model::EdgePageRequest {
                 limit: 1000,
                 after: None,
             },
@@ -215,7 +216,7 @@ async fn postgres_given_empty_store_when_reading_then_counts_pages_details_and_l
 async fn postgres_given_independent_filters_when_reading_then_each_filter_constrains_rows()
 -> TestResult {
     let fixture = pg::Fixture::new().await?;
-    let reader = fixture.reader().await?;
+    let reader = Database::open(fixture.url()).await?;
     let filters = [
         (
             ResourceFilter {
@@ -275,7 +276,7 @@ async fn postgres_given_independent_filters_when_reading_then_each_filter_constr
 async fn postgres_given_one_row_pages_when_following_keysets_then_order_and_totals_are_exact()
 -> TestResult {
     let fixture = pg::Fixture::new().await?;
-    let reader = fixture.reader().await?;
+    let reader = Database::open(fixture.url()).await?;
     let mut after = None;
     let mut all = Vec::new();
     for position in 0..4 {
@@ -307,7 +308,7 @@ async fn postgres_given_one_row_pages_when_following_keysets_then_order_and_tota
 async fn postgres_given_tag_decoys_when_filtering_then_key_value_and_empty_value_are_exact()
 -> TestResult {
     let fixture = pg::Fixture::new().await?;
-    let reader = fixture.reader().await?;
+    let reader = Database::open(fixture.url()).await?;
     sqlx::query("INSERT INTO inventory.tags SELECT account,region,kind,id,CASE WHEN region='eu-west-1' THEN 'envAb!' ELSE 'env%_!' END,CASE region WHEN 'global' THEN 'Production' WHEN 'us-east-1' THEN 'Staging' WHEN 'eu-west-1' THEN 'Production' ELSE '' END FROM inventory.resources")
         .execute(&fixture.pool)
         .await?;
@@ -341,7 +342,7 @@ async fn postgres_given_tag_decoys_when_filtering_then_key_value_and_empty_value
 async fn postgres_given_excess_tags_when_reading_then_caps_are_explicit_without_false_cursor()
 -> TestResult {
     let fixture = pg::Fixture::new().await?;
-    let reader = fixture.reader().await?;
+    let reader = Database::open(fixture.url()).await?;
     sqlx::query("INSERT INTO inventory.tags SELECT account,region,kind,id,'t'||lpad(i::text,4,'0'),'v' FROM inventory.resources CROSS JOIN generate_series(0,1004) i WHERE region='global'")
         .execute(&fixture.pool)
         .await?;
@@ -375,7 +376,7 @@ async fn postgres_given_excess_tags_when_reading_then_caps_are_explicit_without_
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_given_case_variants_when_searching_then_only_ascii_case_folds() -> TestResult {
     let fixture = pg::Fixture::new().await?;
-    let reader = fixture.reader().await?;
+    let reader = Database::open(fixture.url()).await?;
     sqlx::query("UPDATE inventory.resources SET name='Ä Ab' WHERE region='global'")
         .execute(&fixture.pool)
         .await?;
@@ -404,7 +405,7 @@ async fn postgres_given_case_variants_when_searching_then_only_ascii_case_folds(
 async fn postgres_given_wildcard_decoys_when_searching_then_escape_characters_are_literal()
 -> TestResult {
     let fixture = pg::Fixture::new().await?;
-    let reader = fixture.reader().await?;
+    let reader = Database::open(fixture.url()).await?;
     sqlx::query("UPDATE inventory.resources SET name=CASE region WHEN 'global' THEN 'literal!%_token' ELSE 'literalXXtoken' END WHERE account='111111111111'")
         .execute(&fixture.pool)
         .await?;
@@ -439,7 +440,7 @@ async fn postgres_given_wildcard_decoys_when_searching_then_escape_characters_ar
 async fn postgres_given_exact_tag_limit_when_reading_then_no_truncation_is_reported() -> TestResult
 {
     let fixture = pg::Fixture::new().await?;
-    let reader = fixture.reader().await?;
+    let reader = Database::open(fixture.url()).await?;
     sqlx::query("INSERT INTO inventory.tags SELECT account,region,kind,id,'t'||lpad(i::text,4,'0'),'v' FROM inventory.resources CROSS JOIN generate_series(0,999) i WHERE region='global'")
         .execute(&fixture.pool)
         .await?;
@@ -484,7 +485,7 @@ async fn postgres_given_exact_tag_limit_when_reading_then_no_truncation_is_repor
 async fn postgres_given_out_of_order_tags_when_reading_then_sorted_pairs_stay_associated()
 -> TestResult {
     let fixture = pg::Fixture::new().await?;
-    let reader = fixture.reader().await?;
+    let reader = Database::open(fixture.url()).await?;
     for (key, value) in [
         ("z", "first"),
         ("Alpha", "last"),
@@ -509,7 +510,7 @@ async fn postgres_given_out_of_order_tags_when_reading_then_sorted_pairs_stay_as
         ("z", "first"),
         ("é", "unicode"),
     ]
-    .map(|(key, value)| cmdb_view::ResourceTag {
+    .map(|(key, value)| inventory_read::model::ResourceTag {
         key: key.into(),
         value: value.into(),
     })

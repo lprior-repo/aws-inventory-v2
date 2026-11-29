@@ -5,20 +5,29 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "BatchGetUserAccessTasks",
-            deferred(
-                "Model requires appBundleIdentifier, taskIdList. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets user access details in a batch request. This action polls data from the tasks that are kicked off by the StartUserAccessTasks action.",
+            deferred_missing_binding(
+                &["appBundleIdentifier", "taskIdList"],
+                "Gets user access details in a batch request. This action polls data from the tasks that are kicked off by the StartUserAccessTasks action.",
             ),
         ),
         (
             "ConnectAppAuthorization",
-            deferred(
-                "Model requires appBundleIdentifier, appAuthorizationIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Establishes a connection between Amazon Web Services AppFabric and an application, which allows AppFabric to call the APIs of the application.",
+            deferred_missing_binding(
+                &["appBundleIdentifier", "appAuthorizationIdentifier"],
+                "Establishes a connection between Amazon Web Services AppFabric and an application, which allows AppFabric to call the APIs of the application.",
             ),
         ),
         (
             "CreateAppAuthorization",
-            deferred(
-                "Model requires appBundleIdentifier, app, credential, tenant, authType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates an app authorization within an app bundle, which allows AppFabric to connect to an application.",
+            deferred_missing_binding(
+                &[
+                    "appBundleIdentifier",
+                    "app",
+                    "credential",
+                    "tenant",
+                    "authType",
+                ],
+                "Creates an app authorization within an app bundle, which allows AppFabric to connect to an application.",
             ),
         ),
         (
@@ -29,44 +38,60 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "CreateIngestion",
-            deferred(
-                "Model requires appBundleIdentifier, app, tenantId, ingestionType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a data ingestion for an application.",
+            deferred_missing_binding(
+                &["appBundleIdentifier", "app", "tenantId", "ingestionType"],
+                "Creates a data ingestion for an application.",
             ),
         ),
         (
             "CreateIngestionDestination",
-            deferred(
-                "Model requires appBundleIdentifier, ingestionIdentifier, processingConfiguration, destinationConfiguration. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates an ingestion destination, which specifies how an application's ingested data is processed by Amazon Web Services AppFabric and where it's delivered.",
+            deferred_missing_binding(
+                &[
+                    "appBundleIdentifier",
+                    "ingestionIdentifier",
+                    "processingConfiguration",
+                    "destinationConfiguration",
+                ],
+                "Creates an ingestion destination, which specifies how an application's ingested data is processed by Amazon Web Services AppFabric and where it's delivered.",
             ),
         ),
         (
             "DeleteAppAuthorization",
-            deferred(
-                "Model requires appBundleIdentifier, appAuthorizationIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes an app authorization. You must delete the associated ingestion before you can delete an app authorization.",
+            deferred_missing_binding(
+                &["appBundleIdentifier", "appAuthorizationIdentifier"],
+                "Deletes an app authorization. You must delete the associated ingestion before you can delete an app authorization.",
             ),
         ),
         (
             "DeleteAppBundle",
-            deferred(
-                "Model requires appBundleIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes an app bundle. You must delete all associated app authorizations before you can delete an app bundle.",
+            deferred_missing_binding(
+                &["appBundleIdentifier"],
+                "Deletes an app bundle. You must delete all associated app authorizations before you can delete an app bundle.",
             ),
         ),
         (
             "DeleteIngestion",
-            deferred(
-                "Model requires appBundleIdentifier, ingestionIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes an ingestion. You must stop (disable) the ingestion and you must delete all associated ingestion destinations before you can delete an app ingestion.",
+            deferred_missing_binding(
+                &["appBundleIdentifier", "ingestionIdentifier"],
+                "Deletes an ingestion. You must stop (disable) the ingestion and you must delete all associated ingestion destinations before you can delete an app ingestion.",
             ),
         ),
         (
             "DeleteIngestionDestination",
-            deferred(
-                "Model requires appBundleIdentifier, ingestionIdentifier, ingestionDestinationIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes an ingestion destination. This deletes the association between an ingestion and it's destination. It doesn't delete previously ingested data or the storage destination, such as the Amazon S3 bucket where the data is…",
+            deferred_missing_binding(
+                &[
+                    "appBundleIdentifier",
+                    "ingestionIdentifier",
+                    "ingestionDestinationIdentifier",
+                ],
+                "Deletes an ingestion destination. This deletes the association between an ingestion and it's destination. It doesn't delete previously ingested data or the storage destination, such as the Amazon S3 bucket where the data is…",
             ),
         ),
         (
             "GetAppAuthorization",
-            deferred(
-                "Model requires appBundleIdentifier, appAuthorizationIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about an app authorization.",
+            deferred_missing_binding(
+                &["appBundleIdentifier", "appAuthorizationIdentifier"],
+                "Returns information about an app authorization.",
             ),
         ),
         (
@@ -93,14 +118,20 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "GetIngestion",
-            deferred(
-                "Model requires appBundleIdentifier, ingestionIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about an ingestion.",
+            deferred_missing_binding(
+                &["appBundleIdentifier", "ingestionIdentifier"],
+                "Returns information about an ingestion.",
             ),
         ),
         (
             "GetIngestionDestination",
-            deferred(
-                "Model requires appBundleIdentifier, ingestionIdentifier, ingestionDestinationIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about an ingestion destination.",
+            deferred_missing_binding(
+                &[
+                    "appBundleIdentifier",
+                    "ingestionIdentifier",
+                    "ingestionDestinationIdentifier",
+                ],
+                "Returns information about an ingestion destination.",
             ),
         ),
         (
@@ -193,14 +224,13 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListTagsForResource",
-            deferred(
-                "Model requires resourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of tags for a resource.",
-            ),
+            deferred_missing_binding(&["resourceArn"], "Returns a list of tags for a resource."),
         ),
         (
             "StartIngestion",
-            deferred(
-                "Model requires ingestionIdentifier, appBundleIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Starts (enables) an ingestion, which collects data from an application.",
+            deferred_missing_binding(
+                &["ingestionIdentifier", "appBundleIdentifier"],
+                "Starts (enables) an ingestion, which collects data from an application.",
             ),
         ),
     ])
@@ -210,38 +240,49 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "StartUserAccessTasks",
-            deferred(
-                "Model requires appBundleIdentifier, email. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Starts the tasks to search user access status for a specific email address. The tasks are stopped when the user access status data is found. The tasks are terminated when the API calls to the application time out.",
+            deferred_missing_binding(
+                &["appBundleIdentifier", "email"],
+                "Starts the tasks to search user access status for a specific email address. The tasks are stopped when the user access status data is found. The tasks are terminated when the API calls to the application time out.",
             ),
         ),
         (
             "StopIngestion",
-            deferred(
-                "Model requires ingestionIdentifier, appBundleIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Stops (disables) an ingestion.",
+            deferred_missing_binding(
+                &["ingestionIdentifier", "appBundleIdentifier"],
+                "Stops (disables) an ingestion.",
             ),
         ),
         (
             "TagResource",
-            deferred(
-                "Model requires resourceArn, tags. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Assigns one or more tags (key-value pairs) to the specified resource.",
+            deferred_missing_binding(
+                &["resourceArn", "tags"],
+                "Assigns one or more tags (key-value pairs) to the specified resource.",
             ),
         ),
         (
             "UntagResource",
-            deferred(
-                "Model requires resourceArn, tagKeys. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Removes a tag or tags from a resource.",
+            deferred_missing_binding(
+                &["resourceArn", "tagKeys"],
+                "Removes a tag or tags from a resource.",
             ),
         ),
         (
             "UpdateAppAuthorization",
-            deferred(
-                "Model requires appBundleIdentifier, appAuthorizationIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates an app authorization within an app bundle, which allows AppFabric to connect to an application. If the app authorization was in a connected state, updating the app authorization will set it back to a PendingConnect state.",
+            deferred_missing_binding(
+                &["appBundleIdentifier", "appAuthorizationIdentifier"],
+                "Updates an app authorization within an app bundle, which allows AppFabric to connect to an application. If the app authorization was in a connected state, updating the app authorization will set it back to a PendingConnect state.",
             ),
         ),
         (
             "UpdateIngestionDestination",
-            deferred(
-                "Model requires appBundleIdentifier, ingestionIdentifier, ingestionDestinationIdentifier, destinationConfiguration. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates an ingestion destination, which specifies how an application's ingested data is processed by Amazon Web Services AppFabric and where it's delivered.",
+            deferred_missing_binding(
+                &[
+                    "appBundleIdentifier",
+                    "ingestionIdentifier",
+                    "ingestionDestinationIdentifier",
+                    "destinationConfiguration",
+                ],
+                "Updates an ingestion destination, which specifies how an application's ingested data is processed by Amazon Web Services AppFabric and where it's delivered.",
             ),
         ),
     ])

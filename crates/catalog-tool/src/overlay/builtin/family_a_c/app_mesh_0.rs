@@ -4,92 +4,107 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "CreateGatewayRoute",
-            deferred(
-                "Model requires gatewayRouteName, meshName, virtualGatewayName, spec. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a gateway route. A gateway route is attached to a virtual gateway and routes traffic to an existing virtual service. If a route matches a request, it can distribute traffic to a target virtual service. For more…",
+            deferred_missing_binding(
+                &["gatewayRouteName", "meshName", "virtualGatewayName", "spec"],
+                "Creates a gateway route. A gateway route is attached to a virtual gateway and routes traffic to an existing virtual service. If a route matches a request, it can distribute traffic to a target virtual service. For more…",
             ),
         ),
         (
             "CreateMesh",
-            deferred(
-                "Model requires meshName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a service mesh. A service mesh is a logical boundary for network traffic between services that are represented by resources within the mesh. After you create your service mesh, you can create virtual services, virtual…",
+            deferred_missing_binding(
+                &["meshName"],
+                "Creates a service mesh. A service mesh is a logical boundary for network traffic between services that are represented by resources within the mesh. After you create your service mesh, you can create virtual services, virtual…",
             ),
         ),
         (
             "CreateRoute",
-            deferred(
-                "Model requires routeName, meshName, virtualRouterName, spec. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a route that is associated with a virtual router. You can route several different protocols and define a retry policy for a route. Traffic can be routed to one or more virtual nodes. For more information about routes, see…",
+            deferred_missing_binding(
+                &["routeName", "meshName", "virtualRouterName", "spec"],
+                "Creates a route that is associated with a virtual router. You can route several different protocols and define a retry policy for a route. Traffic can be routed to one or more virtual nodes. For more information about routes, see…",
             ),
         ),
         (
             "CreateVirtualGateway",
-            deferred(
-                "Model requires virtualGatewayName, meshName, spec. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a virtual gateway. A virtual gateway allows resources outside your mesh to communicate to resources that are inside your mesh. The virtual gateway represents an Envoy proxy running in an Amazon ECS task, in a Kubernetes…",
+            deferred_missing_binding(
+                &["virtualGatewayName", "meshName", "spec"],
+                "Creates a virtual gateway. A virtual gateway allows resources outside your mesh to communicate to resources that are inside your mesh. The virtual gateway represents an Envoy proxy running in an Amazon ECS task, in a Kubernetes…",
             ),
         ),
         (
             "CreateVirtualNode",
-            deferred(
-                "Model requires virtualNodeName, meshName, spec. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a virtual node within a service mesh. A virtual node acts as a logical pointer to a particular task group, such as an Amazon ECS service or a Kubernetes deployment. When you create a virtual node, you can specify the…",
+            deferred_missing_binding(
+                &["virtualNodeName", "meshName", "spec"],
+                "Creates a virtual node within a service mesh. A virtual node acts as a logical pointer to a particular task group, such as an Amazon ECS service or a Kubernetes deployment. When you create a virtual node, you can specify the…",
             ),
         ),
         (
             "CreateVirtualRouter",
-            deferred(
-                "Model requires virtualRouterName, meshName, spec. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a virtual router within a service mesh. Specify a listener for any inbound traffic that your virtual router receives. Create a virtual router for each protocol and port that you need to route. Virtual routers handle…",
+            deferred_missing_binding(
+                &["virtualRouterName", "meshName", "spec"],
+                "Creates a virtual router within a service mesh. Specify a listener for any inbound traffic that your virtual router receives. Create a virtual router for each protocol and port that you need to route. Virtual routers handle…",
             ),
         ),
         (
             "CreateVirtualService",
-            deferred(
-                "Model requires virtualServiceName, meshName, spec. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a virtual service within a service mesh. A virtual service is an abstraction of a real service that is provided by a virtual node directly or indirectly by means of a virtual router. Dependent services call your virtual…",
+            deferred_missing_binding(
+                &["virtualServiceName", "meshName", "spec"],
+                "Creates a virtual service within a service mesh. A virtual service is an abstraction of a real service that is provided by a virtual node directly or indirectly by means of a virtual router. Dependent services call your virtual…",
             ),
         ),
         (
             "DeleteGatewayRoute",
-            deferred(
-                "Model requires gatewayRouteName, meshName, virtualGatewayName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes an existing gateway route.",
+            deferred_missing_binding(
+                &["gatewayRouteName", "meshName", "virtualGatewayName"],
+                "Deletes an existing gateway route.",
             ),
         ),
         (
             "DeleteMesh",
-            deferred(
-                "Model requires meshName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes an existing service mesh. You must delete all resources (virtual services, routes, virtual routers, and virtual nodes) in the service mesh before you can delete the mesh itself.",
+            deferred_missing_binding(
+                &["meshName"],
+                "Deletes an existing service mesh. You must delete all resources (virtual services, routes, virtual routers, and virtual nodes) in the service mesh before you can delete the mesh itself.",
             ),
         ),
         (
             "DeleteRoute",
-            deferred(
-                "Model requires routeName, meshName, virtualRouterName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes an existing route.",
+            deferred_missing_binding(
+                &["routeName", "meshName", "virtualRouterName"],
+                "Deletes an existing route.",
             ),
         ),
         (
             "DeleteVirtualGateway",
-            deferred(
-                "Model requires virtualGatewayName, meshName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes an existing virtual gateway. You cannot delete a virtual gateway if any gateway routes are associated to it.",
+            deferred_missing_binding(
+                &["virtualGatewayName", "meshName"],
+                "Deletes an existing virtual gateway. You cannot delete a virtual gateway if any gateway routes are associated to it.",
             ),
         ),
         (
             "DeleteVirtualNode",
-            deferred(
-                "Model requires virtualNodeName, meshName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes an existing virtual node. You must delete any virtual services that list a virtual node as a service provider before you can delete the virtual node itself.",
+            deferred_missing_binding(
+                &["virtualNodeName", "meshName"],
+                "Deletes an existing virtual node. You must delete any virtual services that list a virtual node as a service provider before you can delete the virtual node itself.",
             ),
         ),
         (
             "DeleteVirtualRouter",
-            deferred(
-                "Model requires virtualRouterName, meshName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes an existing virtual router. You must delete any routes associated with the virtual router before you can delete the router itself.",
+            deferred_missing_binding(
+                &["virtualRouterName", "meshName"],
+                "Deletes an existing virtual router. You must delete any routes associated with the virtual router before you can delete the router itself.",
             ),
         ),
         (
             "DeleteVirtualService",
-            deferred(
-                "Model requires virtualServiceName, meshName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes an existing virtual service.",
+            deferred_missing_binding(
+                &["virtualServiceName", "meshName"],
+                "Deletes an existing virtual service.",
             ),
         ),
         (
             "DescribeGatewayRoute",
-            deferred(
-                "Model requires gatewayRouteName, meshName, virtualGatewayName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes an existing gateway route.",
+            deferred_missing_binding(
+                &["gatewayRouteName", "meshName", "virtualGatewayName"],
+                "Describes an existing gateway route.",
             ),
         ),
         (
@@ -123,32 +138,37 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "DescribeRoute",
-            deferred(
-                "Model requires routeName, meshName, virtualRouterName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes an existing route.",
+            deferred_missing_binding(
+                &["routeName", "meshName", "virtualRouterName"],
+                "Describes an existing route.",
             ),
         ),
         (
             "DescribeVirtualGateway",
-            deferred(
-                "Model requires virtualGatewayName, meshName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes an existing virtual gateway.",
+            deferred_missing_binding(
+                &["virtualGatewayName", "meshName"],
+                "Describes an existing virtual gateway.",
             ),
         ),
         (
             "DescribeVirtualNode",
-            deferred(
-                "Model requires virtualNodeName, meshName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes an existing virtual node.",
+            deferred_missing_binding(
+                &["virtualNodeName", "meshName"],
+                "Describes an existing virtual node.",
             ),
         ),
         (
             "DescribeVirtualRouter",
-            deferred(
-                "Model requires virtualRouterName, meshName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes an existing virtual router.",
+            deferred_missing_binding(
+                &["virtualRouterName", "meshName"],
+                "Describes an existing virtual router.",
             ),
         ),
         (
             "DescribeVirtualService",
-            deferred(
-                "Model requires virtualServiceName, meshName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Describes an existing virtual service.",
+            deferred_missing_binding(
+                &["virtualServiceName", "meshName"],
+                "Describes an existing virtual service.",
             ),
         ),
         (
@@ -241,9 +261,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListTagsForResource",
-            deferred(
-                "Model requires resourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: List the tags for an App Mesh resource.",
-            ),
+            deferred_missing_binding(&["resourceArn"], "List the tags for an App Mesh resource."),
         ),
         (
             "ListVirtualGateways",
@@ -368,56 +386,62 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "TagResource",
-            deferred(
-                "Model requires resourceArn, tags. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Associates the specified tags to a resource with the specified resourceArn . If existing tags on a resource aren't specified in the request parameters, they aren't changed. When a resource is deleted, the tags associated with…",
+            deferred_missing_binding(
+                &["resourceArn", "tags"],
+                "Associates the specified tags to a resource with the specified resourceArn . If existing tags on a resource aren't specified in the request parameters, they aren't changed. When a resource is deleted, the tags associated with…",
             ),
         ),
         (
             "UntagResource",
-            deferred(
-                "Model requires resourceArn, tagKeys. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes specified tags from a resource.",
+            deferred_missing_binding(
+                &["resourceArn", "tagKeys"],
+                "Deletes specified tags from a resource.",
             ),
         ),
         (
             "UpdateGatewayRoute",
-            deferred(
-                "Model requires gatewayRouteName, meshName, virtualGatewayName, spec. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates an existing gateway route that is associated to a specified virtual gateway in a service mesh.",
+            deferred_missing_binding(
+                &["gatewayRouteName", "meshName", "virtualGatewayName", "spec"],
+                "Updates an existing gateway route that is associated to a specified virtual gateway in a service mesh.",
             ),
         ),
         (
             "UpdateMesh",
-            deferred(
-                "Model requires meshName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates an existing service mesh.",
-            ),
+            deferred_missing_binding(&["meshName"], "Updates an existing service mesh."),
         ),
         (
             "UpdateRoute",
-            deferred(
-                "Model requires routeName, meshName, virtualRouterName, spec. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates an existing route for a specified service mesh and virtual router.",
+            deferred_missing_binding(
+                &["routeName", "meshName", "virtualRouterName", "spec"],
+                "Updates an existing route for a specified service mesh and virtual router.",
             ),
         ),
         (
             "UpdateVirtualGateway",
-            deferred(
-                "Model requires virtualGatewayName, meshName, spec. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates an existing virtual gateway in a specified service mesh.",
+            deferred_missing_binding(
+                &["virtualGatewayName", "meshName", "spec"],
+                "Updates an existing virtual gateway in a specified service mesh.",
             ),
         ),
         (
             "UpdateVirtualNode",
-            deferred(
-                "Model requires virtualNodeName, meshName, spec. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates an existing virtual node in a specified service mesh.",
+            deferred_missing_binding(
+                &["virtualNodeName", "meshName", "spec"],
+                "Updates an existing virtual node in a specified service mesh.",
             ),
         ),
         (
             "UpdateVirtualRouter",
-            deferred(
-                "Model requires virtualRouterName, meshName, spec. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates an existing virtual router in a specified service mesh.",
+            deferred_missing_binding(
+                &["virtualRouterName", "meshName", "spec"],
+                "Updates an existing virtual router in a specified service mesh.",
             ),
         ),
         (
             "UpdateVirtualService",
-            deferred(
-                "Model requires virtualServiceName, meshName, spec. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates an existing virtual service in a specified service mesh.",
+            deferred_missing_binding(
+                &["virtualServiceName", "meshName", "spec"],
+                "Updates an existing virtual service in a specified service mesh.",
             ),
         ),
     ])

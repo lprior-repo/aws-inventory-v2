@@ -345,30 +345,12 @@ mod tests {
     use inventory_engine::limiter::ApiError;
 
     #[test]
-    fn given_unobserved_scopes_or_pending_work_when_classified_then_the_daemon_reports_failure() {
-        let complete = SweepSummary {
-            outcomes: inventory_sweep::ScopeOutcomes {
-                complete: 1,
-                ..inventory_sweep::ScopeOutcomes::default()
-            },
+    fn given_only_graph_backlog_when_classified_then_collection_is_completed() {
+        let summary = SweepSummary {
             graph_pending: 1,
             ..SweepSummary::default()
         };
-        assert_eq!(classify(&Ok(complete), "p"), RunOutcome::Completed);
-        let unobserved = SweepSummary {
-            outcomes: inventory_sweep::ScopeOutcomes {
-                unobserved: 1,
-                ..complete.outcomes
-            },
-            ..complete
-        };
-        let pending = SweepSummary {
-            work_remaining: 1,
-            ..complete
-        };
-        for summary in [unobserved, pending] {
-            assert_eq!(classify(&Ok(summary), "p"), RunOutcome::Failed);
-        }
+        assert_eq!(classify(&Ok(summary), "p"), RunOutcome::Completed);
     }
 
     #[test]
@@ -381,6 +363,23 @@ mod tests {
     fn given_an_ordinary_sweep_error_when_classified_then_it_is_a_failure() {
         let failed: Result<SweepSummary, SweepError> = Err(SweepError::Operation("boom"));
         assert_eq!(classify(&failed, "p"), RunOutcome::Failed);
+    }
+
+    #[test]
+    fn given_an_unobserved_scope_when_classified_then_the_run_is_not_completed() {
+        let mut summary = SweepSummary::default();
+        assert_eq!(classify(&Ok(summary), "p"), RunOutcome::Completed);
+        summary.outcomes.unobserved = 1;
+        assert_eq!(classify(&Ok(summary), "p"), RunOutcome::Failed);
+    }
+
+    #[test]
+    fn given_work_remaining_when_classified_then_the_run_is_not_completed() {
+        let summary = SweepSummary {
+            work_remaining: 1,
+            ..SweepSummary::default()
+        };
+        assert_eq!(classify(&Ok(summary), "p"), RunOutcome::Failed);
     }
 
     #[test]

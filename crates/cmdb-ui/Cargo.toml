@@ -9,6 +9,7 @@ description = "GPU-rendered desktop viewer for schema17 inventory and live graph
 [dependencies]
 makepad-widgets = { git = "https://github.com/makepad/makepad", rev = "506ec05105b9adb08d1d21f9879df181b5244ea7", default-features = false }
 cmdb-view = { path = "../cmdb-view" }
+inventory-read.workspace = true
 inventory-core = { workspace = true, default-features = false }
 tokio.workspace = true
 tracing.workspace = true

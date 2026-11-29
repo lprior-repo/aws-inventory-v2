@@ -195,7 +195,7 @@ async fn ga_request_parent_relations_reject_hostile_scope_and_type_without_selec
                 observed_at_ms: 1003,
             })
             .await?;
-        let edges = store.projection_edges_for(&key, None, 10).await?;
+        let edges = crate::test_store::projection_edges_for(&store, &key, None, 10).await?;
         assert_eq!(edges.edges.len(), 1);
         let edge = edges
             .edges

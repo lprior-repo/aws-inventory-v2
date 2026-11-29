@@ -67,7 +67,7 @@ fn contextual_work(
 }
 
 async fn page(
-    store: &inventory_engine::inventory::PgStore,
+    store: &PgStore,
     lease: WorkLease,
     observations: Vec<Observation>,
     children: Vec<WorkSpec>,
@@ -91,7 +91,7 @@ async fn page(
 }
 
 async fn single(
-    store: &inventory_engine::inventory::PgStore,
+    store: &PgStore,
     catalog: &RuntimeCatalog<'_>,
     sweep: &str,
     ordinal: u32,
@@ -115,7 +115,7 @@ async fn single(
 }
 
 async fn pair(
-    store: &inventory_engine::inventory::PgStore,
+    store: &PgStore,
     sweep: &str,
     ordinal: u32,
     at: i64,
@@ -144,20 +144,17 @@ async fn pair(
     Ok((first, second))
 }
 
-async fn ownership(database: &inventory_harness::postgres::TestDatabase) -> TestResult<(i64, i64)> {
-    let pool = crate::test_store::reader(database).await?;
-    let row =
-        sqlx::query("SELECT count(*) AS owners,max(missing_complete)::bigint AS misses FROM resource_scopes WHERE id=$1")
-            .bind(PORTAL)
-            .fetch_one(&pool)
-            .await?;
+async fn ownership(pool: &PgPool) -> TestResult<(i64, i64)> {
+    let row = sqlx::query("SELECT count(*) AS owners,max(missing_complete)::bigint AS misses FROM resource_scopes WHERE id=$1")
+        .bind(PORTAL)
+        .fetch_one(pool)
+        .await?;
     let result = (row.try_get("owners")?, row.try_get("misses")?);
-    pool.close().await;
     Ok(result)
 }
 
 async fn parent_detail(
-    store: &inventory_engine::inventory::PgStore,
+    store: &PgStore,
     catalog: &RuntimeCatalog<'_>,
     parent: &ResourceKey,
     sweep: &str,
@@ -181,13 +178,11 @@ async fn parent_detail(
     page(store, lease, observations, Vec::new(), at.saturating_add(1)).await
 }
 
-async fn first_seen(database: &inventory_harness::postgres::TestDatabase) -> TestResult<i64> {
-    let pool = crate::test_store::reader(database).await?;
+async fn first_seen(pool: &PgPool) -> TestResult<i64> {
     let first_seen = sqlx::query_scalar("SELECT first_seen FROM resources WHERE id=$1")
         .bind(PORTAL)
-        .fetch_one(&pool)
+        .fetch_one(pool)
         .await?;
-    pool.close().await;
     Ok(first_seen)
 }
 

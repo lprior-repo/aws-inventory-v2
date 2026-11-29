@@ -4,12 +4,12 @@ use super::{
 };
 use crate::inventory::{
     ChangeStats, CommitResult, InventoryStore, PageCommit, PendingProjection, ProjectionAck,
-    ProjectionIdentity, ProjectionState, SchemaRegistry, StoreError, SweepId, SweepSummary,
-    WorkLease, WorkSpec,
+    ProjectionIdentity, ProjectionState, ProjectionStore, SchemaRegistry, StoreError, SweepId,
+    SweepSummary, WorkLease, WorkSpec,
 };
 use inventory_core::inventory::{AccountId, ScopeOutcome};
 
-impl InventoryStore for PgStore {
+impl ProjectionStore for PgStore {
     type Snapshot = PgProjectionSnapshot;
     type Delivery = PgDelivery;
 
@@ -31,6 +31,21 @@ impl InventoryStore for PgStore {
     async fn request_graph_rebuild(&self) -> Result<(), StoreError> {
         outbox::request_rebuild(self).await
     }
+    async fn drain_projection(&self, limit: u16) -> Result<Vec<PendingProjection>, StoreError> {
+        outbox::drain(self, limit).await
+    }
+    async fn ack_projection(&self, ack: ProjectionAck) -> Result<u64, StoreError> {
+        outbox::ack(self, ack).await
+    }
+    async fn begin_projection_snapshot(&self) -> Result<Self::Snapshot, StoreError> {
+        projection_read::begin(self).await
+    }
+    async fn projection_state(&self) -> Result<ProjectionState, StoreError> {
+        projection_state::state(self).await
+    }
+}
+
+impl InventoryStore for PgStore {
     async fn validate_catalog(&self, catalog: &[u8]) -> Result<(), StoreError> {
         PgStore::validate_catalog(self, catalog).await
     }
@@ -105,18 +120,6 @@ impl InventoryStore for PgStore {
     }
     async fn sweep_summary(&self, sweep: &SweepId) -> Result<SweepSummary, StoreError> {
         PgStore::sweep_summary(self, sweep).await
-    }
-    async fn drain_projection(&self, limit: u16) -> Result<Vec<PendingProjection>, StoreError> {
-        outbox::drain(self, limit).await
-    }
-    async fn ack_projection(&self, ack: ProjectionAck) -> Result<u64, StoreError> {
-        outbox::ack(self, ack).await
-    }
-    async fn begin_projection_snapshot(&self) -> Result<Self::Snapshot, StoreError> {
-        projection_read::begin(self).await
-    }
-    async fn projection_state(&self) -> Result<ProjectionState, StoreError> {
-        projection_state::state(self).await
     }
     fn registry(&self) -> &SchemaRegistry {
         &self.registry

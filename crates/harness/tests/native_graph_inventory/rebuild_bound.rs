@@ -1,6 +1,6 @@
 use super::{TestResult, collisions, native, recovery, runtime};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
-use inventory_engine::inventory::{InventoryStore, PgStore, SweepId, run_projection};
+use inventory_engine::inventory::{PgStore, ProjectionStore, SweepId, run_projection};
 use inventory_harness::postgres::{TestDatabase, admin_url};
 
 async fn insert_resources(store: &PgStore, sweep: &str, first: usize, count: usize) -> TestResult {

@@ -157,6 +157,28 @@ async fn reply(
         stalled.notify_one();
         std::future::pending::<()>().await;
     }
+    if request.uri().path() == "/authority" {
+        let authority = match request.version() {
+            http::Version::HTTP_2 if !request.headers().contains_key(http::header::HOST) => {
+                request.uri().authority().map(http::uri::Authority::as_str)
+            }
+            http::Version::HTTP_11 => request
+                .headers()
+                .get(http::header::HOST)
+                .and_then(|value| value.to_str().ok()),
+            _ => None,
+        };
+        return Ok(match authority {
+            Some(authority) => {
+                http::Response::new(Full::new(Bytes::copy_from_slice(authority.as_bytes())))
+            }
+            None => {
+                let mut response = http::Response::new(Full::default());
+                *response.status_mut() = http::StatusCode::BAD_REQUEST;
+                response
+            }
+        });
+    }
     Ok(http::Response::new(Full::new(Bytes::from_static(b"tls"))))
 }
 

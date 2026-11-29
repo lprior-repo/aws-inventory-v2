@@ -4,20 +4,20 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "CreateNotificationRule",
-            deferred(
-                "Model requires Name, EventTypeIds, Resource, Targets, DetailType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a notification rule for a resource. The rule specifies the events you want notifications about and the targets (such as Amazon Q Developer in chat applications topics or Amazon Q Developer in chat applications clients…",
+            deferred_missing_binding(
+                &["Name", "EventTypeIds", "Resource", "Targets", "DetailType"],
+                "Creates a notification rule for a resource. The rule specifies the events you want notifications about and the targets (such as Amazon Q Developer in chat applications topics or Amazon Q Developer in chat applications clients…",
             ),
         ),
         (
             "DeleteNotificationRule",
-            deferred(
-                "Model requires Arn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes a notification rule for a resource.",
-            ),
+            deferred_missing_binding(&["Arn"], "Deletes a notification rule for a resource."),
         ),
         (
             "DeleteTarget",
-            deferred(
-                "Model requires TargetAddress. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes a specified target for notifications.",
+            deferred_missing_binding(
+                &["TargetAddress"],
+                "Deletes a specified target for notifications.",
             ),
         ),
         (
@@ -63,8 +63,9 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListTagsForResource",
-            deferred(
-                "Model requires Arn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of the tags associated with a notification rule.",
+            deferred_missing_binding(
+                &["Arn"],
+                "Returns a list of the tags associated with a notification rule.",
             ),
         ),
         (
@@ -75,32 +76,37 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "Subscribe",
-            deferred(
-                "Model requires Arn, Target. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates an association between a notification rule and an Amazon Q Developer in chat applications topic or Amazon Q Developer in chat applications client so that the associated target can receive notifications when the events…",
+            deferred_missing_binding(
+                &["Arn", "Target"],
+                "Creates an association between a notification rule and an Amazon Q Developer in chat applications topic or Amazon Q Developer in chat applications client so that the associated target can receive notifications when the events…",
             ),
         ),
         (
             "TagResource",
-            deferred(
-                "Model requires Arn, Tags. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Associates a set of provided tags with a notification rule.",
+            deferred_missing_binding(
+                &["Arn", "Tags"],
+                "Associates a set of provided tags with a notification rule.",
             ),
         ),
         (
             "Unsubscribe",
-            deferred(
-                "Model requires Arn, TargetAddress. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Removes an association between a notification rule and an Amazon Q Developer in chat applications topic so that subscribers to that topic stop receiving notifications when the events described in the rule are triggered.",
+            deferred_missing_binding(
+                &["Arn", "TargetAddress"],
+                "Removes an association between a notification rule and an Amazon Q Developer in chat applications topic so that subscribers to that topic stop receiving notifications when the events described in the rule are triggered.",
             ),
         ),
         (
             "UntagResource",
-            deferred(
-                "Model requires Arn, TagKeys. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Removes the association between one or more provided tags and a notification rule.",
+            deferred_missing_binding(
+                &["Arn", "TagKeys"],
+                "Removes the association between one or more provided tags and a notification rule.",
             ),
         ),
         (
             "UpdateNotificationRule",
-            deferred(
-                "Model requires Arn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates a notification rule for a resource. You can change the events that trigger the notification rule, the status of the rule, and the targets that receive the notifications. To add or remove tags for a notification rule, you…",
+            deferred_missing_binding(
+                &["Arn"],
+                "Updates a notification rule for a resource. You can change the events that trigger the notification rule, the status of the rule, and the targets that receive the notifications. To add or remove tags for a notification rule, you…",
             ),
         ),
     ])

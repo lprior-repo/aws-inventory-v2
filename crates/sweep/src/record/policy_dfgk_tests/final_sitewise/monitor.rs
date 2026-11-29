@@ -120,10 +120,11 @@ async fn given_two_portals_when_empty_child_pages_resume_then_monitor_resources_
             .is_none(),
     );
     let reader = scenario.reader().await?;
-    let counts: Vec<(String, i64)> =
-        sqlx::query_as(r#"SELECT kind,COUNT(*) FROM resource_facets GROUP BY kind ORDER BY kind COLLATE "C""#)
-            .fetch_all(&reader)
-            .await?;
+    let counts: Vec<(String, i64)> = sqlx::query_as(
+        r#"SELECT kind,COUNT(*) FROM resource_facets GROUP BY kind ORDER BY kind COLLATE "C""#,
+    )
+    .fetch_all(&reader)
+    .await?;
     assert_eq!(
         counts,
         vec![
@@ -168,7 +169,7 @@ async fn given_two_portals_when_empty_child_pages_resume_then_monitor_resources_
         })
         .collect::<Vec<_>>();
     assert_eq!(policy_ids, expected_policies);
-    let edges = scenario.store.projection_edges(None, 20).await?;
+    let edges = crate::test_store::projection_edges(&scenario.store, None, 20).await?;
     assert_eq!(edges.edges.len(), 8);
     for edge in edges.edges {
         match edge.relation.as_str() {

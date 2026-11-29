@@ -8,8 +8,8 @@ use super::{
 use cmdb_view::GraphConnection;
 use inventory_core::inventory::{ResourceKey, ScopeOutcome};
 use inventory_engine::inventory::{
-    DatabaseUrl, InventoryStore, PgStore, PgWriteConfig, ProjectionError, ProjectionReport,
-    SweepId, WorkSpec, run_projection,
+    DatabaseUrl, PgStore, PgWriteConfig, ProjectionError, ProjectionReport, ProjectionSnapshotRead,
+    ProjectionStore, SweepId, WorkSpec, run_projection,
 };
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use sqlx::{Connection, PgConnection, Row};
@@ -353,7 +353,9 @@ async fn cancelled_resurrection_case(
     );
     running.close().await.map_err(|error| error.to_string())?;
     assert_eq!(second.projection_state().await?.pending, 0);
-    assert!(second.projection_resource(target).await?.is_none());
+    let mut snapshot = second.begin_projection_snapshot().await?;
+    assert!(snapshot.resource(target).await?.is_none());
+    snapshot.finish().await?;
     assert_sets(url, &second, native, name).await
 }
 
@@ -542,10 +544,13 @@ async fn delete_after_two_misses(store: &PgStore, target: &ResourceKey) -> TestR
         store
             .finish_scope(lease, ScopeOutcome::Complete, at, None)
             .await?;
-        assert_eq!(
-            store.projection_resource(target).await?.is_some(),
-            sweep.as_str() == "fence-missing-one"
-        );
+        let present = {
+            let mut snapshot = store.begin_projection_snapshot().await?;
+            let value = snapshot.resource(target).await?.is_some();
+            snapshot.finish().await?;
+            value
+        };
+        assert_eq!(present, sweep.as_str() == "fence-missing-one");
     }
     Ok(())
 }
@@ -573,7 +578,12 @@ async fn assert_target(
 }
 
 async fn assert_sets(url: &str, store: &PgStore, native: &NativeGraph, name: &str) -> TestResult {
-    let resources = store.projection_resources(None, 1000).await?;
+    let resources = {
+        let mut snapshot = store.begin_projection_snapshot().await?;
+        let value = snapshot.resources(None, 1000).await?;
+        snapshot.finish().await?;
+        value
+    };
     assert!(resources.len() < 1000);
     let expected: BTreeSet<_> = resources
         .iter()
@@ -660,7 +670,12 @@ async fn assert_topology(
     affiliations: usize,
     vertices: usize,
 ) -> TestResult {
-    let dependencies = store.projection_edges(None, 1000).await?;
+    let dependencies = {
+        let mut snapshot = store.begin_projection_snapshot().await?;
+        let value = snapshot.edges(None, 1000).await?;
+        snapshot.finish().await?;
+        value
+    };
     assert_eq!(dependencies.next, None);
     let expected_edges: BTreeSet<_> = dependencies
         .edges

@@ -38,8 +38,9 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListJobsByConsumableResource",
-            deferred(
-                "Model requires consumableResource. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of Batch jobs that require a specific consumable resource.",
+            deferred_missing_binding(
+                &["consumableResource"],
+                "Returns a list of Batch jobs that require a specific consumable resource.",
             ),
         ),
         (
@@ -78,104 +79,114 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ("ListServiceJobs", service_jobs()?),
         (
             "ListTagsForResource",
-            deferred(
-                "Model requires resourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the tags for an Batch resource. Batch resources that support tags are compute environments, jobs, job definitions, job queues, and scheduling policies. ARNs for child jobs of array and multi-node parallel (MNP) jobs aren't…",
+            deferred_missing_binding(
+                &["resourceArn"],
+                "Lists the tags for an Batch resource. Batch resources that support tags are compute environments, jobs, job definitions, job queues, and scheduling policies. ARNs for child jobs of array and multi-node parallel (MNP) jobs aren't…",
             ),
         ),
         (
             "RegisterJobDefinition",
-            deferred(
-                "Model requires jobDefinitionName, type. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Registers an Batch job definition.",
+            deferred_missing_binding(
+                &["jobDefinitionName", "type"],
+                "Registers an Batch job definition.",
             ),
         ),
         (
             "SubmitJob",
-            deferred(
-                "Model requires jobName, jobQueue, jobDefinition. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Submits an Batch job from a job definition. Parameters that are specified during SubmitJob override parameters defined in the job definition. vCPU and memory requirements that are specified in the resourceRequirements objects in…",
+            deferred_missing_binding(
+                &["jobName", "jobQueue", "jobDefinition"],
+                "Submits an Batch job from a job definition. Parameters that are specified during SubmitJob override parameters defined in the job definition. vCPU and memory requirements that are specified in the resourceRequirements objects in…",
             ),
         ),
         (
             "SubmitServiceJob",
-            deferred(
-                "Model requires jobName, jobQueue, serviceRequestPayload, serviceJobType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Submits a service job to a specified job queue to run on SageMaker AI. A service job is a unit of work that you submit to Batch for execution on SageMaker AI.",
+            deferred_missing_binding(
+                &[
+                    "jobName",
+                    "jobQueue",
+                    "serviceRequestPayload",
+                    "serviceJobType",
+                ],
+                "Submits a service job to a specified job queue to run on SageMaker AI. A service job is a unit of work that you submit to Batch for execution on SageMaker AI.",
             ),
         ),
         (
             "TagResource",
-            deferred(
-                "Model requires resourceArn, tags. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Associates the specified tags to a resource with the specified resourceArn . If existing tags on a resource aren't specified in the request parameters, they aren't changed. When a resource is deleted, the tags that are associated…",
+            deferred_missing_binding(
+                &["resourceArn", "tags"],
+                "Associates the specified tags to a resource with the specified resourceArn . If existing tags on a resource aren't specified in the request parameters, they aren't changed. When a resource is deleted, the tags that are associated…",
             ),
         ),
         (
             "TerminateJob",
-            deferred(
-                "Model requires jobId, reason. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Terminates a job in a job queue. Jobs that are in the STARTING or RUNNING state are terminated, which causes them to transition to FAILED . Jobs that have not progressed to the STARTING state are cancelled.",
+            deferred_missing_binding(
+                &["jobId", "reason"],
+                "Terminates a job in a job queue. Jobs that are in the STARTING or RUNNING state are terminated, which causes them to transition to FAILED . Jobs that have not progressed to the STARTING state are cancelled.",
             ),
         ),
         (
             "TerminateJobs",
-            deferred(
-                "Model requires jobs, reason. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Terminates up to 50 jobs in a job queue. This is a bulk version of TerminateJob . Jobs that are in the STARTING or RUNNING state are terminated, which causes them to transition to FAILED . Jobs that have not progressed to the…",
+            deferred_missing_binding(
+                &["jobs", "reason"],
+                "Terminates up to 50 jobs in a job queue. This is a bulk version of TerminateJob . Jobs that are in the STARTING or RUNNING state are terminated, which causes them to transition to FAILED . Jobs that have not progressed to the…",
             ),
         ),
         (
             "TerminateServiceJob",
-            deferred(
-                "Model requires jobId, reason. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Terminates a service job in a job queue.",
+            deferred_missing_binding(
+                &["jobId", "reason"],
+                "Terminates a service job in a job queue.",
             ),
         ),
         (
             "TerminateServiceJobs",
-            deferred(
-                "Model requires jobs, reason. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Terminates up to 50 service jobs in a job queue. This is a bulk version of TerminateServiceJob . Batch reports the result for each service job individually in the response. Service jobs that were processed successfully are…",
+            deferred_missing_binding(
+                &["jobs", "reason"],
+                "Terminates up to 50 service jobs in a job queue. This is a bulk version of TerminateServiceJob . Batch reports the result for each service job individually in the response. Service jobs that were processed successfully are…",
             ),
         ),
         (
             "UntagResource",
-            deferred(
-                "Model requires resourceArn, tagKeys. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes specified tags from an Batch resource.",
+            deferred_missing_binding(
+                &["resourceArn", "tagKeys"],
+                "Deletes specified tags from an Batch resource.",
             ),
         ),
         (
             "UpdateComputeEnvironment",
-            deferred(
-                "Model requires computeEnvironment. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates an Batch compute environment.",
+            deferred_missing_binding(
+                &["computeEnvironment"],
+                "Updates an Batch compute environment.",
             ),
         ),
         (
             "UpdateConsumableResource",
-            deferred(
-                "Model requires consumableResource. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates a consumable resource.",
-            ),
+            deferred_missing_binding(&["consumableResource"], "Updates a consumable resource."),
         ),
         (
             "UpdateJobQueue",
-            deferred(
-                "Model requires jobQueue. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates a job queue.",
-            ),
+            deferred_missing_binding(&["jobQueue"], "Updates a job queue."),
         ),
         (
             "UpdateQuotaShare",
-            deferred(
-                "Model requires quotaShareArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates a quota share.",
-            ),
+            deferred_missing_binding(&["quotaShareArn"], "Updates a quota share."),
         ),
         (
             "UpdateSchedulingPolicy",
-            deferred(
-                "Model requires arn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates a scheduling policy.",
-            ),
+            deferred_missing_binding(&["arn"], "Updates a scheduling policy."),
         ),
         (
             "UpdateServiceEnvironment",
-            deferred(
-                "Model requires serviceEnvironment. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates a service environment. You can update the state of a service environment from ENABLED to DISABLED to prevent new service jobs from being placed in the service environment.",
+            deferred_missing_binding(
+                &["serviceEnvironment"],
+                "Updates a service environment. You can update the state of a service environment from ENABLED to DISABLED to prevent new service jobs from being placed in the service environment.",
             ),
         ),
         (
             "UpdateServiceJob",
-            deferred(
-                "Model requires jobId, schedulingPriority. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates the priority of a specified service job in an Batch job queue.",
+            deferred_missing_binding(
+                &["jobId", "schedulingPriority"],
+                "Updates the priority of a specified service job in an Batch job queue.",
             ),
         ),
     ])

@@ -26,18 +26,15 @@ async fn exercise(session: &mut Session, script: &Script) -> Result<()> {
     parallel_budget(session, 1)?;
     script.set_phase(Phase::Blocked)?;
     let directory = session.fixture.root.path().join("deadline-partial-e2e");
-    let (collected, checkpoint) = tokio::join!(
-        run(session, &directory),
-        async {
-            script.blocked().await?;
-            let before = assertions::checkpoint(session).await?;
-            ensure!(
-                before.1.is_some() && before.2 == 1 && before.4 > 0,
-                "deadline gate preceded its durable first page"
-            );
-            Ok::<_, anyhow::Error>(before)
-        }
-    );
+    let (collected, checkpoint) = tokio::join!(run(session, &directory), async {
+        script.blocked().await?;
+        let before = assertions::checkpoint(session).await?;
+        ensure!(
+            before.1.is_some() && before.2 == 1 && before.4 > 0,
+            "deadline gate preceded its durable first page"
+        );
+        Ok::<_, anyhow::Error>(before)
+    });
     let before = checkpoint?;
     let (output, _) = collected?;
     ensure!(
@@ -45,7 +42,7 @@ async fn exercise(session: &mut Session, script: &Script) -> Result<()> {
         "deadline must make e2e report incomplete"
     );
     let report = artifacts::receipt(&directory, &output).await?;
-    artifacts::status(&report, "partial", false, true, true)?;
+    artifacts::status(&report, "partial", 2, false, true, true)?;
     artifacts::fleet_outcomes(&directory, &report, "timed_out", "complete").await?;
     ensure!(
         fixture::number(&report, "/phases/durable_collection_elapsed_ms")? < 8_000,
@@ -79,7 +76,7 @@ async fn exercise(session: &mut Session, script: &Script) -> Result<()> {
         String::from_utf8_lossy(&output.stderr)
     );
     let report = artifacts::receipt(&directory, &output).await?;
-    artifacts::status(&report, "complete", true, true, true)?;
+    artifacts::status(&report, "complete", 2, true, true, true)?;
     let sweeps = assertions::settled(session, true).await?;
     ensure!(
         sweeps.first() == Some(&checkpoint.0),

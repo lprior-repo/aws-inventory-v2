@@ -47,6 +47,53 @@ async fn alpn_negotiates_http2_and_reuses_one_tls_connection() -> TestResult {
 }
 
 #[tokio::test]
+async fn signed_host_is_sent_once_as_the_negotiated_protocol_authority() -> TestResult {
+    for (alpn, version) in [
+        (b"h2".as_slice(), Version::HTTP_2),
+        (b"http/1.1", Version::HTTP_11),
+    ] {
+        let server = TlsServer::start(alpn).await?;
+        let client = Client::new(Config {
+            extra_ca_bundle: Some(server.ca.clone()),
+            ..config()
+        })?;
+        let uri = format!("{}authority", server.url).parse::<http::Uri>()?;
+        let authority = uri
+            .authority()
+            .ok_or("fixture URI lacks authority")?
+            .as_str();
+        let mut request = http::Request::builder()
+            .uri(&uri)
+            .header(http::header::HOST, authority)
+            .body(bytes::Bytes::new())?;
+        let signature = aws_wire::sign::sign(
+            &aws_wire::sign::Credentials::new("AKIDEXAMPLE", "fake-test-secret", None)?,
+            &aws_wire::sign::Scope {
+                region: aws_wire::sign::Region::new("us-east-1")?,
+                name: aws_wire::sign::SigningName::new("evs")?,
+            },
+            std::time::SystemTime::UNIX_EPOCH,
+            aws_wire::sign::Request {
+                method: request.method(),
+                uri: &uri.to_string(),
+                headers: request.headers(),
+                body: aws_wire::sign::Body::Bytes(request.body()),
+                payload_header: aws_wire::sign::PayloadHeader::Omit,
+            },
+            aws_wire::sign::PathMode::Standard,
+        )?;
+        request.headers_mut().extend(signature);
+        let response = client.send(request).await?;
+        assert_eq!(response.version, version);
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.body.as_ref(), authority.as_bytes());
+        drop(client);
+        server.stop().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn http1_tls_fallback_keeps_the_connection_alive() -> TestResult {
     let server = TlsServer::start(b"http/1.1").await?;
     let client = Client::new(Config {

@@ -2,7 +2,7 @@ use anyhow::{Context, Result, ensure};
 use serde_json::json;
 use tokio::{io::AsyncReadExt, net::TcpStream};
 
-use super::super::REGION;
+use super::super::{REGION, fixture::LOGIN_SESSION_TOKEN};
 use super::{Behavior, Request, Scenario};
 
 pub(super) enum Response {
@@ -42,6 +42,14 @@ pub(super) async fn read(
     anyhow::bail!("fixture request exceeds 32 KiB")
 }
 
+fn header<'a>(headers: &'a str, name: &str) -> Option<&'a str> {
+    headers
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .find(|(key, _)| key.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value.trim())
+}
+
 fn parse(headers: &str, scenario: &Scenario) -> Result<Request> {
     let first = headers
         .lines()
@@ -52,12 +60,7 @@ fn parse(headers: &str, scenario: &Scenario) -> Result<Request> {
         .and_then(|line| line.strip_suffix(" HTTP/1.1"))
         .context("expected native REST-JSON GET")?;
     let uri = target.parse::<http::Uri>()?;
-    let authorization = headers
-        .lines()
-        .filter_map(|line| line.split_once(':'))
-        .find(|(name, _)| name.eq_ignore_ascii_case("authorization"))
-        .map(|(_, value)| value.trim())
-        .context("SigV4 Authorization missing")?;
+    let authorization = header(headers, "authorization").context("SigV4 Authorization missing")?;
     let fields = authorization
         .strip_prefix("AWS4-HMAC-SHA256 ")
         .context("request must use SigV4")?;
@@ -66,10 +69,19 @@ fn parse(headers: &str, scenario: &Scenario) -> Result<Request> {
         .find_map(|field| field.trim().strip_prefix("Credential="))
         .context("signing credential missing")?;
     let mut scope = credential.split('/');
-    let account = scope
-        .next()
-        .and_then(|key| key.strip_prefix("AKIAFLEET"))
-        .context("request did not use a fixture account profile")?;
+    let key = scope.next().context("signing key missing")?;
+    let account = match key.strip_prefix("ASIAFLEET") {
+        Some(account) => {
+            ensure!(
+                header(headers, "x-amz-security-token") == Some(LOGIN_SESSION_TOKEN),
+                "temporary AWS Login credentials lost their session token"
+            );
+            account
+        }
+        None => key
+            .strip_prefix("AKIAFLEET")
+            .context("request did not use a fixture account profile")?,
+    };
     ensure!(
         scenario.accounts.contains(account),
         "unknown fixture credential account"

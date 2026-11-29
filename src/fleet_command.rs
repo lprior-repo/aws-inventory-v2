@@ -6,16 +6,12 @@ mod planning;
 #[cfg(test)]
 mod tests;
 
+use crate::catalog::{read_bounded, read_catalog};
 use crate::cli::{FleetCommand, FleetValidateArgs};
 use anyhow::{Context, Result, ensure};
 use inventory_core::catalog::runtime::{ExecutionIndex, PlanScope, RuntimeCatalog};
 use inventory_fleet_core::{FleetPlan, Shard};
-use std::{
-    fs::File,
-    io::{Read, Write},
-    path::Path,
-    process::ExitCode,
-};
+use std::{io::Write, path::Path, process::ExitCode};
 
 pub(super) async fn run(command: FleetCommand) -> Result<ExitCode> {
     match command {
@@ -74,7 +70,7 @@ pub(super) async fn run(command: FleetCommand) -> Result<ExitCode> {
 fn validate(options: FleetValidateArgs) -> Result<ExitCode> {
     let plan = read_plan(&options.plan)?;
     let shard = Shard::new(options.shard_index, options.shard_count)?;
-    let bytes = read_bounded(&options.catalog, inventory_core::catalog::MAX_CATALOG_BYTES)?;
+    let bytes = read_catalog(&options.catalog)?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?.select_services(plan.services())?;
     let index = ExecutionIndex::build(&catalog)?;
     ensure!(
@@ -139,19 +135,6 @@ fn read_plan(path: &Path) -> Result<FleetPlan> {
         path,
         inventory_fleet_core::MAX_PLAN_BYTES,
     )?)?)
-}
-
-fn read_bounded(path: &Path, maximum: usize) -> Result<Vec<u8>> {
-    let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
-    let mut bytes = Vec::new();
-    file.take(u64::try_from(maximum)?.saturating_add(1))
-        .read_to_end(&mut bytes)?;
-    ensure!(
-        bytes.len() <= maximum,
-        "{} exceeds its {maximum}-byte bound",
-        path.display()
-    );
-    Ok(bytes)
 }
 
 fn write_json(value: &impl serde::Serialize) -> Result<()> {

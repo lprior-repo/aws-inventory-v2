@@ -8,9 +8,9 @@ pub struct Row {
     pub key: String,
     pub record_bytes: Option<usize>,
     pub content_hash: Option<String>,
-    pub tags: Vec<cmdb_view::ResourceTag>,
+    pub tags: Vec<inventory_read::model::ResourceTag>,
     pub tags_truncated: bool,
-    pub tag_observation: Option<cmdb_view::StoredTagObservation>,
+    pub tag_observation: Option<inventory_read::model::StoredTagObservation>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,7 +37,7 @@ pub struct Filter {
     pub region: Option<String>,
     pub kind: Option<String>,
     pub query: String,
-    pub tag: Option<cmdb_view::TagFilter>,
+    pub tag: Option<inventory_read::model::TagFilter>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -222,7 +222,7 @@ impl Data {
     }
 
     #[cfg(test)]
-    pub fn set_tag(&mut self, value: Option<cmdb_view::TagFilter>) {
+    pub fn set_tag(&mut self, value: Option<inventory_read::model::TagFilter>) {
         self.filter.tag = value;
     }
 

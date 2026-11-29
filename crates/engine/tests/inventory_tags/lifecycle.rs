@@ -1,7 +1,7 @@
 use super::{acknowledge, snapshot, state, support};
 use inventory_core::inventory::TagCoverage;
 use inventory_engine::inventory::{
-    ChangeStats, InventoryStore, PendingProjection, ProjectionAck, ProjectionSnapshotRead,
+    ChangeStats, PendingProjection, ProjectionAck, ProjectionSnapshotRead, ProjectionStore,
 };
 use sqlx::PgPool;
 use support::TestResult;

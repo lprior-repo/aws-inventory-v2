@@ -9,7 +9,7 @@ use aws_wire::{
 };
 use inventory_core::{catalog::runtime::RuntimeCatalog, inventory::RegionId};
 use inventory_engine::inventory::{
-    DatabaseUrl, InventoryStore, PgStore, PgWriteConfig, SchemaRegistry,
+    DatabaseUrl, PgStore, PgWriteConfig, ProjectionSnapshotRead, ProjectionStore, SchemaRegistry,
 };
 use inventory_engine::limiter::{ApiExecutor, ExecutorConfig};
 use inventory_harness::postgres::{TestDatabase, admin_url};
@@ -91,7 +91,12 @@ async fn sweep_and_read(catalog: &RuntimeCatalog<'_>, store: &PgStore) -> TestRe
         )
     })
     .await??;
-    let resources = store.projection_resources(None, 16).await?;
+    let resources = {
+        let mut snapshot = store.begin_projection_snapshot().await?;
+        let value = snapshot.resources(None, 16).await?;
+        snapshot.finish().await?;
+        value
+    };
     let kinds = resources
         .iter()
         .map(|resource| resource.key.kind.as_str().to_owned())

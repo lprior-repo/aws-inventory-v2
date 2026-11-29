@@ -2,6 +2,7 @@ mod accelerators;
 pub(super) mod complete_df;
 mod ecr_images;
 mod final_integrations;
+mod firehose_names;
 mod iot_names;
 mod scenario;
 
@@ -12,7 +13,7 @@ use inventory_core::{
     catalog::runtime::{Emission, PlanScope, RuntimeCatalog},
     inventory::UnresolvedReference,
 };
-use inventory_engine::inventory::{PgStore, PageCommit, SchemaRegistry, WorkLease};
+use inventory_engine::inventory::{PageCommit, PgStore, SchemaRegistry, WorkLease};
 use inventory_harness::postgres::TestDatabase;
 use serde_json::{Value as Json, json};
 use std::collections::BTreeSet;

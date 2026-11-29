@@ -105,8 +105,11 @@ pub(super) async fn run(program: &str, args: &[String]) -> Result<ExitCode, Harn
             }
             status = child.wait() => {
                 let status = status?;
-                status.code().or_else(|| status.signal().map(|signal| 128 + signal))
-                    .and_then(|code| u8::try_from(code).ok()).unwrap_or(1)
+                status
+                    .code()
+                    .or_else(|| status.signal().and_then(|signal| 128_i32.checked_add(signal)))
+                    .and_then(|code| u8::try_from(code).ok())
+                    .unwrap_or(1)
             }
         };
         Ok(ExitCode::from(code))

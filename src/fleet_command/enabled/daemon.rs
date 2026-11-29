@@ -10,10 +10,7 @@ pub(crate) async fn daemon(options: FleetDaemonArgs) -> Result<ExitCode> {
     );
     let plan = read_plan(&options.run.input.plan)?;
     let shard = Shard::new(options.run.input.shard_index, options.run.input.shard_count)?;
-    let bytes = read_bounded(
-        &options.run.input.catalog,
-        inventory_core::catalog::MAX_CATALOG_BYTES,
-    )?;
+    let bytes = read_catalog(&options.run.input.catalog)?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?.select_services(plan.services())?;
     let value = std::env::var(&options.run.database_env)
         .with_context(|| format!("set {} to the PostgreSQL URL", options.run.database_env))?;

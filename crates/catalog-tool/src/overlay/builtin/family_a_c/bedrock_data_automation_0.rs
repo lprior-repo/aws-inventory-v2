@@ -4,98 +4,125 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "CopyBlueprintStage",
-            deferred(
-                "Model requires blueprintArn, sourceStage, targetStage. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Copies a Blueprint from one stage to another",
+            deferred_missing_binding(
+                &["blueprintArn", "sourceStage", "targetStage"],
+                "Copies a Blueprint from one stage to another",
             ),
         ),
         (
             "CreateBlueprint",
-            deferred(
-                "Model requires blueprintName, type, schema. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates an Amazon Bedrock Data Automation Blueprint",
+            deferred_missing_binding(
+                &["blueprintName", "type", "schema"],
+                "Creates an Amazon Bedrock Data Automation Blueprint",
             ),
         ),
         (
             "CreateBlueprintVersion",
-            deferred(
-                "Model requires blueprintArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a new version of an existing Amazon Bedrock Data Automation Blueprint",
+            deferred_missing_binding(
+                &["blueprintArn"],
+                "Creates a new version of an existing Amazon Bedrock Data Automation Blueprint",
             ),
         ),
         (
             "CreateDataAutomationLibrary",
-            deferred(
-                "Model requires libraryName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates an Amazon Bedrock Data Automation Library",
+            deferred_missing_binding(
+                &["libraryName"],
+                "Creates an Amazon Bedrock Data Automation Library",
             ),
         ),
         (
             "CreateDataAutomationProject",
-            deferred(
-                "Model requires projectName, standardOutputConfiguration. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates an Amazon Bedrock Data Automation Project",
+            deferred_missing_binding(
+                &["projectName", "standardOutputConfiguration"],
+                "Creates an Amazon Bedrock Data Automation Project",
             ),
         ),
         (
             "DeleteBlueprint",
-            deferred(
-                "Model requires blueprintArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes an existing Amazon Bedrock Data Automation Blueprint",
+            deferred_missing_binding(
+                &["blueprintArn"],
+                "Deletes an existing Amazon Bedrock Data Automation Blueprint",
             ),
         ),
         (
             "DeleteDataAutomationLibrary",
-            deferred(
-                "Model requires libraryArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes an existing Amazon Bedrock Data Automation Library",
+            deferred_missing_binding(
+                &["libraryArn"],
+                "Deletes an existing Amazon Bedrock Data Automation Library",
             ),
         ),
         (
             "DeleteDataAutomationProject",
-            deferred(
-                "Model requires projectArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes an existing Amazon Bedrock Data Automation Project",
+            deferred_missing_binding(
+                &["projectArn"],
+                "Deletes an existing Amazon Bedrock Data Automation Project",
             ),
         ),
         (
             "GetBlueprint",
-            deferred(
-                "Model requires blueprintArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets an existing Amazon Bedrock Data Automation Blueprint",
+            deferred_missing_binding(
+                &["blueprintArn"],
+                "Gets an existing Amazon Bedrock Data Automation Blueprint",
             ),
         ),
         (
             "GetBlueprintOptimizationStatus",
-            deferred(
-                "Model requires invocationArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: API used to get blueprint optimization status.",
+            deferred_missing_binding(
+                &["invocationArn"],
+                "API used to get blueprint optimization status.",
             ),
         ),
         (
             "GetDataAutomationLibrary",
-            deferred(
-                "Model requires libraryArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets an existing Amazon Bedrock Data Automation Library",
+            deferred_missing_binding(
+                &["libraryArn"],
+                "Gets an existing Amazon Bedrock Data Automation Library",
             ),
         ),
         (
             "GetDataAutomationLibraryEntity",
-            deferred(
-                "Model requires libraryArn, entityType, entityId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets an existing entity based on entity type from the library",
+            deferred_missing_binding(
+                &["libraryArn", "entityType", "entityId"],
+                "Gets an existing entity based on entity type from the library",
             ),
         ),
         (
             "GetDataAutomationLibraryIngestionJob",
-            deferred(
-                "Model requires libraryArn, jobArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: API used to get status of data automation library ingestion job",
+            deferred_missing_binding(
+                &["libraryArn", "jobArn"],
+                "API used to get status of data automation library ingestion job",
             ),
         ),
         (
             "GetDataAutomationProject",
-            deferred(
-                "Model requires projectArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets an existing Amazon Bedrock Data Automation Project",
+            deferred_missing_binding(
+                &["projectArn"],
+                "Gets an existing Amazon Bedrock Data Automation Project",
             ),
         ),
         (
             "InvokeBlueprintOptimizationAsync",
-            deferred(
-                "Model requires blueprint, samples, outputConfiguration, dataAutomationProfileArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Invoke an async job to perform Blueprint Optimization",
+            deferred_missing_binding(
+                &[
+                    "blueprint",
+                    "samples",
+                    "outputConfiguration",
+                    "dataAutomationProfileArn",
+                ],
+                "Invoke an async job to perform Blueprint Optimization",
             ),
         ),
         (
             "InvokeDataAutomationLibraryIngestionJob",
-            deferred(
-                "Model requires libraryArn, inputConfiguration, entityType, operationType, outputConfiguration. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Async API: Invoke data automation library ingestion job",
+            deferred_missing_binding(
+                &[
+                    "libraryArn",
+                    "inputConfiguration",
+                    "entityType",
+                    "operationType",
+                    "outputConfiguration",
+                ],
+                "Async API: Invoke data automation library ingestion job",
             ),
         ),
         (
@@ -130,14 +157,16 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListDataAutomationLibraryEntities",
-            deferred(
-                "Model requires libraryArn, entityType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists all stored entities in the library",
+            deferred_missing_binding(
+                &["libraryArn", "entityType"],
+                "Lists all stored entities in the library",
             ),
         ),
         (
             "ListDataAutomationLibraryIngestionJobs",
-            deferred(
-                "Model requires libraryArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists all data automation library ingestion jobs",
+            deferred_missing_binding(
+                &["libraryArn"],
+                "Lists all data automation library ingestion jobs",
             ),
         ),
         (
@@ -160,38 +189,44 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListTagsForResource",
-            deferred(
-                "Model requires resourceARN. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: List tags for an Amazon Bedrock Data Automation resource",
+            deferred_missing_binding(
+                &["resourceARN"],
+                "List tags for an Amazon Bedrock Data Automation resource",
             ),
         ),
         (
             "TagResource",
-            deferred(
-                "Model requires resourceARN, tags. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Tag an Amazon Bedrock Data Automation resource",
+            deferred_missing_binding(
+                &["resourceARN", "tags"],
+                "Tag an Amazon Bedrock Data Automation resource",
             ),
         ),
         (
             "UntagResource",
-            deferred(
-                "Model requires resourceARN, tagKeys. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Untag an Amazon Bedrock Data Automation resource",
+            deferred_missing_binding(
+                &["resourceARN", "tagKeys"],
+                "Untag an Amazon Bedrock Data Automation resource",
             ),
         ),
         (
             "UpdateBlueprint",
-            deferred(
-                "Model requires blueprintArn, schema. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates an existing Amazon Bedrock Data Automation Blueprint",
+            deferred_missing_binding(
+                &["blueprintArn", "schema"],
+                "Updates an existing Amazon Bedrock Data Automation Blueprint",
             ),
         ),
         (
             "UpdateDataAutomationLibrary",
-            deferred(
-                "Model requires libraryArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates an existing Amazon Bedrock Data Automation Library",
+            deferred_missing_binding(
+                &["libraryArn"],
+                "Updates an existing Amazon Bedrock Data Automation Library",
             ),
         ),
         (
             "UpdateDataAutomationProject",
-            deferred(
-                "Model requires projectArn, standardOutputConfiguration. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates an existing Amazon Bedrock Data Automation Project",
+            deferred_missing_binding(
+                &["projectArn", "standardOutputConfiguration"],
+                "Updates an existing Amazon Bedrock Data Automation Project",
             ),
         ),
     ])

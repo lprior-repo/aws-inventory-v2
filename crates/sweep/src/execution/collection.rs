@@ -131,7 +131,7 @@ impl Resources {
 
 pub(super) async fn collect(
     catalog: &RuntimeCatalog<'_>,
-    store: &impl InventoryStore,
+    store: &(impl InventoryStore + ProjectionStore),
     config: &SweepConfig,
     credentials: &impl CredentialSource,
     resources: &Resources,
@@ -147,6 +147,9 @@ pub(super) async fn collect(
     };
     let context = context(bootstrap, store, account, resources.lease_ms, progress)?;
     let mut summary = drain(&context, &sweep, &mut metrics).await?;
+    // The outbox is global, not account-local. A fleet takes one snapshot after
+    // its accounts settle instead of rescanning a growing outbox N times.
+    summary.graph_pending = store.projection_state().await?.pending;
     resources.complete(&mut metrics);
     summary.metrics = metrics;
     Ok(summary)

@@ -214,7 +214,7 @@ async fn exercise(mode: Mode) -> TestResult {
     }
     store.close().await;
     let store = crate::test_store::open(&database).await?;
-    let resources = store.projection_resources(None, 100).await?;
+    let resources = crate::test_store::projection_resources(&store, None, 100).await?;
     let servers = resources
         .iter()
         .filter(|resource| resource.key.kind.as_str() == "AWS::Cognito::UserPoolResourceServer")
@@ -232,7 +232,7 @@ async fn exercise(mode: Mode) -> TestResult {
             .into_iter()
             .collect::<BTreeSet<_>>();
         assert_eq!(actual_ids, expected_ids);
-        let edges = store.projection_edges(None, 100).await?;
+        let edges = crate::test_store::projection_edges(&store, None, 100).await?;
         assert_eq!(edges.edges.len(), 2);
         for edge in edges.edges {
             assert_eq!(edge.relation.as_str(), "IN_USER_POOL");
@@ -261,7 +261,12 @@ async fn exercise(mode: Mode) -> TestResult {
             2,
             "only the previously committed pools may remain"
         );
-        assert!(store.projection_edges(None, 100).await?.edges.is_empty());
+        assert!(
+            crate::test_store::projection_edges(&store, None, 100)
+                .await?
+                .edges
+                .is_empty()
+        );
     }
     store.close().await;
     database.finish().await?;

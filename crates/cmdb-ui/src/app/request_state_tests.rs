@@ -20,7 +20,7 @@ fn given_accepted_page_work_when_candidate_filter_is_rejected_then_accepted_filt
     data.set_graph(current_graph.clone(), None);
     let candidate = Filter {
         query: "rejected".to_owned(),
-        tag: Some(cmdb_view::TagFilter {
+        tag: Some(inventory_read::model::TagFilter {
             key: "Environment".to_owned(),
             value: Some("rejected".to_owned()),
         }),
@@ -61,7 +61,7 @@ fn given_a_candidate_filter_when_enqueue_succeeds_then_all_filter_fields_commit_
         region: Some("us-east-1".to_owned()),
         kind: Some("AWS::EC2::VPC".to_owned()),
         query: "new".to_owned(),
-        tag: Some(cmdb_view::TagFilter {
+        tag: Some(inventory_read::model::TagFilter {
             key: " owner ".to_owned(),
             value: Some(String::new()),
         }),

@@ -4,32 +4,37 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "CancelResourceRequest",
-            deferred(
-                "Model requires RequestToken. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Cancels the specified resource operation request. For more information, see Canceling resource operation requests in the Amazon Web Services Cloud Control API User Guide . Only resource operations requests with a status of…",
+            deferred_missing_binding(
+                &["RequestToken"],
+                "Cancels the specified resource operation request. For more information, see Canceling resource operation requests in the Amazon Web Services Cloud Control API User Guide . Only resource operations requests with a status of…",
             ),
         ),
         (
             "CreateResource",
-            deferred(
-                "Model requires TypeName, DesiredState. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates the specified resource. For more information, see Creating a resource in the Amazon Web Services Cloud Control API User Guide . After you have initiated a resource creation request, you can monitor the progress of your…",
+            deferred_missing_binding(
+                &["TypeName", "DesiredState"],
+                "Creates the specified resource. For more information, see Creating a resource in the Amazon Web Services Cloud Control API User Guide . After you have initiated a resource creation request, you can monitor the progress of your…",
             ),
         ),
         (
             "DeleteResource",
-            deferred(
-                "Model requires TypeName, Identifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes the specified resource. For details, see Deleting a resource in the Amazon Web Services Cloud Control API User Guide . After you have initiated a resource deletion request, you can monitor the progress of your request by…",
+            deferred_missing_binding(
+                &["TypeName", "Identifier"],
+                "Deletes the specified resource. For details, see Deleting a resource in the Amazon Web Services Cloud Control API User Guide . After you have initiated a resource deletion request, you can monitor the progress of your request by…",
             ),
         ),
         (
             "GetResource",
-            deferred(
-                "Model requires TypeName, Identifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about the current state of the specified resource. For details, see Reading a resource's current state . You can use this action to return information about an existing resource in your account and Amazon Web…",
+            deferred_missing_binding(
+                &["TypeName", "Identifier"],
+                "Returns information about the current state of the specified resource. For details, see Reading a resource's current state . You can use this action to return information about an existing resource in your account and Amazon Web…",
             ),
         ),
         (
             "GetResourceRequestStatus",
-            deferred(
-                "Model requires RequestToken. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the current status of a resource operation request. For more information, see Tracking the progress of resource operation requests in the Amazon Web Services Cloud Control API User Guide .",
+            deferred_missing_binding(
+                &["RequestToken"],
+                "Returns the current status of a resource operation request. For more information, see Tracking the progress of resource operation requests in the Amazon Web Services Cloud Control API User Guide .",
             ),
         ),
         (
@@ -46,8 +51,9 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "UpdateResource",
-            deferred(
-                "Model requires TypeName, Identifier, PatchDocument. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates the specified property values in the resource. You specify your resource property updates as a list of patch operations contained in a JSON patch document that adheres to the RFC 6902 - JavaScript Object Notation (JSON)…",
+            deferred_missing_binding(
+                &["TypeName", "Identifier", "PatchDocument"],
+                "Updates the specified property values in the resource. You specify your resource property updates as a list of patch operations contained in a JSON patch document that adheres to the RFC 6902 - JavaScript Object Notation (JSON)…",
             ),
         ),
     ])

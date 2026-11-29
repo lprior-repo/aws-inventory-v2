@@ -7,7 +7,7 @@ use inventory_core::{
     inventory::SqlName,
     record::{Exclusions, ValueRef, scalar_record},
 };
-use inventory_engine::inventory::{InventoryStore, PgStore, SweepId};
+use inventory_engine::inventory::{PgStore, ProjectionStore, SweepId};
 use sqlx::{AssertSqlSafe, PgPool, postgres::PgPoolOptions};
 
 async fn connect(url: &str) -> BenchResult<PgPool> {

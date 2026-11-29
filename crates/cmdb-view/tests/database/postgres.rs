@@ -1,9 +1,10 @@
 use super::postgres_support::{self as pg, TestResult};
-use cmdb_view::{
+use cmdb_view::Database;
+use inventory_core::inventory::TagCoverage;
+use inventory_read::model::{
     DatabaseCounts, EdgePageRequest, LodSummary, PageRequest, ResourceFilter, ResourceTag,
     StoredTagObservation, TagFilter,
 };
-use inventory_core::inventory::TagCoverage;
 
 fn pg_lod(connected_resources: u64, isolated_resources: u64) -> LodSummary {
     LodSummary {
@@ -23,7 +24,7 @@ async fn postgres_given_tag_filter_when_writer_changes_tags_then_snapshot_keeps_
         .bind("env%_!").bind("Production").execute(&fixture.pool).await?;
     sqlx::query("INSERT INTO inventory.tag_observations SELECT account,region,kind,id,'complete',10,10 FROM inventory.resources WHERE region='global' ON CONFLICT(account,region,kind,id) DO UPDATE SET coverage='complete',observed_at=10,last_complete_at=10")
         .execute(&fixture.pool).await?;
-    let db = fixture.reader().await?;
+    let db = Database::open(fixture.url()).await?;
     let mut snapshot = db.snapshot().await?;
     let filter = ResourceFilter {
         tag: Some(TagFilter {
@@ -117,7 +118,7 @@ async fn assert_current_tag_state(db: &cmdb_view::Database, filter: &ResourceFil
 async fn postgres_given_invalid_page_limits_when_reading_then_every_page_api_rejects_them()
 -> TestResult {
     let fixture = pg::Fixture::new().await?;
-    let db = fixture.reader().await?;
+    let db = Database::open(fixture.url()).await?;
     assert_eq!(
         db.counts().await?,
         DatabaseCounts {
@@ -174,7 +175,7 @@ async fn postgres_given_equal_scope_times_when_limiting_freshness_then_text_orde
     sqlx::query("UPDATE inventory.scope_outcomes SET observed_at=10,outcome='complete'")
         .execute(&fixture.pool)
         .await?;
-    let db = fixture.reader().await?;
+    let db = Database::open(fixture.url()).await?;
     let report = db.scope_freshness(100, 1).await?;
     assert_eq!(report.total_scopes, 5);
     assert_eq!(report.counts.complete, 5);
@@ -212,7 +213,7 @@ async fn postgres_given_parallel_edges_and_self_loop_when_paging_then_every_iden
     fixture
         .edge(&pg::edge(&root, &root, "self", "inferred"))
         .await?;
-    let db = fixture.reader().await?;
+    let db = Database::open(fixture.url()).await?;
     let first = db
         .edges_page(
             &root,
@@ -282,7 +283,14 @@ async fn postgres_given_same_identity_in_two_kinds_when_reading_then_records_rem
 -> TestResult {
     let fixture = pg::Fixture::new().await?;
     fixture
-        .commit("same-id-kind-one", "111111111111", "global", 1, &["shared"], 50)
+        .commit(
+            "same-id-kind-one",
+            "111111111111",
+            "global",
+            1,
+            &["shared"],
+            50,
+        )
         .await?;
     use super::parity::record_with_padding;
     let padded = record_with_padding("shared", 50, 40)?;
@@ -296,7 +304,7 @@ async fn postgres_given_same_identity_in_two_kinds_when_reading_then_records_rem
         .bind(hash.as_bytes().as_slice())
         .execute(&fixture.pool)
         .await?;
-    let db = fixture.reader().await?;
+    let db = Database::open(fixture.url()).await?;
     let bucket = db.detail(&pg::root()).await?.ok_or("missing kind zero")?;
     let other = db
         .detail(&pg::node("111111111111", "global", 1, "shared"))
@@ -347,7 +355,7 @@ async fn postgres_given_same_identity_in_two_kinds_when_reading_then_records_rem
 async fn postgres_given_graph_disconnect_when_traversal_fails_then_sql_remains_available()
 -> TestResult {
     let fixture = pg::Fixture::new().await?;
-    let db = fixture.reader().await?;
+    let db = Database::open(fixture.url()).await?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let graph = cmdb_view::GraphConnection::connect(
         &format!("redis://{}/", listener.local_addr()?),
@@ -400,7 +408,7 @@ async fn postgres_given_graph_disconnect_when_traversal_fails_then_sql_remains_a
 async fn postgres_given_pinned_snapshot_when_writer_changes_edges_then_cursor_has_no_gaps()
 -> TestResult {
     let fixture = pg::Fixture::new().await?;
-    let db = fixture.reader().await?;
+    let db = Database::open(fixture.url()).await?;
     let mut snapshot = db.snapshot().await?;
     let root = pg::root();
     let first = snapshot
@@ -453,7 +461,7 @@ async fn postgres_given_untrusted_kind_table_when_reading_detail_then_identifier
         .bind("kind_0\"; DELETE FROM resources; --")
         .execute(&fixture.pool)
         .await?;
-    let db = fixture.reader().await?;
+    let db = Database::open(fixture.url()).await?;
     let error = db
         .detail(&pg::root())
         .await

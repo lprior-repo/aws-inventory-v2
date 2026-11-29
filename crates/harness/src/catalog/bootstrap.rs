@@ -30,8 +30,12 @@ fn generate_catalog(root: &Path, source: &Path) -> Result<(), HarnessError> {
     })?;
     stage("models-endpoints", || endpoints::run(root, source, write))?;
     stage("classes", || classes::run(root, source, write))?;
-    stage("plans", || plans::run(root, source, write))?;
-    stage("overlay", || overlay::run(root, source, write))?;
+    stage("plans", || {
+        plans::run(root, source, write).map_err(Box::new)
+    })?;
+    stage("overlay", || {
+        overlay::run(root, source, write).map_err(Box::new)
+    })?;
     stage("kinds-generate", || {
         kind_map::generate::run(root, source, write)
     })?;

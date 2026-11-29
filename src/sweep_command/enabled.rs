@@ -4,7 +4,7 @@ mod summary;
 use crate::cli::SweepArgs;
 use crate::graph_rebuild::drain_projection;
 use anyhow::Result;
-use inventory_engine::inventory::{InventoryStore, PgStore};
+use inventory_engine::inventory::{PgStore, ProjectionStore};
 use inventory_sweep::SweepSummary;
 
 pub(super) async fn run(options: SweepArgs) -> Result<std::process::ExitCode> {

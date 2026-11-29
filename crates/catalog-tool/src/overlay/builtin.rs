@@ -15,6 +15,7 @@ mod generation_blockers;
 mod iam;
 mod kms;
 mod lambda;
+mod lowering;
 mod organizations;
 mod rds;
 mod route_53;

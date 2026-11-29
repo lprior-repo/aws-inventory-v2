@@ -1,7 +1,8 @@
 use super::*;
-use cmdb_view::{GraphConnection, GraphLimits, GraphNode};
+use cmdb_view::{GraphConnection, GraphLimits};
 use inventory_core::inventory::ResourceKey;
 use inventory_harness::inventory_seed::SeedResourcePair;
+use inventory_read::model::{GraphEdge, GraphNode};
 
 pub(crate) async fn assert_graph(
     database: &Database,
@@ -41,7 +42,7 @@ async fn verify_pair(
 }
 
 fn verify_edges(
-    actual: &[cmdb_view::GraphEdge],
+    actual: &[GraphEdge],
     expected: &ProjectionEdgeHeader,
     edges: &[ProjectionEdgeHeader],
 ) -> Result<()> {
@@ -58,7 +59,7 @@ fn verify_edges(
     Ok(())
 }
 
-fn graph_matches(edge: &cmdb_view::GraphEdge, expected: &ProjectionEdgeHeader) -> bool {
+fn graph_matches(edge: &GraphEdge, expected: &ProjectionEdgeHeader) -> bool {
     edge.from == node(&expected.from)
         && edge.to == node(&expected.to)
         && edge.relation == expected.relation.as_str()

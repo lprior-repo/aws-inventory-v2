@@ -193,13 +193,13 @@ fn graph_neighbor_can_become_the_selected_resource_without_fabricated_sql_metada
 fn given_scoped_tags_when_selected_and_filtered_then_values_remain_exact_and_separate_from_dependencies()
  {
     let mut tagged = row("111111111111", "AWS::EC2::VPC", "vpc-a");
-    tagged.tags = vec![cmdb_view::ResourceTag {
+    tagged.tags = vec![inventory_read::model::ResourceTag {
         key: "owner".into(),
         value: String::new(),
     }];
     let mut data = Data::default();
     data.replace_page(vec![tagged.clone()], 1);
-    let filter = cmdb_view::TagFilter {
+    let filter = inventory_read::model::TagFilter {
         key: "owner".into(),
         value: Some(String::new()),
     };
@@ -241,7 +241,7 @@ fn given_accepted_candidate_filter_when_committed_then_all_owned_fields_replace_
         region: Some("us-west-2".into()),
         kind: Some("AWS::EC2::VPC".into()),
         query: "exact query".into(),
-        tag: Some(cmdb_view::TagFilter {
+        tag: Some(inventory_read::model::TagFilter {
             key: " owner ".into(),
             value: Some(String::new()),
         }),

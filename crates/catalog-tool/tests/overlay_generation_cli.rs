@@ -76,6 +76,20 @@ fn given_two_models_when_written_then_check_passes_and_totals_are_exact() -> Res
 }
 
 #[test]
+fn given_invalid_deny_list_when_checked_then_the_typed_parse_error_is_preserved() -> Result {
+    let root = given_models()?;
+    fs::write(
+        root.path().join("catalog/must-deny.txt"),
+        "invalid syntax\n",
+    )?;
+    assert!(matches!(
+        catalog_tool::overlay::check(root.path(), root.path()),
+        Err(catalog_tool::overlay::CheckError::DenyList(_))
+    ));
+    Ok(())
+}
+
+#[test]
 fn given_changed_file_when_checked_then_drift_fails_without_overwriting_it() -> Result {
     let root = given_models()?;
     then_success(when_generate(root.path(), &["--write"])?);
@@ -215,7 +229,7 @@ fn given_changed_report_when_checked_then_report_drift_fails() -> Result {
 }
 
 #[test]
-fn given_root_deny_when_generated_policy_is_tampered_then_overlay_gate_rejects_it() -> Result {
+fn given_tampered_generated_toml_when_checked_then_compilation_ignores_it() -> Result {
     let root = given_models()?;
     fs::write(
         root.path().join("catalog/must-deny.txt"),
@@ -226,12 +240,30 @@ fn given_root_deny_when_generated_policy_is_tampered_then_overlay_gate_rejects_i
     let mut text = fs::read_to_string(&path)?;
     text.push_str("\n[operation.ListThings]\nclass = \"enumerate\"\n");
     fs::write(path, text)?;
-    match catalog_tool::overlay::check(root.path(), root.path()) {
-        Err(catalog_tool::overlay::CheckError::Violations(violations)) => {
-            assert!(violations.iter().any(|violation| violation.rule()
-                == catalog_tool::overlay::ViolationRule::OverlayPromotesDenied));
-        }
-        other => return Err(format!("unexpected gate result: {other:?}").into()),
-    }
+    catalog_tool::overlay::check(root.path(), root.path())
+        .map(|_| ())
+        .map_err(|error| format!("compiled check rejected the tampered TOML: {error:?}"))?;
+    let output = when_generate(root.path(), &["--check"])?;
+    assert!(!output.status.success());
+    assert!(String::from_utf8(output.stderr)?.contains("differs or is missing"));
+    Ok(())
+}
+
+#[test]
+fn given_named_overlay_selection_when_compiled_with_subset_then_available_plan_survives() -> Result
+{
+    let root = given_models()?;
+    fs::remove_dir_all(root.path().join("models/alpha"))?;
+    let checked = catalog_tool::overlay::check(root.path(), root.path())?;
+    let plans: Vec<_> = checked
+        .services()
+        .iter()
+        .flat_map(|service| service.callable())
+        .map(|plan| (plan.service(), plan.operation()))
+        .collect();
+    assert_eq!(plans, [("beta", "ListThings")]);
+    let explicit = when_generate(root.path(), &["--service", "alpha", "--write"])?;
+    assert!(!explicit.status.success());
+    assert!(String::from_utf8(explicit.stderr)?.contains("unknown service alpha"));
     Ok(())
 }

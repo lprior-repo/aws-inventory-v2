@@ -1,6 +1,6 @@
 use super::*;
 use inventory_engine::inventory::{
-    DatabaseUrl, InventoryStore, PgStore, PgWriteConfig, ProjectionReport, run_projection,
+    DatabaseUrl, PgStore, PgWriteConfig, ProjectionReport, ProjectionStore, run_projection,
 };
 
 pub(super) async fn run(
@@ -9,13 +9,17 @@ pub(super) async fn run(
     graph: &str,
     pending: u64,
 ) -> Result<()> {
-    let store = PgStore::open(&DatabaseUrl::parse(database.url())?, PgWriteConfig::default()).await?;
+    let store = PgStore::open(
+        &DatabaseUrl::parse(database.url())?,
+        PgWriteConfig::default(),
+    )
+    .await?;
     let result = project(&store, environment, graph, pending).await;
     store.close().await;
     result
 }
 
-async fn project<S: InventoryStore>(
+async fn project<S: ProjectionStore>(
     store: &S,
     environment: &Environment,
     graph: &str,
@@ -29,7 +33,11 @@ async fn project<S: InventoryStore>(
     drain(store, environment, graph).await
 }
 
-async fn drain<S: InventoryStore>(store: &S, environment: &Environment, graph: &str) -> Result<()> {
+async fn drain<S: ProjectionStore>(
+    store: &S,
+    environment: &Environment,
+    graph: &str,
+) -> Result<()> {
     let backend = inventory_graph::falkor::FalkorDb::connect(&environment.graph_url, graph)?;
     let mut acknowledged = 0_u64;
     for _ in 0..100 {
@@ -52,7 +60,7 @@ fn advance(acknowledged: u64, report: &ProjectionReport) -> Result<u64> {
         .context("projection acknowledgment count overflow")
 }
 
-async fn verify_drained<S: InventoryStore>(store: &S, acknowledged: u64) -> Result<()> {
+async fn verify_drained<S: ProjectionStore>(store: &S, acknowledged: u64) -> Result<()> {
     ensure!(
         acknowledged > 0,
         "reconnected projection acknowledged no durable work"

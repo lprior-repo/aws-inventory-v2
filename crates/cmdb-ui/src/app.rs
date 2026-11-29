@@ -81,7 +81,7 @@ impl App {
         self.request_filter(cx, filter);
     }
 
-    fn set_tag(&mut self, cx: &mut Cx, tag: Option<cmdb_view::TagFilter>) {
+    fn set_tag(&mut self, cx: &mut Cx, tag: Option<inventory_read::model::TagFilter>) {
         let mut filter = self.filter(cx);
         filter.tag = tag;
         self.request_filter(cx, filter);

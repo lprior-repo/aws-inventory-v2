@@ -1,11 +1,11 @@
 use anyhow::{Context, Result};
 use inventory_core::catalog::runtime::RuntimeCatalog;
-use inventory_engine::inventory::InventoryStore;
+use inventory_engine::inventory::PgStore;
 use inventory_sweep::{CredentialSource, SweepConfig, SweepControl, SweepSummary};
 
-pub(crate) async fn run<S: InventoryStore>(
+pub(crate) async fn run(
     catalog: &RuntimeCatalog<'_>,
-    store: &S,
+    store: &PgStore,
     config: SweepConfig,
     credentials: &impl CredentialSource,
 ) -> Result<SweepSummary> {

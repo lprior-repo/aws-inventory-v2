@@ -6,7 +6,7 @@ async fn enrich_graph(
     graph: &mut Graph,
 ) -> Result<(), String> {
     for row in graph.nodes.iter_mut().take(DEFAULT_GRAPH_LIMITS.nodes) {
-        let node = cmdb_view::GraphNode {
+        let node = inventory_read::model::GraphNode {
             account: row.account.clone(),
             region: row.region.clone(),
             kind: row.kind.clone(),
@@ -106,8 +106,8 @@ pub(super) async fn query_graph(state: &mut WorkerState, node: Option<GraphNode>
     WorkerEvent::Graph { graph, error }
 }
 
-impl From<cmdb_view::DatabaseCounts> for Counts {
-    fn from(value: cmdb_view::DatabaseCounts) -> Self {
+impl From<inventory_read::model::DatabaseCounts> for Counts {
+    fn from(value: inventory_read::model::DatabaseCounts) -> Self {
         Self {
             accounts: value.accounts,
             regions: value.regions,

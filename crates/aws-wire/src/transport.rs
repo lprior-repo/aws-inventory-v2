@@ -10,7 +10,7 @@ mod trust;
 
 use bounded::Bounded;
 use bytes::Bytes;
-use http::{HeaderMap, Request, StatusCode, Version};
+use http::{HeaderMap, Request, StatusCode, Version, header::HOST};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::{Body, Incoming};
 use hyper_util::client::legacy::{
@@ -57,8 +57,13 @@ impl Client {
         })
     }
 
-    pub async fn send(&self, request: Request<Bytes>) -> Result<Response, TransportError> {
+    pub async fn send(&self, mut request: Request<Bytes>) -> Result<Response, TransportError> {
         self.validate(&request)?;
+        // Hyper writes Host for HTTP/1.1 and :authority for HTTP/2. Sending
+        // both over HTTP/2 can invalidate the signature AWS computes.
+        if redundant_host(&request) {
+            request.headers_mut().remove(HOST);
+        }
         self.counters.sent();
         let mut request = request.map(Full::new);
         let guard = InFlight(Some(capture_connection(&mut request)));
@@ -136,6 +141,18 @@ impl Client {
         }
         error::classify(error)
     }
+}
+
+fn redundant_host(request: &Request<Bytes>) -> bool {
+    let Some(authority) = request.uri().authority() else {
+        return false;
+    };
+    let hosts = request.headers().get_all(HOST);
+    let mut values = hosts.iter();
+    values
+        .next()
+        .is_some_and(|value| value == authority.as_str())
+        && values.next().is_none()
 }
 
 struct InFlight(Option<CaptureConnection>);

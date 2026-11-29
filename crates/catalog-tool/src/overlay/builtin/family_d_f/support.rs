@@ -1,10 +1,9 @@
-use super::super::{empty, name, service};
-use crate::overlay::MemberPath;
+use super::super::{lowering, path, service};
 use crate::{
     classes::DenyReason,
     overlay::{
-        Binding, ContextSource, FixedValue, Identity, ItemSelector, NameError, OperationOverlay,
-        OverlayClass, Paginator, Scope, ServiceOverlay, TokenPair,
+        FixedValue, Identity, MemberPath, NameError, OperationOverlay, OverlayClass, Paginator,
+        Scope, ServiceOverlay,
     },
 };
 
@@ -18,14 +17,13 @@ pub(super) fn inventory(
 ) -> Result<Entry, NameError> {
     Ok((
         operation,
-        OperationOverlay {
-            class: Some(OverlayClass::Enumerate),
-            scope: Some(Scope::Region),
-            items: Some(ItemSelector::parse(items)?),
-            identity: Some(identity),
-            paginator: Some(paginator),
-            ..empty()
-        },
+        lowering::operation(
+            OverlayClass::Enumerate,
+            Scope::Region,
+            items,
+            identity,
+            paginator,
+        )?,
     ))
 }
 
@@ -34,75 +32,32 @@ pub(super) fn describe(
     items: &str,
     identity: Identity,
 ) -> Result<Entry, NameError> {
-    Ok((
-        operation,
-        OperationOverlay {
-            class: Some(OverlayClass::Enumerate),
-            scope: Some(Scope::Region),
-            items: Some(ItemSelector::parse(items)?),
-            identity: Some(identity),
-            paginator: Some(Paginator::None),
-            ..empty()
-        },
-    ))
+    inventory(operation, items, identity, Paginator::None)
 }
 
 pub(super) fn arn(member: &str) -> Result<Identity, NameError> {
-    Ok(Identity::Arn(MemberPath::selected(member)?))
+    lowering::identity_arn(path, member)
 }
 
 pub(super) fn key(members: &[&str]) -> Result<Identity, NameError> {
-    members
-        .iter()
-        .map(|member| MemberPath::selected(member))
-        .collect::<Result<Vec<_>, _>>()
-        .map(Identity::Key)
+    lowering::identity_key(path, members)
 }
 
 pub(super) fn correlated(request: &[&str], selected: &[&str]) -> Result<Identity, NameError> {
-    request
-        .iter()
-        .map(|member| MemberPath::new(member).map(crate::overlay::IdentityField::Request))
-        .chain(selected.iter().map(|member| {
-            MemberPath::selected(member).map(crate::overlay::IdentityField::Selected)
-        }))
-        .collect::<Result<Vec<_>, _>>()
-        .map(Identity::CorrelatedKey)
+    lowering::identity_correlated(MemberPath::new, request, selected)
 }
 
 pub(super) fn token(input: &str, output: &str) -> Result<Paginator, NameError> {
-    Ok(Paginator::Token(TokenPair {
-        input: MemberPath::new(input)?,
-        output: MemberPath::new(output)?,
-        optional: false,
-    }))
+    lowering::token(MemberPath::new, input, output)
 }
 
 pub(super) fn truncated(input: &str, output: &str, more: &str) -> Result<Paginator, NameError> {
-    Ok(Paginator::Tokens {
-        pairs: vec![TokenPair {
-            input: MemberPath::new(input)?,
-            output: MemberPath::new(output)?,
-            optional: false,
-        }],
-        truncated: Some(MemberPath::new(more)?),
-    })
+    lowering::truncated(MemberPath::new, input, output, more)
 }
 
 pub(super) fn bound(mut entry: Entry, bindings: &[(&str, &str, &str)]) -> Result<Entry, NameError> {
     entry.1.class = Some(OverlayClass::Expand);
-    entry.1.bind = bindings
-        .iter()
-        .map(|(input, operation, member)| {
-            Ok((
-                MemberPath::new(input)?,
-                Binding::From {
-                    operation: name(operation)?,
-                    path: MemberPath::selected(member)?,
-                },
-            ))
-        })
-        .collect::<Result<_, NameError>>()?;
+    entry.1.bind = lowering::from_entries(MemberPath::new, path, bindings)?;
     Ok(entry)
 }
 
@@ -112,14 +67,8 @@ pub(super) fn inherited(
     operation: &str,
     member: &str,
 ) -> Result<Entry, NameError> {
-    entry.1.bind.insert(
-        MemberPath::new(input)?,
-        Binding::Context {
-            operation: name(operation)?,
-            source: ContextSource::Request,
-            path: MemberPath::new(member)?,
-        },
-    );
+    let (input, binding) = lowering::context_entry(MemberPath::new, input, operation, member)?;
+    entry.1.bind.insert(input, binding);
     Ok(entry)
 }
 
@@ -162,18 +111,12 @@ pub(super) fn tagged(mut entry: Entry, member: &str) -> Result<Entry, NameError>
 }
 
 pub(super) fn queried(mut entry: Entry, members: &[&str]) -> Result<Entry, NameError> {
-    entry.1.queryable = members
-        .iter()
-        .map(|member| MemberPath::selected(member))
-        .collect::<Result<_, _>>()?;
+    entry.1.queryable = lowering::members(path, members)?;
     Ok(entry)
 }
 
 pub(super) fn excluded(mut entry: Entry, members: &[&str]) -> Result<Entry, NameError> {
-    entry.1.exclude_response_members = members
-        .iter()
-        .map(|member| MemberPath::selected(member))
-        .collect::<Result<_, _>>()?;
+    entry.1.exclude_response_members = lowering::members(path, members)?;
     Ok(entry)
 }
 
@@ -183,24 +126,11 @@ pub(super) fn scoped(mut entry: Entry, scope: Scope) -> Entry {
 }
 
 pub(super) fn deferred(operation: &'static str, reason: &str) -> Entry {
-    (
-        operation,
-        OperationOverlay {
-            class: Some(OverlayClass::Defer),
-            defer_reason: Some(reason.to_owned()),
-            ..empty()
-        },
-    )
+    (operation, lowering::deferred(reason))
 }
 
 pub(super) fn denied(operation: &'static str, reason: DenyReason) -> Entry {
-    (
-        operation,
-        OperationOverlay {
-            class: Some(OverlayClass::Deny(reason)),
-            ..empty()
-        },
-    )
+    (operation, lowering::denied(reason))
 }
 
 pub(super) fn reviewed(

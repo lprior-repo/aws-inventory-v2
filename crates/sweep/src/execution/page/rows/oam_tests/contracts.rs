@@ -29,7 +29,7 @@ async fn given_actual_oam_link_in_account_a_when_foreign_sink_arrives_in_either_
             )
             .await?;
         }
-        let resources = store.projection_resources(None, 100).await?;
+        let resources = crate::test_store::projection_resources(&store, None, 100).await?;
         assert_eq!(resources.len(), 2);
         assert_eq!(
             resources
@@ -39,7 +39,9 @@ async fn given_actual_oam_link_in_account_a_when_foreign_sink_arrives_in_either_
                 .count(),
             0
         );
-        let edges = store.projection_edges(None, 100).await?.edges;
+        let edges = crate::test_store::projection_edges(&store, None, 100)
+            .await?
+            .edges;
         assert_eq!(edges.len(), 1);
         let edge = edges.first().ok_or("OAM sink edge absent")?;
         assert_eq!(edge.from.account.as_str(), "123456789012");
@@ -185,11 +187,16 @@ async fn given_reviewed_oam_page_when_public_store_receives_forged_relationships
             "{attack}"
         );
         assert!(
-            store.projection_resources(None, 100).await?.is_empty(),
+            crate::test_store::projection_resources(&store, None, 100)
+                .await?
+                .is_empty(),
             "{attack}"
         );
         assert!(
-            store.projection_edges(None, 100).await?.edges.is_empty(),
+            crate::test_store::projection_edges(&store, None, 100)
+                .await?
+                .edges
+                .is_empty(),
             "{attack}"
         );
         assert_eq!(
