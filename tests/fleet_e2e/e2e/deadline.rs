@@ -25,11 +25,9 @@ async fn exercise(session: &mut Session, script: &Script) -> Result<()> {
     ensure!(baseline.code == Some(0), "deadline baseline failed");
     parallel_budget(session, 1)?;
     script.set_phase(Phase::Blocked)?;
-    let started = Instant::now();
+    let directory = session.fixture.root.path().join("deadline-partial-e2e");
     let (collected, checkpoint) = tokio::join!(
-        session
-            .fixture
-            .collect(&session.peer, session.database.url()),
+        run(session, &directory),
         async {
             script.blocked().await?;
             let before = assertions::checkpoint(session).await?;
@@ -41,24 +39,20 @@ async fn exercise(session: &mut Session, script: &Script) -> Result<()> {
         }
     );
     let before = checkpoint?;
-    let collected = collected?;
+    let (output, _) = collected?;
     ensure!(
-        started.elapsed() < Duration::from_secs(8),
+        output.status.code() == Some(2),
+        "deadline must make e2e report incomplete"
+    );
+    let report = artifacts::receipt(&directory, &output).await?;
+    artifacts::status(&report, "partial", false, true, true)?;
+    artifacts::fleet_outcomes(&directory, &report, "timed_out", "complete").await?;
+    ensure!(
+        fixture::number(&report, "/phases/durable_collection_elapsed_ms")? < 8_000,
         "parallel deadline failed to cancel blocked work promptly"
     );
-    ensure!(
-        collected.code == Some(2),
-        "deadline must make fleet incomplete"
-    );
-    ensure!(
-        fixture::outcome(&collected.report, FIRST)? == "timed_out",
-        "deadline outcome was lost: {}",
-        collected.report
-    );
-    ensure!(
-        fixture::outcome(&collected.report, SECOND)? == "complete",
-        "healthy sibling did not complete"
-    );
+    assertions::sql_state(session, Image::Changed).await?;
+    artifacts::exports(session, &directory, &report, Image::Changed).await?;
     let checkpoint = assertions::checkpoint(session).await?;
     ensure!(
         checkpoint.0 == before.0

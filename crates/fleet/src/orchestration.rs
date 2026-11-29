@@ -127,10 +127,20 @@ pub(crate) async fn execute(
         );
     }
     let cancel = parent.child_token();
-    let observer = match deadline::Observer::start(cancel.clone(), timeout) {
-        Ok(observer) => observer,
-        Err(error) => return (target.id(), failed(target, error, started)),
+    let deadline = match tokio::time::Instant::now().checked_add(timeout) {
+        Some(deadline) => deadline,
+        None => {
+            return (
+                target.id(),
+                failed(
+                    target,
+                    RunFailure::failed("account_deadline_overflow"),
+                    started,
+                ),
+            );
+        }
     };
+    let observer = deadline::Observer::start(cancel.clone(), deadline);
     let work = async {
         // Drain can poll this future before the select ever polled it.
         if cancel.is_cancelled() {
@@ -142,26 +152,35 @@ pub(crate) async fn execute(
         runner.run(target, cancel.clone()).await
     };
     tokio::pin!(work);
-    let (result, work_returned) = tokio::select! {
+    // Observe work settlement before joining the independent deadline watcher.
+    let (stop_result, work_outcome) = tokio::select! {
         biased;
-        () = parent.cancelled() => (drain(&mut work, &cancel, grace, Outcome::Cancelled).await, false),
-        () = tokio::time::sleep(timeout) => (drain(&mut work, &cancel, grace, Outcome::TimedOut).await, false),
-        result = &mut work => (result, true),
-    };
-    let cancelled_at_settlement = parent.is_cancelled();
-    let result = observer.stop().await.and_then(|expired| {
-        if work_returned {
-            observed_result(result, cancelled_at_settlement, expired)
-        } else {
-            result
+        () = parent.cancelled() => {
+            let stop = observer.stop();
+            tokio::join!(stop, drain(&mut work, &cancel, grace, Outcome::Cancelled))
         }
-    });
-    let mut report = match result {
-        Ok(report) => report,
-        Err(error) => failed(target, error, started),
+        () = tokio::time::sleep_until(deadline) => {
+            let stop = observer.stop();
+            tokio::join!(stop, drain(&mut work, &cancel, grace, Outcome::TimedOut))
+        }
+        result = &mut work => {
+            let parent_cancelled = parent.is_cancelled();
+            let deadline_passed = tokio::time::Instant::now() >= deadline;
+            let stop = observer.stop();
+            let classified = observed_result(result, parent_cancelled, deadline_passed);
+            (stop.await, classified)
+        }
     };
-    report.elapsed_ms = elapsed(started);
-    (target.id(), report)
+    if let Err(error) = stop_result {
+        return (target.id(), failed(target, error, started));
+    }
+    match work_outcome {
+        Ok(mut report) => {
+            report.elapsed_ms = elapsed(started);
+            (target.id(), report)
+        }
+        Err(error) => (target.id(), failed(target, error, started)),
+    }
 }
 
 fn observed_result(

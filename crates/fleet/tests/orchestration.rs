@@ -169,6 +169,55 @@ async fn caller_cancellation_during_observer_join_preserves_settled_account()
     Ok(())
 }
 
+#[tokio::test(start_paused = true)]
+async fn work_completing_before_deadline_is_not_misclassified_as_timed_out()
+-> Result<(), Box<dyn std::error::Error>> {
+    let plan = plan(1, 1, 1)?;
+    let settled = AtomicUsize::new(0);
+    let runner = Immediate(&settled);
+    let run = inventory_fleet::run(&plan, Shard::default(), &runner, CancellationToken::new());
+    tokio::pin!(run);
+
+    assert!(futures_util::poll!(&mut run).is_pending());
+    assert_eq!(settled.load(Ordering::Relaxed), 1);
+    // Only cleanup is pending now. Crossing the deadline must not change
+    // the result of the already completed account.
+    tokio::time::advance(Duration::from_secs(5)).await;
+    let report = run.await?;
+
+    assert!(report.complete);
+    assert_eq!(report.totals.accounts_complete, 1);
+    assert_eq!(report.totals.accounts_timed_out, 0);
+    Ok(())
+}
+
+struct CancelWhileCompleting(CancellationToken);
+
+impl AccountRunner for CancelWhileCompleting {
+    async fn run(&self, target: &Target, _: CancellationToken) -> Result<AccountReport, RunFailure> {
+        self.0.cancel();
+        Ok(success(target))
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn caller_cancellation_in_the_completion_poll_does_not_report_success()
+-> Result<(), Box<dyn std::error::Error>> {
+    let plan = plan(1, 1, 1)?;
+    let cancel = CancellationToken::new();
+    let runner = CancelWhileCompleting(cancel.clone());
+    let report = inventory_fleet::run(&plan, Shard::default(), &runner, cancel).await?;
+
+    assert!(!report.complete);
+    assert_eq!(report.totals.accounts_complete, 0);
+    assert_eq!(report.totals.accounts_cancelled, 1);
+    assert_eq!(
+        report.accounts.first().and_then(|account| account.error_code.as_deref()),
+        Some("cancelled")
+    );
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn scoped_workers_share_a_queue_and_use_multiple_cpu_threads()
 -> Result<(), Box<dyn std::error::Error>> {

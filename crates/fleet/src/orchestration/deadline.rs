@@ -1,92 +1,73 @@
 //! One owned observer per active account keeps cancellation live while borrowed
 //! scoped CPU workers join. It owns tokens only, never account or catalog data.
-use super::{Duration, RunFailure};
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-};
+use super::RunFailure;
 use tokio_util::sync::CancellationToken;
 
 pub(super) struct Observer {
     stop: CancellationToken,
-    expired: Arc<AtomicBool>,
-    deadline: tokio::time::Instant,
-    task: Option<tokio::task::JoinHandle<()>>,
+    task: tokio::task::JoinHandle<()>,
 }
 
 impl Observer {
-    pub(super) fn start(cancel: CancellationToken, timeout: Duration) -> Result<Self, RunFailure> {
-        let deadline = tokio::time::Instant::now()
-            .checked_add(timeout)
-            .ok_or(RunFailure::failed("account_deadline_overflow"))?;
+    pub(super) fn start(cancel: CancellationToken, deadline: tokio::time::Instant) -> Self {
         let stop = CancellationToken::new();
         let stopped = stop.clone();
-        let expired = Arc::new(AtomicBool::new(false));
-        let elapsed = Arc::clone(&expired);
         let task = tokio::spawn(async move {
             tokio::select! {
                 biased;
                 () = stopped.cancelled() => {},
                 () = tokio::time::sleep_until(deadline) => {
-                    elapsed.store(true, Ordering::Release);
                     cancel.cancel();
                 },
             }
         });
-        Ok(Self {
-            stop,
-            expired,
-            deadline,
-            task: Some(task),
-        })
+        Self { stop, task }
     }
 
-    pub(super) async fn stop(mut self) -> Result<bool, RunFailure> {
-        let expired =
-            self.expired.load(Ordering::Acquire) || tokio::time::Instant::now() >= self.deadline;
+    /// Join the observer task. Does not check the clock; expiration is determined
+    /// by the caller's select observation, not by a later time check.
+    pub(super) async fn stop(mut self) -> Result<(), RunFailure> {
         self.stop.cancel();
-        if let Some(task) = self.task.as_mut() {
-            task.await.map_err(|error| {
-                if error.is_panic() {
-                    RunFailure::failed("account_deadline_observer_panicked")
-                } else {
-                    RunFailure::failed("account_deadline_observer_cancelled")
-                }
-            })?;
-        }
-        drop(self.task.take());
-        Ok(expired)
+        // Await by reference so Drop still aborts the task if the join is cancelled.
+        (&mut self.task).await.map_err(|error| {
+            if error.is_panic() {
+                RunFailure::failed("account_deadline_observer_panicked")
+            } else {
+                RunFailure::failed("account_deadline_observer_cancelled")
+            }
+        })
     }
 }
 
 impl Drop for Observer {
     fn drop(&mut self) {
         self.stop.cancel();
-        if let Some(task) = &self.task {
-            task.abort();
-        }
+        self.task.abort();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     #[tokio::test(start_paused = true)]
     async fn deadline_cancels_without_polling_the_account_future() -> Result<(), RunFailure> {
         let cancel = CancellationToken::new();
-        let observer = Observer::start(cancel.clone(), Duration::from_secs(2))?;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        let observer = Observer::start(cancel.clone(), deadline);
         tokio::time::advance(Duration::from_secs(2)).await;
         cancel.cancelled().await;
-        assert!(observer.stop().await?);
+        observer.stop().await?;
         Ok(())
     }
 
     #[tokio::test(start_paused = true)]
     async fn completed_account_stops_and_joins_the_observer() -> Result<(), RunFailure> {
         let cancel = CancellationToken::new();
-        let observer = Observer::start(cancel.clone(), Duration::from_secs(2))?;
-        assert!(!observer.stop().await?);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        let observer = Observer::start(cancel.clone(), deadline);
+        observer.stop().await?;
         tokio::time::advance(Duration::from_secs(3)).await;
         assert!(!cancel.is_cancelled());
         Ok(())
@@ -95,7 +76,8 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn dropped_owner_aborts_its_observer() -> Result<(), RunFailure> {
         let cancel = CancellationToken::new();
-        let observer = Observer::start(cancel.clone(), Duration::from_secs(2))?;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        let observer = Observer::start(cancel.clone(), deadline);
         drop(observer);
         tokio::task::yield_now().await;
         tokio::time::advance(Duration::from_secs(3)).await;
@@ -104,8 +86,9 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn observer_cleanup_does_not_expire_already_settled_work() -> Result<(), RunFailure> {
-        let observer = Observer::start(CancellationToken::new(), Duration::from_secs(2))?;
+    async fn observer_cleanup_joins_task_regardless_of_deadline() -> Result<(), RunFailure> {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        let observer = Observer::start(CancellationToken::new(), deadline);
         let stopping = observer.stop();
         tokio::pin!(stopping);
         assert!(matches!(
@@ -113,7 +96,7 @@ mod tests {
             std::task::Poll::Pending
         ));
         tokio::time::advance(Duration::from_secs(3)).await;
-        assert!(!stopping.await?);
+        stopping.await?;
         Ok(())
     }
 
@@ -153,6 +136,8 @@ mod tests {
             })
         ));
     }
+
+
 
     #[tokio::test]
     async fn selected_cancellation_drain_keeps_the_inner_cleanup_diagnostic() {
