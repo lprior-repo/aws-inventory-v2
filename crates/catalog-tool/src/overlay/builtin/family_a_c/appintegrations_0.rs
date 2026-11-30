@@ -4,44 +4,51 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "CreateApplication",
-            deferred(
-                "Model requires Name, Namespace, ApplicationSourceConfig. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates and persists an Application resource.",
+            deferred_missing_binding(
+                &["Name", "Namespace", "ApplicationSourceConfig"],
+                "Creates and persists an Application resource.",
             ),
         ),
         (
             "CreateDataIntegration",
-            deferred(
-                "Model requires Name, KmsKey. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates and persists a DataIntegration resource. You cannot create a DataIntegration association for a DataIntegration that has been previously associated. Use a different DataIntegration, or recreate the DataIntegration using…",
+            deferred_missing_binding(
+                &["Name", "KmsKey"],
+                "Creates and persists a DataIntegration resource. You cannot create a DataIntegration association for a DataIntegration that has been previously associated. Use a different DataIntegration, or recreate the DataIntegration using…",
             ),
         ),
         (
             "CreateDataIntegrationAssociation",
-            deferred(
-                "Model requires DataIntegrationIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates and persists a DataIntegrationAssociation resource.",
+            deferred_missing_binding(
+                &["DataIntegrationIdentifier"],
+                "Creates and persists a DataIntegrationAssociation resource.",
             ),
         ),
         (
             "CreateEventIntegration",
-            deferred(
-                "Model requires Name, EventFilter, EventBridgeBus. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates an EventIntegration, given a specified name, description, and a reference to an Amazon EventBridge bus in your account and a partner event source that pushes events to that bus. No objects are created in the your account,…",
+            deferred_missing_binding(
+                &["Name", "EventFilter", "EventBridgeBus"],
+                "Creates an EventIntegration, given a specified name, description, and a reference to an Amazon EventBridge bus in your account and a partner event source that pushes events to that bus. No objects are created in the your account,…",
             ),
         ),
         (
             "DeleteApplication",
-            deferred(
-                "Model requires Arn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes an application. If the application has associations, you must delete them first. Alternatively, use the force option to delete the application and remove its associations.",
+            deferred_missing_binding(
+                &["Arn"],
+                "Deletes an application. If the application has associations, you must delete them first. Alternatively, use the force option to delete the application and remove its associations.",
             ),
         ),
         (
             "DeleteDataIntegration",
-            deferred(
-                "Model requires DataIntegrationIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes the DataIntegration. Only DataIntegrations that don't have any DataIntegrationAssociations can be deleted. Deleting a DataIntegration also deletes the underlying Amazon AppFlow flow and service linked role. You cannot…",
+            deferred_missing_binding(
+                &["DataIntegrationIdentifier"],
+                "Deletes the DataIntegration. Only DataIntegrations that don't have any DataIntegrationAssociations can be deleted. Deleting a DataIntegration also deletes the underlying Amazon AppFlow flow and service linked role. You cannot…",
             ),
         ),
         (
             "DeleteEventIntegration",
-            deferred(
-                "Model requires Name. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes the specified existing event integration. If the event integration is associated with clients, the request is rejected.",
+            deferred_missing_binding(
+                &["Name"],
+                "Deletes the specified existing event integration. If the event integration is associated with clients, the request is rejected.",
             ),
         ),
         (
@@ -69,8 +76,9 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "GetDataIntegration",
-            deferred(
-                "Model requires Identifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about the DataIntegration. You cannot create a DataIntegration association for a DataIntegration that has been previously associated. Use a different DataIntegration, or recreate the DataIntegration using the…",
+            deferred_missing_binding(
+                &["Identifier"],
+                "Returns information about the DataIntegration. You cannot create a DataIntegration association for a DataIntegration that has been previously associated. Use a different DataIntegration, or recreate the DataIntegration using the…",
             ),
         ),
         (
@@ -206,44 +214,52 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListTagsForResource",
-            deferred(
-                "Model requires resourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the tags for the specified resource.",
+            deferred_missing_binding(
+                &["resourceArn"],
+                "Lists the tags for the specified resource.",
             ),
         ),
         (
             "TagResource",
-            deferred(
-                "Model requires resourceArn, tags. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Adds the specified tags to the specified resource.",
+            deferred_missing_binding(
+                &["resourceArn", "tags"],
+                "Adds the specified tags to the specified resource.",
             ),
         ),
         (
             "UntagResource",
-            deferred(
-                "Model requires resourceArn, tagKeys. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Removes the specified tags from the specified resource.",
+            deferred_missing_binding(
+                &["resourceArn", "tagKeys"],
+                "Removes the specified tags from the specified resource.",
             ),
         ),
         (
             "UpdateApplication",
-            deferred(
-                "Model requires Arn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates and persists an Application resource.",
-            ),
+            deferred_missing_binding(&["Arn"], "Updates and persists an Application resource."),
         ),
         (
             "UpdateDataIntegration",
-            deferred(
-                "Model requires Identifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates the description of a DataIntegration. You cannot create a DataIntegration association for a DataIntegration that has been previously associated. Use a different DataIntegration, or recreate the DataIntegration using the…",
+            deferred_missing_binding(
+                &["Identifier"],
+                "Updates the description of a DataIntegration. You cannot create a DataIntegration association for a DataIntegration that has been previously associated. Use a different DataIntegration, or recreate the DataIntegration using the…",
             ),
         ),
         (
             "UpdateDataIntegrationAssociation",
-            deferred(
-                "Model requires DataIntegrationIdentifier, DataIntegrationAssociationIdentifier, ExecutionConfiguration. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates and persists a DataIntegrationAssociation resource. Updating a DataIntegrationAssociation with ExecutionConfiguration will rerun the on-demand job.",
+            deferred_missing_binding(
+                &[
+                    "DataIntegrationIdentifier",
+                    "DataIntegrationAssociationIdentifier",
+                    "ExecutionConfiguration",
+                ],
+                "Updates and persists a DataIntegrationAssociation resource. Updating a DataIntegrationAssociation with ExecutionConfiguration will rerun the on-demand job.",
             ),
         ),
         (
             "UpdateEventIntegration",
-            deferred(
-                "Model requires Name. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates the description of an event integration.",
+            deferred_missing_binding(
+                &["Name"],
+                "Updates the description of an event integration.",
             ),
         ),
     ])

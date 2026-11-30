@@ -9,6 +9,27 @@ use crate::inventory::{ChangeStats, StoreError, SweepId};
 use inventory_core::inventory::AccountId;
 use sqlx::{Postgres, Transaction};
 
+/// Called with the lifecycle lock after seeding exclusions. No scope in a
+/// never-claimed terminal queue has retirement authority.
+pub(super) async fn excluded_roots(
+    tx: &mut Transaction<'_, Postgres>,
+    sweep: &SweepId,
+    account: &AccountId,
+    at: i64,
+) -> Result<(), StoreError> {
+    let unstarted: bool = sqlx::query_scalar(
+        "SELECT NOT EXISTS(SELECT 1 FROM work_queue WHERE sweep_id=$1 AND (state<>2 OR generation<>0))",
+    )
+    .bind(sweep.as_str())
+    .fetch_one(&mut **tx)
+    .await?;
+    if unstarted {
+        unobserved::record(tx, sweep, account).await?;
+        success::record(tx, sweep, at).await?;
+    }
+    Ok(())
+}
+
 pub(super) async fn drain(
     store: &PgStore,
     tx: &mut Transaction<'_, Postgres>,

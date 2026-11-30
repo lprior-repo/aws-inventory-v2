@@ -1,9 +1,9 @@
-use crate::validate_identifier;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use thiserror::Error;
 
 const MAX_DOCUMENT_BYTES: usize = 65_536;
+const MAX_IDENTIFIER_BYTES: usize = 4_096;
 const MAX_STATEMENTS: usize = 128;
 const MAX_PRINCIPALS: usize = 256;
 
@@ -30,8 +30,6 @@ pub enum TrustSummaryError {
     Principal,
     #[error("trust condition operators exceed bounds")]
     Conditions,
-    #[error(transparent)]
-    Validation(#[from] crate::ValidationError),
 }
 
 pub fn summarize(document: Option<&str>) -> Result<Vec<Value>, TrustSummaryError> {
@@ -80,7 +78,9 @@ fn check_principal_count(summaries: &[Value]) -> Result<(), TrustSummaryError> {
 }
 
 fn checked_text(value: &str) -> Result<String, TrustSummaryError> {
-    validate_identifier(value, "trust reference")?;
+    if value.is_empty() || value.len() > MAX_IDENTIFIER_BYTES || value.contains('\0') {
+        return Err(TrustSummaryError::Reference);
+    }
     Ok(value.to_owned())
 }
 

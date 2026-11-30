@@ -135,11 +135,16 @@ async fn given_reviewed_oam_owner_when_source_partition_or_concrete_target_gramm
             "{attack}"
         );
         assert!(
-            store.projection_resources(None, 100).await?.is_empty(),
+            crate::test_store::projection_resources(&store, None, 100)
+                .await?
+                .is_empty(),
             "{attack}"
         );
         assert!(
-            store.projection_edges(None, 100).await?.edges.is_empty(),
+            crate::test_store::projection_edges(&store, None, 100)
+                .await?
+                .edges
+                .is_empty(),
             "{attack}"
         );
         let after: LeaseState = sqlx::query_as(

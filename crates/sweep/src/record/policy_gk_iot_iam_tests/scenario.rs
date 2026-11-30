@@ -9,7 +9,7 @@ use crate::execution::page::{
 use crate::test_store;
 use inventory_core::inventory::{DiscoveryContext, OperationId, ScopeKey, ServiceId};
 use inventory_engine::inventory::{
-    InventoryStore, PageCommit, PgStore, SchemaRegistry, SweepId, WorkLease, WorkSpec,
+    PageCommit, PgStore, SchemaRegistry, SweepId, WorkLease, WorkSpec,
 };
 use inventory_harness::postgres::TestDatabase;
 use sqlx::PgPool;
@@ -213,7 +213,9 @@ impl Scenario {
                 id: inventory_core::inventory::ResourceId::parse(id)?,
             };
             assert!(
-                self.store.projection_resource(&key).await?.is_some(),
+                crate::test_store::projection_resource(&self.store, &key)
+                    .await?
+                    .is_some(),
                 "graph projection resource missing"
             );
         }

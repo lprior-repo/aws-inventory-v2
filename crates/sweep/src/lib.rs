@@ -9,6 +9,9 @@ mod attempts;
 mod bucket;
 pub use attempts::AttemptedOperations;
 mod call;
+#[cfg(test)]
+#[path = "tests/completion.rs"]
+mod completion_tests;
 mod config;
 #[cfg(test)]
 #[path = "../../catalog-tool/src/overlay/builtin/family_a_c/consumer_fixture.rs"]
@@ -91,6 +94,27 @@ pub struct SweepSummary {
     pub graph_pending: u64,
     pub work_remaining: u64,
     pub metrics: SweepMetrics,
+}
+
+impl ScopeOutcomes {
+    /// Counts scopes that did not complete, or returns `None` on overflow.
+    #[must_use]
+    pub fn incomplete_count(&self) -> Option<u64> {
+        [
+            self.partial,
+            self.inaccessible,
+            self.unsupported,
+            self.failed,
+            self.unobserved,
+        ]
+        .into_iter()
+        .try_fold(0, u64::checked_add)
+    }
+
+    #[must_use]
+    pub fn is_collection_complete(&self, work_remaining: u64) -> bool {
+        work_remaining == 0 && self.incomplete_count() == Some(0)
+    }
 }
 
 impl ScopeOutcomes {

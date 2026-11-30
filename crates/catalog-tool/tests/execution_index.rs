@@ -1,5 +1,6 @@
 #[path = "support/bindings.rs"]
 mod fixture;
+#[allow(dead_code, reason = "KindLoss is exercised by skip_validation only")]
 #[path = "support/skip_runtime.rs"]
 mod skips;
 

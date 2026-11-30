@@ -8,9 +8,9 @@ pub struct Row {
     pub key: String,
     pub record_bytes: Option<usize>,
     pub content_hash: Option<String>,
-    pub tags: Vec<cmdb_view::ResourceTag>,
+    pub tags: Vec<inventory_read::model::ResourceTag>,
     pub tags_truncated: bool,
-    pub tag_observation: Option<cmdb_view::StoredTagObservation>,
+    pub tag_observation: Option<inventory_read::model::StoredTagObservation>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,7 +37,7 @@ pub struct Filter {
     pub region: Option<String>,
     pub kind: Option<String>,
     pub query: String,
-    pub tag: Option<cmdb_view::TagFilter>,
+    pub tag: Option<inventory_read::model::TagFilter>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -56,7 +56,9 @@ pub struct Data {
     graph: Graph,
     counts: Counts,
     total_matching: u64,
+    has_more: bool,
     loading: bool,
+    more_pending: bool,
     error: Option<String>,
     graph_error: Option<String>,
     accounts: Vec<String>,
@@ -65,7 +67,7 @@ pub struct Data {
 }
 
 impl Data {
-    pub fn replace_page(&mut self, rows: Vec<Row>, total_matching: u64) {
+    pub fn replace_page(&mut self, rows: Vec<Row>, total_matching: u64, has_more: bool) {
         let previous = self.selected.as_ref().map(|row| row.key.clone());
         rows.iter().for_each(|row| {
             add_option(&mut self.accounts, &row.account);
@@ -74,11 +76,58 @@ impl Data {
         });
         self.rows = rows;
         self.total_matching = total_matching;
+        self.has_more = has_more;
+        self.more_pending = false;
         self.selected = previous
             .and_then(|key| self.rows.iter().find(|row| row.key == key).cloned())
             .or_else(|| self.rows.first().cloned());
         self.graph = Graph::default();
         self.graph_error = None;
+    }
+
+    /// True when the worker has a continuation cursor for the current filter.
+    pub fn has_more(&self) -> bool {
+        !self.loading && self.has_more
+    }
+
+    /// Marks a next-page request as in flight; returns the filter it must carry.
+    pub fn begin_more(&mut self) -> Option<Filter> {
+        if !self.has_more() || self.more_pending {
+            return None;
+        }
+        self.more_pending = true;
+        Some(self.filter.clone())
+    }
+
+    /// Appends a next page only when it answers the in-flight request for the current filter.
+    pub fn apply_more(
+        &mut self,
+        filter: &Filter,
+        rows: Vec<Row>,
+        has_more: bool,
+        error: Option<String>,
+    ) -> bool {
+        if !self.more_pending || self.filter != *filter {
+            return false;
+        }
+        self.more_pending = false;
+        if let Some(error) = error {
+            self.set_error(Some(format!(
+                "could not finish loading ({} of {} loaded) · {error} · Refresh to retry",
+                self.rows.len(),
+                self.total_matching,
+            )));
+            return true;
+        }
+        self.set_error(None);
+        rows.iter().for_each(|row| {
+            add_option(&mut self.accounts, &row.account);
+            add_option(&mut self.regions, &row.region);
+            add_option(&mut self.kinds, &row.kind);
+        });
+        self.rows.extend(rows);
+        self.has_more = has_more;
+        true
     }
 
     pub fn set_counts(&mut self, counts: Counts) {
@@ -181,18 +230,6 @@ impl Data {
         changed
     }
 
-    pub fn account_filter(&self) -> Option<&str> {
-        self.filter.account.as_deref()
-    }
-
-    pub fn region_filter(&self) -> Option<&str> {
-        self.filter.region.as_deref()
-    }
-
-    pub fn kind_filter(&self) -> Option<&str> {
-        self.filter.kind.as_deref()
-    }
-
     pub fn filter(&self) -> &Filter {
         &self.filter
     }
@@ -222,7 +259,7 @@ impl Data {
     }
 
     #[cfg(test)]
-    pub fn set_tag(&mut self, value: Option<cmdb_view::TagFilter>) {
+    pub fn set_tag(&mut self, value: Option<inventory_read::model::TagFilter>) {
         self.filter.tag = value;
     }
 
@@ -246,7 +283,7 @@ impl Data {
     fn graph_summary(&self) -> String {
         if self.graph.nodes.is_empty() {
             return match self.selected {
-                Some(_) => "No graph neighbors were recorded".to_owned(),
+                Some(_) => "No graph data loaded for the selected resource".to_owned(),
                 None => "Select a resource to expand its graph neighbors".to_owned(),
             };
         }
@@ -285,7 +322,7 @@ impl Data {
 
     pub fn summary(&self) -> String {
         format!(
-            "{} accounts · {} resources · {} regions · {} services",
+            "{} accounts · {} inventory records · {} Region/global scopes · {} kind families",
             self.counts.accounts, self.counts.resources, self.counts.regions, self.counts.services
         )
     }
@@ -293,6 +330,13 @@ impl Data {
     pub fn status_line(&self) -> String {
         if self.loading {
             return "Loading inventory…".to_owned();
+        }
+        if self.more_pending {
+            return format!(
+                "{} matching · {} loaded · Loading more…",
+                self.total_matching,
+                self.visible_len()
+            );
         }
         if let Some(error) = &self.error {
             return format!("Database error · {error}");

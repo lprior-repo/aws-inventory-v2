@@ -32,7 +32,7 @@ path = "src/main.rs"
 
 [dependencies]
 catalog-tool = { path = "../catalog-tool" }
-inventory-core = { path = "../core", default-features = false, features = ["legacy"] }
+inventory-core = { path = "../core" }
 inventory-engine = { workspace = true, default-features = false }
 inventory-graph.workspace = true
 inventory-sweep = { path = "../sweep" }
@@ -73,6 +73,7 @@ rcgen = { version = "0.14.10", default-features = false, features = ["aws_lc_rs"
 
 [dev-dependencies]
 cmdb-view = { path = "../cmdb-view" }
+inventory-read = { path = "../inventory-read" }
 redis = { version = "1.8.1", features = ["tokio-rustls-comp"] }
 
 [lints]

@@ -38,6 +38,8 @@ pub enum CheckError {
     Report(#[from] crate::report::ReportError),
     #[error(transparent)]
     DenyList(#[from] classes::ParseError),
+    #[error("generated policy: {0}")]
+    Generation(String),
     #[error("{service}: no model directory")]
     MissingService { service: String },
     #[error("{service}/{operation} {key}={value}: {rule}")]

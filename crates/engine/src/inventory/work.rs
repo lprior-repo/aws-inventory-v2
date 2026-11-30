@@ -1,4 +1,4 @@
-use super::{MAX_BINDING_BYTES, MAX_TOKEN_BYTES, PageCommit, StoreError};
+use super::{PageCommit, StoreError, MAX_BINDING_BYTES, MAX_TOKEN_BYTES};
 use inventory_core::inventory::{ResourceId, ResourceKey, ScopeKey};
 use std::sync::Arc;
 
@@ -40,9 +40,13 @@ pub struct WorkSpec {
     pub(in crate::inventory) bindings: Vec<u8>,
     pub(in crate::inventory) context: Vec<u8>,
     pub(in crate::inventory) scope_member: Option<ResourceId>,
+    pub(in crate::inventory) region_unavailable: bool,
 }
 
 impl WorkSpec {
+    pub const REGION_UNAVAILABLE_DETAIL: &str =
+        "AWS service has no reviewed endpoint in this Region";
+
     pub fn new(
         sweep: SweepId,
         scope: ScopeKey,
@@ -70,11 +74,20 @@ impl WorkSpec {
             bindings,
             context: Vec::new(),
             scope_member: None,
+            region_unavailable: false,
         })
     }
 
     pub fn mark_scope_member(&mut self, member: ResourceId) {
         self.scope_member = Some(member);
+    }
+
+    pub fn mark_region_unavailable(&mut self) {
+        self.region_unavailable = true;
+    }
+
+    pub fn is_region_unavailable(&self) -> bool {
+        self.region_unavailable
     }
 
     pub fn with_context(mut self, context: Vec<u8>) -> Result<Self, StoreError> {

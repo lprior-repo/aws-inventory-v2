@@ -5,17 +5,18 @@ use super::{
     runtime,
     tags::{self, TagSets},
 };
-use cmdb_view::{Database, GraphConnection, GraphLimits, PageRequest, ResourceFilter, TagFilter};
+use cmdb_view::{Database, GraphConnection, GraphLimits};
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
     inventory::{AccountId, Kind, Observation, Region, ResourceId, ResourceKey, TagCoverage},
     record::{Exclusions, Record, Value},
 };
 use inventory_engine::inventory::{
-    DatabaseUrl, InventoryStore, PageCommit, PgStore, PgWriteConfig, ProjectionSnapshotRead,
+    DatabaseUrl, PageCommit, PgStore, PgWriteConfig, ProjectionSnapshotRead, ProjectionStore,
     SchemaRegistry, SweepId, WorkSpec,
 };
 use inventory_harness::postgres::{TestDatabase, admin_url};
+use inventory_read::model::{PageRequest, ResourceFilter, TagFilter};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,

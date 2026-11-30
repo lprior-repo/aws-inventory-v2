@@ -11,13 +11,14 @@ mod test_events;
 pub(crate) mod tests;
 
 use crate::data::{Counts, Filter, Graph, Row};
-use cmdb_view::{Database, GraphConnection, GraphLimits, GraphNode, PageRequest, ResourceFilter};
+use cmdb_view::{Database, GraphConnection, GraphLimits};
 use graph_tasks::{GraphAccess, database_error, graph_failure};
+use inventory_read::model::{GraphNode, PageRequest, ResourceFilter};
 use lifecycle::{Cancellation, Shutdown, shutdown_channel};
 use makepad_widgets::makepad_platform::thread::SignalToUI;
 use projection::{graph_from_edges, row_from_resource};
 use protocol::{COMMAND_CAPACITY, Command, EVENT_CAPACITY, Output, Revisions, current_events};
-use queries::{query_graph, refresh_page};
+use queries::{load_more, query_graph, refresh_page};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread::{self, JoinHandle};
@@ -68,7 +69,7 @@ pub struct WorkerConfig {
 impl std::fmt::Debug for WorkerConfig {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let database = self.database.as_deref().map(|target| {
-            if cmdb_view::is_postgres_url(target) {
+            if inventory_read::model::is_postgres_url(target) {
                 "[PostgreSQL URL redacted]"
             } else {
                 target
@@ -106,6 +107,13 @@ pub enum WorkerEvent {
         counts: Counts,
         rows: Vec<Row>,
         total: u64,
+        has_more: bool,
+        error: Option<String>,
+    },
+    PageMore {
+        filter: Filter,
+        rows: Vec<Row>,
+        has_more: bool,
         error: Option<String>,
     },
     Graph {
@@ -167,6 +175,15 @@ impl DataWorker {
             .borrow_mut()
             .begin(revision, true)?;
         permit.send(Command::Refresh { revision, filter });
+        Ok(())
+    }
+
+    pub fn load_more(&self, filter: Filter) -> Result<(), String> {
+        let permit = self.commands.try_reserve().map_err(command_error)?;
+        permit.send(Command::PageMore {
+            revision: self.revisions.page(),
+            filter,
+        });
         Ok(())
     }
 
@@ -235,6 +252,20 @@ fn command_error(error: tokio::sync::mpsc::error::TrySendError<()>) -> String {
 struct WorkerState {
     graph: GraphAccess,
     database: Database,
+    page: PageState,
+}
+
+/// Keyset cursor for the page most recently loaded by a refresh or load-more.
+/// Only the matching filter may continue it.
+struct PageState {
+    filter: Filter,
+    next: Option<inventory_read::model::PageCursor>,
+}
+
+impl PageState {
+    fn new(filter: Filter, next: Option<inventory_read::model::PageCursor>) -> Self {
+        Self { filter, next }
+    }
 }
 async fn startup(mut config: WorkerConfig) -> Result<(WorkerState, WorkerEvent), String> {
     let url = match config.database.take() {
@@ -250,17 +281,24 @@ async fn setup(url: String, config: WorkerConfig) -> Result<(WorkerState, Worker
     let database = Database::open(&url)
         .await
         .map_err(|error| error.to_string())?;
-    let initial = if config.frame_harness.is_some() {
+    let (initial, next) = if config.frame_harness.is_some() {
         let (graph, resources, edges) = frame_harness::load(&database).await?;
-        WorkerEvent::HarnessGraph {
-            graph,
-            resources,
-            edges,
-        }
+        (
+            WorkerEvent::HarnessGraph {
+                graph,
+                resources,
+                edges,
+            },
+            None,
+        )
     } else {
         refresh_page(&database, Filter::default()).await
     };
     let graph = GraphAccess::new(config.graph_url, config.graph_name, config.graph_limits);
-    let state = WorkerState { graph, database };
+    let state = WorkerState {
+        graph,
+        database,
+        page: PageState::new(Filter::default(), next),
+    };
     Ok((state, initial))
 }

@@ -39,7 +39,7 @@ fn live_neighbor_projection_uses_full_resource_keys_and_hierarchy() {
         "subnet-a",
         "key-subnet",
     );
-    data.replace_page(vec![source_row.clone(), target_row.clone()], 2);
+    data.replace_page(vec![source_row.clone(), target_row.clone()], 2, false);
     data.set_graph(
         crate::data::Graph {
             nodes: vec![source_row, target_row],
@@ -73,6 +73,7 @@ fn empty_neighbor_projection_keeps_selected_row_containment() {
             "key-vpc",
         )],
         1,
+        false,
     );
     let graph = builder::from_data_graph(&data.visual_graph());
     assert_eq!(graph.len(), 4);
@@ -103,7 +104,7 @@ fn fit_centres_and_zoom_keeps_the_anchor() {
 
 fn native_tag_graph(account: &str, region: &str) -> Graph {
     let mut root = projected_row(account, region, "AWS::EC2::VPC", "vpc-a", "root");
-    root.tags.push(cmdb_view::ResourceTag {
+    root.tags.push(inventory_read::model::ResourceTag {
         key: "sql-only".to_owned(),
         value: "not-native".to_owned(),
     });

@@ -7,6 +7,7 @@ pub(super) const EVENT_CAPACITY: usize = 64;
 pub(super) enum Command {
     Refresh { revision: u64, filter: Filter },
     Expand { revision: u64, node: GraphNode },
+    PageMore { revision: u64, filter: Filter },
     Stop,
 }
 
@@ -36,6 +37,10 @@ impl Revisions {
         Ok(revision)
     }
 
+    pub fn page(&self) -> u64 {
+        self.page.load(Ordering::Acquire)
+    }
+
     fn next(&self) -> Result<u64, String> {
         self.serial
             .try_update(Ordering::AcqRel, Ordering::Acquire, |value| {
@@ -50,7 +55,7 @@ impl Revisions {
             return true;
         };
         let latest = match &output.event {
-            WorkerEvent::Snapshot { .. } => &self.page,
+            WorkerEvent::Snapshot { .. } | WorkerEvent::PageMore { .. } => &self.page,
             WorkerEvent::GraphStatus { .. }
             | WorkerEvent::Graph { .. }
             | WorkerEvent::HarnessGraph { .. } => &self.graph,
@@ -60,7 +65,9 @@ impl Revisions {
 
     pub fn accepts_command(&self, command: &Command) -> bool {
         match command {
-            Command::Refresh { revision, .. } => self.page.load(Ordering::Acquire) == *revision,
+            Command::Refresh { revision, .. } | Command::PageMore { revision, .. } => {
+                self.page() == *revision
+            }
             Command::Expand { revision, .. } => self.graph.load(Ordering::Acquire) == *revision,
             Command::Stop => false,
         }
@@ -71,20 +78,26 @@ pub(super) fn current_events(
     outputs: impl Iterator<Item = Output>,
     revisions: &Revisions,
 ) -> Vec<WorkerEvent> {
-    let (status, graph, page) = outputs
+    let (status, graph, page, appended) = outputs
         .take(EVENT_CAPACITY)
         .filter(|output| revisions.accepts(output))
         .fold(
-            (None, None, None),
-            |(status, graph, page), output| match output.event {
-                event @ WorkerEvent::GraphStatus { .. } => (Some(event), graph, page),
+            (None, None, None, None),
+            |(status, graph, page, appended), output| match output.event {
+                event @ WorkerEvent::GraphStatus { .. } => (Some(event), graph, page, appended),
                 event @ (WorkerEvent::Graph { .. } | WorkerEvent::HarnessGraph { .. }) => {
-                    (status, Some(event), page)
+                    (status, Some(event), page, appended)
                 }
-                event @ WorkerEvent::Snapshot { .. } => (status, graph, Some(event)),
+                event @ WorkerEvent::Snapshot { .. } => (status, graph, Some(event), None),
+                event @ WorkerEvent::PageMore { .. } => (status, graph, page, Some(event)),
             },
         );
-    status.into_iter().chain(graph).chain(page).collect()
+    status
+        .into_iter()
+        .chain(graph)
+        .chain(page)
+        .chain(appended)
+        .collect()
 }
 
 #[cfg(test)]

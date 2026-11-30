@@ -1,12 +1,12 @@
 #[path = "support/tag_writer.rs"]
 mod support;
 
-use cmdb_view::{
-    Database, PageCursor, ResourceFilter, ResourceTag, StoredResource, StoredTagObservation,
-    ViewError,
-};
+use cmdb_view::{Database, ViewError};
 use inventory_core::inventory::{Observation, TagCoverage};
 use inventory_engine::inventory::{DatabaseUrl, PgStore, PgWriteConfig, StoreError};
+use inventory_read::model::{
+    PageCursor, ResourceFilter, ResourceTag, StoredResource, StoredTagObservation,
+};
 use support::*;
 
 fn assert_metadata(actual: &StoredResource, expected: &Observation) {
@@ -96,7 +96,7 @@ async fn given_account_only_and_global_identity_collisions_when_reading_tags_the
             assert_eq!(excluded.next, None);
         }
         let all = ResourceFilter {
-            tag: Some(cmdb_view::TagFilter {
+            tag: Some(inventory_read::model::TagFilter {
                 key: "owner".into(),
                 value: None,
             }),
@@ -390,7 +390,9 @@ async fn given_schema_version_other_than_fourteen_when_reader_or_writer_opens_th
                 .await?;
             assert!(matches!(
                 Database::open(fixture.url()).await,
-                Err(ViewError::PostgresVersion)
+                Err(ViewError::Store(
+                    inventory_read::StoreError::PostgresVersion
+                ))
             ));
             assert!(matches!(
                 PgStore::open(&DatabaseUrl::parse(fixture.url())?, PgWriteConfig::default()).await,
@@ -547,7 +549,7 @@ async fn given_over_one_thousand_literal_tag_matches_when_paging_at_both_limits_
         let second = database
             .page(
                 &key_only,
-                cmdb_view::PageRequest {
+                inventory_read::model::PageRequest {
                     limit: 1000,
                     after: Some(next),
                 },
@@ -580,7 +582,10 @@ async fn given_over_one_thousand_literal_tag_matches_when_paging_at_both_limits_
                 Err(error) => error,
                 Ok(page) => return Err(format!("invalid limit {invalid} returned {page:?}").into()),
             };
-            assert!(matches!(error, ViewError::PageLimit));
+            assert!(matches!(
+                error,
+                ViewError::Store(inventory_read::StoreError::PageLimit)
+            ));
             assert_eq!(error.to_string(), "page limit must be in 1..=1000");
             let error = match snapshot.page(&literal, page(invalid)).await {
                 Err(error) => error,
@@ -588,7 +593,10 @@ async fn given_over_one_thousand_literal_tag_matches_when_paging_at_both_limits_
                     return Err(format!("snapshot limit {invalid} returned {page:?}").into());
                 }
             };
-            assert!(matches!(error, ViewError::PageLimit));
+            assert!(matches!(
+                error,
+                ViewError::Store(inventory_read::StoreError::PageLimit)
+            ));
             assert_eq!(error.to_string(), "page limit must be in 1..=1000");
         }
         snapshot.finish().await?;

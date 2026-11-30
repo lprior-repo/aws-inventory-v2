@@ -1,3 +1,9 @@
+#[allow(
+    dead_code,
+    reason = "shared via #[path]; each test target uses a subset of the helpers"
+)]
+#[path = "authority_support/projection_reads.rs"]
+mod projection_reads;
 #[path = "authority_support/snapshot.rs"]
 mod snapshot;
 #[path = "authority_support/fixture.rs"]
@@ -13,8 +19,8 @@ use inventory_core::{
     record::{FieldId, Key, Record, Value},
 };
 use inventory_engine::inventory::{
-    DatabaseUrl, InventoryStore, PageCommit, PgStore, PgWriteConfig, ProjectionEdgeHeader,
-    ProjectionEdgePage, SchemaRegistry, StoreError, SweepId, WorkLease, WorkSpec,
+    DatabaseUrl, PageCommit, PgStore, PgWriteConfig, ProjectionEdgeHeader, ProjectionEdgePage,
+    SchemaRegistry, StoreError, SweepId, WorkLease, WorkSpec,
 };
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use sqlx::{PgPool, postgres::PgPoolOptions};
@@ -138,14 +144,12 @@ async fn assert_rejected(fixture: &BranchFixture, commit: PageCommit) -> TestRes
     assert_eq!(snapshot::read_durable_state(&fixture.pool).await?, before);
     let reopened = reopen(&fixture.url).await?;
     assert!(
-        reopened
-            .projection_resource(&resource("source")?)
+        projection_reads::projection_resource(&reopened, &resource("source")?)
             .await?
             .is_none()
     );
     assert!(
-        reopened
-            .projection_resource(&resource("target")?)
+        projection_reads::projection_resource(&reopened, &resource("target")?)
             .await?
             .is_none()
     );
@@ -182,21 +186,17 @@ async fn assert_rejected_completion(fixture: &BranchFixture, lease: WorkLease) -
 
 async fn assert_exact_edge(store: &PgStore, source: &str) -> TestResult {
     assert!(
-        store
-            .projection_resource(&resource("source")?)
+        projection_reads::projection_resource(&store, &resource("source")?)
             .await?
             .is_some()
     );
     assert!(
-        store
-            .projection_resource(&resource("target")?)
+        projection_reads::projection_resource(&store, &resource("target")?)
             .await?
             .is_some()
     );
     assert_eq!(
-        store
-            .projection_edges_for(&resource("source")?, None, 10)
-            .await?,
+        projection_reads::projection_edges_for(&store, &resource("source")?, None, 10).await?,
         ProjectionEdgePage {
             edges: vec![ProjectionEdgeHeader {
                 from: resource("source")?,

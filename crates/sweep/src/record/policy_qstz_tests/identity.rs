@@ -72,24 +72,11 @@ async fn given_queue_urls_when_attributes_are_collected_then_only_canonical_arn_
         input.get("QueueUrl").and_then(serde_json::Value::as_str),
         Some("https://sqs.us-east-1.amazonaws.com/123456789012/work")
     );
-    let names = input
-        .get("AttributeNames")
-        .and_then(serde_json::Value::as_array)
-        .ok_or("reviewed attribute whitelist absent")?;
-    for expected in [
-        "QueueArn",
-        "Policy",
-        "KmsMasterKeyId",
-        "FifoQueue",
-        "RedrivePolicy",
-        "CreatedTimestamp",
-    ] {
-        assert!(names.iter().any(|name| name.as_str() == Some(expected)));
-    }
-    assert!(!names.iter().any(|name| {
-        name.as_str()
-            .is_some_and(|name| name == "All" || name.starts_with("Approximate"))
-    }));
+    assert_eq!(
+        input.get("AttributeNames"),
+        Some(&serde_json::json!(["All"])),
+        "the same request must work on standard and FIFO queues"
+    );
     let response = decode(detail, br#"{"Attributes":{"QueueArn":"arn:aws:sqs:us-east-1:123456789012:work","VisibilityTimeout":"30","ApproximateNumberOfMessages":"3","LastModifiedTimestamp":"42"}}"#)?;
     let observations = observations_with_request(
         detail,

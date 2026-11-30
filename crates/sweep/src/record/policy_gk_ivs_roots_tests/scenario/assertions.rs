@@ -6,7 +6,7 @@ impl Scenario {
         catalog: &RuntimeCatalog<'_>,
         case: &cases::Case,
     ) -> TestResult {
-        let resources = self.store.projection_resources(None, 10).await?;
+        let resources = crate::test_store::projection_resources(&self.store, None, 10).await?;
         assert_eq!(resources.len(), 2);
         let expected = [case.id("first"), case.id("later")];
         assert_eq!(
@@ -21,7 +21,7 @@ impl Scenario {
             assert_eq!(&resource.key.account, &self.account);
             assert_eq!(resource.key.region, Region::Regional(self.home.clone()));
             assert_eq!(
-                self.store.projection_resource(&resource.key).await?,
+                crate::test_store::projection_resource(&self.store, &resource.key).await?,
                 Some(resource)
             );
         }
@@ -90,7 +90,9 @@ impl Scenario {
             .await?;
         assert_eq!(outcomes, [("complete".to_owned(),)]);
         assert_eq!(
-            self.store.projection_edges(None, 10).await?.edges,
+            crate::test_store::projection_edges(&self.store, None, 10)
+                .await?
+                .edges,
             Vec::new(),
             "standalone roots must not invent ownership edges"
         );

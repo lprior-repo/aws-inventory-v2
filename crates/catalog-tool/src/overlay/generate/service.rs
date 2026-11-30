@@ -133,6 +133,7 @@ fn complete(
     stats: Counts,
 ) -> Result<GeneratedService, OverlayError> {
     let mut policy = ServiceOverlay::new(service, entries)?;
+    policy.reviewed = super::GENERATED_RULES_DATE.to_owned();
     policy.reviewer = "generated".to_owned();
     policy.origin = policy
         .operations

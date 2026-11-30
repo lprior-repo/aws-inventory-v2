@@ -14,6 +14,7 @@ type Bindings = BTreeMap<MemberPath, Binding>;
 
 pub(super) fn derive(
     model: &Model<'_>,
+    service: &str,
     operation: &str,
     parents: &BTreeMap<String, OperationOverlay>,
     vocabulary: &Vocabulary,
@@ -21,6 +22,15 @@ pub(super) fn derive(
     let required = model
         .required_paths(operation, &BTreeSet::new())
         .map_err(str::to_owned)?;
+    // The reviewed ListDatasets expansion is itself bound to ListFlywheels.
+    // Ordinary name matching only considers enumerations.
+    if service == "comprehend" && operation == "DescribeDataset" {
+        let parent = "ListDatasets";
+        return parents
+            .get(parent)
+            .and_then(|entry| candidate(model, operation, parent, entry, &required, vocabulary))
+            .ok_or_else(|| "expand: no compatible ListDatasets identity source".to_owned());
+    }
     let mut candidates = parents
         .iter()
         .filter(|(parent, entry)| {

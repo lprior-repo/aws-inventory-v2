@@ -1,4 +1,5 @@
-use cmdb_view::{NativeFilter, TagFilter};
+use crate::model::TagFilter;
+use crate::native::NativeFilter;
 use inventory_core::inventory::{AccountId, Kind, Region};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

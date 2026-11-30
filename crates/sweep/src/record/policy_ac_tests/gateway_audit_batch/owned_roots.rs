@@ -170,7 +170,7 @@ pub(super) async fn filtered_roots(
         store = crate::test_store::open(&database).await?;
     }
     assert!(store.claim(&sweep, 9, 10_000).await?.is_none());
-    let resources = store.projection_resources(None, 100).await?;
+    let resources = crate::test_store::projection_resources(&store, None, 100).await?;
     assert_eq!(
         resources.len(),
         cases

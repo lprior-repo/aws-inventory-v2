@@ -7,7 +7,7 @@ use inventory_sweep::{SweepConfig, SweepControl, SweepError, SweepSummary};
 use std::process::ExitCode;
 use tracing::{error, info};
 
-use super::config::ServeConfig;
+use super::config::parse_interval;
 use super::store::open_store;
 use crate::catalog::read_catalog;
 use crate::cli::ServeArgs;
@@ -22,7 +22,7 @@ struct ProfileConfig {
 }
 
 pub(super) async fn run(options: ServeArgs) -> Result<ExitCode> {
-    let interval = ServeConfig::parse_interval(&options.interval)?;
+    let interval = parse_interval(&options.interval)?;
     let sweep_config = sweep_config(&options);
     sweep_config.validate_transport_overrides()?;
     let catalog_bytes = read_catalog(&options.catalog)?;
@@ -220,17 +220,15 @@ fn classify(result: &Result<SweepSummary, SweepError>, profile: &str) -> RunOutc
     match result {
         Ok(summary) => {
             let outcomes = &summary.outcomes;
-            if outcomes.failed > 0
-                || outcomes.partial > 0
-                || outcomes.inaccessible > 0
-                || outcomes.unsupported > 0
-            {
+            if !outcomes.is_collection_complete(summary.work_remaining) {
                 error!(
                     profile,
                     failed = outcomes.failed,
                     partial = outcomes.partial,
                     inaccessible = outcomes.inaccessible,
                     unsupported = outcomes.unsupported,
+                    unobserved = outcomes.unobserved,
+                    work_remaining = summary.work_remaining,
                     "sweep completed with issues"
                 );
                 RunOutcome::Failed
@@ -347,6 +345,15 @@ mod tests {
     use inventory_engine::limiter::ApiError;
 
     #[test]
+    fn given_only_graph_backlog_when_classified_then_collection_is_completed() {
+        let summary = SweepSummary {
+            graph_pending: 1,
+            ..SweepSummary::default()
+        };
+        assert_eq!(classify(&Ok(summary), "p"), RunOutcome::Completed);
+    }
+
+    #[test]
     fn given_a_cancelled_sweep_when_classified_then_the_daemon_is_interrupted_not_failed() {
         let cancelled: Result<SweepSummary, SweepError> = Err(ApiError::Cancelled.into());
         assert_eq!(classify(&cancelled, "p"), RunOutcome::Interrupted);
@@ -356,6 +363,36 @@ mod tests {
     fn given_an_ordinary_sweep_error_when_classified_then_it_is_a_failure() {
         let failed: Result<SweepSummary, SweepError> = Err(SweepError::Operation("boom"));
         assert_eq!(classify(&failed, "p"), RunOutcome::Failed);
+    }
+
+    #[test]
+    fn given_an_unobserved_scope_when_classified_then_the_run_is_not_completed() {
+        let mut summary = SweepSummary::default();
+        assert_eq!(classify(&Ok(summary), "p"), RunOutcome::Completed);
+        summary.outcomes.unobserved = 1;
+        assert_eq!(classify(&Ok(summary), "p"), RunOutcome::Failed);
+    }
+
+    #[test]
+    fn given_work_remaining_when_classified_then_the_run_is_not_completed() {
+        let summary = SweepSummary {
+            work_remaining: 1,
+            ..SweepSummary::default()
+        };
+        assert_eq!(classify(&Ok(summary), "p"), RunOutcome::Failed);
+    }
+
+    #[test]
+    fn overflowing_scope_counts_are_not_a_completed_pass() {
+        let summary = SweepSummary {
+            outcomes: inventory_sweep::ScopeOutcomes {
+                inaccessible: u64::MAX,
+                failed: 1,
+                ..inventory_sweep::ScopeOutcomes::default()
+            },
+            ..SweepSummary::default()
+        };
+        assert_eq!(classify(&Ok(summary), "p"), RunOutcome::Failed);
     }
 
     #[test]

@@ -1,6 +1,5 @@
 use super::*;
 use inventory_core::inventory::{Kind, ResourceId};
-use inventory_engine::inventory::InventoryStore;
 
 type Node = (String, String, String, String);
 
@@ -153,7 +152,11 @@ async fn assert_durable_nodes(scenario: Scenario<'_, '_>, expected: BTreeSet<Nod
             kind: Kind::parse(&kind)?,
             id: ResourceId::parse(&id)?,
         };
-        assert!(store.projection_resource(&key).await?.is_some());
+        assert!(
+            crate::test_store::projection_resource(&store, &key)
+                .await?
+                .is_some()
+        );
     }
     reader.close().await;
     Ok(())

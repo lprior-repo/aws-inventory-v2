@@ -1,0 +1,13 @@
+taskOptions:
+  cache: false
+  shell: false
+
+tasks:
+  catalog-bootstrap:
+    command: [cargo, run, --locked, --release, -p, inventory-harness, --bin, inventory-harness, --, catalog, bootstrap, --root, '.']
+  check:
+    command: [cargo, check, --locked, --workspace, --all-targets, --all-features]
+  test:
+    command: [cargo, run, --locked, -p, inventory-harness, --bin, inventory-harness, --, postgres, fixture, --, cargo, test, --locked, --workspace]
+  test-fleet-e2e:
+    command: [cargo, run, --locked, -p, inventory-harness, --bin, inventory-harness, --, postgres, fixture, --, cargo, test, --locked, --features, fleet, --test, fleet_e2e, --, --ignored, --test-threads=1]

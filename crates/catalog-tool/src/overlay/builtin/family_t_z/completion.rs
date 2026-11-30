@@ -1,7 +1,8 @@
+use super::super::lowering;
 use super::{bind, inventory, name, path, paths, token};
 use crate::overlay::{
-    Binding, ChildEligibility, ContextSource, Identity, IdentityField, NameError, OperationOverlay,
-    Paginator, RowOperand, RowPredicate, RowValueType, Scope, ServiceOverlay,
+    Binding, ChildEligibility, ContextSource, Identity, NameError, OperationOverlay, Paginator,
+    RowOperand, RowPredicate, RowValueType, Scope, ServiceOverlay,
 };
 
 mod lattice;
@@ -48,16 +49,7 @@ fn insert(
 }
 
 fn correlated(request: &[&str], selected: &[&str]) -> Result<Identity, NameError> {
-    let fields = request
-        .iter()
-        .map(|field| path(field).map(IdentityField::Request))
-        .chain(
-            selected
-                .iter()
-                .map(|field| path(field).map(IdentityField::Selected)),
-        )
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(Identity::CorrelatedKey(fields))
+    lowering::identity_correlated(path, request, selected)
 }
 
 fn child(

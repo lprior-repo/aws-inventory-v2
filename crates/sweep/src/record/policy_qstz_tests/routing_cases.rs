@@ -45,6 +45,10 @@ async fn given_two_outposts_when_bucket_pages_fan_out_then_wire_signing_headers_
             "op-01234567890123456" | "op-fedcba98765432100"
         ));
         let endpoint = crate::execution::routing::resolve(plan, &RegionId::parse("us-east-1")?)?;
+        assert_eq!(
+            endpoint.path_mode,
+            inventory_core::catalog::runtime::EndpointPathMode::S3
+        );
         let scope = Scope {
             region: sign::Region::new(&endpoint.signing_region)?,
             name: SigningName::new(&endpoint.signing_name)?,
@@ -59,10 +63,16 @@ async fn given_two_outposts_when_bucket_pages_fan_out_then_wire_signing_headers_
                 uri: &uri,
                 headers: first.headers(),
                 body: Body::Bytes(first.body()),
-                payload_header: PayloadHeader::Omit,
+                payload_header: PayloadHeader::Include,
             },
-            PathMode::Standard,
+            PathMode::S3,
         )?;
+        assert_eq!(
+            signed
+                .get("x-amz-content-sha256")
+                .ok_or("payload hash absent")?,
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
         assert!(
             signed
                 .get("authorization")
@@ -238,6 +248,11 @@ fn given_s3_global_and_directory_buckets_when_routes_resolve_then_request_destin
         None,
     )?;
     assert_eq!(request_region.as_str(), "us-west-2");
+    let endpoint = crate::execution::routing::resolve(mrap, &request_region)?;
+    assert_eq!(
+        endpoint.path_mode,
+        inventory_core::catalog::runtime::EndpointPathMode::S3
+    );
     assert_eq!(
         request(mrap, &[])?.uri().host(),
         Some("123456789012.s3-control.us-west-2.amazonaws.com")
@@ -257,9 +272,11 @@ fn given_s3_global_and_directory_buckets_when_routes_resolve_then_request_destin
             .ok_or("account header absent")?,
         "123456789012"
     );
+    let express = crate::execution::routing::resolve(directory, &RegionId::parse("us-east-1")?)?;
+    assert_eq!(express.signing_name, "s3express");
     assert_eq!(
-        crate::execution::routing::resolve(directory, &RegionId::parse("us-east-1")?)?.signing_name,
-        "s3express"
+        express.path_mode,
+        inventory_core::catalog::runtime::EndpointPathMode::S3
     );
     Ok(())
 }

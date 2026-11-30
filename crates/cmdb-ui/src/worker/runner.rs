@@ -94,11 +94,13 @@ impl WorkerContext {
         let _entered = runtime.enter();
         match command {
             Command::Refresh { revision, filter } => {
-                let Some(event) =
+                let page_filter = filter.clone();
+                let Some((event, next)) =
                     runtime.block_on(self.cancellation.run(refresh_page(&state.database, filter)))
                 else {
                     return false;
                 };
+                state.page = PageState::new(page_filter, next);
                 let output = Output {
                     revision: Some(revision),
                     event,
@@ -121,6 +123,14 @@ impl WorkerContext {
                 event.is_some_and(|event| {
                     self.emit(revision, state.graph.status()) && self.emit(revision, event)
                 })
+            }
+            Command::PageMore { revision, filter } => {
+                // Refresh and append share a page revision, independent of graph selection.
+                let Some(event) = runtime.block_on(self.cancellation.run(load_more(state, filter)))
+                else {
+                    return false;
+                };
+                self.emit(revision, event)
             }
             Command::Stop => false,
         }

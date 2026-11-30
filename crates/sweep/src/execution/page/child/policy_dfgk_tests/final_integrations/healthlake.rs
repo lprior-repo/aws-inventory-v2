@@ -1,5 +1,4 @@
 use super::*;
-use inventory_engine::inventory::InventoryStore;
 
 fn profile(format: &str, version: i64) -> Json {
     let id = if format == "CCDA" {
@@ -243,7 +242,7 @@ async fn given_both_source_formats_when_empty_profile_and_version_pages_resume_t
             "4:CCDA|32:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|1:1",
         ]
     );
-    let edges = scenario.store.projection_edges(None, 100).await?;
+    let edges = crate::test_store::projection_edges(&scenario.store, None, 100).await?;
     assert_eq!(edges.edges.len(), 4);
     for edge in edges.edges {
         assert_eq!(edge.relation.as_str(), "VERSION_OF");

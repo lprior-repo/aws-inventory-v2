@@ -1,5 +1,7 @@
 use super::*;
-use crate::overlay::{IdentityBranch, IdentityChoice, IdentityLeaf, IdentityPredicate};
+use crate::overlay::{
+    IdentityBranch, IdentityChoice, IdentityField, IdentityLeaf, IdentityPredicate,
+};
 
 pub(super) fn apply(service: &mut ServiceOverlay) -> Result<(), NameError> {
     logs_plan(service)?;

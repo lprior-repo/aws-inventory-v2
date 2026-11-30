@@ -8,6 +8,13 @@ and a PostgreSQL keyset reader/exporter.
 PostgreSQL 18 or newer is required. Collect into PostgreSQL with `sweep` or
 `fleet run`.
 
+## Test against one real AWS account
+
+Follow the [live-account runbook](docs/FLEET_E2E.md#run-against-a-configured-aws-account).
+It checks the account identity, sets up private local PostgreSQL if needed,
+and runs a one-Region EC2 smoke test before expanding to reviewed operations.
+Collection is read-only in AWS. Keep live reports and record exports private.
+
 ## Build
 
 Rust 1.100 stable (`rustup toolchain install 1.100.0`), a C toolchain, and CMake.
@@ -30,8 +37,7 @@ the pinned commit.
 ## Check
 
 ```bash
-cargo check --workspace --all-targets --all-features
-cargo test --workspace
+cargo check --locked --workspace --all-targets --all-features
 ```
 
 For tests that require a disposable PostgreSQL 18+ server, put `initdb` and
@@ -41,8 +47,32 @@ the cluster when the command exits.
 
 ```bash
 cargo run --locked -p inventory-harness --bin inventory-harness -- postgres fixture -- \
+  cargo test --locked --workspace
+cargo run --locked -p inventory-harness --bin inventory-harness -- postgres fixture -- \
   cargo test --locked --features fleet --test fleet_e2e -- --ignored --test-threads=1
 ```
+
+### Optional Moon tasks
+
+Install [Moon 2.6.6](https://github.com/moonrepo/moon/releases/tag/v2.6.6)
+(or run `proto install moon` with proto already installed). With rustup's Cargo on `PATH`, Moon uses the existing Rust 1.100.0
+`rust-toolchain.toml` pin and does not install another Rust toolchain. Cargo remains usable without Moon.
+
+After the Git LFS and model submodule setup above, use the same commands
+locally or in CI:
+
+```bash
+moon run aws-inventory:catalog-bootstrap  # Before the first check, or when catalog inputs change
+moon run aws-inventory:check
+moon run aws-inventory:test                # Workspace tests with disposable PostgreSQL
+moon run aws-inventory:test-fleet-e2e      # Ignored fleet integration cases with disposable PostgreSQL
+```
+
+Both test tasks require PostgreSQL 18+ binaries on `PATH` and a non-root
+user. They use the loopback fixture rather than a live database or AWS
+account. Moon result caching is disabled for all four tasks: generated
+catalogs, fixture credentials, test logs, and build artifacts aren't
+published to a Moon cache. Cargo can still reuse its normal local artifacts.
 
 ## Run
 
@@ -53,8 +83,9 @@ aws-inventory fleet run --plan plan.json
 aws-inventory fleet e2e --plan plan.json --output-dir NEW_DIRECTORY
 ```
 
-`fleet run` accepts optional `--budget` and `--writer-options` JSON files; omitted
-fields use bounded defaults. `fleet e2e` combines collection, writer drain,
+`fleet plan` accepts `--budget`; `fleet run` and `fleet e2e` accept
+`--writer-options`. Both files are optional; omitted fields use bounded
+defaults. `fleet e2e` combines collection, writer drain,
 statistics refresh, account-scoped SQL probes and checksummed record exports.
 Set export budgets directly with flags such as `--export-max-rows`; use
 `--skip-export` to verify SQL readiness without writing record exports.
@@ -67,6 +98,19 @@ without contacting AWS:
 aws-inventory rebuild-graph --database "$INVENTORY_DATABASE_URL" \
   --graph-url "$FALKORDB_URL" --graph-name aws_inventory
 ```
+
+### Deploy the read-only role
+
+If you administer a cross-account deployment, generate the reviewed policies
+and CloudFormation role template for the destination partition and account:
+
+```sh
+cargo run --locked --release -p catalog-tool -- iam-policy --partition aws --account 123456789012 --write
+```
+
+Review `catalog/read-only-role.yaml` and the generated IAM policies before an
+administrator deploys the role. A same-account smoke test can use an existing
+read-only profile; deploying a role is not part of the test.
 
 ## License
 

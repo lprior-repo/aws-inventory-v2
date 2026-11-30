@@ -1,5 +1,6 @@
 use super::*;
-use cmdb_view::{Database, PageRequest, ResourceFilter, ResourcePage};
+use cmdb_view::Database;
+use inventory_read::model::{PageRequest, ResourceFilter, ResourcePage};
 use sqlx::{PgPool, postgres::PgPoolOptions};
 
 pub(super) struct Summary {

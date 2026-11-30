@@ -1,7 +1,9 @@
 use super::*;
 use crate::execution::page::child::policy_dfgk_tests::{project_children, projected_references};
 use crate::test_store;
-use inventory_engine::inventory::{InventoryStore, PageCommit, PgStore, SchemaRegistry, SweepId, WorkLease, WorkSpec};
+use inventory_engine::inventory::{
+    PageCommit, PgStore, SchemaRegistry, SweepId, WorkLease, WorkSpec,
+};
 use inventory_harness::postgres::TestDatabase;
 use sqlx::PgPool;
 mod assertions;
@@ -217,9 +219,14 @@ impl Scenario {
     }
 
     pub async fn assert_empty(&self) -> TestResult {
-        assert_eq!(self.store.projection_resources(None, 10).await?, Vec::new());
         assert_eq!(
-            self.store.projection_edges(None, 10).await?.edges,
+            crate::test_store::projection_resources(&self.store, None, 10).await?,
+            Vec::new()
+        );
+        assert_eq!(
+            crate::test_store::projection_edges(&self.store, None, 10)
+                .await?
+                .edges,
             Vec::new()
         );
         let reader = self.reader().await?;

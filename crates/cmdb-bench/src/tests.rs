@@ -1,13 +1,14 @@
 use super::{BenchDatabase, Command, parse_command};
 use crate::generate::generate;
 use crate::measure::measure;
-use cmdb_view::{Database, PageRequest, ResourceFilter};
+use cmdb_view::Database;
 use inventory_core::catalog::MAX_CATALOG_BYTES;
 use inventory_core::catalog::runtime::compiled_inputs_sha256;
 use inventory_core::record::{
     FieldId, Key, MapRef, RecordError, Value, ValueRef, encode_container,
 };
 use inventory_harness::postgres::{TestDatabase, admin_url};
+use inventory_read::model::{PageRequest, ResourceFilter};
 use sha2::{Digest, Sha256};
 use sqlx::{Connection, PgConnection};
 use std::collections::BTreeMap;
@@ -213,7 +214,14 @@ fn command_parser_rejects_zero_and_extra_arguments() {
 
 #[test]
 fn command_parser_rejects_non_postgres_targets() {
-    assert!(parse_command(["measure", "benchmark.db"].map(str::to_owned).into_iter()).is_err());
+    assert!(
+        parse_command(
+            ["measure", "benchmark.db"]
+                .map(str::to_owned)
+                .into_iter()
+        )
+        .is_err()
+    );
 }
 
 #[test]

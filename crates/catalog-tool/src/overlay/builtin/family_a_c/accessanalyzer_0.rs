@@ -5,92 +5,104 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "ApplyArchiveRule",
-            deferred(
-                "Model requires analyzerArn, ruleName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retroactively applies the archive rule to existing findings that meet the archive rule criteria.",
+            deferred_missing_binding(
+                &["analyzerArn", "ruleName"],
+                "Retroactively applies the archive rule to existing findings that meet the archive rule criteria.",
             ),
         ),
         (
             "CancelPolicyGeneration",
-            deferred(
-                "Model requires jobId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Cancels the requested policy generation.",
-            ),
+            deferred_missing_binding(&["jobId"], "Cancels the requested policy generation."),
         ),
         (
             "CheckAccessNotGranted",
-            deferred(
-                "Model requires policyDocument, access, policyType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Checks whether the specified access isn't allowed by a policy.",
+            deferred_missing_binding(
+                &["policyDocument", "access", "policyType"],
+                "Checks whether the specified access isn't allowed by a policy.",
             ),
         ),
         (
             "CheckNoNewAccess",
-            deferred(
-                "Model requires newPolicyDocument, existingPolicyDocument, policyType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Checks whether new access is allowed for an updated policy when compared to the existing policy. You can find examples for reference policies and learn how to set up and run a custom policy check for new access in the IAM Access…",
+            deferred_missing_binding(
+                &["newPolicyDocument", "existingPolicyDocument", "policyType"],
+                "Checks whether new access is allowed for an updated policy when compared to the existing policy. You can find examples for reference policies and learn how to set up and run a custom policy check for new access in the IAM Access…",
             ),
         ),
         (
             "CheckNoPublicAccess",
-            deferred(
-                "Model requires policyDocument, resourceType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Checks whether a resource policy can grant public access to the specified resource type.",
+            deferred_missing_binding(
+                &["policyDocument", "resourceType"],
+                "Checks whether a resource policy can grant public access to the specified resource type.",
             ),
         ),
         (
             "CreateAccessPreview",
-            deferred(
-                "Model requires analyzerArn, configurations. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates an access preview that allows you to preview IAM Access Analyzer findings for your resource before deploying resource permissions.",
+            deferred_missing_binding(
+                &["analyzerArn", "configurations"],
+                "Creates an access preview that allows you to preview IAM Access Analyzer findings for your resource before deploying resource permissions.",
             ),
         ),
         (
             "CreateAnalyzer",
-            deferred(
-                "Model requires analyzerName, type. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates an analyzer for your account.",
+            deferred_missing_binding(
+                &["analyzerName", "type"],
+                "Creates an analyzer for your account.",
             ),
         ),
         (
             "CreateArchiveRule",
-            deferred(
-                "Model requires analyzerName, ruleName, filter. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates an archive rule for the specified analyzer. Archive rules automatically archive new findings that meet the criteria you define when you create the rule. To learn about filter keys that you can use to create an archive…",
+            deferred_missing_binding(
+                &["analyzerName", "ruleName", "filter"],
+                "Creates an archive rule for the specified analyzer. Archive rules automatically archive new findings that meet the criteria you define when you create the rule. To learn about filter keys that you can use to create an archive…",
             ),
         ),
         (
             "CreateServiceLinkedAnalyzer",
-            deferred(
-                "Model requires type. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a service-linked analyzer managed by an Amazon Web Services service. This operation can only be invoked by authorized Amazon Web Services services. Direct customer invocation returns AccessDeniedException . Service-linked…",
+            deferred_missing_binding(
+                &["type"],
+                "Creates a service-linked analyzer managed by an Amazon Web Services service. This operation can only be invoked by authorized Amazon Web Services services. Direct customer invocation returns AccessDeniedException . Service-linked…",
             ),
         ),
         (
             "DeleteAnalyzer",
-            deferred(
-                "Model requires analyzerName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes the specified analyzer. When you delete an analyzer, IAM Access Analyzer is disabled for the account or organization in the current or specific Region. All findings that were generated by the analyzer are deleted. You…",
+            deferred_missing_binding(
+                &["analyzerName"],
+                "Deletes the specified analyzer. When you delete an analyzer, IAM Access Analyzer is disabled for the account or organization in the current or specific Region. All findings that were generated by the analyzer are deleted. You…",
             ),
         ),
         (
             "DeleteArchiveRule",
-            deferred(
-                "Model requires analyzerName, ruleName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes the specified archive rule.",
+            deferred_missing_binding(
+                &["analyzerName", "ruleName"],
+                "Deletes the specified archive rule.",
             ),
         ),
         (
             "DeleteServiceLinkedAnalyzer",
-            deferred(
-                "Model requires analyzerName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes a service-linked analyzer. This operation can be invoked by both authorized Amazon Web Services services and customers. When invoked by a customer, IAM Access Analyzer performs a callback to the managing service to verify…",
+            deferred_missing_binding(
+                &["analyzerName"],
+                "Deletes a service-linked analyzer. This operation can be invoked by both authorized Amazon Web Services services and customers. When invoked by a customer, IAM Access Analyzer performs a callback to the managing service to verify…",
             ),
         ),
         (
             "GenerateFindingRecommendation",
-            deferred(
-                "Model requires analyzerArn, id. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a recommendation for an unused permissions finding.",
+            deferred_missing_binding(
+                &["analyzerArn", "id"],
+                "Creates a recommendation for an unused permissions finding.",
             ),
         ),
         (
             "GetAccessPreview",
-            deferred(
-                "Model requires accessPreviewId, analyzerArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves information about an access preview for the specified analyzer.",
+            deferred_missing_binding(
+                &["accessPreviewId", "analyzerArn"],
+                "Retrieves information about an access preview for the specified analyzer.",
             ),
         ),
         (
             "GetAnalyzedResource",
-            deferred(
-                "Model requires analyzerArn, resourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves information about a resource that was analyzed. This action is supported only for external access analyzers.",
+            deferred_missing_binding(
+                &["analyzerArn", "resourceArn"],
+                "Retrieves information about a resource that was analyzed. This action is supported only for external access analyzers.",
             ),
         ),
         (
@@ -153,50 +165,58 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "GetFinding",
-            deferred(
-                "Model requires analyzerArn, id. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves information about the specified finding. GetFinding and GetFindingV2 both use access-analyzer:GetFinding in the Action element of an IAM policy statement. You must have permission to perform the…",
+            deferred_missing_binding(
+                &["analyzerArn", "id"],
+                "Retrieves information about the specified finding. GetFinding and GetFindingV2 both use access-analyzer:GetFinding in the Action element of an IAM policy statement. You must have permission to perform the…",
             ),
         ),
         (
             "GetFindingRecommendation",
-            deferred(
-                "Model requires analyzerArn, id. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves information about a finding recommendation for the specified analyzer.",
+            deferred_missing_binding(
+                &["analyzerArn", "id"],
+                "Retrieves information about a finding recommendation for the specified analyzer.",
             ),
         ),
         (
             "GetFindingV2",
-            deferred(
-                "Model requires analyzerArn, id. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves information about the specified finding. GetFinding and GetFindingV2 both use access-analyzer:GetFinding in the Action element of an IAM policy statement. You must have permission to perform the…",
+            deferred_missing_binding(
+                &["analyzerArn", "id"],
+                "Retrieves information about the specified finding. GetFinding and GetFindingV2 both use access-analyzer:GetFinding in the Action element of an IAM policy statement. You must have permission to perform the…",
             ),
         ),
         (
             "GetFindingsStatistics",
-            deferred(
-                "Model requires analyzerArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a list of aggregated finding statistics for an external access or unused access analyzer.",
+            deferred_missing_binding(
+                &["analyzerArn"],
+                "Retrieves a list of aggregated finding statistics for an external access or unused access analyzer.",
             ),
         ),
         (
             "GetGeneratedPolicy",
-            deferred(
-                "Model requires jobId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the policy that was generated using StartPolicyGeneration .",
+            deferred_missing_binding(
+                &["jobId"],
+                "Retrieves the policy that was generated using StartPolicyGeneration .",
             ),
         ),
         (
             "ListAccessPreviewFindings",
-            deferred(
-                "Model requires accessPreviewId, analyzerArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a list of access preview findings generated by the specified access preview.",
+            deferred_missing_binding(
+                &["accessPreviewId", "analyzerArn"],
+                "Retrieves a list of access preview findings generated by the specified access preview.",
             ),
         ),
         (
             "ListAccessPreviews",
-            deferred(
-                "Model requires analyzerArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a list of access previews for the specified analyzer.",
+            deferred_missing_binding(
+                &["analyzerArn"],
+                "Retrieves a list of access previews for the specified analyzer.",
             ),
         ),
         (
             "ListAnalyzedResources",
-            deferred(
-                "Model requires analyzerArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a list of resources of the specified type that have been analyzed by the specified analyzer.",
+            deferred_missing_binding(
+                &["analyzerArn"],
+                "Retrieves a list of resources of the specified type that have been analyzed by the specified analyzer.",
             ),
         ),
         (
@@ -239,14 +259,16 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListFindings",
-            deferred(
-                "Model requires analyzerArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a list of findings generated by the specified analyzer. ListFindings and ListFindingsV2 both use access-analyzer:ListFindings in the Action element of an IAM policy statement. You must have permission to perform the…",
+            deferred_missing_binding(
+                &["analyzerArn"],
+                "Retrieves a list of findings generated by the specified analyzer. ListFindings and ListFindingsV2 both use access-analyzer:ListFindings in the Action element of an IAM policy statement. You must have permission to perform the…",
             ),
         ),
         (
             "ListFindingsV2",
-            deferred(
-                "Model requires analyzerArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a list of findings generated by the specified analyzer. ListFindings and ListFindingsV2 both use access-analyzer:ListFindings in the Action element of an IAM policy statement. You must have permission to perform the…",
+            deferred_missing_binding(
+                &["analyzerArn"],
+                "Retrieves a list of findings generated by the specified analyzer. ListFindings and ListFindingsV2 both use access-analyzer:ListFindings in the Action element of an IAM policy statement. You must have permission to perform the…",
             ),
         ),
         (
@@ -262,56 +284,65 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "ListTagsForResource",
-            deferred(
-                "Model requires resourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a list of tags applied to the specified resource.",
+            deferred_missing_binding(
+                &["resourceArn"],
+                "Retrieves a list of tags applied to the specified resource.",
             ),
         ),
         (
             "StartPolicyGeneration",
-            deferred(
-                "Model requires policyGenerationDetails. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Starts the policy generation request.",
+            deferred_missing_binding(
+                &["policyGenerationDetails"],
+                "Starts the policy generation request.",
             ),
         ),
         (
             "StartResourceScan",
-            deferred(
-                "Model requires analyzerArn, resourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Immediately starts a scan of the policies applied to the specified resource. This action is supported only for external access analyzers.",
+            deferred_missing_binding(
+                &["analyzerArn", "resourceArn"],
+                "Immediately starts a scan of the policies applied to the specified resource. This action is supported only for external access analyzers.",
             ),
         ),
         (
             "TagResource",
-            deferred(
-                "Model requires resourceArn, tags. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Adds a tag to the specified resource.",
+            deferred_missing_binding(
+                &["resourceArn", "tags"],
+                "Adds a tag to the specified resource.",
             ),
         ),
         (
             "UntagResource",
-            deferred(
-                "Model requires resourceArn, tagKeys. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Removes a tag from the specified resource.",
+            deferred_missing_binding(
+                &["resourceArn", "tagKeys"],
+                "Removes a tag from the specified resource.",
             ),
         ),
         (
             "UpdateAnalyzer",
-            deferred(
-                "Model requires analyzerName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Modifies the configuration of an existing analyzer. This action is not supported for external access analyzers.",
+            deferred_missing_binding(
+                &["analyzerName"],
+                "Modifies the configuration of an existing analyzer. This action is not supported for external access analyzers.",
             ),
         ),
         (
             "UpdateArchiveRule",
-            deferred(
-                "Model requires analyzerName, ruleName, filter. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates the criteria and values for the specified archive rule.",
+            deferred_missing_binding(
+                &["analyzerName", "ruleName", "filter"],
+                "Updates the criteria and values for the specified archive rule.",
             ),
         ),
         (
             "UpdateFindings",
-            deferred(
-                "Model requires analyzerArn, status. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates the status for the specified findings.",
+            deferred_missing_binding(
+                &["analyzerArn", "status"],
+                "Updates the status for the specified findings.",
             ),
         ),
         (
             "ValidatePolicy",
-            deferred(
-                "Model requires policyDocument, policyType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Requests the validation of a policy and returns a list of findings. The findings help you identify issues and provide actionable recommendations to resolve the issue and enable you to author functional policies that meet security…",
+            deferred_missing_binding(
+                &["policyDocument", "policyType"],
+                "Requests the validation of a policy and returns a list of findings. The findings help you identify issues and provide actionable recommendations to resolve the issue and enable you to author functional policies that meet security…",
             ),
         ),
     ])

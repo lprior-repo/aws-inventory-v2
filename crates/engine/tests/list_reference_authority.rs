@@ -2,6 +2,12 @@
     dead_code,
     reason = "shared via #[path]; each test target uses a subset of the helpers"
 )]
+#[path = "authority_support/projection_reads.rs"]
+mod projection_reads;
+#[allow(
+    dead_code,
+    reason = "shared via #[path]; each test target uses a subset of the helpers"
+)]
 mod support {
     include!("authority_support/fixture.rs");
 
@@ -141,8 +147,8 @@ use inventory_core::{
     record::{Exclusions, FieldId, Key, Record, Value},
 };
 use inventory_engine::inventory::{
-    DatabaseUrl, InventoryStore, PageCommit, PgStore, PgWriteConfig, ProjectionEdgeHeader,
-    SchemaRegistry, StoreError, SweepId, WorkSpec,
+    DatabaseUrl, PageCommit, PgStore, PgWriteConfig, ProjectionEdgeHeader, SchemaRegistry,
+    StoreError, SweepId, WorkSpec,
 };
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use sqlx::PgPool;
@@ -232,9 +238,8 @@ async fn list_page(store: &PgStore, source: i64, values: Value) -> TestResult<Pa
 }
 
 async fn assert_edges(store: &PgStore, expected: &[(&str, EdgeSource)]) -> TestResult {
-    let actual = store
-        .projection_edges_for(&resource("source")?, None, 10)
-        .await?;
+    let actual =
+        projection_reads::projection_edges_for(&store, &resource("source")?, None, 10).await?;
     let edges = expected
         .iter()
         .map(|(id, source)| {
@@ -370,7 +375,9 @@ async fn given_reviewed_list_when_member_is_absent_or_a_later_element_is_malform
                     }
                     let before = snapshot::read_durable_state(pool).await?;
                     let result = store.commit_page(page).await;
-                    assert!(matches!(result, Err(StoreError::Invalid(message)) if message == expected));
+                    assert!(
+                        matches!(result, Err(StoreError::Invalid(message)) if message == expected)
+                    );
                     assert_eq!(snapshot::read_durable_state(pool).await?, before);
                     Ok(())
                 })

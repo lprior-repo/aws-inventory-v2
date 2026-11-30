@@ -5,50 +5,58 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "AddTagsToOnPremisesInstances",
-            deferred(
-                "Model requires tags, instanceNames. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Adds tags to on-premises instances.",
+            deferred_missing_binding(
+                &["tags", "instanceNames"],
+                "Adds tags to on-premises instances.",
             ),
         ),
         (
             "BatchGetApplicationRevisions",
-            deferred(
-                "Model requires applicationName, revisions. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets information about one or more application revisions. The maximum number of application revisions that can be returned is 25.",
+            deferred_missing_binding(
+                &["applicationName", "revisions"],
+                "Gets information about one or more application revisions. The maximum number of application revisions that can be returned is 25.",
             ),
         ),
         (
             "BatchGetApplications",
-            deferred(
-                "Model requires applicationNames. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets information about one or more applications. The maximum number of applications that can be returned is 100.",
+            deferred_missing_binding(
+                &["applicationNames"],
+                "Gets information about one or more applications. The maximum number of applications that can be returned is 100.",
             ),
         ),
         (
             "BatchGetDeploymentGroups",
-            deferred(
-                "Model requires applicationName, deploymentGroupNames. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets information about one or more deployment groups.",
+            deferred_missing_binding(
+                &["applicationName", "deploymentGroupNames"],
+                "Gets information about one or more deployment groups.",
             ),
         ),
         (
             "BatchGetDeploymentInstances",
-            deferred(
-                "Model requires deploymentId, instanceIds. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This method works, but is deprecated. Use BatchGetDeploymentTargets instead. Returns an array of one or more instances associated with a deployment. This method works with EC2/On-premises and Lambda compute platforms. The newer…",
+            deferred_missing_binding(
+                &["deploymentId", "instanceIds"],
+                "This method works, but is deprecated. Use BatchGetDeploymentTargets instead. Returns an array of one or more instances associated with a deployment. This method works with EC2/On-premises and Lambda compute platforms. The newer…",
             ),
         ),
         (
             "BatchGetDeploymentTargets",
-            deferred(
-                "Model requires deploymentId, targetIds. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns an array of one or more targets associated with a deployment. This method works with all compute types and should be used instead of the deprecated BatchGetDeploymentInstances . The maximum number of targets that can be…",
+            deferred_missing_binding(
+                &["deploymentId", "targetIds"],
+                "Returns an array of one or more targets associated with a deployment. This method works with all compute types and should be used instead of the deprecated BatchGetDeploymentInstances . The maximum number of targets that can be…",
             ),
         ),
         (
             "BatchGetDeployments",
-            deferred(
-                "Model requires deploymentIds. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets information about one or more deployments. The maximum number of deployments that can be returned is 25.",
+            deferred_missing_binding(
+                &["deploymentIds"],
+                "Gets information about one or more deployments. The maximum number of deployments that can be returned is 25.",
             ),
         ),
         (
             "BatchGetOnPremisesInstances",
-            deferred(
-                "Model requires instanceNames. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets information about one or more on-premises instances. The maximum number of on-premises instances that can be returned is 25.",
+            deferred_missing_binding(
+                &["instanceNames"],
+                "Gets information about one or more on-premises instances. The maximum number of on-premises instances that can be returned is 25.",
             ),
         ),
         (
@@ -59,44 +67,45 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "CreateApplication",
-            deferred(
-                "Model requires applicationName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates an application.",
-            ),
+            deferred_missing_binding(&["applicationName"], "Creates an application."),
         ),
         (
             "CreateDeployment",
-            deferred(
-                "Model requires applicationName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deploys an application revision through the specified deployment group.",
+            deferred_missing_binding(
+                &["applicationName"],
+                "Deploys an application revision through the specified deployment group.",
             ),
         ),
         (
             "CreateDeploymentConfig",
-            deferred(
-                "Model requires deploymentConfigName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a deployment configuration.",
+            deferred_missing_binding(
+                &["deploymentConfigName"],
+                "Creates a deployment configuration.",
             ),
         ),
         (
             "CreateDeploymentGroup",
-            deferred(
-                "Model requires applicationName, deploymentGroupName, serviceRoleArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a deployment group to which application revisions are deployed.",
+            deferred_missing_binding(
+                &["applicationName", "deploymentGroupName", "serviceRoleArn"],
+                "Creates a deployment group to which application revisions are deployed.",
             ),
         ),
         (
             "DeleteApplication",
-            deferred(
-                "Model requires applicationName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes an application.",
-            ),
+            deferred_missing_binding(&["applicationName"], "Deletes an application."),
         ),
         (
             "DeleteDeploymentConfig",
-            deferred(
-                "Model requires deploymentConfigName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes a deployment configuration. A deployment configuration cannot be deleted if it is currently in use. Predefined configurations cannot be deleted.",
+            deferred_missing_binding(
+                &["deploymentConfigName"],
+                "Deletes a deployment configuration. A deployment configuration cannot be deleted if it is currently in use. Predefined configurations cannot be deleted.",
             ),
         ),
         (
             "DeleteDeploymentGroup",
-            deferred(
-                "Model requires applicationName, deploymentGroupName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes a deployment group.",
+            deferred_missing_binding(
+                &["applicationName", "deploymentGroupName"],
+                "Deletes a deployment group.",
             ),
         ),
         (
@@ -113,9 +122,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "DeregisterOnPremisesInstance",
-            deferred(
-                "Model requires instanceName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deregisters an on-premises instance.",
-            ),
+            deferred_missing_binding(&["instanceName"], "Deregisters an on-premises instance."),
         ),
         (
             "GetApplication",
@@ -141,14 +148,16 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "GetApplicationRevision",
-            deferred(
-                "Model requires applicationName, revision. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets information about an application revision.",
+            deferred_missing_binding(
+                &["applicationName", "revision"],
+                "Gets information about an application revision.",
             ),
         ),
         (
             "GetDeployment",
-            deferred(
-                "Model requires deploymentId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets information about a deployment. The content property of the appSpecContent object in the returned revision is always null. Use GetApplicationRevision and the sha256 property of the returned appSpecContent object to get the…",
+            deferred_missing_binding(
+                &["deploymentId"],
+                "Gets information about a deployment. The content property of the appSpecContent object in the returned revision is always null. Use GetApplicationRevision and the sha256 property of the returned appSpecContent object to get the…",
             ),
         ),
         (
@@ -175,32 +184,37 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "GetDeploymentGroup",
-            deferred(
-                "Model requires applicationName, deploymentGroupName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets information about a deployment group.",
+            deferred_missing_binding(
+                &["applicationName", "deploymentGroupName"],
+                "Gets information about a deployment group.",
             ),
         ),
         (
             "GetDeploymentInstance",
-            deferred(
-                "Model requires deploymentId, instanceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets information about an instance as part of a deployment.",
+            deferred_missing_binding(
+                &["deploymentId", "instanceId"],
+                "Gets information about an instance as part of a deployment.",
             ),
         ),
         (
             "GetDeploymentTarget",
-            deferred(
-                "Model requires deploymentId, targetId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns information about a deployment target.",
+            deferred_missing_binding(
+                &["deploymentId", "targetId"],
+                "Returns information about a deployment target.",
             ),
         ),
         (
             "GetOnPremisesInstance",
-            deferred(
-                "Model requires instanceName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets information about an on-premises instance.",
+            deferred_missing_binding(
+                &["instanceName"],
+                "Gets information about an on-premises instance.",
             ),
         ),
         (
             "ListApplicationRevisions",
-            deferred(
-                "Model requires applicationName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists information about revisions for an application.",
+            deferred_missing_binding(
+                &["applicationName"],
+                "Lists information about revisions for an application.",
             ),
         ),
     ])
@@ -259,14 +273,16 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListDeploymentInstances",
-            deferred(
-                "Model requires deploymentId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: The newer BatchGetDeploymentTargets should be used instead because it works with all compute types. ListDeploymentInstances throws an exception if it is used with a compute platform other than EC2/On-premises or Lambda. Lists the…",
+            deferred_missing_binding(
+                &["deploymentId"],
+                "The newer BatchGetDeploymentTargets should be used instead because it works with all compute types. ListDeploymentInstances throws an exception if it is used with a compute platform other than EC2/On-premises or Lambda. Lists the…",
             ),
         ),
         (
             "ListDeploymentTargets",
-            deferred(
-                "Model requires deploymentId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns an array of target IDs that are associated a deployment.",
+            deferred_missing_binding(
+                &["deploymentId"],
+                "Returns an array of target IDs that are associated a deployment.",
             ),
         ),
         (
@@ -301,8 +317,9 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListTagsForResource",
-            deferred(
-                "Model requires ResourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a list of tags for the resource identified by a specified Amazon Resource Name (ARN). Tags are used to organize and categorize your CodeDeploy resources.",
+            deferred_missing_binding(
+                &["ResourceArn"],
+                "Returns a list of tags for the resource identified by a specified Amazon Resource Name (ARN). Tags are used to organize and categorize your CodeDeploy resources.",
             ),
         ),
         (
@@ -313,20 +330,23 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "RegisterApplicationRevision",
-            deferred(
-                "Model requires applicationName, revision. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Registers with CodeDeploy a revision for the specified application.",
+            deferred_missing_binding(
+                &["applicationName", "revision"],
+                "Registers with CodeDeploy a revision for the specified application.",
             ),
         ),
         (
             "RegisterOnPremisesInstance",
-            deferred(
-                "Model requires instanceName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Registers an on-premises instance. Only one IAM ARN (an IAM session ARN or IAM user ARN) is supported in the request. You cannot use both.",
+            deferred_missing_binding(
+                &["instanceName"],
+                "Registers an on-premises instance. Only one IAM ARN (an IAM session ARN or IAM user ARN) is supported in the request. You cannot use both.",
             ),
         ),
         (
             "RemoveTagsFromOnPremisesInstances",
-            deferred(
-                "Model requires tags, instanceNames. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Removes one or more tags from one or more on-premises instances.",
+            deferred_missing_binding(
+                &["tags", "instanceNames"],
+                "Removes one or more tags from one or more on-premises instances.",
             ),
         ),
         (
@@ -337,20 +357,20 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "StopDeployment",
-            deferred(
-                "Model requires deploymentId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Attempts to stop an ongoing deployment.",
-            ),
+            deferred_missing_binding(&["deploymentId"], "Attempts to stop an ongoing deployment."),
         ),
         (
             "TagResource",
-            deferred(
-                "Model requires ResourceArn, Tags. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Associates the list of tags in the input Tags parameter with the resource identified by the ResourceArn input parameter.",
+            deferred_missing_binding(
+                &["ResourceArn", "Tags"],
+                "Associates the list of tags in the input Tags parameter with the resource identified by the ResourceArn input parameter.",
             ),
         ),
         (
             "UntagResource",
-            deferred(
-                "Model requires ResourceArn, TagKeys. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Disassociates a resource from a list of tags. The resource is identified by the ResourceArn input parameter. The tags are identified by the list of keys in the TagKeys input parameter.",
+            deferred_missing_binding(
+                &["ResourceArn", "TagKeys"],
+                "Disassociates a resource from a list of tags. The resource is identified by the ResourceArn input parameter. The tags are identified by the list of keys in the TagKeys input parameter.",
             ),
         ),
         (
@@ -361,8 +381,9 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "UpdateDeploymentGroup",
-            deferred(
-                "Model requires applicationName, currentDeploymentGroupName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Changes information about a deployment group.",
+            deferred_missing_binding(
+                &["applicationName", "currentDeploymentGroupName"],
+                "Changes information about a deployment group.",
             ),
         ),
     ])

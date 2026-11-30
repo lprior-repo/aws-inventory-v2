@@ -1,9 +1,7 @@
 use super::*;
 use crate::{SweepConfig, credentials::TestCredentials};
 use inventory_core::catalog::runtime::RuntimeCatalog;
-use inventory_engine::inventory::{
-    DatabaseUrl, InventoryStore, PgStore, PgWriteConfig, SchemaRegistry,
-};
+use inventory_engine::inventory::{DatabaseUrl, PgStore, PgWriteConfig, SchemaRegistry};
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use sha2::{Digest, Sha256};
 use std::time::Duration;
@@ -120,7 +118,12 @@ async fn scoped_account_workers_rejoin_one_parent_to_run_four_blocked_children()
     assert_eq!(summary.rows, 8);
     assert_eq!(summary.outcomes.complete, 5);
     assert_eq!(summary.work_remaining, 0);
-    assert_eq!(store.projection_resources(None, 16).await?.len(), 8);
+    assert_eq!(
+        crate::test_store::projection_resources(&store, None, 16)
+            .await?
+            .len(),
+        8
+    );
     assert!(store.discover_active_sweep().await?.is_none());
     store.close().await;
     database.finish().await?;
@@ -417,7 +420,7 @@ async fn cancel_on_page(
 }
 
 async fn digest(store: &PgStore) -> TestResult<[u8; 32]> {
-    let resources = store.projection_resources(None, 16).await?;
+    let resources = crate::test_store::projection_resources(&store, None, 16).await?;
     assert_eq!(resources.len(), 2);
     let hash = resources.iter().fold(Sha256::new(), |mut hash, resource| {
         hash.update(resource.key.digest().as_bytes());

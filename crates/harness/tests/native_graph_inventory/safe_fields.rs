@@ -2,7 +2,6 @@ use super::{
     TestResult,
     safe_shape::{self, Violations},
 };
-use cmdb_view::StoredResource;
 use inventory_core::{
     catalog::{Catalog, runtime::RuntimeCatalog},
     inventory::ResourceKey,
@@ -11,6 +10,7 @@ use inventory_core::{
 use inventory_harness::inventory_seed::{
     ScenarioSeedOracle, SeedInputValue, SeedScenario, SeedStep,
 };
+use inventory_read::model::StoredResource;
 use std::collections::BTreeMap;
 
 pub(super) type Expectations = BTreeMap<ResourceKey, BTreeMap<String, Value>>;

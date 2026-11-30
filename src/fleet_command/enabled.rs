@@ -48,10 +48,7 @@ async fn execute(
     let started = std::time::Instant::now();
     let plan = read_plan(&options.input.plan)?;
     let shard = Shard::new(options.input.shard_index, options.input.shard_count)?;
-    let bytes = read_bounded(
-        &options.input.catalog,
-        inventory_core::catalog::MAX_CATALOG_BYTES,
-    )?;
+    let bytes = read_catalog(&options.input.catalog)?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?.select_services(plan.services())?;
     let accounts = plan
         .selected(shard)
@@ -274,26 +271,13 @@ async fn with_signal<T: Send>(
     // cancellation observer must be independently polled by the runtime.
     // Register Unix signals before preparation, own exactly one observer,
     // settle accepted work, and join the observer on every result.
-    let signal = shutdown_watch()?;
-    let done = CancellationToken::new();
-    let signal_cancel = cancel.clone();
-    let signal_done = done.clone();
-    let mut tasks = tokio::task::JoinSet::new();
-    tasks.spawn(async move {
-        tokio::select! {
-            biased;
-            () = signal_done.cancelled() => {},
-            result = signal => {
-                if let Err(error) = result { tracing::warn!(%error, "signal watcher failed"); }
-                signal_cancel.cancel();
-            }
-        }
-    });
+    let watcher = crate::signal_watcher::SignalWatcher::spawn(
+        cancel,
+        crate::signal_watcher::shutdown_watch()?,
+        |error| tracing::warn!(%error, "signal watcher failed"),
+    );
     let result = work.await;
-    done.cancel();
-    while let Some(joined) = tasks.join_next().await {
-        joined.context("joining fleet signal watcher")?;
-    }
+    watcher.finish("joining fleet signal watcher").await?;
     result
 }
 
@@ -321,28 +305,6 @@ async fn projection_snapshot(
                 None
             }
         }
-    }
-}
-
-async fn shutdown_signal() -> std::io::Result<()> {
-    shutdown_watch()?.await
-}
-
-fn shutdown_watch() -> std::io::Result<impl std::future::Future<Output = std::io::Result<()>> + Send>
-{
-    #[cfg(unix)]
-    {
-        let mut terminate =
-            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
-        let mut interrupt =
-            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
-        Ok(async move {
-            tokio::select! { _ = interrupt.recv() => Ok(()), _ = terminate.recv() => Ok(()) }
-        })
-    }
-    #[cfg(not(unix))]
-    {
-        Ok(tokio::signal::ctrl_c())
     }
 }
 

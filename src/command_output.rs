@@ -1,4 +1,3 @@
-use crate::{cli::Command, dispatch};
 use anyhow::Result;
 use serde_json::Value;
 use std::{io::Write, process::ExitCode};
@@ -9,7 +8,9 @@ pub(super) enum CommandOutput {
     Text(String),
 }
 
-pub(super) fn execute(command: Command) -> Result<CommandOutput> {
+pub(super) fn execute(
+    command: impl Future<Output = Result<CommandOutput>>,
+) -> Result<CommandOutput> {
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_env_filter(
@@ -20,7 +21,7 @@ pub(super) fn execute(command: Command) -> Result<CommandOutput> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
-    runtime.block_on(dispatch(command))
+    runtime.block_on(command)
 }
 
 pub(super) fn output(result: CommandOutput) -> ExitCode {

@@ -1,9 +1,32 @@
 use super::*;
+use crate::chrome::FACET_CONTROLS;
 
 impl App {
     pub(super) fn request_page(&mut self, cx: &mut Cx) {
         let filter = self.filter(cx);
         self.request_filter(cx, filter);
+    }
+
+    pub(super) fn request_more(&mut self, cx: &mut Cx) {
+        if self.shutting_down || self.frame_harness.is_some() {
+            return;
+        }
+        let Some(filter) = self
+            .table(cx)
+            .borrow_mut::<ResourceTable>()
+            .and_then(|mut table| table.begin_more())
+        else {
+            return;
+        };
+        let result = self.worker.as_ref().map_or_else(
+            || Err("inventory worker is not running".to_owned()),
+            |worker| worker.load_more(filter.clone()),
+        );
+        if let Err(error) = result
+            && let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>()
+        {
+            table.apply_more(cx, &filter, Vec::new(), false, Some(error));
+        }
     }
 
     pub(super) fn request_filter(&mut self, cx: &mut Cx, filter: Filter) {
@@ -35,15 +58,11 @@ impl App {
         self.ui
             .text_input(cx, ids!(search_input))
             .set_text(cx, &filter.query);
-        self.ui
-            .text_input(cx, ids!(account_filter_input))
-            .set_text(cx, filter.account.as_deref().map_or("", |value| value));
-        self.ui
-            .text_input(cx, ids!(region_filter_input))
-            .set_text(cx, filter.region.as_deref().map_or("", |value| value));
-        self.ui
-            .text_input(cx, ids!(kind_filter_input))
-            .set_text(cx, filter.kind.as_deref().map_or("", |value| value));
+        for controls in &FACET_CONTROLS {
+            self.ui
+                .text_input(cx, controls.input)
+                .set_text(cx, controls.value(filter).unwrap_or_default());
+        }
         let key = filter.tag.as_ref().map_or("", |tag| tag.key.as_str());
         let value = filter.tag.as_ref().and_then(|tag| tag.value.as_deref());
         self.ui
@@ -69,7 +88,7 @@ impl App {
     }
 
     fn enqueue_expansion(&self, row: &crate::data::Row) -> Result<(), String> {
-        let request = cmdb_view::GraphNode {
+        let request = inventory_read::model::GraphNode {
             account: row.account.clone(),
             region: row.region.clone(),
             kind: row.kind.clone(),

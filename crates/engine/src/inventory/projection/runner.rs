@@ -8,8 +8,8 @@ mod tags;
 #[path = "runner/tests.rs"]
 mod tests;
 use crate::inventory::{
-    InventoryStore, PendingProjection, ProjectionAck, ProjectionDelivery, ProjectionIdentity,
-    ProjectionSnapshotRead, StoreError,
+    PendingProjection, ProjectionAck, ProjectionDelivery, ProjectionIdentity,
+    ProjectionSnapshotRead, ProjectionStore, StoreError,
 };
 use futures_util::{StreamExt, TryStreamExt, stream};
 use inventory_core::inventory::ResourceKey;
@@ -52,7 +52,7 @@ impl From<GraphError> for ProjectionError {
     }
 }
 
-pub fn run_projection<S: InventoryStore, G: GraphBackend>(
+pub fn run_projection<S: ProjectionStore, G: GraphBackend>(
     store: &S,
     graph: &G,
     batch_limit: u16,
@@ -73,7 +73,7 @@ pub fn run_projection<S: InventoryStore, G: GraphBackend>(
     }
 }
 
-async fn run_owned_projection<S: InventoryStore, G: GraphBackend>(
+async fn run_owned_projection<S: ProjectionStore, G: GraphBackend>(
     store: &S,
     graph: &G,
     batch_limit: u16,
@@ -101,7 +101,7 @@ async fn run_owned_projection<S: InventoryStore, G: GraphBackend>(
 /// the previous destination would leave the new graph incomplete. The check runs
 /// before any delivery regardless of the pending count, and the new identity is
 /// only recorded (by `persist_identity`) after a queued rebuild was delivered.
-async fn destination_needs_rebuild<S: InventoryStore, G: GraphBackend>(
+async fn destination_needs_rebuild<S: ProjectionStore, G: GraphBackend>(
     store: &S,
     backend: &G,
     pending: u64,
@@ -117,7 +117,7 @@ async fn destination_needs_rebuild<S: InventoryStore, G: GraphBackend>(
     Ok(!head.first().is_some_and(|entry| entry.full_rebuild))
 }
 
-async fn deliver_batch<S: InventoryStore, G: GraphBackend>(
+async fn deliver_batch<S: ProjectionStore, G: GraphBackend>(
     store: &S,
     client: &G,
     batch_limit: u16,
@@ -141,7 +141,7 @@ async fn deliver_batch<S: InventoryStore, G: GraphBackend>(
     deliver_entries(store, client, pending, batch_limit, acknowledged).await
 }
 
-async fn deliver_entries<S: InventoryStore, G: GraphBackend>(
+async fn deliver_entries<S: ProjectionStore, G: GraphBackend>(
     store: &S,
     client: &G,
     pending: Vec<PendingProjection>,
@@ -169,7 +169,7 @@ async fn deliver_entries<S: InventoryStore, G: GraphBackend>(
     pending_report(store, acknowledged, offline, false).await
 }
 
-async fn deliver_entry<S: InventoryStore, G: GraphBackend>(
+async fn deliver_entry<S: ProjectionStore, G: GraphBackend>(
     store: &S,
     client: &G,
     entry: &PendingProjection,
@@ -189,7 +189,7 @@ async fn deliver_entry<S: InventoryStore, G: GraphBackend>(
         .map_err(EntryError::Store)
 }
 
-async fn deliver_resource<S: InventoryStore, G: GraphBackend>(
+async fn deliver_resource<S: ProjectionStore, G: GraphBackend>(
     store: &S,
     client: &G,
     key: &ResourceKey,
@@ -249,7 +249,7 @@ async fn deliver_incident_edges<G: GraphBackend>(
     client.replace_edges_paged(key, pages).await
 }
 
-async fn persist_identity<S: InventoryStore, G: GraphBackend>(
+async fn persist_identity<S: ProjectionStore, G: GraphBackend>(
     store: &S,
     backend: &G,
 ) -> Result<(), StoreError> {

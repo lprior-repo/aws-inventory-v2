@@ -49,8 +49,13 @@ impl Context<'_, '_, '_> {
         safety::output(self.model, operation)?;
         let mut entry = self.entry(operation, id, scope)?;
         if !self.modeled_parent(id, operation)? {
-            entry.bind =
-                bind_by_name::derive(self.model, operation, self.parents, self.vocabulary)?;
+            entry.bind = bind_by_name::derive(
+                self.model,
+                facts.service,
+                operation,
+                self.parents,
+                self.vocabulary,
+            )?;
         }
         self.checked(operation, &facts, class, entry)
     }

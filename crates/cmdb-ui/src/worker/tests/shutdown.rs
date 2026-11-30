@@ -161,12 +161,14 @@ fn assert_startup_page(event: WorkerEvent, diagnostic: &str) -> TestResult {
         counts,
         rows,
         total,
+        has_more,
         error,
     } = event
     else {
         return Err(format!("expected startup snapshot failure: {event:?}").into());
     };
     assert_eq!((counts, rows, total), (Counts::default(), Vec::new(), 0));
+    assert!(!has_more);
     assert_eq!(error.as_deref(), Some(diagnostic));
     Ok(())
 }

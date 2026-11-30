@@ -1,20 +1,9 @@
-use std::path::Path;
-
 use serde_json::Value;
 
 use crate::HarnessError;
-use crate::files::read_bytes;
-use crate::provenance::sha256_hex;
 
 pub(crate) fn parse(text: &str) -> Result<Value, HarnessError> {
     toml::from_str(text).map_err(|error| HarnessError::invalid(format!("invalid TOML: {error}")))
-}
-
-pub(crate) fn read(path: &Path, limit: usize) -> Result<(Value, String), HarnessError> {
-    let bytes = read_bytes(path, limit)?;
-    let text = std::str::from_utf8(&bytes)
-        .map_err(|_| HarnessError::invalid(format!("{} is not UTF-8", path.display())))?;
-    Ok((parse(text)?, sha256_hex(&bytes)))
 }
 
 pub fn render(value: &Value) -> Result<String, HarnessError> {

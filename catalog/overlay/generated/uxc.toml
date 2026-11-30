@@ -1,7 +1,0 @@
-format = 1
-reviewed = "2026-11-15"
-reviewer = "generated"
-
-[operation.GetAccountCustomizations]
-class = "defer"
-defer_reason = "Account customization is a singleton with no returned account/resource identity; service lists are reference data."

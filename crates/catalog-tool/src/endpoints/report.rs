@@ -92,17 +92,48 @@ pub fn build_report(source: &Path) -> Result<String, Error> {
 pub fn verified_endpoints(source: &Path) -> Result<BTreeMap<String, VerifiedEndpoint>, Error> {
     let models = source.join("models");
     let files = model_files(&models)?;
+    verified_endpoints_where(&models, &files, |_| true)
+}
+
+/// Verifies endpoint rules only for `selected` services; the service bound counts only those.
+/// An empty selection returns no endpoints and performs no model discovery.
+pub fn verified_endpoints_for(
+    source: &Path,
+    selected: &BTreeSet<String>,
+) -> Result<BTreeMap<String, VerifiedEndpoint>, Error> {
+    if selected.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let models = source.join("models");
+    let files = discover_present(&models)?;
+    verified_endpoints_where(&models, &files, |name| selected.contains(name))
+}
+
+fn verified_endpoints_where(
+    models: &Path,
+    files: &[std::path::PathBuf],
+    keep: impl Fn(&str) -> bool,
+) -> Result<BTreeMap<String, VerifiedEndpoint>, Error> {
     let mut seen = BTreeSet::new();
+    let mut kept = 0_usize;
     files
         .iter()
         .try_fold(BTreeMap::new(), |mut endpoints, file| {
-            let evidence = read_evidence(file, &models)?;
-            if !seen.insert(evidence.name.clone()) {
+            let name = crate::model_source::service_name(models, file)?;
+            if !seen.insert(name.to_owned()) {
                 return Err(model_error(
                     file,
                     Fault::Malformed("duplicate service directory".into()),
                 ));
             }
+            if !keep(name) {
+                return Ok(endpoints);
+            }
+            kept = kept.saturating_add(1);
+            if kept > SERVICE_LIMIT {
+                return Err(model_error(models, Fault::Bound("services")));
+            }
+            let evidence = read_evidence(file, models)?;
             let rules = RuleSet::parse(file, &evidence.rules)?;
             let run = rules.run_cases(&evidence.cases)?;
             let signing = evidence.signing_name.as_deref();
@@ -132,14 +163,41 @@ pub fn verified_endpoints(source: &Path) -> Result<BTreeMap<String, VerifiedEndp
 }
 
 fn model_files(models: &Path) -> Result<Vec<std::path::PathBuf>, Error> {
+    let files = discover_present(models)?;
+    if files.len() > SERVICE_LIMIT {
+        return Err(model_error(models, Fault::Bound("services")));
+    }
+    Ok(files)
+}
+
+fn discover_present(models: &Path) -> Result<Vec<std::path::PathBuf>, Error> {
     let files = crate::model_source::discover_models(models)?;
     if files.is_empty() {
         return Err(crate::model_source::Error::NoModels.into());
     }
-    if files.len() > 1024 {
-        return Err(model_error(models, Fault::Bound("services")));
-    }
     Ok(files)
+}
+
+const SERVICE_LIMIT: usize = 1024;
+
+#[cfg(test)]
+mod tests {
+    use super::{BTreeSet, SERVICE_LIMIT, verified_endpoints_for};
+    use std::fs;
+
+    #[test]
+    fn given_more_models_than_limit_when_selection_empty_then_no_endpoints_and_no_bound()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root = tempfile::tempdir()?;
+        let models = root.path().join("models");
+        for index in 0..=SERVICE_LIMIT {
+            let directory = models.join(format!("svc{index:04}")).join("2020-01-01");
+            fs::create_dir_all(&directory)?;
+            fs::write(directory.join("service-2.json"), "{}")?;
+        }
+        assert!(verified_endpoints_for(root.path(), &BTreeSet::new())?.is_empty());
+        Ok(())
+    }
 }
 
 struct ServiceEvidence {

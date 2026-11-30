@@ -3,7 +3,9 @@ use inventory_core::{
     inventory::{Region, ResourceId, Tag, TagCoverage, TagObservation},
     record::{Exclusions, Key},
 };
-use inventory_engine::inventory::{PageCommit, PgStore, ProjectionSnapshotRead, SchemaRegistry};
+use inventory_engine::inventory::{
+    PageCommit, PgStore, ProjectionSnapshotRead, ProjectionStore, SchemaRegistry,
+};
 use inventory_harness::postgres::TestDatabase;
 
 pub(super) fn iam() -> TestResult<fixture::Compiled> {

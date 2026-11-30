@@ -20,11 +20,12 @@ struct Accumulation {
 
 pub(super) fn check(root: &Path, source: &Path) -> Result<CheckedOverlays, CheckError> {
     let values = read_model_values(source)?;
-    let mut overlays = super::super::load(root)?;
-    validate_policy_services(&overlays)?;
-    overlays.retain(|overlay| values.contains_key(overlay.service()));
     let text = super::super::generate::selection::deny_text(root)?;
     let deny = DenyList::parse(&text)?;
+    let mut overlays = crate::overlay::compile_with_deny(root, source, &deny)
+        .map_err(|error| CheckError::Generation(error.to_string()))?;
+    validate_policy_services(&overlays)?;
+    overlays.retain(|overlay| values.contains_key(overlay.service()));
     let checked = check_model_policies(&values, &overlays, &deny)?;
     crate::runtime_catalog::skips::check_root(root, &checked)?;
     Ok(checked)

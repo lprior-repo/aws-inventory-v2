@@ -114,7 +114,7 @@ fn set_argument(config: &mut WorkerConfig, flag: &str, value: &str) -> Result<()
 }
 
 fn database_url(value: &str) -> Result<String, String> {
-    if cmdb_view::is_postgres_url(value) {
+    if inventory_read::model::is_postgres_url(value) {
         Ok(value.to_owned())
     } else {
         Err(DATABASE_URL_REQUIRED.to_owned())
@@ -127,7 +127,7 @@ fn unknown_argument(flag: &str) -> String {
             scheme_end
                 .checked_sub(scheme_len)
                 .and_then(|start| flag.get(start..))
-                .is_some_and(cmdb_view::is_postgres_url)
+                .is_some_and(inventory_read::model::is_postgres_url)
         })
     });
     if contains_postgres_url {
@@ -233,7 +233,7 @@ mod tests {
     #[test]
     fn given_non_postgres_target_when_parsed_then_it_is_rejected_without_echo() {
         for target in [
-            "/srv/inventory",
+            "/srv/inventory.db",
             "mysql://reader:secret-password@localhost/inventory",
         ] {
             assert_eq!(

@@ -15,7 +15,7 @@ use inventory_core::{
     inventory::{AccountId, DiscoveryContext, OperationId, Region, RegionId, ScopeKey, ServiceId},
     record::{KeyRef, Record, ValueRef},
 };
-use inventory_engine::inventory::{InventoryStore, PageCommit, PgStore, SchemaRegistry, SweepId, WorkSpec};
+use inventory_engine::inventory::{PageCommit, PgStore, SchemaRegistry, SweepId, WorkSpec};
 use serde_json::{Value as Json, json};
 use std::collections::BTreeSet;
 
@@ -30,7 +30,9 @@ async fn given_owned_container_fleets_when_empty_continuation_reopens_then_disti
     let mut scenario = scenario::Scenario::new(&catalog, "container-fleets-restart").await?;
     scenario.page(&catalog, 0, 0, fixture::response(0)?).await?;
     assert_eq!(
-        scenario.store.projection_resources(None, 10).await?.len(),
+        crate::test_store::projection_resources(&scenario.store, None, 10)
+            .await?
+            .len(),
         0
     );
     scenario = scenario.reopen().await?;
@@ -75,7 +77,7 @@ async fn given_owned_container_fleets_when_empty_continuation_reopens_then_disti
         .await?;
     assert_eq!(pending, 0);
     reader.close().await;
-    let nodes = scenario.store.projection_resources(None, 10).await?;
+    let nodes = crate::test_store::projection_resources(&scenario.store, None, 10).await?;
     assert_eq!(
         nodes
             .iter()
@@ -87,7 +89,10 @@ async fn given_owned_container_fleets_when_empty_continuation_reopens_then_disti
             .collect::<BTreeSet<_>>()
     );
     assert_eq!(
-        scenario.store.projection_edges(None, 10).await?.edges.len(),
+        crate::test_store::projection_edges(&scenario.store, None, 10)
+            .await?
+            .edges
+            .len(),
         0
     );
     scenario.finish().await
@@ -162,12 +167,17 @@ async fn given_actual_request_scope_when_a_fleet_arn_is_hostile_then_the_whole_p
         assert_eq!((rows, references), (0, 0), "{ordinal}");
         reader.close().await;
         assert_eq!(
-            scenario.store.projection_resources(None, 10).await?.len(),
+            crate::test_store::projection_resources(&scenario.store, None, 10)
+                .await?
+                .len(),
             0,
             "{ordinal}"
         );
         assert_eq!(
-            scenario.store.projection_edges(None, 10).await?.edges.len(),
+            crate::test_store::projection_edges(&scenario.store, None, 10)
+                .await?
+                .edges
+                .len(),
             0,
             "{ordinal}"
         );

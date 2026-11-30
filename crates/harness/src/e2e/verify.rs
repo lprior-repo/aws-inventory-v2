@@ -46,14 +46,26 @@ pub(super) fn metric_value(summary: &str, metric: &str) -> Result<u64, HarnessEr
         .rev()
         .find(|line| line.starts_with("resource_writes_scope=invocation "))
         .ok_or_else(|| HarnessError::invalid("collector summary missing"))?;
-    line.split_whitespace()
-        .find_map(|field| {
-            field
-                .split_once('=')
-                .filter(|(key, _)| *key == metric)
-                .map(|(_, value)| value)
-        })
-        .ok_or_else(|| HarnessError::invalid(format!("collector summary lacks {metric}")))?
+    let mut values = line.split_whitespace().filter_map(|field| {
+        field
+            .split_once('=')
+            .filter(|(key, _)| *key == metric)
+            .map(|(_, value)| value)
+    });
+    let value = values
+        .next()
+        .ok_or_else(|| HarnessError::invalid(format!("collector summary lacks {metric}")))?;
+    if values.next().is_some() {
+        return Err(HarnessError::invalid(format!(
+            "collector summary repeats {metric}"
+        )));
+    }
+    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(HarnessError::invalid(format!(
+            "collector summary has invalid {metric}"
+        )));
+    }
+    value
         .parse()
         .map_err(|_| HarnessError::invalid(format!("collector summary has invalid {metric}")))
 }

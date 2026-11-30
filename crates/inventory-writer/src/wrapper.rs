@@ -1,10 +1,7 @@
-use inventory_core::inventory::{AccountId, ResourceKey, ScopeOutcome};
+use inventory_core::inventory::{AccountId, ScopeOutcome};
 use inventory_engine::inventory::{
-    ChangeStats, CommitResult, InventoryStore, PageCommit, PendingProjection, PgFleetStore,
-    ProjectionAck, ProjectionEdgeCursor, ProjectionEdgePage, ProjectionIdentity,
-    ProjectionResource, ProjectionState, SchemaRegistry, StoreError, SweepId, SweepSummary,
-    WorkLease, WorkSpec,
-    postgres::{PgDelivery, PgProjectionSnapshot},
+    ChangeStats, CommitResult, InventoryStore, PageCommit, PgFleetStore, SchemaRegistry,
+    StoreError, SweepId, SweepSummary, WorkLease, WorkSpec,
 };
 
 use crate::WriterHandle;
@@ -28,27 +25,6 @@ impl BufferedFleetStore<'_> {
 }
 
 impl InventoryStore for BufferedFleetStore<'_> {
-    type Snapshot = PgProjectionSnapshot;
-    type Delivery = PgDelivery;
-
-    async fn acquire_projection_delivery(&self) -> Result<Self::Delivery, StoreError> {
-        self.inner.acquire_projection_delivery().await
-    }
-    async fn read_projection_identity(&self) -> Result<Option<ProjectionIdentity>, StoreError> {
-        self.inner.read_projection_identity().await
-    }
-    async fn write_projection_identity(
-        &self,
-        identity: &ProjectionIdentity,
-    ) -> Result<(), StoreError> {
-        self.inner.write_projection_identity(identity).await
-    }
-    async fn mark_projection_rebuild_required(&self) -> Result<(), StoreError> {
-        self.inner.mark_projection_rebuild_required().await
-    }
-    async fn request_graph_rebuild(&self) -> Result<(), StoreError> {
-        self.inner.request_graph_rebuild().await
-    }
     async fn validate_catalog(&self, catalog: &[u8]) -> Result<(), StoreError> {
         self.inner.validate_catalog(catalog).await
     }
@@ -132,46 +108,7 @@ impl InventoryStore for BufferedFleetStore<'_> {
         self.writer.flush_account(&self.account).await?;
         self.inner.sweep_summary(sweep).await
     }
-    async fn drain_projection(&self, limit: u16) -> Result<Vec<PendingProjection>, StoreError> {
-        self.inner.drain_projection(limit).await
-    }
-    async fn ack_projection(&self, ack: ProjectionAck) -> Result<u64, StoreError> {
-        self.inner.ack_projection(ack).await
-    }
-    async fn begin_projection_snapshot(&self) -> Result<Self::Snapshot, StoreError> {
-        self.inner.begin_projection_snapshot().await
-    }
-    async fn projection_state(&self) -> Result<ProjectionState, StoreError> {
-        self.inner.projection_state().await
-    }
-    async fn projection_resources(
-        &self,
-        after: Option<ResourceKey>,
-        limit: u16,
-    ) -> Result<Vec<ProjectionResource>, StoreError> {
-        self.inner.projection_resources(after, limit).await
-    }
-    async fn projection_resource(
-        &self,
-        key: &ResourceKey,
-    ) -> Result<Option<ProjectionResource>, StoreError> {
-        self.inner.projection_resource(key).await
-    }
-    async fn projection_edges(
-        &self,
-        after: Option<ProjectionEdgeCursor>,
-        limit: u16,
-    ) -> Result<ProjectionEdgePage, StoreError> {
-        self.inner.projection_edges(after, limit).await
-    }
-    async fn projection_edges_for(
-        &self,
-        key: &ResourceKey,
-        after: Option<ProjectionEdgeCursor>,
-        limit: u16,
-    ) -> Result<ProjectionEdgePage, StoreError> {
-        self.inner.projection_edges_for(key, after, limit).await
-    }
+
     fn registry(&self) -> &SchemaRegistry {
         self.inner.registry()
     }

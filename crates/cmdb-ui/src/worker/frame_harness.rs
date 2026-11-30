@@ -3,9 +3,8 @@ mod tests;
 
 use super::projection::graph_node_key;
 use crate::dag::graph::{DagGraph, MAX_EDGES, MAX_NODES, NodeKind};
-use cmdb_view::{
-    Database, DatabaseSnapshot, EdgePageRequest, GraphNode, PageRequest, ResourceFilter,
-};
+use cmdb_view::{Database, DatabaseSnapshot};
+use inventory_read::model::{EdgePageRequest, GraphNode, PageRequest, ResourceFilter};
 
 pub(super) async fn load(database: &Database) -> Result<(DagGraph, u64, u64), String> {
     let mut snapshot = database
@@ -28,14 +27,14 @@ async fn load_nodes(snapshot: &mut DatabaseSnapshot) -> Result<(DagGraph, Vec<Gr
     let mut graph = DagGraph::default();
     let mut nodes = Vec::with_capacity(MAX_NODES);
     let mut after = None;
-    for _ in 0..MAX_NODES.div_ceil(cmdb_view::MAX_PAGE_LIMIT) {
+    for _ in 0..MAX_NODES.div_ceil(inventory_read::model::MAX_PAGE_LIMIT) {
         let remaining = MAX_NODES.saturating_sub(nodes.len());
         let request = PageRequest {
-            limit: remaining.min(cmdb_view::MAX_PAGE_LIMIT),
+            limit: remaining.min(inventory_read::model::MAX_PAGE_LIMIT),
             after,
         };
         let page = snapshot
-            .page_rows(&ResourceFilter::default(), request)
+            .page_row_slice(&ResourceFilter::default(), request)
             .await
             .map_err(|error| error.to_string())?;
         page.rows
@@ -52,7 +51,7 @@ async fn load_nodes(snapshot: &mut DatabaseSnapshot) -> Result<(DagGraph, Vec<Gr
 fn insert_row(
     graph: &mut DagGraph,
     nodes: &mut Vec<GraphNode>,
-    row: cmdb_view::ResourceRow,
+    row: inventory_read::model::ResourceRow,
 ) -> Result<(), String> {
     let node = GraphNode {
         account: row.key.account.as_str().to_owned(),
@@ -93,9 +92,9 @@ async fn load_node_edges(
     node: &GraphNode,
 ) -> Result<(), String> {
     let mut after = None;
-    for _ in 0..MAX_EDGES.div_ceil(cmdb_view::MAX_PAGE_LIMIT) {
+    for _ in 0..MAX_EDGES.div_ceil(inventory_read::model::MAX_PAGE_LIMIT) {
         let request = EdgePageRequest {
-            limit: cmdb_view::MAX_PAGE_LIMIT,
+            limit: inventory_read::model::MAX_PAGE_LIMIT,
             after,
         };
         let page = snapshot
@@ -112,7 +111,7 @@ async fn load_node_edges(
     Ok(())
 }
 
-fn insert_edge(graph: &mut DagGraph, edge: cmdb_view::GraphEdge) -> Result<(), String> {
+fn insert_edge(graph: &mut DagGraph, edge: inventory_read::model::GraphEdge) -> Result<(), String> {
     let from = graph.index_of(&graph_node_key(&edge.from)?);
     let to = graph.index_of(&graph_node_key(&edge.to)?);
     if let (Some(from), Some(to)) = (from, to) {

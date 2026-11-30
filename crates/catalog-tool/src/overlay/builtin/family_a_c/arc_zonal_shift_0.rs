@@ -4,26 +4,30 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "CancelPracticeRun",
-            deferred(
-                "Model requires zonalShiftId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Cancel an in-progress practice run zonal shift in Amazon Application Recovery Controller.",
+            deferred_missing_binding(
+                &["zonalShiftId"],
+                "Cancel an in-progress practice run zonal shift in Amazon Application Recovery Controller.",
             ),
         ),
         (
             "CancelZonalShift",
-            deferred(
-                "Model requires zonalShiftId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Cancel a zonal shift in Amazon Application Recovery Controller. To cancel the zonal shift, specify the zonal shift ID. A zonal shift can be one that you've started for a resource in your Amazon Web Services account in an Amazon…",
+            deferred_missing_binding(
+                &["zonalShiftId"],
+                "Cancel a zonal shift in Amazon Application Recovery Controller. To cancel the zonal shift, specify the zonal shift ID. A zonal shift can be one that you've started for a resource in your Amazon Web Services account in an Amazon…",
             ),
         ),
         (
             "CreatePracticeRunConfiguration",
-            deferred(
-                "Model requires resourceIdentifier, outcomeAlarms. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: A practice run configuration for zonal autoshift is required when you enable zonal autoshift. A practice run configuration includes specifications for blocked dates and blocked time windows, and for Amazon CloudWatch alarms that…",
+            deferred_missing_binding(
+                &["resourceIdentifier", "outcomeAlarms"],
+                "A practice run configuration for zonal autoshift is required when you enable zonal autoshift. A practice run configuration includes specifications for blocked dates and blocked time windows, and for Amazon CloudWatch alarms that…",
             ),
         ),
         (
             "DeletePracticeRunConfiguration",
-            deferred(
-                "Model requires resourceIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes the practice run configuration for a resource. Before you can delete a practice run configuration for a resource., you must disable zonal autoshift for the resource. Practice runs must be configured for zonal autoshift to…",
+            deferred_missing_binding(
+                &["resourceIdentifier"],
+                "Deletes the practice run configuration for a resource. Before you can delete a practice run configuration for a resource., you must disable zonal autoshift for the resource. Practice runs must be configured for zonal autoshift to…",
             ),
         ),
         (
@@ -34,8 +38,9 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "GetManagedResource",
-            deferred(
-                "Model requires resourceIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Get information about a resource that's been registered for zonal shifts with Amazon Application Recovery Controller in this Amazon Web Services Region. Resources that are registered for zonal shifts are managed resources in ARC.…",
+            deferred_missing_binding(
+                &["resourceIdentifier"],
+                "Get information about a resource that's been registered for zonal shifts with Amazon Application Recovery Controller in this Amazon Web Services Region. Resources that are registered for zonal shifts are managed resources in ARC.…",
             ),
         ),
         (
@@ -70,38 +75,44 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "StartPracticeRun",
-            deferred(
-                "Model requires resourceIdentifier, awayFrom, comment. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Start an on-demand practice run zonal shift in Amazon Application Recovery Controller. With zonal autoshift enabled, you can start an on-demand practice run to verify preparedness at any time. Amazon Web Services also runs…",
+            deferred_missing_binding(
+                &["resourceIdentifier", "awayFrom", "comment"],
+                "Start an on-demand practice run zonal shift in Amazon Application Recovery Controller. With zonal autoshift enabled, you can start an on-demand practice run to verify preparedness at any time. Amazon Web Services also runs…",
             ),
         ),
         (
             "StartZonalShift",
-            deferred(
-                "Model requires resourceIdentifier, awayFrom, expiresIn, comment. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: You start a zonal shift to temporarily move load balancer traffic away from an Availability Zone in an Amazon Web Services Region, to help your application recover immediately, for example, from a developer's bad code deployment…",
+            deferred_missing_binding(
+                &["resourceIdentifier", "awayFrom", "expiresIn", "comment"],
+                "You start a zonal shift to temporarily move load balancer traffic away from an Availability Zone in an Amazon Web Services Region, to help your application recover immediately, for example, from a developer's bad code deployment…",
             ),
         ),
         (
             "UpdateAutoshiftObserverNotificationStatus",
-            deferred(
-                "Model requires status. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Update the status of autoshift observer notification. Autoshift observer notification enables you to be notified, through Amazon EventBridge, when there is an autoshift event for zonal autoshift. If the status is ENABLED , ARC…",
+            deferred_missing_binding(
+                &["status"],
+                "Update the status of autoshift observer notification. Autoshift observer notification enables you to be notified, through Amazon EventBridge, when there is an autoshift event for zonal autoshift. If the status is ENABLED , ARC…",
             ),
         ),
         (
             "UpdatePracticeRunConfiguration",
-            deferred(
-                "Model requires resourceIdentifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Update a practice run configuration to change one or more of the following: add, change, or remove the blocking alarm; change the outcome alarm; or add, change, or remove blocking dates or time windows.",
+            deferred_missing_binding(
+                &["resourceIdentifier"],
+                "Update a practice run configuration to change one or more of the following: add, change, or remove the blocking alarm; change the outcome alarm; or add, change, or remove blocking dates or time windows.",
             ),
         ),
         (
             "UpdateZonalAutoshiftConfiguration",
-            deferred(
-                "Model requires resourceIdentifier, zonalAutoshiftStatus. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: The zonal autoshift configuration for a resource includes the practice run configuration and the status for running autoshifts, zonal autoshift status. When a resource has a practice run configuration, ARC starts weekly zonal…",
+            deferred_missing_binding(
+                &["resourceIdentifier", "zonalAutoshiftStatus"],
+                "The zonal autoshift configuration for a resource includes the practice run configuration and the status for running autoshifts, zonal autoshift status. When a resource has a practice run configuration, ARC starts weekly zonal…",
             ),
         ),
         (
             "UpdateZonalShift",
-            deferred(
-                "Model requires zonalShiftId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Update an active zonal shift in Amazon Application Recovery Controller in your Amazon Web Services account. You can update a zonal shift to set a new expiration, or edit or replace the comment for the zonal shift.",
+            deferred_missing_binding(
+                &["zonalShiftId"],
+                "Update an active zonal shift in Amazon Application Recovery Controller in your Amazon Web Services account. You can update a zonal shift to set a new expiration, or edit or replace the comment for the zonal shift.",
             ),
         ),
     ])

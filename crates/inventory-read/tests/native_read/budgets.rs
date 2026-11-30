@@ -40,7 +40,7 @@ async fn native_header_byte_budget_terminates_without_skipping_the_next_key() ->
     assert!(matches!(
         reader.live_page(&query, None, budget, &cancel).await,
         Err(ReadError::Native(
-            cmdb_view::NativeReadError::ResourceBudget
+            inventory_read::native::NativeReadError::ResourceBudget
         ))
     ));
     reader.close().await;
@@ -73,7 +73,7 @@ async fn native_reader_pool_and_snapshot_lifetimes_are_bounded() -> TestResult {
     assert!(matches!(
         held.page(None, page_size(1), &cancel).await,
         Err(ReadError::Native(
-            cmdb_view::NativeReadError::SnapshotExpired
+            inventory_read::native::NativeReadError::SnapshotExpired
         ))
     ));
     drop(held);
@@ -105,7 +105,9 @@ async fn native_statement_deadline_releases_a_blocked_read() -> TestResult {
     .await?;
     assert!(matches!(
         result,
-        Err(ReadError::Native(cmdb_view::NativeReadError::Sql(_)))
+        Err(ReadError::Native(
+            inventory_read::native::NativeReadError::Sql(_)
+        ))
     ));
     blocker.rollback().await?;
     assert_eq!(collect_keys(&reader).await?.len(), 4);
@@ -128,7 +130,7 @@ async fn native_detail_budget_is_checked_before_large_tags_are_loaded() -> TestR
             .detail(&query, &key, 1024, &CancellationToken::new())
             .await,
         Err(ReadError::Native(
-            cmdb_view::NativeReadError::ResourceBudget
+            inventory_read::native::NativeReadError::ResourceBudget
         ))
     ));
     reader.close().await;

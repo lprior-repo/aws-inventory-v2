@@ -14,6 +14,7 @@ use std::{
 pub struct Generator {
     values: BTreeMap<String, Value>,
     vocabulary: Vocabulary,
+    selected: BTreeSet<String>,
     scopes: BTreeMap<String, Scope>,
     reviewed: BTreeMap<String, ServiceOverlay>,
 }
@@ -40,13 +41,19 @@ impl Generated {
 }
 
 impl Generator {
-    pub fn read(source: &Path) -> Result<Self, Failure> {
+    /// `select` runs after every model is parsed and before endpoint rules are verified,
+    /// so endpoints are verified only for the services that will be generated.
+    pub fn read(
+        source: &Path,
+        select: impl FnOnce(&BTreeMap<String, Value>) -> Result<BTreeSet<String>, Failure>,
+    ) -> Result<Self, Failure> {
         let values = orchestration::read_model_values(source)?;
         let mut vocabulary = Vocabulary::default();
         for (service, value) in &values {
             vocabulary.record(&Model::parse(value, service)?)?;
         }
-        let scopes = endpoints::verified_endpoints(source)?
+        let selected = select(&values)?;
+        let scopes = endpoints::verified_endpoints_for(source, &selected)?
             .into_iter()
             .filter_map(|(service, endpoint)| {
                 scope(endpoint.endpoint()).map(|scope| (service, scope))
@@ -55,6 +62,7 @@ impl Generator {
         Ok(Self {
             values,
             vocabulary,
+            selected,
             scopes,
             reviewed: crate::overlay::embedded()?
                 .into_iter()
@@ -67,25 +75,26 @@ impl Generator {
         &self.values
     }
 
-    pub fn generate(
-        &self,
-        services: &BTreeSet<String>,
-        deny: &DenyList<'_>,
-    ) -> Result<Generated, Failure> {
-        if services.len() > crate::overlay::directory::MAX_FILES {
-            return Err("generated service limit".into());
-        }
+    pub fn generate(&self, deny: &DenyList<'_>) -> Result<Generated, Failure> {
         let deny = deny.with_builtin();
         let mut generated = Generated::default();
         let mut report = Report::default();
         let mut bytes = 0_usize;
-        for name in services {
+        for name in &self.selected {
             let entry = self.service(name, &deny)?;
             report.service(name, &entry)?;
             add(&mut generated, name, entry.policy, &mut bytes)?;
         }
         generated.report = report.finish()?;
         Ok(generated)
+    }
+
+    pub fn compile(&self, deny: &DenyList<'_>) -> Result<Vec<ServiceOverlay>, Failure> {
+        let deny = deny.with_builtin();
+        self.selected
+            .iter()
+            .map(|name| Ok(self.service(name, &deny)?.policy))
+            .collect()
     }
 
     fn service(

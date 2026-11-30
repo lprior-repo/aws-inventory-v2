@@ -234,7 +234,7 @@ pub(super) async fn consume(
         store.claim(&sweep, page_count, 10_000).await?.is_none(),
         "unexpected executable operation remained"
     );
-    let resources = store.projection_resources(None, 100).await?;
+    let resources = crate::test_store::projection_resources(&store, None, 100).await?;
     for row in &resources {
         assert_eq!(row.key.account, account);
         assert_eq!(row.key.region, region);
@@ -254,7 +254,7 @@ pub(super) async fn consume(
         .filter(|(operation, _)| parent_reference(operation).is_some())
         .map(|(_, kind)| *kind)
         .collect::<BTreeSet<_>>();
-    let edges = store.projection_edges(None, 100).await?;
+    let edges = crate::test_store::projection_edges(&store, None, 100).await?;
     let mut actual_edges = BTreeSet::new();
     let mut edge_count = 0_usize;
     for edge in edges

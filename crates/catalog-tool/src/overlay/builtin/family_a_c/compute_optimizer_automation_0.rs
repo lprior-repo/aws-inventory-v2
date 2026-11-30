@@ -4,38 +4,50 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "AssociateAccounts",
-            deferred(
-                "Model requires accountIds. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Associates one or more member accounts with your organization's management account, enabling centralized implementation of optimization actions across those accounts. Once associated, the management account (or a delegated…",
+            deferred_missing_binding(
+                &["accountIds"],
+                "Associates one or more member accounts with your organization's management account, enabling centralized implementation of optimization actions across those accounts. Once associated, the management account (or a delegated…",
             ),
         ),
         (
             "CreateAutomationRule",
-            deferred(
-                "Model requires name, ruleType, recommendedActionTypes, schedule, status. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a new automation rule to apply recommended actions to resources based on specified criteria.",
+            deferred_missing_binding(
+                &[
+                    "name",
+                    "ruleType",
+                    "recommendedActionTypes",
+                    "schedule",
+                    "status",
+                ],
+                "Creates a new automation rule to apply recommended actions to resources based on specified criteria.",
             ),
         ),
         (
             "DeleteAutomationRule",
-            deferred(
-                "Model requires ruleArn, ruleRevision. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes an existing automation rule.",
+            deferred_missing_binding(
+                &["ruleArn", "ruleRevision"],
+                "Deletes an existing automation rule.",
             ),
         ),
         (
             "DisassociateAccounts",
-            deferred(
-                "Model requires accountIds. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Disassociates member accounts from your organization's management account, removing centralized automation capabilities. Once disassociated, organization rules no longer apply to the member account, and the management account (or…",
+            deferred_missing_binding(
+                &["accountIds"],
+                "Disassociates member accounts from your organization's management account, removing centralized automation capabilities. Once disassociated, organization rules no longer apply to the member account, and the management account (or…",
             ),
         ),
         (
             "GetAutomationEvent",
-            deferred(
-                "Model requires eventId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves details about a specific automation event.",
+            deferred_missing_binding(
+                &["eventId"],
+                "Retrieves details about a specific automation event.",
             ),
         ),
         (
             "GetAutomationRule",
-            deferred(
-                "Model requires ruleArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves details about a specific automation rule.",
+            deferred_missing_binding(
+                &["ruleArn"],
+                "Retrieves details about a specific automation rule.",
             ),
         ),
         (
@@ -52,8 +64,9 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListAutomationEventSteps",
-            deferred(
-                "Model requires eventId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the steps for a specific automation event. You can only list steps for events created within the past year.",
+            deferred_missing_binding(
+                &["eventId"],
+                "Lists the steps for a specific automation event. You can only list steps for events created within the past year.",
             ),
         ),
         (
@@ -76,14 +89,16 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListAutomationRulePreview",
-            deferred(
-                "Model requires ruleType, recommendedActionTypes. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a preview of the recommended actions that match your Automation rule's configuration and criteria.",
+            deferred_missing_binding(
+                &["ruleType", "recommendedActionTypes"],
+                "Returns a preview of the recommended actions that match your Automation rule's configuration and criteria.",
             ),
         ),
         (
             "ListAutomationRulePreviewSummaries",
-            deferred(
-                "Model requires ruleType, recommendedActionTypes. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns a summary of the recommended actions that match your rule preview configuration and criteria.",
+            deferred_missing_binding(
+                &["ruleType", "recommendedActionTypes"],
+                "Returns a summary of the recommended actions that match your rule preview configuration and criteria.",
             ),
         ),
         (
@@ -112,44 +127,48 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListTagsForResource",
-            deferred(
-                "Model requires resourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the tags for a specified resource.",
-            ),
+            deferred_missing_binding(&["resourceArn"], "Lists the tags for a specified resource."),
         ),
         (
             "RollbackAutomationEvent",
-            deferred(
-                "Model requires eventId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Initiates a rollback for a completed automation event. Management accounts and delegated administrators can only initiate a rollback for events belonging to associated member accounts. You can associate a member account using…",
+            deferred_missing_binding(
+                &["eventId"],
+                "Initiates a rollback for a completed automation event. Management accounts and delegated administrators can only initiate a rollback for events belonging to associated member accounts. You can associate a member account using…",
             ),
         ),
         (
             "StartAutomationEvent",
-            deferred(
-                "Model requires recommendedActionId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Initiates a one-time, on-demand automation for the specified recommended action. Management accounts and delegated administrators can only initiate recommended actions for associated member accounts. You can associate a member…",
+            deferred_missing_binding(
+                &["recommendedActionId"],
+                "Initiates a one-time, on-demand automation for the specified recommended action. Management accounts and delegated administrators can only initiate recommended actions for associated member accounts. You can associate a member…",
             ),
         ),
         (
             "TagResource",
-            deferred(
-                "Model requires resourceArn, ruleRevision, tags. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Adds tags to the specified resource.",
+            deferred_missing_binding(
+                &["resourceArn", "ruleRevision", "tags"],
+                "Adds tags to the specified resource.",
             ),
         ),
         (
             "UntagResource",
-            deferred(
-                "Model requires resourceArn, ruleRevision, tagKeys. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Removes tags from the specified resource.",
+            deferred_missing_binding(
+                &["resourceArn", "ruleRevision", "tagKeys"],
+                "Removes tags from the specified resource.",
             ),
         ),
         (
             "UpdateAutomationRule",
-            deferred(
-                "Model requires ruleArn, ruleRevision. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates an existing automation rule.",
+            deferred_missing_binding(
+                &["ruleArn", "ruleRevision"],
+                "Updates an existing automation rule.",
             ),
         ),
         (
             "UpdateEnrollmentConfiguration",
-            deferred(
-                "Model requires status. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates your account’s Compute Optimizer Automation enrollment configuration.",
+            deferred_missing_binding(
+                &["status"],
+                "Updates your account’s Compute Optimizer Automation enrollment configuration.",
             ),
         ),
     ])

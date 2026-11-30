@@ -4,6 +4,12 @@
     reason = "shared via #[path]; each test target uses a subset of the helpers"
 )]
 mod fixture_source;
+#[allow(
+    dead_code,
+    reason = "shared via #[path]; each test target uses a subset of the helpers"
+)]
+#[path = "authority_support/projection_reads.rs"]
+mod projection_reads;
 
 #[path = "authority_support/snapshot.rs"]
 mod durable_snapshot;
@@ -24,7 +30,7 @@ mod scopes;
 mod state;
 
 use inventory_core::inventory::{InventoryError, Region, Tag, TagCoverage, TagObservation};
-use inventory_engine::inventory::{InventoryStore, PgStore, ProjectionAck, StoreError, SweepId};
+use inventory_engine::inventory::{PgStore, ProjectionAck, ProjectionStore, StoreError, SweepId};
 use inventory_harness::postgres::TestDatabase;
 use sqlx::{Connection, PgConnection};
 use support::TestResult;
@@ -119,8 +125,7 @@ async fn given_complete_tags_when_only_tags_change_then_refresh_and_reopen_prese
         ],
     )
     .await?;
-    let before = store
-        .projection_resource(&support::resource("one")?)
+    let before = projection_reads::projection_resource(&store, &support::resource("one")?)
         .await?
         .ok_or("missing resource")?;
     acknowledge(&store).await?;
@@ -135,8 +140,7 @@ async fn given_complete_tags_when_only_tags_change_then_refresh_and_reopen_prese
         )?],
     )
     .await?;
-    let after = store
-        .projection_resource(&support::resource("one")?)
+    let after = projection_reads::projection_resource(&store, &support::resource("one")?)
         .await?
         .ok_or("missing resource")?;
     assert_eq!(before.content_hash, after.content_hash);
@@ -314,8 +318,7 @@ async fn given_invalid_page_snapshots_when_committed_then_resource_tags_and_outb
         )]
     );
     assert_eq!(
-        store
-            .projection_resource(&support::resource("one")?)
+        projection_reads::projection_resource(&store, &support::resource("one")?)
             .await?
             .ok_or("missing resource")?
             .content_hash,
@@ -426,7 +429,11 @@ async fn given_same_id_in_two_regions_when_east_tags_are_removed_then_west_tags_
         pending.first().and_then(|item| item.key.as_ref()),
         Some(&support::resource("one")?)
     );
-    assert!(store.projection_resource(&west).await?.is_some());
+    assert!(
+        projection_reads::projection_resource(&store, &west)
+            .await?
+            .is_some()
+    );
     store.close().await;
     directory.finish().await?;
     Ok(())

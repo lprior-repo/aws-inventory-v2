@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use cmdb_view::NativeSnapshot;
+use crate::native::NativeSnapshot;
 use futures_util::{TryStreamExt, stream};
 use serde::Serialize;
 use tokio_util::sync::CancellationToken;

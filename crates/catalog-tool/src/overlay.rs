@@ -6,7 +6,7 @@ mod parse;
 mod skip;
 mod skip_consumers;
 pub use binding_types::{Batch, Binding, GenerationBlocker};
-pub use directory::{OverlayError, load, load_generated_dir};
+pub use directory::OverlayError;
 pub use skip::SkipEvidence;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +59,30 @@ pub use types::{
 
 pub fn embedded() -> Result<Vec<ServiceOverlay>, NameError> {
     builtin::overlays()
+}
+
+/// Hand overlays merged with in-memory generated policies. A hand operation
+/// yields only to a generated `Expand` when it is `Defer` for required bindings.
+pub fn with_generated(generated: Vec<ServiceOverlay>) -> Result<Vec<ServiceOverlay>, OverlayError> {
+    merge::merge(embedded()?, generated)
+}
+
+/// Compiles the effective overlay set for `root`, generating policies in memory.
+pub fn compile(
+    root: &std::path::Path,
+    source: &std::path::Path,
+) -> Result<Vec<ServiceOverlay>, Box<dyn std::error::Error>> {
+    let text = deny_text(root)?;
+    let deny = crate::classes::DenyList::parse(&text)?;
+    compile_with_deny(root, source, &deny)
+}
+
+pub(crate) fn compile_with_deny(
+    root: &std::path::Path,
+    source: &std::path::Path,
+    deny: &crate::classes::DenyList<'_>,
+) -> Result<Vec<ServiceOverlay>, Box<dyn std::error::Error>> {
+    Ok(with_generated(generate::policies(root, source, deny)?)?)
 }
 
 pub const MAX_FILE_BYTES: usize = 1_048_576;

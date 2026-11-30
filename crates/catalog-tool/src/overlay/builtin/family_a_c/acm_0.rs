@@ -5,74 +5,86 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "AddTagsToCertificate",
-            deferred(
-                "Model requires CertificateArn, Tags. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Adds one or more tags to an ACM certificate. Tags are labels that you can use to identify and organize your Amazon Web Services resources. Each tag consists of a key and an optional value . You specify the certificate on input by…",
+            deferred_missing_binding(
+                &["CertificateArn", "Tags"],
+                "Adds one or more tags to an ACM certificate. Tags are labels that you can use to identify and organize your Amazon Web Services resources. Each tag consists of a key and an optional value . You specify the certificate on input by…",
             ),
         ),
         (
             "CreateAcmeDomainValidation",
-            deferred(
-                "Model requires AcmeEndpointArn, DomainName, PrevalidationOptions. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a domain validation for an ACME endpoint. Domain validations authorize the endpoint to issue certificates for specified domain names. You configure prevalidation to prove domain ownership.",
+            deferred_missing_binding(
+                &["AcmeEndpointArn", "DomainName", "PrevalidationOptions"],
+                "Creates a domain validation for an ACME endpoint. Domain validations authorize the endpoint to issue certificates for specified domain names. You configure prevalidation to prove domain ownership.",
             ),
         ),
         (
             "CreateAcmeEndpoint",
-            deferred(
-                "Model requires AuthorizationBehavior, CertificateAuthority. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates an ACME endpoint, which is a managed ACME server with a unique endpoint URL. After creation, ACME clients can use the endpoint URL to automate certificate issuance using the ACME protocol.",
+            deferred_missing_binding(
+                &["AuthorizationBehavior", "CertificateAuthority"],
+                "Creates an ACME endpoint, which is a managed ACME server with a unique endpoint URL. After creation, ACME clients can use the endpoint URL to automate certificate issuance using the ACME protocol.",
             ),
         ),
         (
             "CreateAcmeExternalAccountBinding",
-            deferred(
-                "Model requires AcmeEndpointArn, RoleArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates an external account binding (EAB) for an ACME endpoint. An EAB provides credentials that authorize an ACME client to register an account with the endpoint. Each EAB is associated with an IAM role that controls what…",
+            deferred_missing_binding(
+                &["AcmeEndpointArn", "RoleArn"],
+                "Creates an external account binding (EAB) for an ACME endpoint. An EAB provides credentials that authorize an ACME client to register an account with the endpoint. Each EAB is associated with an IAM role that controls what…",
             ),
         ),
         (
             "DeleteAcmeDomainValidation",
-            deferred(
-                "Model requires AcmeDomainValidationArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes a domain validation. After deletion, the ACME endpoint can no longer issue certificates for the associated domain.",
+            deferred_missing_binding(
+                &["AcmeDomainValidationArn"],
+                "Deletes a domain validation. After deletion, the ACME endpoint can no longer issue certificates for the associated domain.",
             ),
         ),
         (
             "DeleteAcmeEndpoint",
-            deferred(
-                "Model requires AcmeEndpointArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes an ACME endpoint. After deletion, the endpoint URL is no longer accessible and ACME clients cannot issue certificates through it. Any existing external account bindings and domain validations associated with the endpoint…",
+            deferred_missing_binding(
+                &["AcmeEndpointArn"],
+                "Deletes an ACME endpoint. After deletion, the endpoint URL is no longer accessible and ACME clients cannot issue certificates through it. Any existing external account bindings and domain validations associated with the endpoint…",
             ),
         ),
         (
             "DeleteAcmeExternalAccountBinding",
-            deferred(
-                "Model requires AcmeExternalAccountBindingArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes an external account binding. Previously fetched credentials for this binding will no longer be usable for account registration. A deleted binding cannot be recovered.",
+            deferred_missing_binding(
+                &["AcmeExternalAccountBindingArn"],
+                "Deletes an external account binding. Previously fetched credentials for this binding will no longer be usable for account registration. A deleted binding cannot be recovered.",
             ),
         ),
         (
             "DeleteCertificate",
-            deferred(
-                "Model requires CertificateArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes a certificate and its associated private key. If this action succeeds, the certificate is not available for use by Amazon Web Services services integrated with ACM. Deleting a certificate is eventually consistent. The may…",
+            deferred_missing_binding(
+                &["CertificateArn"],
+                "Deletes a certificate and its associated private key. If this action succeeds, the certificate is not available for use by Amazon Web Services services integrated with ACM. Deleting a certificate is eventually consistent. The may…",
             ),
         ),
         (
             "DescribeAcmeAccount",
-            deferred(
-                "Model requires AcmeEndpointArn, AccountUrl. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns detailed metadata about the specified ACME account, including its status, public key thumbprint, and associated external account binding.",
+            deferred_missing_binding(
+                &["AcmeEndpointArn", "AccountUrl"],
+                "Returns detailed metadata about the specified ACME account, including its status, public key thumbprint, and associated external account binding.",
             ),
         ),
         (
             "DescribeAcmeDomainValidation",
-            deferred(
-                "Model requires AcmeDomainValidationArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns detailed metadata about the specified domain validation, including its status, domain scope, and DNS resource records required for validation.",
+            deferred_missing_binding(
+                &["AcmeDomainValidationArn"],
+                "Returns detailed metadata about the specified domain validation, including its status, domain scope, and DNS resource records required for validation.",
             ),
         ),
         (
             "DescribeAcmeEndpoint",
-            deferred(
-                "Model requires AcmeEndpointArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns detailed metadata about the specified ACME endpoint, including its status, URL, authorization behavior, and certificate authority configuration.",
+            deferred_missing_binding(
+                &["AcmeEndpointArn"],
+                "Returns detailed metadata about the specified ACME endpoint, including its status, URL, authorization behavior, and certificate authority configuration.",
             ),
         ),
         (
             "DescribeAcmeExternalAccountBinding",
-            deferred(
-                "Model requires AcmeExternalAccountBindingArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns detailed metadata about the specified external account binding, including the associated IAM role, expiration time, and usage history.",
+            deferred_missing_binding(
+                &["AcmeExternalAccountBindingArn"],
+                "Returns detailed metadata about the specified external account binding, including the associated IAM role, expiration time, and usage history.",
             ),
         ),
         (
@@ -103,8 +115,9 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ExportCertificate",
-            deferred(
-                "Model requires CertificateArn, Passphrase. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Exports a private certificate issued by a private certificate authority (CA) or a public certificate for use anywhere. The exported file contains the certificate, the certificate chain, and the encrypted private key associated…",
+            deferred_missing_binding(
+                &["CertificateArn", "Passphrase"],
+                "Exports a private certificate issued by a private certificate authority (CA) or a public certificate for use anywhere. The exported file contains the certificate, the certificate chain, and the encrypted private key associated…",
             ),
         ),
         (
@@ -119,20 +132,23 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "GetCertificate",
-            deferred(
-                "Model requires CertificateArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a certificate and its certificate chain. The certificate may be either a public or private certificate issued using the ACM RequestCertificate action, or a certificate imported into ACM using the ImportCertificate…",
+            deferred_missing_binding(
+                &["CertificateArn"],
+                "Retrieves a certificate and its certificate chain. The certificate may be either a public or private certificate issued using the ACM RequestCertificate action, or a certificate imported into ACM using the ImportCertificate…",
             ),
         ),
         (
             "ImportCertificate",
-            deferred(
-                "Model requires Certificate, PrivateKey. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Imports a certificate into Certificate Manager (ACM) to use with services that are integrated with ACM. Note that integrated services allow only certificate types and keys they support to be associated with their resources.…",
+            deferred_missing_binding(
+                &["Certificate", "PrivateKey"],
+                "Imports a certificate into Certificate Manager (ACM) to use with services that are integrated with ACM. Note that integrated services allow only certificate types and keys they support to be associated with their resources.…",
             ),
         ),
         (
             "ListAcmeAccounts",
-            deferred(
-                "Model requires AcmeEndpointArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a list of ACME accounts registered with the specified ACME endpoint. ACME accounts are created when clients use external account binding credentials to register.",
+            deferred_missing_binding(
+                &["AcmeEndpointArn"],
+                "Retrieves a list of ACME accounts registered with the specified ACME endpoint. ACME accounts are created when clients use external account binding credentials to register.",
             ),
         ),
         (
@@ -198,8 +214,9 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListCertificateDomainValidations",
-            deferred(
-                "Model requires CertificateArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns per-domain validation summaries for an ACM certificate. Each summary includes the domain name, the active validation configuration, and the requested validation configuration when a validation method migration is in…",
+            deferred_missing_binding(
+                &["CertificateArn"],
+                "Returns per-domain validation summaries for an ACM certificate. Each summary includes the domain name, the active validation configuration, and the requested validation configuration when a validation method migration is in…",
             ),
         ),
         (
@@ -258,56 +275,65 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListTagsForResource",
-            deferred(
-                "Model requires ResourceArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the tags associated with an ACM resource. Use this action for all ACM resource types except the certificate resource type. For certificate resources, use ListTagsForCertificate instead. To add one or more tags, use the…",
+            deferred_missing_binding(
+                &["ResourceArn"],
+                "Lists the tags associated with an ACM resource. Use this action for all ACM resource types except the certificate resource type. For certificate resources, use ListTagsForCertificate instead. To add one or more tags, use the…",
             ),
         ),
         (
             "PutAccountConfiguration",
-            deferred(
-                "Model requires IdempotencyToken. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Adds or modifies account-level configurations in ACM. The supported configuration option is DaysBeforeExpiry . This option specifies the number of days prior to certificate expiration when ACM starts generating EventBridge…",
+            deferred_missing_binding(
+                &["IdempotencyToken"],
+                "Adds or modifies account-level configurations in ACM. The supported configuration option is DaysBeforeExpiry . This option specifies the number of days prior to certificate expiration when ACM starts generating EventBridge…",
             ),
         ),
         (
             "RemoveTagsFromCertificate",
-            deferred(
-                "Model requires CertificateArn, Tags. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Remove one or more tags from an ACM certificate. A tag consists of a key-value pair. If you do not specify the value portion of the tag when calling this function, the tag will be removed regardless of value. If you specify a…",
+            deferred_missing_binding(
+                &["CertificateArn", "Tags"],
+                "Remove one or more tags from an ACM certificate. A tag consists of a key-value pair. If you do not specify the value portion of the tag when calling this function, the tag will be removed regardless of value. If you specify a…",
             ),
         ),
         (
             "RenewCertificate",
-            deferred(
-                "Model requires CertificateArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Renews an eligible ACM certificate . In order to renew your Amazon Web Services Private CA certificates with ACM, you must first grant the ACM service principal permission to do so . For more information, see Testing Managed…",
+            deferred_missing_binding(
+                &["CertificateArn"],
+                "Renews an eligible ACM certificate . In order to renew your Amazon Web Services Private CA certificates with ACM, you must first grant the ACM service principal permission to do so . For more information, see Testing Managed…",
             ),
         ),
         (
             "RequestCertificate",
-            deferred(
-                "Model requires DomainName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Requests an ACM certificate for use with other Amazon Web Services services. To request an ACM certificate, you must specify a fully qualified domain name (FQDN) in the DomainName parameter. You can also specify additional FQDNs…",
+            deferred_missing_binding(
+                &["DomainName"],
+                "Requests an ACM certificate for use with other Amazon Web Services services. To request an ACM certificate, you must specify a fully qualified domain name (FQDN) in the DomainName parameter. You can also specify additional FQDNs…",
             ),
         ),
         (
             "ResendValidationEmail",
-            deferred(
-                "Model requires CertificateArn, Domain, ValidationDomain. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Resends the email that requests domain ownership validation. The domain owner or an authorized representative must approve the ACM certificate before it can be issued. The certificate can be approved by clicking a link in the…",
+            deferred_missing_binding(
+                &["CertificateArn", "Domain", "ValidationDomain"],
+                "Resends the email that requests domain ownership validation. The domain owner or an authorized representative must approve the ACM certificate before it can be issued. The certificate can be approved by clicking a link in the…",
             ),
         ),
         (
             "RevokeAcmeAccount",
-            deferred(
-                "Model requires AcmeEndpointArn, AccountUrl. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Revokes an ACME account, preventing it from requesting or revoking certificates. This operation is irreversible.",
+            deferred_missing_binding(
+                &["AcmeEndpointArn", "AccountUrl"],
+                "Revokes an ACME account, preventing it from requesting or revoking certificates. This operation is irreversible.",
             ),
         ),
         (
             "RevokeAcmeExternalAccountBinding",
-            deferred(
-                "Model requires AcmeExternalAccountBindingArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Revokes an external account binding, preventing new ACME accounts from being registered using this binding. Existing ACME accounts that were previously registered using the binding are not affected and must be revoked separately.",
+            deferred_missing_binding(
+                &["AcmeExternalAccountBindingArn"],
+                "Revokes an external account binding, preventing new ACME accounts from being registered using this binding. Existing ACME accounts that were previously registered using the binding are not affected and must be revoked separately.",
             ),
         ),
         (
             "RevokeCertificate",
-            deferred(
-                "Model requires CertificateArn, RevocationReason. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Revokes a public ACM certificate. You can only revoke certificates that have been previously exported. Once a certificate is revoked, you cannot reuse the certificate. Revoking a certificate is permanent.",
+            deferred_missing_binding(
+                &["CertificateArn", "RevocationReason"],
+                "Revokes a public ACM certificate. You can only revoke certificates that have been previously exported. Once a certificate is revoked, you cannot reuse the certificate. Revoking a certificate is permanent.",
             ),
         ),
         (
@@ -318,32 +344,37 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "TagResource",
-            deferred(
-                "Model requires ResourceArn, Tags. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Adds one or more tags to an ACM resource. Tags are labels that you can use to identify and organize your Amazon Web Services resources. Each tag consists of a key and an optional value . Use this action for all ACM resource types…",
+            deferred_missing_binding(
+                &["ResourceArn", "Tags"],
+                "Adds one or more tags to an ACM resource. Tags are labels that you can use to identify and organize your Amazon Web Services resources. Each tag consists of a key and an optional value . Use this action for all ACM resource types…",
             ),
         ),
         (
             "UntagResource",
-            deferred(
-                "Model requires ResourceArn, TagKeys. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Removes one or more tags from an ACM resource. Use this action for all ACM resource types except the certificate resource type. For certificate resources, use RemoveTagsFromCertificate instead. To add one or more tags, use the…",
+            deferred_missing_binding(
+                &["ResourceArn", "TagKeys"],
+                "Removes one or more tags from an ACM resource. Use this action for all ACM resource types except the certificate resource type. For certificate resources, use RemoveTagsFromCertificate instead. To add one or more tags, use the…",
             ),
         ),
         (
             "UpdateAcmeDomainValidation",
-            deferred(
-                "Model requires AcmeDomainValidationArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates the prevalidation configuration of an existing domain validation.",
+            deferred_missing_binding(
+                &["AcmeDomainValidationArn"],
+                "Updates the prevalidation configuration of an existing domain validation.",
             ),
         ),
         (
             "UpdateAcmeEndpoint",
-            deferred(
-                "Model requires AcmeEndpointArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates the configuration of an existing ACME endpoint. You can change the authorization behavior, contact requirement, or certificate authority settings.",
+            deferred_missing_binding(
+                &["AcmeEndpointArn"],
+                "Updates the configuration of an existing ACME endpoint. You can change the authorization behavior, contact requirement, or certificate authority settings.",
             ),
         ),
         (
             "UpdateCertificateOptions",
-            deferred(
-                "Model requires CertificateArn, Options. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates certificate options. You can use this operation to change the domain validation method or specify whether to export your certificate. For more information, see Migrate from email to DNS validation and Certificate Manager…",
+            deferred_missing_binding(
+                &["CertificateArn", "Options"],
+                "Updates certificate options. You can use this operation to change the domain validation method or specify whether to export your certificate. For more information, see Migrate from email to DNS validation and Certificate Manager…",
             ),
         ),
     ])

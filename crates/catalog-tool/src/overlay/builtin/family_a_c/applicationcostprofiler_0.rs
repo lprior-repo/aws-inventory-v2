@@ -4,8 +4,9 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "DeleteReportDefinition",
-            deferred(
-                "Model requires reportId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes the specified report definition in AWS Application Cost Profiler. This stops the report from being generated.",
+            deferred_missing_binding(
+                &["reportId"],
+                "Deletes the specified report definition in AWS Application Cost Profiler. This stops the report from being generated.",
             ),
         ),
         (
@@ -32,8 +33,9 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ImportApplicationUsage",
-            deferred(
-                "Model requires sourceS3Location. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Ingests application usage data from Amazon Simple Storage Service (Amazon S3). The data must already exist in the S3 location. As part of the action, AWS Application Cost Profiler copies the object from your S3 bucket to an S3…",
+            deferred_missing_binding(
+                &["sourceS3Location"],
+                "Ingests application usage data from Amazon Simple Storage Service (Amazon S3). The data must already exist in the S3 location. As part of the action, AWS Application Cost Profiler copies the object from your S3 bucket to an S3…",
             ),
         ),
         (
@@ -50,14 +52,28 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "PutReportDefinition",
-            deferred(
-                "Model requires reportId, reportDescription, reportFrequency, format, destinationS3Location. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates the report definition for a report in Application Cost Profiler.",
+            deferred_missing_binding(
+                &[
+                    "reportId",
+                    "reportDescription",
+                    "reportFrequency",
+                    "format",
+                    "destinationS3Location",
+                ],
+                "Creates the report definition for a report in Application Cost Profiler.",
             ),
         ),
         (
             "UpdateReportDefinition",
-            deferred(
-                "Model requires reportId, reportDescription, reportFrequency, format, destinationS3Location. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates existing report in AWS Application Cost Profiler.",
+            deferred_missing_binding(
+                &[
+                    "reportId",
+                    "reportDescription",
+                    "reportFrequency",
+                    "format",
+                    "destinationS3Location",
+                ],
+                "Updates existing report in AWS Application Cost Profiler.",
             ),
         ),
     ])

@@ -30,7 +30,10 @@ impl App {
             return;
         };
         match FrameHarness::new(cx, config) {
-            Ok(harness) => self.frame_harness = Some(harness),
+            Ok(harness) => {
+                self.frame_harness = Some(harness);
+                self.set_view_mode(cx, super::ViewMode::Graph);
+            }
             Err(error) => {
                 eprintln!("frame_harness unavailable: {error}");
                 cx.quit();
@@ -116,12 +119,13 @@ impl App {
         counts: crate::data::Counts,
         rows: Vec<crate::data::Row>,
         total: u64,
+        has_more: bool,
         error: Option<String>,
     ) {
         if let (Some(harness), Some(error)) = (self.frame_harness.as_mut(), error.as_ref()) {
             harness.abort(cx, error.clone());
             return;
         }
-        self.apply_snapshot(cx, counts, rows, total, error);
+        self.apply_snapshot(cx, counts, rows, total, has_more, error);
     }
 }

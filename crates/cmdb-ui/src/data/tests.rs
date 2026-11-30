@@ -25,6 +25,7 @@ fn page_replacement_selects_first_and_preserves_visible_selection() {
             row("111111111111", "AWS::EC2::Subnet", "subnet-a"),
         ],
         2,
+        false,
     );
     assert_eq!(
         data.selected_row().map(|value| value.id.as_str()),
@@ -37,6 +38,7 @@ fn page_replacement_selects_first_and_preserves_visible_selection() {
             row("111111111111", "AWS::EC2::Subnet", "subnet-a"),
         ],
         2,
+        false,
     );
     assert_eq!(
         data.selected_row().map(|value| value.id.as_str()),
@@ -47,12 +49,20 @@ fn page_replacement_selects_first_and_preserves_visible_selection() {
 #[test]
 fn page_replacement_drops_selection_that_disappears() {
     let mut data = Data::default();
-    data.replace_page(vec![row("111111111111", "AWS::EC2::VPC", "vpc-a")], 1);
+    data.replace_page(
+        vec![row("111111111111", "AWS::EC2::VPC", "vpc-a")],
+        1,
+        false,
+    );
     assert_eq!(
         data.selected_row().map(|value| value.id.as_str()),
         Some("vpc-a")
     );
-    data.replace_page(vec![row("222222222222", "AWS::EC2::VPC", "vpc-b")], 1);
+    data.replace_page(
+        vec![row("222222222222", "AWS::EC2::VPC", "vpc-b")],
+        1,
+        false,
+    );
     assert_eq!(
         data.selected_row().map(|value| value.account.as_str()),
         Some("222222222222")
@@ -160,7 +170,11 @@ fn mixed_provenance_graph_summary_lists_all_provenances_with_counts() {
 #[test]
 fn graph_neighbor_can_become_the_selected_resource_without_fabricated_sql_metadata() {
     let mut data = Data::default();
-    data.replace_page(vec![row("111111111111", "AWS::EC2::VPC", "vpc-a")], 1);
+    data.replace_page(
+        vec![row("111111111111", "AWS::EC2::VPC", "vpc-a")],
+        1,
+        false,
+    );
     let neighbor = Row {
         account: "111111111111".to_owned(),
         region: "us-east-1".to_owned(),
@@ -193,13 +207,13 @@ fn graph_neighbor_can_become_the_selected_resource_without_fabricated_sql_metada
 fn given_scoped_tags_when_selected_and_filtered_then_values_remain_exact_and_separate_from_dependencies()
  {
     let mut tagged = row("111111111111", "AWS::EC2::VPC", "vpc-a");
-    tagged.tags = vec![cmdb_view::ResourceTag {
+    tagged.tags = vec![inventory_read::model::ResourceTag {
         key: "owner".into(),
         value: String::new(),
     }];
     let mut data = Data::default();
-    data.replace_page(vec![tagged.clone()], 1);
-    let filter = cmdb_view::TagFilter {
+    data.replace_page(vec![tagged.clone()], 1, false);
+    let filter = inventory_read::model::TagFilter {
         key: "owner".into(),
         value: Some(String::new()),
     };
@@ -241,7 +255,7 @@ fn given_accepted_candidate_filter_when_committed_then_all_owned_fields_replace_
         region: Some("us-west-2".into()),
         kind: Some("AWS::EC2::VPC".into()),
         query: "exact query".into(),
-        tag: Some(cmdb_view::TagFilter {
+        tag: Some(inventory_read::model::TagFilter {
             key: " owner ".into(),
             value: Some(String::new()),
         }),
@@ -259,7 +273,7 @@ fn given_graph_candidate_when_looked_up_then_selection_changes_only_on_commit() 
     let first = row("111111111111", "AWS::EC2::VPC", "first");
     let neighbor = row("111111111111", "AWS::EC2::Subnet", "neighbor");
     let mut data = Data::default();
-    data.replace_page(vec![first.clone()], 1);
+    data.replace_page(vec![first.clone()], 1, false);
     data.set_graph(
         Graph {
             nodes: vec![neighbor.clone()],
@@ -284,7 +298,7 @@ fn given_accepted_graph_when_request_error_is_reported_then_existing_selection_a
  {
     let selected = row("111111111111", "AWS::EC2::VPC", "selected");
     let mut data = Data::default();
-    data.replace_page(vec![selected.clone()], 1);
+    data.replace_page(vec![selected.clone()], 1, false);
     let accepted = Graph {
         nodes: vec![selected.clone()],
         tag_root: Some(selected.key.clone()),
@@ -314,4 +328,78 @@ fn given_accepted_graph_when_request_error_is_reported_then_existing_selection_a
             .graph_status()
             .contains("inventory worker queue is full")
     );
+}
+
+#[test]
+fn given_partial_page_when_next_page_answers_current_filter_then_rows_append_once()
+-> Result<(), &'static str> {
+    let mut data = Data::default();
+    data.replace_page(vec![row("111111111111", "AWS::EC2::VPC", "vpc-a")], 2, true);
+    assert!(data.has_more());
+    let filter = data.begin_more().ok_or("more rows should be requested")?;
+    assert!(
+        data.begin_more().is_none(),
+        "one next page in flight at a time"
+    );
+    assert!(data.apply_more(
+        &filter,
+        vec![row("222222222222", "AWS::EC2::VPC", "vpc-b")],
+        true,
+        None,
+    ));
+    assert_eq!(data.visible_len(), 2);
+    assert!(data.has_more());
+    assert!(!data.apply_more(&filter, Vec::new(), false, None));
+    let filter = data
+        .begin_more()
+        .ok_or("cursor should continue even at the refresh total")?;
+    assert!(data.apply_more(
+        &filter,
+        vec![row("333333333333", "AWS::EC2::VPC", "vpc-c")],
+        false,
+        None,
+    ));
+    assert_eq!(data.visible_len(), 3);
+    assert!(data.begin_more().is_none());
+    Ok(())
+}
+
+#[test]
+fn given_next_page_fails_then_loaded_rows_remain_and_status_explains_recovery()
+-> Result<(), &'static str> {
+    let mut data = Data::default();
+    data.replace_page(vec![row("111111111111", "AWS::EC2::VPC", "vpc-a")], 2, true);
+    let filter = data.begin_more().ok_or("more rows should be requested")?;
+    assert!(data.apply_more(&filter, Vec::new(), false, Some("query timed out".into())));
+    assert_eq!(
+        data.visible_row(0).map(|row| row.id.as_str()),
+        Some("vpc-a")
+    );
+    assert_eq!(
+        data.status_line(),
+        "Database error · could not finish loading (1 of 2 loaded) · query timed out · Refresh to retry"
+    );
+    Ok(())
+}
+
+#[test]
+fn given_next_page_for_replaced_filter_then_it_is_ignored() -> Result<(), &'static str> {
+    let mut data = Data::default();
+    data.replace_page(vec![row("111111111111", "AWS::EC2::VPC", "vpc-a")], 2, true);
+    let stale = data.begin_more().ok_or("more rows should be requested")?;
+    data.set_account(Some("222222222222"));
+    data.replace_page(
+        vec![row("222222222222", "AWS::EC2::VPC", "vpc-b")],
+        2,
+        false,
+    );
+    assert!(!data.has_more());
+    assert!(!data.apply_more(
+        &stale,
+        vec![row("111111111111", "AWS::EC2::VPC", "vpc-c")],
+        true,
+        None
+    ));
+    assert_eq!(data.visible_len(), 1);
+    Ok(())
 }

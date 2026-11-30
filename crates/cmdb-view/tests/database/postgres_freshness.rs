@@ -1,5 +1,7 @@
 use super::postgres_support::{self as pg, TestResult};
-use cmdb_view::{ScopeFreshnessReport, ScopeOutcome, ScopeOutcomeCounts};
+use cmdb_view::Database;
+use cmdb_view::ScopeOutcome;
+use inventory_read::model::{ScopeFreshnessReport, ScopeOutcomeCounts};
 
 async fn outcomes(fixture: &pg::Fixture) -> TestResult {
     fixture
@@ -39,7 +41,7 @@ async fn postgres_given_mixed_stored_outcomes_when_reading_then_latest_states_an
 -> TestResult {
     let fixture = pg::Fixture::new().await?;
     outcomes(&fixture).await?;
-    let reader = fixture.reader().await?;
+    let reader = Database::open(fixture.url()).await?;
     let report = reader.scope_freshness(100, 1000).await?;
     assert_totals(&report);
     assert_observed_outcomes(&report);
@@ -103,7 +105,7 @@ async fn postgres_given_bounded_report_when_reading_then_oldest_rows_do_not_boun
 -> TestResult {
     let fixture = pg::Fixture::new().await?;
     outcomes(&fixture).await?;
-    let reader = fixture.reader().await?;
+    let reader = Database::open(fixture.url()).await?;
     let report = reader.scope_freshness(100, 2).await?;
     assert_totals(&report);
     assert_eq!(
@@ -160,7 +162,7 @@ async fn assert_corrupt_scope_is_stored_row(scope_key: &[u8]) -> TestResult {
     let fixture = pg::Fixture::new().await?;
     sqlx::query("INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at,detail) VALUES('corrupt',$1,'complete',0,NULL)")
         .bind(scope_key).execute(&fixture.pool).await?;
-    let reader = fixture.reader().await?;
+    let reader = Database::open(fixture.url()).await?;
     let error = reader
         .scope_freshness(100, 1000)
         .await
@@ -169,7 +171,10 @@ async fn assert_corrupt_scope_is_stored_row(scope_key: &[u8]) -> TestResult {
     drop(reader);
     fixture.finish().await?;
     assert_eq!(error.to_string(), "invalid stored resource row");
-    assert!(matches!(error, cmdb_view::ViewError::StoredRow));
+    assert!(matches!(
+        error,
+        cmdb_view::ViewError::Store(inventory_read::StoreError::StoredRow)
+    ));
     Ok(())
 }
 

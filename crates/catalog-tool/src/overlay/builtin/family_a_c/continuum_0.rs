@@ -4,20 +4,27 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "AssociateCollector",
-            deferred(
-                "Model requires environmentId, collectorArn, collectorDataAccessRoleArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Associates one Collector with this Environment and configures the customer role Continuum uses to authorize access to associated Collector data. The caller must have permission on the Environment and permission to pass the role.…",
+            deferred_missing_binding(
+                &[
+                    "environmentId",
+                    "collectorArn",
+                    "collectorDataAccessRoleArn",
+                ],
+                "Associates one Collector with this Environment and configures the customer role Continuum uses to authorize access to associated Collector data. The caller must have permission on the Environment and permission to pass the role.…",
             ),
         ),
         (
             "CreateCodeFinding",
-            deferred(
-                "Model requires environmentId, ocsfDocument. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Ingests a customer-supplied security finding into an environment. Continuum validates the document synchronously against the required overlay fields for the declared format; invalid documents are rejected with a…",
+            deferred_missing_binding(
+                &["environmentId", "ocsfDocument"],
+                "Ingests a customer-supplied security finding into an environment. Continuum validates the document synchronously against the required overlay fields for the declared format; invalid documents are rejected with a…",
             ),
         ),
         (
             "CreateCodeScan",
-            deferred(
-                "Model requires environmentId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates an explicit scan request for one environment. CP creates durable work before any queue delivery occurs. Retrying a request that succeeded, with the same clientToken on the same environment, returns the original scan…",
+            deferred_missing_binding(
+                &["environmentId"],
+                "Creates an explicit scan request for one environment. CP creates durable work before any queue delivery occurs. Retrying a request that succeeded, with the same clientToken on the same environment, returns the original scan…",
             ),
         ),
         (
@@ -28,128 +35,149 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "CreateEnvironment",
-            deferred(
-                "Model requires name. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates an environment and starts its validation and any requested provisioning. Storage provisioning and dependency checks may continue after the initial 201 response; use GetEnvironment to observe completion.",
+            deferred_missing_binding(
+                &["name"],
+                "Creates an environment and starts its validation and any requested provisioning. Storage provisioning and dependency checks may continue after the initial 201 response; use GetEnvironment to observe completion.",
             ),
         ),
         (
             "CreateIntegration",
-            deferred(
-                "Model requires name, providerConfiguration. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a new integration with an external source provider. Repeating an identical request with the same clientToken returns the original integrationId, integrationArn, and createdAt. Token records are retained for eight hours…",
+            deferred_missing_binding(
+                &["name", "providerConfiguration"],
+                "Creates a new integration with an external source provider. Repeating an identical request with the same clientToken returns the original integrationId, integrationArn, and createdAt. Token records are retained for eight hours…",
             ),
         ),
         (
             "DeleteCollector",
-            deferred(
-                "Model requires collectorId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes the Collector for the caller's account. The Collector first enters PENDING_DELETION, then the service removes its schedule, AWS Config service-linked recorder, versioned S3 bucket, KMS key, and persisted record.",
+            deferred_missing_binding(
+                &["collectorId"],
+                "Deletes the Collector for the caller's account. The Collector first enters PENDING_DELETION, then the service removes its schedule, AWS Config service-linked recorder, versioned S3 bucket, KMS key, and persisted record.",
             ),
         ),
         (
             "DeleteEnvironment",
-            deferred(
-                "Model requires environmentId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes an environment and its associated resources.",
+            deferred_missing_binding(
+                &["environmentId"],
+                "Deletes an environment and its associated resources.",
             ),
         ),
         (
             "DeleteIntegration",
-            deferred(
-                "Model requires integrationId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes an integration and releases its name and account quota. Its retained CreateIntegration token receipt can still replay the original result without recreating the integration. Shared provider registrations are retained:…",
+            deferred_missing_binding(
+                &["integrationId"],
+                "Deletes an integration and releases its name and account quota. Its retained CreateIntegration token receipt can still replay the original result without recreating the integration. Shared provider registrations are retained:…",
             ),
         ),
         (
             "DisassociateCollector",
-            deferred(
-                "Model requires environmentId, collectorArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Removes one Collector association from this Environment, preserving its other associations. The stored Collector data-access role is cleared when no Collector associations remain. The Environment owner must have permission to…",
+            deferred_missing_binding(
+                &["environmentId", "collectorArn"],
+                "Removes one Collector association from this Environment, preserving its other associations. The stored Collector data-access role is cleared when no Collector associations remain. The Environment owner must have permission to…",
             ),
         ),
         (
             "GetCodeFinding",
-            deferred(
-                "Model requires environmentId, findingId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the current state and details of a finding.",
+            deferred_missing_binding(
+                &["environmentId", "findingId"],
+                "Retrieves the current state and details of a finding.",
             ),
         ),
         (
             "GetCodeIssue",
-            deferred(
-                "Model requires environmentId, issueId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the current state and details of an issue.",
+            deferred_missing_binding(
+                &["environmentId", "issueId"],
+                "Retrieves the current state and details of an issue.",
             ),
         ),
         (
             "GetCodeIssueArtifact",
-            deferred(
-                "Model requires environmentId, issueId, artifactId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves one immutable artifact attached to an issue, including its content.",
+            deferred_missing_binding(
+                &["environmentId", "issueId", "artifactId"],
+                "Retrieves one immutable artifact attached to an issue, including its content.",
             ),
         ),
         (
             "GetCodeScan",
-            deferred(
-                "Model requires environmentId, scanRunId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves one customer-visible environment scan.",
+            deferred_missing_binding(
+                &["environmentId", "scanRunId"],
+                "Retrieves one customer-visible environment scan.",
             ),
         ),
         (
             "GetCollector",
-            deferred(
-                "Model requires collectorId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the current state of the Collector for the caller's account.",
+            deferred_missing_binding(
+                &["collectorId"],
+                "Retrieves the current state of the Collector for the caller's account.",
             ),
         ),
         (
             "GetCollectorDataAccessAuthorization",
-            deferred(
-                "Model requires accountId, collectorId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Authorizes an Environment's access to a Collector's data. Continuum calls this operation with the Environment's Collector data-access role before it reads the Collector's inventory, so grant…",
+            deferred_missing_binding(
+                &["accountId", "collectorId"],
+                "Authorizes an Environment's access to a Collector's data. Continuum calls this operation with the Environment's Collector data-access role before it reads the Collector's inventory, so grant…",
             ),
         ),
         (
             "GetEnvironment",
-            deferred(
-                "Model requires environmentId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the current state and configuration of an environment.",
+            deferred_missing_binding(
+                &["environmentId"],
+                "Retrieves the current state and configuration of an environment.",
             ),
         ),
         (
             "GetIntegration",
-            deferred(
-                "Model requires integrationId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves information about an integration.",
+            deferred_missing_binding(
+                &["integrationId"],
+                "Retrieves information about an integration.",
             ),
         ),
         (
             "GetResourcePolicy",
-            deferred(
-                "Model requires arn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the resource policy attached to a Continuum resource.",
+            deferred_missing_binding(
+                &["arn"],
+                "Retrieves the resource policy attached to a Continuum resource.",
             ),
         ),
         (
             "ListAssociatedCollectors",
-            deferred(
-                "Model requires environmentId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the Collectors currently associated with one Environment in ascending collectorId order. Each entry carries the Collector ARN, so a listed association can be passed straight to DisassociateCollector, including when the…",
+            deferred_missing_binding(
+                &["environmentId"],
+                "Lists the Collectors currently associated with one Environment in ascending collectorId order. Each entry carries the Collector ARN, so a listed association can be passed straight to DisassociateCollector, including when the…",
             ),
         ),
         (
             "ListAssociatedEnvironments",
-            deferred(
-                "Model requires collectorId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the Environments currently associated with one Collector in lexicographically ascending environmentArn order. The ARN identifies each Environment across accounts within the Collector's Region.",
+            deferred_missing_binding(
+                &["collectorId"],
+                "Lists the Environments currently associated with one Collector in lexicographically ascending environmentArn order. The ARN identifies each Environment across accounts within the Collector's Region.",
             ),
         ),
         (
             "ListCodeFindings",
-            deferred(
-                "Model requires environmentId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the findings in an environment in descending findingId order.",
+            deferred_missing_binding(
+                &["environmentId"],
+                "Lists the findings in an environment in descending findingId order.",
             ),
         ),
         (
             "ListCodeIssueArtifacts",
-            deferred(
-                "Model requires environmentId, issueId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the artifacts attached to an issue in descending artifactId order. Content is returned by GetCodeIssueArtifact.",
+            deferred_missing_binding(
+                &["environmentId", "issueId"],
+                "Lists the artifacts attached to an issue in descending artifactId order. Content is returned by GetCodeIssueArtifact.",
             ),
         ),
         (
             "ListCodeIssues",
-            deferred(
-                "Model requires environmentId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the issues in an environment in descending issueId order.",
+            deferred_missing_binding(
+                &["environmentId"],
+                "Lists the issues in an environment in descending issueId order.",
             ),
         ),
         (
             "ListCodeScans",
-            deferred(
-                "Model requires environmentId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists customer-visible scans for one environment in descending scanRunId order.",
+            deferred_missing_binding(
+                &["environmentId"],
+                "Lists customer-visible scans for one environment in descending scanRunId order.",
             ),
         ),
         (
@@ -190,14 +218,16 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "PutResourcePolicy",
-            deferred(
-                "Model requires arn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates or replaces the resource policy attached to a Continuum resource.",
+            deferred_missing_binding(
+                &["arn"],
+                "Creates or replaces the resource policy attached to a Continuum resource.",
             ),
         ),
         (
             "StartIntegrationAuthorization",
-            deferred(
-                "Model requires providerType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Starts an OAuth authorization for a new integration and returns the values the caller sends to the provider's authorization endpoint. The authorization belongs to the calling AWS account, can be redeemed once by CreateIntegration…",
+            deferred_missing_binding(
+                &["providerType"],
+                "Starts an OAuth authorization for a new integration and returns the values the caller sends to the provider's authorization endpoint. The authorization belongs to the calling AWS account, can be redeemed once by CreateIntegration…",
             ),
         ),
     ])
@@ -207,20 +237,23 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "UpdateCollector",
-            deferred(
-                "Model requires collectorId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates the customer-controlled mutable properties of a Collector. Only the name and Kubernetes cluster IAM role can be changed.",
+            deferred_missing_binding(
+                &["collectorId"],
+                "Updates the customer-controlled mutable properties of a Collector. Only the name and Kubernetes cluster IAM role can be changed.",
             ),
         ),
         (
             "UpdateEnvironment",
-            deferred(
-                "Model requires environmentId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates the customer-controlled mutable properties of an environment. Only the name, the environment's S3 integration source and repository selections, its scan frequency, its network policy, and its patch creation policy can be…",
+            deferred_missing_binding(
+                &["environmentId"],
+                "Updates the customer-controlled mutable properties of an environment. Only the name, the environment's S3 integration source and repository selections, its scan frequency, its network policy, and its patch creation policy can be…",
             ),
         ),
         (
             "UpdateIntegration",
-            deferred(
-                "Model requires integrationId, providerConfiguration. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Rotates the credentials used by an Amazon S3 integration. Only S3 integrations can be updated; GitHub integrations cannot be modified. The integration's name, provider type, and bucket remain fixed. The caller must have…",
+            deferred_missing_binding(
+                &["integrationId", "providerConfiguration"],
+                "Rotates the credentials used by an Amazon S3 integration. Only S3 integrations can be updated; GitHub integrations cannot be modified. The integration's name, provider type, and bucket remain fixed. The caller must have…",
             ),
         ),
     ])

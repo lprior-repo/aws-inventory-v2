@@ -37,7 +37,7 @@ pub use projection_types::{
     ProjectionEdgeCursor, ProjectionEdgeHeader, ProjectionEdgePage, ProjectionResource,
     ProjectionState, ProjectionTag, ProjectionTagCursor, ProjectionTagPage,
 };
-pub use store_api::{InventoryStore, ProjectionDelivery, ProjectionSnapshotRead};
+pub use store_api::{InventoryStore, ProjectionDelivery, ProjectionSnapshotRead, ProjectionStore};
 pub use sweep_history::{LastSweep, RunStart, decide_start, last_completed_sweep, plan_run};
 pub use unobserved::UnobservedScope;
 pub use work::{

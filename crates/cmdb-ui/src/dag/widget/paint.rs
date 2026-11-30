@@ -1,14 +1,17 @@
 use makepad_widgets::*;
 
 use super::DagView;
-use super::paint_style::{ACCENT, clamp_chars, edge_box, edge_style, max_chars};
+use super::paint_style::{ACCENT, clamp_chars, edge_box, edge_style, max_chars, mix_rgb, rgb};
 use crate::dag::layout::{LayoutEdge, LayoutRect};
+use crate::dag::motion::ease_out_cubic;
 use crate::dag::view::{LABEL_MIN_SCALE, f32_of};
 
 const NODE_FILL: u32 = 0x1b1e27;
 const NODE_FILL_HOVER: u32 = 0x222736;
 const NODE_FILL_SELECTED: u32 = 0x2b3142;
 const FALLBACK_ACCENT: u32 = 0x8f98a8;
+/// Colour focused lineage edges brighten toward.
+const PATH_GLOW: u32 = 0xe8edf7;
 
 const MAX_LABELS: usize = 200;
 
@@ -21,15 +24,23 @@ struct NodeGeometry {
     radius: f32,
 }
 
+struct NodeStyle {
+    fill: [f32; 3],
+    stroke: u32,
+    width: f32,
+    stroke_alpha: f32,
+    alpha: f32,
+}
+
 fn as_f32(value: f64) -> f32 {
     f32_of(value)
 }
 
-fn label_color(selected: bool) -> Vec4f {
+fn label_color(selected: bool, alpha: f32) -> Vec4f {
     if selected {
-        vec4(1.0, 1.0, 1.0, 1.0)
+        vec4(1.0, 1.0, 1.0, alpha)
     } else {
-        vec4(0.84, 0.86, 0.91, 1.0)
+        vec4(0.84, 0.86, 0.91, alpha)
     }
 }
 
@@ -38,8 +49,15 @@ impl DagView {
         self.draw_vector.begin();
         self.paint_edges();
         self.paint_nodes();
+        self.paint_pulse();
+        self.paint_relation_chips();
         self.draw_vector.end(cx);
         self.paint_labels(cx);
+        self.paint_relation_text(cx);
+    }
+
+    fn focus_mix(&self) -> f32 {
+        as_f32(self.focus_fade.value)
     }
 
     fn paint_edges(&mut self) {
@@ -64,15 +82,23 @@ impl DagView {
             .node(edge.to)
             .is_some_and(|node| node.kind() == crate::dag::graph::NodeKind::Tag);
         let color = if affiliation { 0x60bda5 } else { color };
+        let (alpha, on_path) = self.edge_emphasis(edge.from, edge.to);
+        let glow = if on_path { self.focus_mix() } else { 0.0 };
+        let paint = mix_rgb(color, PATH_GLOW, glow * 0.45);
+        let width = width + glow * 0.9;
         let (start, end, forward, bend) = self.edge_anchors(from, to);
-        self.stroke_edge(start, end, color, width, bend);
+        self.stroke_edge(start, end, paint, alpha, width, bend);
         if !affiliation {
             let arrow = (6.0 * self.view.scale).clamp(6.0, 12.0);
-            self.paint_arrow(end, forward, arrow, color);
+            self.paint_arrow(end, forward, arrow, paint, alpha);
         }
     }
 
-    fn edge_anchors(&self, from: LayoutRect, to: LayoutRect) -> (DVec2, DVec2, bool, f64) {
+    pub(super) fn edge_anchors(
+        &self,
+        from: LayoutRect,
+        to: LayoutRect,
+    ) -> (DVec2, DVec2, bool, f64) {
         let same_tier = (to.x - from.x).abs() < 1.0;
         let forward = !same_tier && to.x > from.x;
         let (sx, sy, tx, ty) = if same_tier {
@@ -92,14 +118,22 @@ impl DagView {
         (start, end, forward, bend)
     }
 
-    fn stroke_edge(&mut self, start: DVec2, end: DVec2, color: u32, width: f32, bend: f64) {
+    fn stroke_edge(
+        &mut self,
+        start: DVec2,
+        end: DVec2,
+        [r, g, b]: [f32; 3],
+        alpha: f32,
+        width: f32,
+        bend: f64,
+    ) {
         let same_tier = (end.x - start.x).abs() < 1.0;
         let second = if same_tier {
             end.x + bend
         } else {
             end.x - bend
         };
-        self.draw_vector.set_color_hex(color, 1.0);
+        self.draw_vector.set_color(r, g, b, alpha);
         self.draw_vector.move_to(as_f32(start.x), as_f32(start.y));
         self.draw_vector.bezier_to(
             as_f32(start.x + bend),
@@ -112,11 +146,18 @@ impl DagView {
         self.draw_vector.stroke(width);
     }
 
-    fn paint_arrow(&mut self, tip: DVec2, forward: bool, size: f32, color: u32) {
+    fn paint_arrow(
+        &mut self,
+        tip: DVec2,
+        forward: bool,
+        size: f32,
+        [r, g, b]: [f32; 3],
+        alpha: f32,
+    ) {
         let direction = if forward { -1.0_f64 } else { 1.0_f64 };
         let base_x = tip.x + f64::from(size) * direction;
         let half = f64::from(size) * 0.5;
-        self.draw_vector.set_color_hex(color, 1.0);
+        self.draw_vector.set_color(r, g, b, alpha);
         self.draw_vector.move_to(as_f32(tip.x), as_f32(tip.y));
         self.draw_vector
             .line_to(as_f32(base_x), as_f32(tip.y - half));
@@ -143,9 +184,32 @@ impl DagView {
 
     fn paint_node(&mut self, index: usize, rect: LayoutRect) {
         let geometry = self.node_geometry(rect);
-        let (fill, stroke, width, alpha) = self.node_style(index);
-        self.fill_node(geometry, fill);
-        self.stroke_node(geometry, stroke, width, alpha);
+        let style = self.node_style(index);
+        let [r, g, b] = style.fill;
+        self.draw_vector.set_color(r, g, b, style.alpha);
+        self.trace_node(geometry, 0.0);
+        self.draw_vector.fill();
+        self.draw_vector
+            .set_color_hex(style.stroke, style.stroke_alpha * style.alpha);
+        self.trace_node(geometry, 0.0);
+        self.draw_vector.stroke(style.width);
+    }
+
+    /// Expanding, fading ring around a freshly selected or focused node.
+    fn paint_pulse(&mut self) {
+        let Some(pulse) = self.pulse else {
+            return;
+        };
+        let Some(rect) = self.dag.rect(pulse.node) else {
+            return;
+        };
+        let t = pulse.progress.clamp(0.0, 1.0);
+        let grow = as_f32(ease_out_cubic(t)) * 14.0;
+        let fade = as_f32((1.0 - t) * (1.0 - t));
+        let geometry = self.node_geometry(rect);
+        self.draw_vector.set_color_hex(ACCENT, 0.85 * fade);
+        self.trace_node(geometry, grow);
+        self.draw_vector.stroke(2.0);
     }
 
     fn node_geometry(&self, rect: LayoutRect) -> NodeGeometry {
@@ -159,53 +223,45 @@ impl DagView {
         }
     }
 
-    fn node_style(&self, index: usize) -> (u32, u32, f32, f32) {
+    fn node_style(&self, index: usize) -> NodeStyle {
         let selected = self.selection == Some(index);
-        let hovered = self.hover == Some(index);
-        let fill = if selected {
-            NODE_FILL_SELECTED
-        } else if hovered {
-            NODE_FILL_HOVER
+        let focused = self.focus_node() == Some(index);
+        let hover = if self.hover == Some(index) {
+            as_f32(self.hover_fade.value)
         } else {
-            NODE_FILL
+            0.0
+        };
+        let fill = if selected {
+            rgb(NODE_FILL_SELECTED)
+        } else {
+            mix_rgb(NODE_FILL, NODE_FILL_HOVER, hover)
         };
         let accent = self
             .graph
             .node(index)
             .map_or(FALLBACK_ACCENT, |node| node.kind().accent());
-        let stroke = if selected { ACCENT } else { accent };
-        let width = if selected {
-            2.4
-        } else if hovered {
-            1.8
-        } else {
-            1.0
-        };
-        (fill, stroke, width, if selected { 1.0 } else { 0.75 })
+        let highlighted = selected || focused;
+        NodeStyle {
+            fill,
+            stroke: if highlighted { ACCENT } else { accent },
+            width: if highlighted { 2.4 } else { 1.0 + 0.8 * hover },
+            stroke_alpha: if highlighted {
+                1.0
+            } else {
+                0.75 + 0.25 * hover
+            },
+            alpha: self.emphasis(index),
+        }
     }
 
-    fn fill_node(&mut self, geometry: NodeGeometry, color: u32) {
-        self.draw_vector.set_color_hex(color, 1.0);
+    fn trace_node(&mut self, geometry: NodeGeometry, grow: f32) {
         self.draw_vector.rounded_rect(
-            geometry.x,
-            geometry.y,
-            geometry.width,
-            geometry.height,
-            geometry.radius,
+            geometry.x - grow,
+            geometry.y - grow,
+            geometry.width + grow * 2.0,
+            geometry.height + grow * 2.0,
+            geometry.radius + grow,
         );
-        self.draw_vector.fill();
-    }
-
-    fn stroke_node(&mut self, geometry: NodeGeometry, color: u32, width: f32, alpha: f32) {
-        self.draw_vector.set_color_hex(color, alpha);
-        self.draw_vector.rounded_rect(
-            geometry.x,
-            geometry.y,
-            geometry.width,
-            geometry.height,
-            geometry.radius,
-        );
-        self.draw_vector.stroke(width);
     }
 
     fn paint_labels(&mut self, cx: &mut Cx2d) {
@@ -238,7 +294,7 @@ impl DagView {
         };
         let (top_left, width, height) = self.label_metrics(rect);
         let label = clamp_chars(node.label(), max_chars(width, font));
-        self.draw_text.color = label_color(self.selection == Some(index));
+        self.draw_text.color = label_color(self.selection == Some(index), self.emphasis(index));
         self.draw_text.draw_abs(
             cx,
             dvec2(
@@ -258,7 +314,7 @@ impl DagView {
         )
     }
 
-    fn visible_world(&self) -> LayoutRect {
+    pub(super) fn visible_world(&self) -> LayoutRect {
         let min = self.view.to_world(self.rect, self.rect.pos);
         let max = self.view.to_world(
             self.rect,

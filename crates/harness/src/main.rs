@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use inventory_harness::{HarnessError, catalog, install, mutate, seed};
+use inventory_harness::{HarnessError, catalog, install, seed};
 
 mod cli;
 #[path = "cli/command.rs"]
@@ -135,30 +135,6 @@ async fn dispatch(command: Command) -> Result<serde_json::Value, HarnessError> {
                 &inventory_harness::postgres::admin_url()?,
             )
             .await
-        }
-        Command::Mutate {
-            emulator,
-            binary,
-            branch_probe,
-            output,
-            workspace,
-            redis_server,
-            falkor_module,
-            command_deadline,
-            command,
-        } => {
-            let args = mutate::Args {
-                emulator,
-                binary,
-                branch_probe,
-                output,
-                workspace,
-                redis_server,
-                falkor_module,
-                command_deadline,
-                command,
-            };
-            mutate::run(&args).await
         }
         Command::Install { destination, root } => install::install(&root, &destination),
         Command::InstallGraph { destination, jobs } => install::graph::install(&destination, jobs),

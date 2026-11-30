@@ -96,8 +96,9 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "RecordHandlerProgress",
-            deferred(
-                "Model requires BearerToken, OperationStatus. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Reports progress of a resource handler to CloudFormation. Reserved for use by the CloudFormation CLI . Don't use this API in your code.",
+            deferred_missing_binding(
+                &["BearerToken", "OperationStatus"],
+                "Reports progress of a resource handler to CloudFormation. Reserved for use by the CloudFormation CLI . Don't use this API in your code.",
             ),
         ),
         (
@@ -108,38 +109,41 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "RegisterType",
-            deferred(
-                "Model requires TypeName, SchemaHandlerPackage. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Registers an extension with the CloudFormation service. Registering an extension makes it available for use in CloudFormation templates in your Amazon Web Services account, and includes: Validating the extension schema.…",
+            deferred_missing_binding(
+                &["TypeName", "SchemaHandlerPackage"],
+                "Registers an extension with the CloudFormation service. Registering an extension makes it available for use in CloudFormation templates in your Amazon Web Services account, and includes: Validating the extension schema.…",
             ),
         ),
         (
             "RemoveAlias",
-            deferred(
-                "Model requires AliasName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Removes an alias from a stack. After the alias is removed successfully, it can no longer be used to reference the stack in API calls.",
+            deferred_missing_binding(
+                &["AliasName"],
+                "Removes an alias from a stack. After the alias is removed successfully, it can no longer be used to reference the stack in API calls.",
             ),
         ),
         (
             "RollbackStack",
-            deferred(
-                "Model requires StackName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: When specifying RollbackStack , you preserve the state of previously provisioned resources when an operation fails. You can check the status of the stack through the DescribeStacks operation. Rolls back the specified stack to the…",
+            deferred_missing_binding(
+                &["StackName"],
+                "When specifying RollbackStack , you preserve the state of previously provisioned resources when an operation fails. You can check the status of the stack through the DescribeStacks operation. Rolls back the specified stack to the…",
             ),
         ),
         (
             "SetAlias",
-            deferred(
-                "Model requires StackName, AliasName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Assigns an alias to an existing stack. An alias is an alternative name for a stack that can be used in place of the stack name in any CloudFormation API call that accepts the StackName parameter. This enables you to effectively…",
+            deferred_missing_binding(
+                &["StackName", "AliasName"],
+                "Assigns an alias to an existing stack. An alias is an alternative name for a stack that can be used in place of the stack name in any CloudFormation API call that accepts the StackName parameter. This enables you to effectively…",
             ),
         ),
         (
             "SetStackPolicy",
-            deferred(
-                "Model requires StackName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Sets a stack policy for a specified stack.",
-            ),
+            deferred_missing_binding(&["StackName"], "Sets a stack policy for a specified stack."),
         ),
         (
             "SetTypeConfiguration",
-            deferred(
-                "Model requires Configuration. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Specifies the configuration data for a CloudFormation extension, such as a resource or Hook, in the given account and Region. For more information, see Edit configuration data for extensions in your account in the CloudFormation…",
+            deferred_missing_binding(
+                &["Configuration"],
+                "Specifies the configuration data for a CloudFormation extension, such as a resource or Hook, in the given account and Region. For more information, see Edit configuration data for extensions in your account in the CloudFormation…",
             ),
         ),
         (
@@ -150,8 +154,9 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "SignalResource",
-            deferred(
-                "Model requires StackName, LogicalResourceId, UniqueId, Status. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Sends a signal to the specified resource with a success or failure status. You can use the SignalResource operation in conjunction with a creation policy or update policy. CloudFormation doesn't proceed with a stack creation or…",
+            deferred_missing_binding(
+                &["StackName", "LogicalResourceId", "UniqueId", "Status"],
+                "Sends a signal to the specified resource with a success or failure status. You can use the SignalResource operation in conjunction with a creation policy or update policy. CloudFormation doesn't proceed with a stack creation or…",
             ),
         ),
         (
@@ -162,8 +167,9 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "StopStackSetOperation",
-            deferred(
-                "Model requires StackSetName, OperationId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Stops an in-progress operation on a StackSet and its associated stack instances. StackSets will cancel all the unstarted stack instance deployments and wait for those are in-progress to complete.",
+            deferred_missing_binding(
+                &["StackSetName", "OperationId"],
+                "Stops an in-progress operation on a StackSet and its associated stack instances. StackSets will cancel all the unstarted stack instance deployments and wait for those are in-progress to complete.",
             ),
         ),
         (
@@ -174,32 +180,37 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "UpdateGeneratedTemplate",
-            deferred(
-                "Model requires GeneratedTemplateName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates a generated template. This can be used to change the name, add and remove resources, refresh resources, and change the DeletionPolicy and UpdateReplacePolicy settings. You can check the status of the update to the…",
+            deferred_missing_binding(
+                &["GeneratedTemplateName"],
+                "Updates a generated template. This can be used to change the name, add and remove resources, refresh resources, and change the DeletionPolicy and UpdateReplacePolicy settings. You can check the status of the update to the…",
             ),
         ),
         (
             "UpdateStack",
-            deferred(
-                "Model requires StackName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates a stack as specified in the template. After the call completes successfully, the stack update starts. You can check the status of the stack through the DescribeStacks action. To get a copy of the template for an existing…",
+            deferred_missing_binding(
+                &["StackName"],
+                "Updates a stack as specified in the template. After the call completes successfully, the stack update starts. You can check the status of the stack through the DescribeStacks action. To get a copy of the template for an existing…",
             ),
         ),
         (
             "UpdateStackInstances",
-            deferred(
-                "Model requires StackSetName, Regions. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates the parameter values for stack instances for the specified accounts, within the specified Amazon Web Services Regions. A stack instance refers to a stack in a specific account and Region. You can only update stack…",
+            deferred_missing_binding(
+                &["StackSetName", "Regions"],
+                "Updates the parameter values for stack instances for the specified accounts, within the specified Amazon Web Services Regions. A stack instance refers to a stack in a specific account and Region. You can only update stack…",
             ),
         ),
         (
             "UpdateStackSet",
-            deferred(
-                "Model requires StackSetName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates the StackSet and associated stack instances in the specified accounts and Amazon Web Services Regions. Even if the StackSet operation created by updating the StackSet fails (completely or partially, below or above a…",
+            deferred_missing_binding(
+                &["StackSetName"],
+                "Updates the StackSet and associated stack instances in the specified accounts and Amazon Web Services Regions. Even if the StackSet operation created by updating the StackSet fails (completely or partially, below or above a…",
             ),
         ),
         (
             "UpdateTerminationProtection",
-            deferred(
-                "Model requires EnableTerminationProtection, StackName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates termination protection for the specified stack. If a user attempts to delete a stack with termination protection enabled, the operation fails and the stack remains unchanged. For more information, see Protect a…",
+            deferred_missing_binding(
+                &["EnableTerminationProtection", "StackName"],
+                "Updates termination protection for the specified stack. If a user attempts to delete a stack with termination protection enabled, the operation fails and the stack remains unchanged. For more information, see Protect a…",
             ),
         ),
         (

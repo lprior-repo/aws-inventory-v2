@@ -9,7 +9,6 @@ use super::*;
 use catalog_tool as fixture_catalog;
 use fixture::TestResult;
 use inventory_core::inventory::{Region, ScopeOutcome, TagCoverage};
-use inventory_engine::inventory::InventoryStore;
 use support::*;
 
 #[tokio::test]
@@ -64,7 +63,9 @@ async fn given_paged_role_tags_when_process_reopens_then_pending_pairs_finish_as
     );
     assert!(store.claim(&sweep, 6, 1000).await?.is_none());
     assert_eq!(
-        store.projection_resources(None, 100).await?.len(),
+        crate::test_store::projection_resources(&store, None, 100)
+            .await?
+            .len(),
         1,
         "tag endpoint must not invent a TagResource"
     );

@@ -1,12 +1,14 @@
 use super::projection::row_from_row;
 use super::*;
+use cmdb_view::{DatabaseSnapshot, ViewError};
+use inventory_read::model::{PageCursor, ResourceRow};
 
 async fn enrich_graph(
     mut snapshot: cmdb_view::DatabaseSnapshot,
     graph: &mut Graph,
 ) -> Result<(), String> {
     for row in graph.nodes.iter_mut().take(DEFAULT_GRAPH_LIMITS.nodes) {
-        let node = cmdb_view::GraphNode {
+        let node = inventory_read::model::GraphNode {
             account: row.account.clone(),
             region: row.region.clone(),
             kind: row.kind.clone(),
@@ -23,20 +25,43 @@ async fn enrich_graph(
     snapshot.finish().await.map_err(|error| error.to_string())
 }
 
-pub(super) async fn refresh_page(database: &Database, filter: Filter) -> WorkerEvent {
-    let resource_filter = ResourceFilter {
+fn resource_filter(filter: Filter) -> ResourceFilter {
+    ResourceFilter {
         account: filter.account,
         region: filter.region,
         kind: filter.kind,
         text: (!filter.query.is_empty()).then_some(filter.query),
         tag: filter.tag,
-    };
+    }
+}
+
+/// Finishes the database transaction before publishing results to the UI.
+async fn read_snapshot<T>(
+    database: &Database,
+    query: impl AsyncFnOnce(&mut DatabaseSnapshot) -> Result<T, ViewError>,
+) -> Result<T, String> {
+    let mut snapshot = database
+        .snapshot()
+        .await
+        .map_err(|error| error.to_string())?;
+    let result = query(&mut snapshot).await;
+    let finished = snapshot.finish().await;
+    let page = result.map_err(|error| error.to_string())?;
+    finished.map_err(|error| error.to_string())?;
+    Ok(page)
+}
+
+fn project_rows(rows: &[ResourceRow]) -> Result<Vec<Row>, String> {
+    rows.iter().map(row_from_row).collect()
+}
+
+pub(super) async fn refresh_page(
+    database: &Database,
+    filter: Filter,
+) -> (WorkerEvent, Option<PageCursor>) {
+    let resource_filter = resource_filter(filter);
     let result = tokio::time::timeout(Duration::from_secs(10), async {
-        let mut snapshot = database
-            .snapshot()
-            .await
-            .map_err(|error| error.to_string())?;
-        let result = async {
+        let (page, counts) = read_snapshot(database, async |snapshot| {
             let page = snapshot
                 .page_rows(
                     &resource_filter,
@@ -45,33 +70,88 @@ pub(super) async fn refresh_page(database: &Database, filter: Filter) -> WorkerE
                         after: None,
                     },
                 )
-                .await
-                .map_err(|error| error.to_string())?;
-            let counts = snapshot.counts().await.map_err(|error| error.to_string())?;
-            let rows = page
-                .rows
-                .iter()
-                .map(row_from_row)
-                .collect::<Result<Vec<_>, _>>()?;
-            Ok::<_, String>(WorkerEvent::Snapshot {
-                counts: counts.into(),
-                rows,
-                total: page.total_matching,
-                error: None,
-            })
-        }
-        .await;
-        // Publishing can block the worker thread; dropping the snapshot only queues a rollback.
-        let finished = snapshot.finish().await;
-        let event = result?;
-        finished.map_err(|error| error.to_string())?;
-        Ok(event)
+                .await?;
+            Ok((page, snapshot.counts().await?))
+        })
+        .await?;
+        let rows = project_rows(&page.rows)?;
+        Ok((counts, rows, page.total_matching, page.next))
     })
     .await;
     match result {
-        Ok(Ok(event)) => event,
-        Ok(Err(error)) => database_error(error),
-        Err(_) => database_error("inventory query timed out after 10 seconds".to_owned()),
+        Ok(Ok((counts, rows, total, next))) => {
+            let event = WorkerEvent::Snapshot {
+                counts: Counts::from(counts),
+                rows,
+                total,
+                has_more: next.is_some(),
+                error: None,
+            };
+            (event, next)
+        }
+        Ok(Err(error)) => (database_error(error), None),
+        Err(_) => (
+            database_error("inventory query timed out after 10 seconds".to_owned()),
+            None,
+        ),
+    }
+}
+
+/// Loads the page after the cursor left by the last refresh for `filter`.
+/// Stale requests (other filter or exhausted cursor) are answered with an error
+/// and never advance the cursor.
+pub(super) async fn load_more(state: &mut WorkerState, filter: Filter) -> WorkerEvent {
+    let after = match (&state.page.next, state.page.filter == filter) {
+        (Some(after), true) => after.clone(),
+        _ => {
+            return WorkerEvent::PageMore {
+                filter,
+                rows: Vec::new(),
+                has_more: false,
+                error: Some("inventory page changed; no further rows for this filter".to_owned()),
+            };
+        }
+    };
+    let resource_filter = resource_filter(filter.clone());
+    let result = tokio::time::timeout(Duration::from_secs(10), async {
+        let page = read_snapshot(&state.database, async |snapshot| {
+            snapshot
+                .page_row_slice(
+                    &resource_filter,
+                    PageRequest {
+                        limit: PAGE_LIMIT,
+                        after: Some(after),
+                    },
+                )
+                .await
+        })
+        .await?;
+        let rows = project_rows(&page.rows)?;
+        Ok((rows, page.next))
+    })
+    .await;
+    match result {
+        Ok(Ok((rows, next))) => {
+            state.page.next = next;
+            WorkerEvent::PageMore {
+                filter,
+                rows,
+                has_more: state.page.next.is_some(),
+                error: None,
+            }
+        }
+        Ok(Err(error)) => WorkerEvent::PageMore {
+            filter,
+            rows: Vec::new(),
+            has_more: false,
+            error: Some(error),
+        },
+        Err(_) => WorkerEvent::PageMore {
+            filter,
+            rows: Vec::new(),
+            has_more: false,
+            error: Some("inventory query timed out after 10 seconds".to_owned()),
+        },
     }
 }
 
@@ -106,8 +186,8 @@ pub(super) async fn query_graph(state: &mut WorkerState, node: Option<GraphNode>
     WorkerEvent::Graph { graph, error }
 }
 
-impl From<cmdb_view::DatabaseCounts> for Counts {
-    fn from(value: cmdb_view::DatabaseCounts) -> Self {
+impl From<inventory_read::model::DatabaseCounts> for Counts {
+    fn from(value: inventory_read::model::DatabaseCounts) -> Self {
         Self {
             accounts: value.accounts,
             regions: value.regions,

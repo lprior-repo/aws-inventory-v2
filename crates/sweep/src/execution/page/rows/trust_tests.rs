@@ -2,14 +2,14 @@ use super::*;
 #[path = "trust_tests/direct.rs"]
 mod direct;
 use crate::record::policy_dfgk_tests::fixture;
+use crate::test_store;
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
     inventory::{AccountId, OperationId, ScopeKey, ServiceId},
     record::Value,
 };
-use crate::test_store;
 use inventory_engine::inventory::{
-    InventoryStore, PageCommit, PgStore, SchemaRegistry, StoreError, SweepId, WorkSpec,
+    PageCommit, PgStore, SchemaRegistry, StoreError, SweepId, WorkSpec,
 };
 use inventory_harness::postgres::TestDatabase;
 use serde_json::json;
@@ -144,8 +144,15 @@ async fn given_actual_iam_allow_principal_when_foreign_role_arrives_in_either_or
                 .commit_page(trust_page(&store, &catalog, owner, document, at).await?)
                 .await?;
         }
-        assert_eq!(store.projection_resources(None, 100).await?.len(), 2);
-        let edges = store.projection_edges(None, 100).await?.edges;
+        assert_eq!(
+            crate::test_store::projection_resources(&store, None, 100)
+                .await?
+                .len(),
+            2
+        );
+        let edges = crate::test_store::projection_edges(&store, None, 100)
+            .await?
+            .edges;
         assert_eq!(edges.len(), 1);
         let edge = edges.first().ok_or("reviewed trust edge absent")?;
         assert_eq!(edge.from.id.as_str(), SOURCE);
@@ -216,11 +223,16 @@ async fn given_reviewed_iam_trust_tuple_when_public_caller_forges_source_or_wild
             "{attack}"
         );
         assert!(
-            store.projection_resources(None, 100).await?.is_empty(),
+            crate::test_store::projection_resources(&store, None, 100)
+                .await?
+                .is_empty(),
             "{attack}"
         );
         assert!(
-            store.projection_edges(None, 100).await?.edges.is_empty(),
+            crate::test_store::projection_edges(&store, None, 100)
+                .await?
+                .edges
+                .is_empty(),
             "{attack}"
         );
         assert_eq!(

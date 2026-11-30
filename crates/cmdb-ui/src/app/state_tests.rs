@@ -11,7 +11,7 @@ pub(super) fn row(id: &str) -> Row {
         key: format!("key-{id}"),
         record_bytes: Some(8),
         content_hash: Some("stored-hash".to_owned()),
-        tags: vec![cmdb_view::ResourceTag {
+        tags: vec![inventory_read::model::ResourceTag {
             key: "Environment".to_owned(),
             value: id.to_owned(),
         }],
@@ -48,11 +48,11 @@ pub(super) fn graph(root: &Row) -> Graph {
 fn given_failed_truncated_graph_when_inventory_recovers_then_details_and_graph_state_are_current() {
     let mut data = Data::default();
     let old = row("old");
-    data.replace_page(vec![old.clone()], 1);
+    data.replace_page(vec![old.clone()], 1, false);
     data.set_graph(graph(&old), Some("connection refused".to_owned()));
     data.set_loading(true);
     data.set_error(Some("old database failure".to_owned()));
-    data.set_tag(Some(cmdb_view::TagFilter {
+    data.set_tag(Some(inventory_read::model::TagFilter {
         key: "Environment".to_owned(),
         value: None,
     }));
@@ -65,6 +65,7 @@ fn given_failed_truncated_graph_when_inventory_recovers_then_details_and_graph_s
         },
         vec![row("new")],
         3,
+        true,
         None,
     );
 
@@ -94,6 +95,7 @@ fn given_visible_inventory_when_database_fails_then_old_rows_are_not_presented_a
         },
         vec![old.clone()],
         1,
+        false,
         None,
     );
     data.set_graph(graph(&old), None);
@@ -106,6 +108,7 @@ fn given_visible_inventory_when_database_fails_then_old_rows_are_not_presented_a
         },
         vec![row("partial")],
         99,
+        true,
         Some("schema unavailable".to_owned()),
     );
 
@@ -124,6 +127,7 @@ fn given_visible_inventory_when_database_fails_then_old_rows_are_not_presented_a
         },
         vec![row("recovered")],
         1,
+        false,
         None,
     );
     assert_eq!(data.status_line(), "1 matching · 1 loaded");
@@ -137,7 +141,7 @@ fn given_visible_inventory_when_database_fails_then_old_rows_are_not_presented_a
 fn given_partial_graph_failure_when_consumed_then_no_dependency_or_tag_fallback_is_rendered() {
     let mut data = Data::default();
     let selected = row("current");
-    data.replace_page(vec![selected.clone()], 1);
+    data.replace_page(vec![selected.clone()], 1, false);
 
     assert!(apply_graph_data(
         &mut data,
@@ -165,7 +169,7 @@ fn given_partial_graph_failure_when_consumed_then_no_dependency_or_tag_fallback_
 fn given_newer_selection_when_an_old_root_arrives_then_current_rows_and_graph_are_unchanged() {
     let mut data = Data::default();
     let current = row("current");
-    data.replace_page(vec![current.clone()], 1);
+    data.replace_page(vec![current.clone()], 1, false);
     assert!(apply_graph_data(&mut data, graph(&current), None));
     let accepted = data.visual_graph();
 
@@ -180,7 +184,7 @@ fn given_newer_selection_when_an_old_root_arrives_then_current_rows_and_graph_ar
 fn given_cleared_selection_when_old_graph_completes_then_the_graph_stays_empty() {
     let mut data = Data::default();
     let selected = row("old");
-    data.replace_page(vec![selected.clone()], 1);
+    data.replace_page(vec![selected.clone()], 1, false);
     assert!(data.clear_selection());
 
     assert!(!apply_graph_data(&mut data, graph(&selected), None));
@@ -203,7 +207,7 @@ fn placeholder(of: &Row) -> Row {
 fn given_loaded_selection_when_fresh_graph_arrives_then_name_hash_and_tags_update() {
     let mut data = Data::default();
     let old = row("a");
-    data.replace_page(vec![old.clone()], 1);
+    data.replace_page(vec![old.clone()], 1, false);
     let mut fresh = old.clone();
     fresh.name = "renamed".to_owned();
     fresh.content_hash = Some("new-hash".to_owned());
@@ -219,7 +223,7 @@ fn given_loaded_selection_when_fresh_graph_arrives_then_name_hash_and_tags_updat
 fn given_placeholder_selection_when_loaded_graph_arrives_then_selection_becomes_loaded() {
     let mut data = Data::default();
     let loaded = row("a");
-    data.replace_page(vec![placeholder(&loaded)], 1);
+    data.replace_page(vec![placeholder(&loaded)], 1, false);
     assert!(apply_graph_data(&mut data, graph(&loaded), None));
     assert_eq!(data.selected_row(), Some(&loaded));
 }
@@ -228,7 +232,7 @@ fn given_placeholder_selection_when_loaded_graph_arrives_then_selection_becomes_
 fn given_loaded_selection_when_placeholder_graph_row_arrives_then_loaded_metadata_is_kept() {
     let mut data = Data::default();
     let loaded = row("a");
-    data.replace_page(vec![loaded.clone()], 1);
+    data.replace_page(vec![loaded.clone()], 1, false);
     assert!(apply_graph_data(
         &mut data,
         graph(&placeholder(&loaded)),

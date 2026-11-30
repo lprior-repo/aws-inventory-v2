@@ -4,13 +4,11 @@ use super::{
     runtime::NativeRuntime,
     tags::{TAG_KEY, TagSets},
 };
-use cmdb_view::{
-    Database, EdgePageRequest, GraphConnection, GraphEdge, GraphLimits, GraphNode, PageRequest,
-    ResourceFilter,
-};
+use cmdb_view::{Database, GraphConnection, GraphLimits};
 use inventory_core::inventory::ResourceKey;
-use inventory_engine::inventory::{InventoryStore, PgStore};
+use inventory_engine::inventory::{PgStore, ProjectionSnapshotRead, ProjectionStore};
 use inventory_harness::inventory_seed::ScenarioSeedOracle;
+use inventory_read::model::{EdgePageRequest, GraphEdge, GraphNode, PageRequest, ResourceFilter};
 use std::collections::BTreeSet;
 
 #[derive(Debug)]
@@ -186,7 +184,12 @@ pub(super) async fn all(
 }
 
 async fn assert_sql_projection(store: &PgStore, expected: &Expected) -> TestResult {
-    let resources = store.projection_resources(None, 1000).await?;
+    let resources = {
+        let mut snapshot = store.begin_projection_snapshot().await?;
+        let value = snapshot.resources(None, 1000).await?;
+        snapshot.finish().await?;
+        value
+    };
     assert!(
         resources.len() < 1000,
         "fixture must fit the explicit exact resource budget"
@@ -207,7 +210,12 @@ async fn assert_sql_projection(store: &PgStore, expected: &Expected) -> TestResu
         actual, expected.resources,
         "PostgreSQL full key set must match the independent seed and Describe oracles exactly"
     );
-    let page = store.projection_edges(None, 1000).await?;
+    let page = {
+        let mut snapshot = store.begin_projection_snapshot().await?;
+        let value = snapshot.edges(None, 1000).await?;
+        snapshot.finish().await?;
+        value
+    };
     assert_eq!(page.next, None, "fixture exceeds exact edge budget");
     let count = page.edges.len();
     let edges: BTreeSet<Vec<String>> = page

@@ -4,116 +4,136 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "AttachInstances",
-            deferred(
-                "Model requires AutoScalingGroupName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Attaches one or more EC2 instances to the specified Auto Scaling group. When you attach instances, Amazon EC2 Auto Scaling increases the desired capacity of the group by the number of instances being attached. If the number of…",
+            deferred_missing_binding(
+                &["AutoScalingGroupName"],
+                "Attaches one or more EC2 instances to the specified Auto Scaling group. When you attach instances, Amazon EC2 Auto Scaling increases the desired capacity of the group by the number of instances being attached. If the number of…",
             ),
         ),
         (
             "AttachLoadBalancerTargetGroups",
-            deferred(
-                "Model requires AutoScalingGroupName, TargetGroupARNs. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This API operation is superseded by AttachTrafficSources , which can attach multiple traffic sources types. We recommend using AttachTrafficSources to simplify how you manage traffic sources. However, we continue to support…",
+            deferred_missing_binding(
+                &["AutoScalingGroupName", "TargetGroupARNs"],
+                "This API operation is superseded by AttachTrafficSources , which can attach multiple traffic sources types. We recommend using AttachTrafficSources to simplify how you manage traffic sources. However, we continue to support…",
             ),
         ),
         (
             "AttachLoadBalancers",
-            deferred(
-                "Model requires AutoScalingGroupName, LoadBalancerNames. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This API operation is superseded by AttachTrafficSources , which can attach multiple traffic sources types. We recommend using AttachTrafficSources to simplify how you manage traffic sources. However, we continue to support…",
+            deferred_missing_binding(
+                &["AutoScalingGroupName", "LoadBalancerNames"],
+                "This API operation is superseded by AttachTrafficSources , which can attach multiple traffic sources types. We recommend using AttachTrafficSources to simplify how you manage traffic sources. However, we continue to support…",
             ),
         ),
         (
             "AttachTrafficSources",
-            deferred(
-                "Model requires AutoScalingGroupName, TrafficSources. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Attaches one or more traffic sources to the specified Auto Scaling group. You can use any of the following as traffic sources for an Auto Scaling group: Application Load Balancer Classic Load Balancer Gateway Load Balancer…",
+            deferred_missing_binding(
+                &["AutoScalingGroupName", "TrafficSources"],
+                "Attaches one or more traffic sources to the specified Auto Scaling group. You can use any of the following as traffic sources for an Auto Scaling group: Application Load Balancer Classic Load Balancer Gateway Load Balancer…",
             ),
         ),
         (
             "BatchDeleteScheduledAction",
-            deferred(
-                "Model requires AutoScalingGroupName, ScheduledActionNames. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes one or more scheduled actions for the specified Auto Scaling group.",
+            deferred_missing_binding(
+                &["AutoScalingGroupName", "ScheduledActionNames"],
+                "Deletes one or more scheduled actions for the specified Auto Scaling group.",
             ),
         ),
         (
             "BatchPutScheduledUpdateGroupAction",
-            deferred(
-                "Model requires AutoScalingGroupName, ScheduledUpdateGroupActions. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates or updates one or more scheduled scaling actions for an Auto Scaling group.",
+            deferred_missing_binding(
+                &["AutoScalingGroupName", "ScheduledUpdateGroupActions"],
+                "Creates or updates one or more scheduled scaling actions for an Auto Scaling group.",
             ),
         ),
         (
             "CancelInstanceRefresh",
-            deferred(
-                "Model requires AutoScalingGroupName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Cancels an instance refresh or rollback that is in progress. If an instance refresh or rollback is not in progress, an ActiveInstanceRefreshNotFound error occurs. This operation is part of the instance refresh feature in Amazon…",
+            deferred_missing_binding(
+                &["AutoScalingGroupName"],
+                "Cancels an instance refresh or rollback that is in progress. If an instance refresh or rollback is not in progress, an ActiveInstanceRefreshNotFound error occurs. This operation is part of the instance refresh feature in Amazon…",
             ),
         ),
         (
             "CompleteLifecycleAction",
-            deferred(
-                "Model requires LifecycleHookName, AutoScalingGroupName, LifecycleActionResult. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Completes the lifecycle action for the specified token or instance with the specified result. This step is a part of the procedure for adding a lifecycle hook to an Auto Scaling group: (Optional) Create a launch template or…",
+            deferred_missing_binding(
+                &[
+                    "LifecycleHookName",
+                    "AutoScalingGroupName",
+                    "LifecycleActionResult",
+                ],
+                "Completes the lifecycle action for the specified token or instance with the specified result. This step is a part of the procedure for adding a lifecycle hook to an Auto Scaling group: (Optional) Create a launch template or…",
             ),
         ),
         (
             "CreateAutoScalingGroup",
-            deferred(
-                "Model requires AutoScalingGroupName, MinSize, MaxSize. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: We strongly recommend using a launch template when calling this operation to ensure full functionality for Amazon EC2 Auto Scaling and Amazon EC2. Creates an Auto Scaling group with the specified name and attributes. If you…",
+            deferred_missing_binding(
+                &["AutoScalingGroupName", "MinSize", "MaxSize"],
+                "We strongly recommend using a launch template when calling this operation to ensure full functionality for Amazon EC2 Auto Scaling and Amazon EC2. Creates an Auto Scaling group with the specified name and attributes. If you…",
             ),
         ),
         (
             "CreateLaunchConfiguration",
-            deferred(
-                "Model requires LaunchConfigurationName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a launch configuration. If you exceed your maximum limit of launch configurations, the call fails. To query this limit, call the DescribeAccountLimits API. For information about updating this limit, see Quotas for Amazon…",
+            deferred_missing_binding(
+                &["LaunchConfigurationName"],
+                "Creates a launch configuration. If you exceed your maximum limit of launch configurations, the call fails. To query this limit, call the DescribeAccountLimits API. For information about updating this limit, see Quotas for Amazon…",
             ),
         ),
         (
             "CreateOrUpdateTags",
-            deferred(
-                "Model requires Tags. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates or updates tags for the specified Auto Scaling group. When you specify a tag with a key that already exists, the operation overwrites the previous tag definition, and you do not get an error message. For more information,…",
+            deferred_missing_binding(
+                &["Tags"],
+                "Creates or updates tags for the specified Auto Scaling group. When you specify a tag with a key that already exists, the operation overwrites the previous tag definition, and you do not get an error message. For more information,…",
             ),
         ),
         (
             "DeleteAutoScalingGroup",
-            deferred(
-                "Model requires AutoScalingGroupName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes the specified Auto Scaling group. If the group has instances or scaling activities in progress, you must specify the option to force the deletion in order for it to succeed. The force delete operation will also terminate…",
+            deferred_missing_binding(
+                &["AutoScalingGroupName"],
+                "Deletes the specified Auto Scaling group. If the group has instances or scaling activities in progress, you must specify the option to force the deletion in order for it to succeed. The force delete operation will also terminate…",
             ),
         ),
         (
             "DeleteLaunchConfiguration",
-            deferred(
-                "Model requires LaunchConfigurationName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes the specified launch configuration. The launch configuration must not be attached to an Auto Scaling group. When this call completes, the launch configuration is no longer available for use.",
+            deferred_missing_binding(
+                &["LaunchConfigurationName"],
+                "Deletes the specified launch configuration. The launch configuration must not be attached to an Auto Scaling group. When this call completes, the launch configuration is no longer available for use.",
             ),
         ),
         (
             "DeleteLifecycleHook",
-            deferred(
-                "Model requires LifecycleHookName, AutoScalingGroupName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes the specified lifecycle hook. If there are any outstanding lifecycle actions, they are completed first ( ABANDON for launching instances, CONTINUE for terminating instances).",
+            deferred_missing_binding(
+                &["LifecycleHookName", "AutoScalingGroupName"],
+                "Deletes the specified lifecycle hook. If there are any outstanding lifecycle actions, they are completed first ( ABANDON for launching instances, CONTINUE for terminating instances).",
             ),
         ),
         (
             "DeleteNotificationConfiguration",
-            deferred(
-                "Model requires AutoScalingGroupName, TopicARN. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes the specified notification.",
+            deferred_missing_binding(
+                &["AutoScalingGroupName", "TopicARN"],
+                "Deletes the specified notification.",
             ),
         ),
         (
             "DeletePolicy",
-            deferred(
-                "Model requires PolicyName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes the specified scaling policy. Deleting either a step scaling policy or a simple scaling policy deletes the underlying alarm action, but does not delete the alarm, even if it no longer has an associated action. For more…",
+            deferred_missing_binding(
+                &["PolicyName"],
+                "Deletes the specified scaling policy. Deleting either a step scaling policy or a simple scaling policy deletes the underlying alarm action, but does not delete the alarm, even if it no longer has an associated action. For more…",
             ),
         ),
         (
             "DeleteScheduledAction",
-            deferred(
-                "Model requires AutoScalingGroupName, ScheduledActionName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes the specified scheduled action.",
+            deferred_missing_binding(
+                &["AutoScalingGroupName", "ScheduledActionName"],
+                "Deletes the specified scheduled action.",
             ),
         ),
         (
             "DeleteTags",
-            deferred(
-                "Model requires Tags. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes the specified tags.",
-            ),
+            deferred_missing_binding(&["Tags"], "Deletes the specified tags."),
         ),
         (
             "DeleteWarmPool",
-            deferred(
-                "Model requires AutoScalingGroupName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes the warm pool for the specified Auto Scaling group. For more information, see Warm pools for Amazon EC2 Auto Scaling in the Amazon EC2 Auto Scaling User Guide .",
+            deferred_missing_binding(
+                &["AutoScalingGroupName"],
+                "Deletes the warm pool for the specified Auto Scaling group. For more information, see Warm pools for Amazon EC2 Auto Scaling in the Amazon EC2 Auto Scaling User Guide .",
             ),
         ),
         (
@@ -161,8 +181,9 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "DescribeInstanceRefreshes",
-            deferred(
-                "Model requires AutoScalingGroupName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets information about the instance refreshes for the specified Auto Scaling group from the previous six weeks. This operation is part of the instance refresh feature in Amazon EC2 Auto Scaling, which helps you update instances…",
+            deferred_missing_binding(
+                &["AutoScalingGroupName"],
+                "Gets information about the instance refreshes for the specified Auto Scaling group from the previous six weeks. This operation is part of the instance refresh feature in Amazon EC2 Auto Scaling, which helps you update instances…",
             ),
         ),
         ("DescribeLaunchConfigurations", denied(DenyReason::Content)),
@@ -174,20 +195,23 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "DescribeLifecycleHooks",
-            deferred(
-                "Model requires AutoScalingGroupName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets information about the lifecycle hooks for the specified Auto Scaling group.",
+            deferred_missing_binding(
+                &["AutoScalingGroupName"],
+                "Gets information about the lifecycle hooks for the specified Auto Scaling group.",
             ),
         ),
         (
             "DescribeLoadBalancerTargetGroups",
-            deferred(
-                "Model requires AutoScalingGroupName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This API operation is superseded by DescribeTrafficSources , which can describe multiple traffic sources types. We recommend using DetachTrafficSources to simplify how you manage traffic sources. However, we continue to support…",
+            deferred_missing_binding(
+                &["AutoScalingGroupName"],
+                "This API operation is superseded by DescribeTrafficSources , which can describe multiple traffic sources types. We recommend using DetachTrafficSources to simplify how you manage traffic sources. However, we continue to support…",
             ),
         ),
         (
             "DescribeLoadBalancers",
-            deferred(
-                "Model requires AutoScalingGroupName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This API operation is superseded by DescribeTrafficSources , which can describe multiple traffic sources types. We recommend using DescribeTrafficSources to simplify how you manage traffic sources. However, we continue to support…",
+            deferred_missing_binding(
+                &["AutoScalingGroupName"],
+                "This API operation is superseded by DescribeTrafficSources , which can describe multiple traffic sources types. We recommend using DescribeTrafficSources to simplify how you manage traffic sources. However, we continue to support…",
             ),
         ),
         (
@@ -257,170 +281,202 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "DescribeTrafficSources",
-            deferred(
-                "Model requires AutoScalingGroupName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets information about the traffic sources for the specified Auto Scaling group. You can optionally provide a traffic source type. If you provide a traffic source type, then the results only include that traffic source type. If…",
+            deferred_missing_binding(
+                &["AutoScalingGroupName"],
+                "Gets information about the traffic sources for the specified Auto Scaling group. You can optionally provide a traffic source type. If you provide a traffic source type, then the results only include that traffic source type. If…",
             ),
         ),
         (
             "DescribeWarmPool",
-            deferred(
-                "Model requires AutoScalingGroupName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Gets information about a warm pool and its instances. For more information, see Warm pools for Amazon EC2 Auto Scaling in the Amazon EC2 Auto Scaling User Guide .",
+            deferred_missing_binding(
+                &["AutoScalingGroupName"],
+                "Gets information about a warm pool and its instances. For more information, see Warm pools for Amazon EC2 Auto Scaling in the Amazon EC2 Auto Scaling User Guide .",
             ),
         ),
         (
             "DetachInstances",
-            deferred(
-                "Model requires AutoScalingGroupName, ShouldDecrementDesiredCapacity. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Removes one or more instances from the specified Auto Scaling group. After the instances are detached, you can manage them independent of the Auto Scaling group. If you do not specify the option to decrement the desired capacity,…",
+            deferred_missing_binding(
+                &["AutoScalingGroupName", "ShouldDecrementDesiredCapacity"],
+                "Removes one or more instances from the specified Auto Scaling group. After the instances are detached, you can manage them independent of the Auto Scaling group. If you do not specify the option to decrement the desired capacity,…",
             ),
         ),
         (
             "DetachLoadBalancerTargetGroups",
-            deferred(
-                "Model requires AutoScalingGroupName, TargetGroupARNs. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This API operation is superseded by DetachTrafficSources , which can detach multiple traffic sources types. We recommend using DetachTrafficSources to simplify how you manage traffic sources. However, we continue to support…",
+            deferred_missing_binding(
+                &["AutoScalingGroupName", "TargetGroupARNs"],
+                "This API operation is superseded by DetachTrafficSources , which can detach multiple traffic sources types. We recommend using DetachTrafficSources to simplify how you manage traffic sources. However, we continue to support…",
             ),
         ),
         (
             "DetachLoadBalancers",
-            deferred(
-                "Model requires AutoScalingGroupName, LoadBalancerNames. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: This API operation is superseded by DetachTrafficSources , which can detach multiple traffic sources types. We recommend using DetachTrafficSources to simplify how you manage traffic sources. However, we continue to support…",
+            deferred_missing_binding(
+                &["AutoScalingGroupName", "LoadBalancerNames"],
+                "This API operation is superseded by DetachTrafficSources , which can detach multiple traffic sources types. We recommend using DetachTrafficSources to simplify how you manage traffic sources. However, we continue to support…",
             ),
         ),
         (
             "DetachTrafficSources",
-            deferred(
-                "Model requires AutoScalingGroupName, TrafficSources. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Detaches one or more traffic sources from the specified Auto Scaling group. When you detach a traffic source, it enters the Removing state while deregistering the instances in the group. When all instances are deregistered, then…",
+            deferred_missing_binding(
+                &["AutoScalingGroupName", "TrafficSources"],
+                "Detaches one or more traffic sources from the specified Auto Scaling group. When you detach a traffic source, it enters the Removing state while deregistering the instances in the group. When all instances are deregistered, then…",
             ),
         ),
         (
             "DisableMetricsCollection",
-            deferred(
-                "Model requires AutoScalingGroupName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Disables group metrics collection for the specified Auto Scaling group.",
+            deferred_missing_binding(
+                &["AutoScalingGroupName"],
+                "Disables group metrics collection for the specified Auto Scaling group.",
             ),
         ),
         (
             "EnableMetricsCollection",
-            deferred(
-                "Model requires AutoScalingGroupName, Granularity. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Enables group metrics collection for the specified Auto Scaling group. You can use these metrics to track changes in an Auto Scaling group and to set alarms on threshold values. You can view group metrics using the Amazon EC2…",
+            deferred_missing_binding(
+                &["AutoScalingGroupName", "Granularity"],
+                "Enables group metrics collection for the specified Auto Scaling group. You can use these metrics to track changes in an Auto Scaling group and to set alarms on threshold values. You can view group metrics using the Amazon EC2…",
             ),
         ),
         (
             "EnterStandby",
-            deferred(
-                "Model requires AutoScalingGroupName, ShouldDecrementDesiredCapacity. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Moves the specified instances into the standby state. If you choose to decrement the desired capacity of the Auto Scaling group, the instances can enter standby as long as the desired capacity of the Auto Scaling group after the…",
+            deferred_missing_binding(
+                &["AutoScalingGroupName", "ShouldDecrementDesiredCapacity"],
+                "Moves the specified instances into the standby state. If you choose to decrement the desired capacity of the Auto Scaling group, the instances can enter standby as long as the desired capacity of the Auto Scaling group after the…",
             ),
         ),
         (
             "ExecutePolicy",
-            deferred(
-                "Model requires PolicyName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Executes the specified policy. This can be useful for testing the design of your scaling policy.",
+            deferred_missing_binding(
+                &["PolicyName"],
+                "Executes the specified policy. This can be useful for testing the design of your scaling policy.",
             ),
         ),
         (
             "ExitStandby",
-            deferred(
-                "Model requires AutoScalingGroupName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Moves the specified instances out of the standby state. After you put the instances back in service, the desired capacity is incremented. For more information, see Temporarily removing instances from your Auto Scaling group in…",
+            deferred_missing_binding(
+                &["AutoScalingGroupName"],
+                "Moves the specified instances out of the standby state. After you put the instances back in service, the desired capacity is incremented. For more information, see Temporarily removing instances from your Auto Scaling group in…",
             ),
         ),
         (
             "GetPredictiveScalingForecast",
-            deferred(
-                "Model requires AutoScalingGroupName, PolicyName, StartTime, EndTime. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the forecast data for a predictive scaling policy. Load forecasts are predictions of the hourly load values using historical load data from CloudWatch and an analysis of historical trends. Capacity forecasts are…",
+            deferred_missing_binding(
+                &["AutoScalingGroupName", "PolicyName", "StartTime", "EndTime"],
+                "Retrieves the forecast data for a predictive scaling policy. Load forecasts are predictions of the hourly load values using historical load data from CloudWatch and an analysis of historical trends. Capacity forecasts are…",
             ),
         ),
         (
             "LaunchInstances",
-            deferred(
-                "Model requires AutoScalingGroupName, RequestedCapacity, ClientToken. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Launches a specified number of instances in an Auto Scaling group. Returns instance IDs and other details if launch is successful or error details if launch is unsuccessful.",
+            deferred_missing_binding(
+                &["AutoScalingGroupName", "RequestedCapacity", "ClientToken"],
+                "Launches a specified number of instances in an Auto Scaling group. Returns instance IDs and other details if launch is successful or error details if launch is unsuccessful.",
             ),
         ),
         (
             "PutAccountSetting",
-            deferred(
-                "Model requires Name, Value. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Modifies an account setting for your account. You can use this operation to opt in or opt out of features provided through account settings when permitted. Account settings give you control over features that might have…",
+            deferred_missing_binding(
+                &["Name", "Value"],
+                "Modifies an account setting for your account. You can use this operation to opt in or opt out of features provided through account settings when permitted. Account settings give you control over features that might have…",
             ),
         ),
         (
             "PutLifecycleHook",
-            deferred(
-                "Model requires LifecycleHookName, AutoScalingGroupName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates or updates a lifecycle hook for the specified Auto Scaling group. Lifecycle hooks let you create solutions that are aware of events in the Auto Scaling instance lifecycle, and then perform a custom action on instances…",
+            deferred_missing_binding(
+                &["LifecycleHookName", "AutoScalingGroupName"],
+                "Creates or updates a lifecycle hook for the specified Auto Scaling group. Lifecycle hooks let you create solutions that are aware of events in the Auto Scaling instance lifecycle, and then perform a custom action on instances…",
             ),
         ),
         (
             "PutNotificationConfiguration",
-            deferred(
-                "Model requires AutoScalingGroupName, TopicARN, NotificationTypes. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Configures an Auto Scaling group to send notifications when specified events take place. Subscribers to the specified topic can have messages delivered to an endpoint such as a web server or an email address. This configuration…",
+            deferred_missing_binding(
+                &["AutoScalingGroupName", "TopicARN", "NotificationTypes"],
+                "Configures an Auto Scaling group to send notifications when specified events take place. Subscribers to the specified topic can have messages delivered to an endpoint such as a web server or an email address. This configuration…",
             ),
         ),
         (
             "PutScalingPolicy",
-            deferred(
-                "Model requires AutoScalingGroupName, PolicyName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates or updates a scaling policy for an Auto Scaling group. Scaling policies are used to scale an Auto Scaling group based on configurable metrics. If no policies are defined, the dynamic scaling and predictive scaling…",
+            deferred_missing_binding(
+                &["AutoScalingGroupName", "PolicyName"],
+                "Creates or updates a scaling policy for an Auto Scaling group. Scaling policies are used to scale an Auto Scaling group based on configurable metrics. If no policies are defined, the dynamic scaling and predictive scaling…",
             ),
         ),
         (
             "PutScheduledUpdateGroupAction",
-            deferred(
-                "Model requires AutoScalingGroupName, ScheduledActionName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates or updates a scheduled scaling action for an Auto Scaling group. For more information, see Scheduled scaling in the Amazon EC2 Auto Scaling User Guide . You can view the scheduled actions for an Auto Scaling group using…",
+            deferred_missing_binding(
+                &["AutoScalingGroupName", "ScheduledActionName"],
+                "Creates or updates a scheduled scaling action for an Auto Scaling group. For more information, see Scheduled scaling in the Amazon EC2 Auto Scaling User Guide . You can view the scheduled actions for an Auto Scaling group using…",
             ),
         ),
         (
             "PutWarmPool",
-            deferred(
-                "Model requires AutoScalingGroupName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates or updates a warm pool for the specified Auto Scaling group. A warm pool is a pool of pre-initialized EC2 instances that sits alongside the Auto Scaling group. Whenever your application needs to scale out, the Auto…",
+            deferred_missing_binding(
+                &["AutoScalingGroupName"],
+                "Creates or updates a warm pool for the specified Auto Scaling group. A warm pool is a pool of pre-initialized EC2 instances that sits alongside the Auto Scaling group. Whenever your application needs to scale out, the Auto…",
             ),
         ),
         (
             "RecordLifecycleActionHeartbeat",
-            deferred(
-                "Model requires LifecycleHookName, AutoScalingGroupName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Records a heartbeat for the lifecycle action associated with the specified token or instance. This extends the timeout by the length of time defined using the PutLifecycleHook API call. This step is a part of the procedure for…",
+            deferred_missing_binding(
+                &["LifecycleHookName", "AutoScalingGroupName"],
+                "Records a heartbeat for the lifecycle action associated with the specified token or instance. This extends the timeout by the length of time defined using the PutLifecycleHook API call. This step is a part of the procedure for…",
             ),
         ),
         (
             "ResumeProcesses",
-            deferred(
-                "Model requires AutoScalingGroupName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Resumes the specified suspended auto scaling processes, or all suspended process, for the specified Auto Scaling group. For more information, see Suspend and resume Amazon EC2 Auto Scaling processes in the Amazon EC2 Auto Scaling…",
+            deferred_missing_binding(
+                &["AutoScalingGroupName"],
+                "Resumes the specified suspended auto scaling processes, or all suspended process, for the specified Auto Scaling group. For more information, see Suspend and resume Amazon EC2 Auto Scaling processes in the Amazon EC2 Auto Scaling…",
             ),
         ),
         (
             "RollbackInstanceRefresh",
-            deferred(
-                "Model requires AutoScalingGroupName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Cancels an instance refresh that is in progress and rolls back any changes that it made. Amazon EC2 Auto Scaling replaces any instances that were replaced during the instance refresh. This restores your Auto Scaling group to the…",
+            deferred_missing_binding(
+                &["AutoScalingGroupName"],
+                "Cancels an instance refresh that is in progress and rolls back any changes that it made. Amazon EC2 Auto Scaling replaces any instances that were replaced during the instance refresh. This restores your Auto Scaling group to the…",
             ),
         ),
         (
             "SetDesiredCapacity",
-            deferred(
-                "Model requires AutoScalingGroupName, DesiredCapacity. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Sets the size of the specified Auto Scaling group. If a scale-in activity occurs as a result of a new DesiredCapacity value that is lower than the current size of the group, the Auto Scaling group uses its termination policy to…",
+            deferred_missing_binding(
+                &["AutoScalingGroupName", "DesiredCapacity"],
+                "Sets the size of the specified Auto Scaling group. If a scale-in activity occurs as a result of a new DesiredCapacity value that is lower than the current size of the group, the Auto Scaling group uses its termination policy to…",
             ),
         ),
         (
             "SetInstanceHealth",
-            deferred(
-                "Model requires InstanceId, HealthStatus. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Sets the health status of the specified instance. For more information, see Set up a custom health check for your Auto Scaling group in the Amazon EC2 Auto Scaling User Guide .",
+            deferred_missing_binding(
+                &["InstanceId", "HealthStatus"],
+                "Sets the health status of the specified instance. For more information, see Set up a custom health check for your Auto Scaling group in the Amazon EC2 Auto Scaling User Guide .",
             ),
         ),
         (
             "SetInstanceProtection",
-            deferred(
-                "Model requires InstanceIds, AutoScalingGroupName, ProtectedFromScaleIn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates the instance protection settings of the specified instances. This operation cannot be called on instances in a warm pool. For more information, see Use instance scale-in protection in the Amazon EC2 Auto Scaling User…",
+            deferred_missing_binding(
+                &[
+                    "InstanceIds",
+                    "AutoScalingGroupName",
+                    "ProtectedFromScaleIn",
+                ],
+                "Updates the instance protection settings of the specified instances. This operation cannot be called on instances in a warm pool. For more information, see Use instance scale-in protection in the Amazon EC2 Auto Scaling User…",
             ),
         ),
         (
             "StartInstanceRefresh",
-            deferred(
-                "Model requires AutoScalingGroupName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Starts an instance refresh. This operation is part of the instance refresh feature in Amazon EC2 Auto Scaling, which helps you update instances in your Auto Scaling group. This feature is helpful, for example, when you have a new…",
+            deferred_missing_binding(
+                &["AutoScalingGroupName"],
+                "Starts an instance refresh. This operation is part of the instance refresh feature in Amazon EC2 Auto Scaling, which helps you update instances in your Auto Scaling group. This feature is helpful, for example, when you have a new…",
             ),
         ),
         (
             "SuspendProcesses",
-            deferred(
-                "Model requires AutoScalingGroupName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Suspends the specified auto scaling processes, or all processes, for the specified Auto Scaling group. If you suspend either the Launch or Terminate process types, it can prevent other process types from functioning properly. For…",
+            deferred_missing_binding(
+                &["AutoScalingGroupName"],
+                "Suspends the specified auto scaling processes, or all processes, for the specified Auto Scaling group. If you suspend either the Launch or Terminate process types, it can prevent other process types from functioning properly. For…",
             ),
         ),
         (
             "TerminateInstanceInAutoScalingGroup",
-            deferred(
-                "Model requires ShouldDecrementDesiredCapacity. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Terminates the specified instance and optionally adjusts the desired group size. This operation cannot be called on instances in a warm pool. This call simply makes a termination request. The instances are not terminated…",
+            deferred_missing_binding(
+                &["ShouldDecrementDesiredCapacity"],
+                "Terminates the specified instance and optionally adjusts the desired group size. This operation cannot be called on instances in a warm pool. This call simply makes a termination request. The instances are not terminated…",
             ),
         ),
     ])
@@ -429,8 +485,9 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
 pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![(
         "UpdateAutoScalingGroup",
-        deferred(
-            "Model requires AutoScalingGroupName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: We strongly recommend that all Auto Scaling groups use launch templates to ensure full functionality for Amazon EC2 Auto Scaling and Amazon EC2. Updates the configuration for the specified Auto Scaling group. To update an Auto…",
+        deferred_missing_binding(
+            &["AutoScalingGroupName"],
+            "We strongly recommend that all Auto Scaling groups use launch templates to ensure full functionality for Amazon EC2 Auto Scaling and Amazon EC2. Updates the configuration for the specified Auto Scaling group. To update an Auto…",
         ),
     )])
 }

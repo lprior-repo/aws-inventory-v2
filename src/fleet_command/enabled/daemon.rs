@@ -10,10 +10,7 @@ pub(crate) async fn daemon(options: FleetDaemonArgs) -> Result<ExitCode> {
     );
     let plan = read_plan(&options.run.input.plan)?;
     let shard = Shard::new(options.run.input.shard_index, options.run.input.shard_count)?;
-    let bytes = read_bounded(
-        &options.run.input.catalog,
-        inventory_core::catalog::MAX_CATALOG_BYTES,
-    )?;
+    let bytes = read_catalog(&options.run.input.catalog)?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?.select_services(plan.services())?;
     let value = std::env::var(&options.run.database_env)
         .with_context(|| format!("set {} to the PostgreSQL URL", options.run.database_env))?;
@@ -57,13 +54,11 @@ async fn serve(
     };
     let handle = writer.as_ref().map(Writer::handle);
     let abort = CancellationToken::new();
-    let done = CancellationToken::new();
-    let mut tasks = tokio::task::JoinSet::new();
-    let signal_abort = abort.clone();
-    let signal_done = done.clone();
-    tasks.spawn(async move {
-        tokio::select! {biased;()=signal_done.cancelled()=>{},result=super::shutdown_signal()=>{if let Err(error)=result{tracing::warn!(%error,"daemon signal watcher failed");}signal_abort.cancel();}}
-    });
+    let watcher = crate::signal_watcher::SignalWatcher::spawn(
+        &abort,
+        crate::signal_watcher::shutdown_signal(),
+        |error| tracing::warn!(%error, "daemon signal watcher failed"),
+    );
     let result = inventory_fleet::service::run(
         plan,
         catalog,
@@ -87,10 +82,7 @@ async fn serve(
         std::time::Duration::from_secs(u64::from(plan.budget().spec().shutdown_grace_seconds)),
     )
     .await;
-    done.cancel();
-    while let Some(joined) = tasks.join_next().await {
-        joined.context("joining daemon signal watcher")?;
-    }
+    watcher.finish("joining daemon signal watcher").await?;
     let mut summary = result?;
     summary.writer = drained?;
     super::super::write_json(&summary)?;

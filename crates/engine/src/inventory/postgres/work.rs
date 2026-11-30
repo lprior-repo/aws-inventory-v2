@@ -1,8 +1,8 @@
 mod manifest;
 mod resume;
-mod seed;
+pub(super) mod seed;
 
-use super::{PgStore, accounts, fleet, lease};
+use super::{PgStore, accounts, completion, fleet, lease};
 use crate::inventory::work::transitions::encode_scope;
 use crate::inventory::{StoreError, SweepId, WorkLease, WorkSpec};
 use inventory_core::inventory::ScopeOutcome;
@@ -27,8 +27,18 @@ impl PgStore {
         fleet::validate(&mut tx, guard, first.scope().account()).await?;
         accounts::validate(&mut tx, first.sweep(), first.scope().account(), false).await?;
         accounts::active(&mut tx, first.scope().account(), Some(first.sweep())).await?;
+        let observed_at = now()?;
         for batch in works.chunks(5_000) {
-            seed::insert(&mut tx, first.sweep(), batch).await?;
+            seed::insert(&mut tx, first.sweep(), batch, observed_at, true).await?;
+        }
+        if works.iter().all(WorkSpec::is_region_unavailable) {
+            completion::excluded_roots(
+                &mut tx,
+                first.sweep(),
+                first.scope().account(),
+                observed_at,
+            )
+            .await?;
         }
         tx.commit().await?;
         Ok(())

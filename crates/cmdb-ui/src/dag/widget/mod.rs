@@ -1,7 +1,10 @@
+mod anim;
+mod focus;
 mod frame_harness;
 mod input;
 mod paint;
 mod paint_style;
+mod relation_labels;
 
 use makepad_widgets::*;
 
@@ -10,7 +13,9 @@ use crate::data::Graph as DataGraph;
 use super::builder;
 use super::graph::{DagGraph, DagNode};
 use super::layout::DagLayout;
+use super::motion::{Camera, Fade, Pulse};
 use super::view::ViewTransform;
+use focus::Focus;
 
 script_mod! {
     use mod.prelude.widgets.*
@@ -64,6 +69,22 @@ pub struct DagView {
     rect: Rect,
     #[rust]
     needs_fit: bool,
+    #[rust]
+    camera: Camera,
+    #[rust]
+    hover_fade: Fade,
+    #[rust]
+    focus: Option<Focus>,
+    #[rust]
+    focus_fade: Fade,
+    #[rust]
+    pulse: Option<Pulse>,
+    #[rust]
+    next_frame: NextFrame,
+    #[rust]
+    last_tick: Option<f64>,
+    #[rust]
+    tap_id: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -71,6 +92,9 @@ struct DragState {
     start_abs: DVec2,
     start_offset: DVec2,
     moved: f64,
+    last_abs: DVec2,
+    last_time: f64,
+    velocity: DVec2,
 }
 
 impl DagView {
@@ -83,12 +107,20 @@ impl DagView {
         if self.graph == graph {
             return;
         }
+        let reframe = !self.needs_fit && self.rect.size.x >= 1.0 && self.dag.node_count() > 0;
         self.dag = DagLayout::compute(&graph);
         self.graph = graph;
         self.selection = None;
         self.hover = None;
         self.drag = None;
-        self.needs_fit = true;
+        self.pulse = None;
+        self.resolve_focus();
+        if reframe && self.dag.node_count() > 0 {
+            self.glide_home(cx);
+        } else {
+            self.camera.stop();
+            self.needs_fit = true;
+        }
         self.redraw(cx);
     }
 
@@ -147,7 +179,7 @@ impl DagView {
 impl DagView {
     fn fit_once(&mut self) {
         if self.needs_fit {
-            self.view = ViewTransform::fit(self.rect, self.dag.width(), self.dag.height());
+            self.view = self.home_view();
             self.needs_fit = false;
         }
     }
@@ -184,6 +216,9 @@ impl Widget for DagView {
     }
 
     fn handle_event(&mut self, cx: &mut Cx, event: &Event, _scope: &mut Scope) {
+        if let Some(frame) = self.next_frame.is_event(event) {
+            self.tick(cx, frame.time);
+        }
         input::handle_event(self, cx, event);
     }
 }

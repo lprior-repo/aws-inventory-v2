@@ -146,15 +146,15 @@ fn assert_encoded_requests(
 }
 
 async fn assert_persisted_arns(store: &PgStore) -> TestResult {
-    let mut arns = store
-        .projection_resources(None, u16::try_from(REQUEST_COUNT)?)
-        .await?
-        .into_iter()
-        .map(|resource| {
-            assert_eq!(resource.key.kind.as_str(), "AWS::ECS::TaskDefinition");
-            resource.key.id.as_str().to_owned()
-        })
-        .collect::<Vec<_>>();
+    let mut arns =
+        crate::test_store::projection_resources(&store, None, u16::try_from(REQUEST_COUNT)?)
+            .await?
+            .into_iter()
+            .map(|resource| {
+                assert_eq!(resource.key.kind.as_str(), "AWS::ECS::TaskDefinition");
+                resource.key.id.as_str().to_owned()
+            })
+            .collect::<Vec<_>>();
     arns.sort();
     let expected = [
         "arn:aws:ecs:us-east-1:123456789012:task-definition/legacy:1",

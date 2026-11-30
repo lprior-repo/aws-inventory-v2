@@ -267,6 +267,10 @@ async fn scoped_workers_share_a_queue_and_use_multiple_cpu_threads()
         inventory_fleet::run_parallel(&plan, Shard::new(1, 3)?, &runner, CancellationToken::new())
             .await?;
     assert!(report.complete);
+    assert_eq!(report.selected_accounts, 333);
+    assert_eq!(report.totals.accounts_complete, 333);
+    assert_eq!(report.plan_fingerprint, plan.fingerprint_hex());
+    assert!(report.accounts.iter().map(|row| &row.account).is_sorted());
     assert_eq!(report.accounts.len(), 333);
     assert_eq!(runner.started.load(Ordering::SeqCst), 333);
     assert!(runner.peak.load(Ordering::SeqCst) <= 13);

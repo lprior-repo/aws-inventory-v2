@@ -58,11 +58,6 @@ pub(super) async fn drain_work(
     }
     let slice_exhausted = slice_exhausted.load(std::sync::atomic::Ordering::Relaxed);
     apply_persisted_summary(context.store, sweep, &mut summary, slice_exhausted).await?;
-    // The outbox is global, not account-local. A fleet takes one snapshot after
-    // its accounts settle instead of rescanning a growing outbox N times.
-    if context.page_slots.is_none() {
-        summary.graph_pending = context.store.projection_state().await?.pending;
-    }
     Ok(summary)
 }
 

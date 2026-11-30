@@ -5,7 +5,7 @@ use inventory_core::inventory::{
 };
 use inventory_core::record::{Exclusions, Record, Value};
 use inventory_engine::inventory::{
-    InventoryStore, ProjectionSnapshotRead, StoreError, SweepId, WorkSpec,
+    ProjectionSnapshotRead, ProjectionStore, StoreError, SweepId, WorkSpec,
 };
 use support::TestResult;
 

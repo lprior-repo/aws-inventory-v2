@@ -1,5 +1,5 @@
 mod enrichment;
-#[path = "../../../../cmdb-view/tests/postgres_support/mod.rs"]
+#[path = "../../../../inventory-read/tests/postgres_support/mod.rs"]
 mod pg;
 
 use super::super::*;
@@ -50,6 +50,59 @@ async fn postgres_given_swept_rows_when_worker_refreshes_then_table_counts_and_m
     drop(worker);
     fixture.finish().await?;
     result
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_given_multiple_pages_when_loading_more_then_all_rows_arrive_in_order()
+-> TestResult {
+    let fixture = pg::Fixture::empty().await?;
+    let result = verify_pages(&fixture).await;
+    fixture.finish().await?;
+    result
+}
+
+async fn verify_pages(fixture: &pg::Fixture) -> TestResult {
+    const ROWS: usize = 2 * PAGE_LIMIT;
+    let ids: Vec<_> = (0..=ROWS).map(|i| format!("image-{i:04}")).collect();
+    let borrowed: Vec<_> = ids.iter().map(String::as_str).collect();
+    fixture
+        .commit("pages", "111111111111", "us-east-1", 0, &borrowed, 10)
+        .await?;
+    let worker = DataWorker::start(
+        WorkerConfig {
+            database: Some(fixture.url().to_owned()),
+            ..WorkerConfig::default()
+        },
+        SignalToUI::default(),
+    );
+    let expected_total = u64::try_from(ids.len())?;
+    let (_, rows, total) = snapshot(&worker).await?;
+    assert_eq!(total, expected_total);
+    assert_eq!(rows.len(), PAGE_LIMIT);
+    let mut actual: Vec<_> = rows.into_iter().map(|row| row.id).collect();
+    let receiver = worker
+        .events
+        .as_ref()
+        .ok_or("worker output receiver missing")?;
+    for expected in [PAGE_LIMIT, 1] {
+        worker.load_more(Filter::default())?;
+        let output = receiver.recv_timeout(Duration::from_secs(3))?;
+        let WorkerEvent::PageMore {
+            rows,
+            has_more,
+            error: None,
+            ..
+        } = output.event
+        else {
+            return Err(format!("unexpected page result: {:?}", output.event).into());
+        };
+        assert_eq!(has_more, expected == PAGE_LIMIT);
+        assert_eq!(rows.len(), expected);
+        actual.extend(rows.into_iter().map(|row| row.id));
+    }
+    assert_eq!(actual, ids);
+    Ok(())
 }
 
 async fn assert_pg_startup(worker: &DataWorker) -> TestResult {
@@ -111,7 +164,7 @@ async fn postgres_given_native_graph_when_worker_expands_then_details_come_from_
             .map_err(|error| format!("expand rejected: {error}"))?;
         let expanded = graph(&worker).await?;
         assert_edges(&expanded, &edges)?;
-        let reader = fixture.reader().await?;
+        let reader = Database::open(fixture.url()).await?;
         let actual = expanded
             .nodes
             .iter()
@@ -140,7 +193,7 @@ async fn assert_pg_startup_record(worker: &DataWorker, fixture: &pg::Fixture) ->
         .iter()
         .find(|row| row.region == "global")
         .ok_or("missing startup root")?;
-    let reader = fixture.reader().await?;
+    let reader = Database::open(fixture.url()).await?;
     let stored = reader
         .detail(&pg::root())
         .await?

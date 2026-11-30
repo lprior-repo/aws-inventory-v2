@@ -199,14 +199,14 @@ pub(super) async fn run(
     store = returned;
     assert_eq!(seen, expected);
     assert!(store.claim(&sweep, 1000, 10_000).await?.is_none());
-    let resources = store.projection_resources(None, 1000).await?;
+    let resources = crate::test_store::projection_resources(&store, None, 1000).await?;
     assert_eq!(resources.len(), expected_resources.len());
     let persisted = resources
         .into_iter()
         .map(|resource| resource.key)
         .collect::<BTreeSet<_>>();
     assert_eq!(persisted, expected_resources);
-    let edges = store.projection_edges(None, 1000).await?;
+    let edges = crate::test_store::projection_edges(&store, None, 1000).await?;
     assert_eq!(edges.edges.len(), expected_edges.len());
     let persisted_edges = edges
         .edges

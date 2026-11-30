@@ -1,7 +1,0 @@
-format = 1
-reviewed = "2026-11-15"
-reviewer = "generated"
-
-[operation.ListTagsForResource]
-class = "defer"
-defer_reason = "Deployment creates registration-token access and tag reads require externally supplied resource ARN; no resource discovery operation exists."

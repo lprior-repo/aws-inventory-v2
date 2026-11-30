@@ -245,7 +245,7 @@ pub(super) async fn consume_family(family: &Family) -> TestResult {
         store = crate::test_store::open(&database).await?;
     }
     assert!(store.claim(&sweep, 33, 10_000).await?.is_none());
-    let resources = store.projection_resources(None, 100).await?;
+    let resources = crate::test_store::projection_resources(&store, None, 100).await?;
     assert_eq!(seen, expected_resources);
     assert_eq!(resources.len(), expected_resources.len());
     assert_eq!(
@@ -255,7 +255,7 @@ pub(super) async fn consume_family(family: &Family) -> TestResult {
             .collect::<BTreeSet<_>>(),
         expected_resources
     );
-    let edges = store.projection_edges(None, 100).await?;
+    let edges = crate::test_store::projection_edges(&store, None, 100).await?;
     assert_eq!(edges.edges.len(), expected_edges.len());
     let actual_edges = edges
         .edges

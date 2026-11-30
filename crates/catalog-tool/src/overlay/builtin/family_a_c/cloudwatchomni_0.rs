@@ -4,176 +4,199 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "CreateAccessGrant",
-            deferred(
-                "Model requires domainId, spaceId, name, principal, permission. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates an AccessGrant that authorizes a principal to perform a set of actions on resources in a space. Optionally narrow the grant with scoped actions that limit it to specific resources and fields. Use ListAccessGrants and…",
+            deferred_missing_binding(
+                &["domainId", "spaceId", "name", "principal", "permission"],
+                "Creates an AccessGrant that authorizes a principal to perform a set of actions on resources in a space. Optionally narrow the grant with scoped actions that limit it to specific resources and fields. Use ListAccessGrants and…",
             ),
         ),
         (
             "CreateAccessProfile",
-            deferred(
-                "Model requires spaceId, name. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates an access profile in a space. Use GetAccessProfile and ListAccessProfiles to retrieve profiles, and UpdateAccessProfile to modify one.",
+            deferred_missing_binding(
+                &["spaceId", "name"],
+                "Creates an access profile in a space. Use GetAccessProfile and ListAccessProfiles to retrieve profiles, and UpdateAccessProfile to modify one.",
             ),
         ),
         (
             "CreateAlert",
-            deferred(
-                "Model requires spaceId, profileId, name, rule. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a new alert within a space. Use GetAlert and ListAlerts to retrieve alerts, UpdateAlert to modify one, and DeleteAlert to remove it.",
+            deferred_missing_binding(
+                &["spaceId", "profileId", "name", "rule"],
+                "Creates a new alert within a space. Use GetAlert and ListAlerts to retrieve alerts, UpdateAlert to modify one, and DeleteAlert to remove it.",
             ),
         ),
         (
             "CreateDomain",
-            deferred(
-                "Model requires name, identityProviders. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a domain with identity provider configuration. Use GetDomain to retrieve the domain, UpdateDomain to change its configuration, and CreateSpace to add spaces within it.",
+            deferred_missing_binding(
+                &["name", "identityProviders"],
+                "Creates a domain with identity provider configuration. Use GetDomain to retrieve the domain, UpdateDomain to change its configuration, and CreateSpace to add spaces within it.",
             ),
         ),
         (
             "CreateDomainAccessGrantForOrganization",
-            deferred(
-                "Model requires domainId, name, principal, permission. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates an AccessGrant that authorizes a principal to administer an organization domain.",
+            deferred_missing_binding(
+                &["domainId", "name", "principal", "permission"],
+                "Creates an AccessGrant that authorizes a principal to administer an organization domain.",
             ),
         ),
         (
             "CreateDomainForOrganization",
-            deferred(
-                "Model requires name, identityProviders, domainAccessRoleArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates an organization-scoped domain for the caller's AWS Organization. Only the organization's management account can call this operation.",
+            deferred_missing_binding(
+                &["name", "identityProviders", "domainAccessRoleArn"],
+                "Creates an organization-scoped domain for the caller's AWS Organization. Only the organization's management account can call this operation.",
             ),
         ),
         (
             "CreateIntegration",
-            deferred(
-                "Model requires integrationType, name. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates an integration with a third-party provider. Returns the integration identifier and its initial status; when the provider requires interactive consent, an authorization URL is returned for the user to complete setup.",
+            deferred_missing_binding(
+                &["integrationType", "name"],
+                "Creates an integration with a third-party provider. Returns the integration identifier and its initial status; when the provider requires interactive consent, an authorization URL is returned for the user to complete setup.",
             ),
         ),
         (
             "CreateOmniDashboard",
-            deferred(
-                "Model requires spaceId, name, body. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a new dashboard within a space. Use GetOmniDashboard and ListOmniDashboards to retrieve dashboards, UpdateOmniDashboard to modify one, and DeleteOmniDashboard to remove it.",
+            deferred_missing_binding(
+                &["spaceId", "name", "body"],
+                "Creates a new dashboard within a space. Use GetOmniDashboard and ListOmniDashboards to retrieve dashboards, UpdateOmniDashboard to modify one, and DeleteOmniDashboard to remove it.",
             ),
         ),
         (
             "CreateOneTimeDeepLinkCode",
-            deferred(
-                "Model requires domainId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Generates a one-time code for deep-link authentication. Direct the user's browser to the returned deepLinkUrl before it expires. The code is exchanged for an authenticated, domain-scoped session and can be used only once.",
+            deferred_missing_binding(
+                &["domainId"],
+                "Generates a one-time code for deep-link authentication. Direct the user's browser to the returned deepLinkUrl before it expires. The code is exchanged for an authenticated, domain-scoped session and can be used only once.",
             ),
         ),
         (
             "CreateSpace",
-            deferred(
-                "Model requires name, domainId, dataAccessRoleArn. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a space in a domain. Use GetSpace to retrieve the space, ListSpaces to enumerate spaces, UpdateSpace to modify it, and DeleteSpace to remove it.",
+            deferred_missing_binding(
+                &["name", "domainId", "dataAccessRoleArn"],
+                "Creates a space in a domain. Use GetSpace to retrieve the space, ListSpaces to enumerate spaces, UpdateSpace to modify it, and DeleteSpace to remove it.",
             ),
         ),
         (
             "CreateView",
-            deferred(
-                "Model requires name, definition. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates a new SQL view. A view is a named, reusable SQL query that can be referenced from telemetry queries. View names must be unique within the account and region. Only USER views can be created — MANAGED views are provisioned…",
+            deferred_missing_binding(
+                &["name", "definition"],
+                "Creates a new SQL view. A view is a named, reusable SQL query that can be referenced from telemetry queries. View names must be unique within the account and region. Only USER views can be created — MANAGED views are provisioned…",
             ),
         ),
         (
             "DeleteAccessGrant",
-            deferred(
-                "Model requires grantId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Removes an existing AccessGrant, revoking the access it granted. A service-managed grant cannot be deleted.",
+            deferred_missing_binding(
+                &["grantId"],
+                "Removes an existing AccessGrant, revoking the access it granted. A service-managed grant cannot be deleted.",
             ),
         ),
         (
             "DeleteAccessProfile",
-            deferred(
-                "Model requires spaceId, profileId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Removes an access profile. An access profile cannot be deleted while access grants reference it.",
+            deferred_missing_binding(
+                &["spaceId", "profileId"],
+                "Removes an access profile. An access profile cannot be deleted while access grants reference it.",
             ),
         ),
         (
             "DeleteAlert",
-            deferred(
-                "Model requires spaceId, alertId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes an alert by its identifier. Idempotent: deleting an alert that has already been removed succeeds without error.",
+            deferred_missing_binding(
+                &["spaceId", "alertId"],
+                "Deletes an alert by its identifier. Idempotent: deleting an alert that has already been removed succeeds without error.",
             ),
         ),
         (
             "DeleteDomain",
-            deferred(
-                "Model requires domainId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Removes a domain and all of its resources. Call this operation in the Region where the domain was created. A domain cannot be deleted while it contains spaces.",
+            deferred_missing_binding(
+                &["domainId"],
+                "Removes a domain and all of its resources. Call this operation in the Region where the domain was created. A domain cannot be deleted while it contains spaces.",
             ),
         ),
         (
             "DeleteDomainAccessGrantForOrganization",
-            deferred(
-                "Model requires grantId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Removes an existing organization access grant, revoking the access it granted. A service-managed grant cannot be deleted.",
+            deferred_missing_binding(
+                &["grantId"],
+                "Removes an existing organization access grant, revoking the access it granted. A service-managed grant cannot be deleted.",
             ),
         ),
         (
             "DeleteDomainForOrganization",
-            deferred(
-                "Model requires domainId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Removes an organization domain and all of its resources. Call this operation in the Region where the domain was created. A domain cannot be deleted while it contains spaces.",
+            deferred_missing_binding(
+                &["domainId"],
+                "Removes an organization domain and all of its resources. Call this operation in the Region where the domain was created. A domain cannot be deleted while it contains spaces.",
             ),
         ),
         (
             "DeleteIntegration",
-            deferred(
-                "Model requires identifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes an integration. Returns the resulting status.",
+            deferred_missing_binding(
+                &["identifier"],
+                "Deletes an integration. Returns the resulting status.",
             ),
         ),
         (
             "DeleteOmniDashboard",
-            deferred(
-                "Model requires spaceId, dashboardId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Removes a dashboard from a space.",
+            deferred_missing_binding(
+                &["spaceId", "dashboardId"],
+                "Removes a dashboard from a space.",
             ),
         ),
         (
             "DeleteSpace",
-            deferred(
-                "Model requires spaceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Removes a space and all of its resources.",
-            ),
+            deferred_missing_binding(&["spaceId"], "Removes a space and all of its resources."),
         ),
         (
             "DeleteView",
-            deferred(
-                "Model requires name. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes the specified view. Queries that reference the view fail after it is deleted. Managed views cannot be deleted.",
+            deferred_missing_binding(
+                &["name"],
+                "Deletes the specified view. Queries that reference the view fail after it is deleted. Managed views cannot be deleted.",
             ),
         ),
         (
             "GetAccessGrant",
-            deferred(
-                "Model requires grantId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the full detail of a single AccessGrant by ID.",
+            deferred_missing_binding(
+                &["grantId"],
+                "Retrieves the full detail of a single AccessGrant by ID.",
             ),
         ),
         (
             "GetAccessProfile",
-            deferred(
-                "Model requires spaceId, profileId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves an access profile by ID. The response indicates whether the calling principal is currently allowed to assume the profile.",
+            deferred_missing_binding(
+                &["spaceId", "profileId"],
+                "Retrieves an access profile by ID. The response indicates whether the calling principal is currently allowed to assume the profile.",
             ),
         ),
         (
             "GetAlert",
-            deferred(
-                "Model requires spaceId, alertId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a single alert by its identifier. Use ListAlerts to enumerate alerts in the space.",
+            deferred_missing_binding(
+                &["spaceId", "alertId"],
+                "Retrieves a single alert by its identifier. Use ListAlerts to enumerate alerts in the space.",
             ),
         ),
         (
             "GetContextGraph",
-            deferred(
-                "Model requires startTime, endTime. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Queries the context graph with filtering, traversal, and pagination support. Pagination note: nodes and edges are returned together as a coherent subgraph. Pagination cursors advance over nodes (the primary collection); each page…",
+            deferred_missing_binding(
+                &["startTime", "endTime"],
+                "Queries the context graph with filtering, traversal, and pagination support. Pagination note: nodes and edges are returned together as a coherent subgraph. Pagination cursors advance over nodes (the primary collection); each page…",
             ),
         ),
         (
             "GetDomain",
-            deferred(
-                "Model requires domainId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the details of a domain by ID.",
-            ),
+            deferred_missing_binding(&["domainId"], "Retrieves the details of a domain by ID."),
         ),
         (
             "GetDomainAccessGrantForOrganization",
-            deferred(
-                "Model requires grantId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the full detail of a single organization access grant by ID.",
+            deferred_missing_binding(
+                &["grantId"],
+                "Retrieves the full detail of a single organization access grant by ID.",
             ),
         ),
         (
             "GetDomainForOrganization",
-            deferred(
-                "Model requires domainId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the details of an organization domain by ID.",
+            deferred_missing_binding(
+                &["domainId"],
+                "Retrieves the details of an organization domain by ID.",
             ),
         ),
         (
             "GetIntegration",
-            deferred(
-                "Model requires identifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the details of a single integration, identified by its identifier, Amazon Resource Name, or name.",
+            deferred_missing_binding(
+                &["identifier"],
+                "Returns the details of a single integration, identified by its identifier, Amazon Resource Name, or name.",
             ),
         ),
         (
@@ -190,38 +213,38 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "GetOmniDashboard",
-            deferred(
-                "Model requires spaceId, dashboardId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a dashboard by ID within a space.",
+            deferred_missing_binding(
+                &["spaceId", "dashboardId"],
+                "Retrieves a dashboard by ID within a space.",
             ),
         ),
         (
             "GetSpace",
-            deferred(
-                "Model requires spaceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves the details of a space by ID.",
-            ),
+            deferred_missing_binding(&["spaceId"], "Retrieves the details of a space by ID."),
         ),
         (
             "GetSpaceCredentialsForOrganization",
-            deferred(
-                "Model requires context, credentialType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns temporary credentials for a space in an organization member account. The credentials are valid for one hour. The caller must be the organization's management account or a delegated administrator with access to the target…",
+            deferred_missing_binding(
+                &["context", "credentialType"],
+                "Returns temporary credentials for a space in an organization member account. The credentials are valid for one hour. The caller must be the organization's management account or a delegated administrator with access to the target…",
             ),
         ),
         (
             "GetSpaceDataAccess",
-            deferred(
-                "Model requires spaceId, targetScopes. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns temporary credentials for working with data in a space, limited to the actions you request. The credentials allow only the requested actions that can be granted in the space and that your access grants allow. Requested…",
+            deferred_missing_binding(
+                &["spaceId", "targetScopes"],
+                "Returns temporary credentials for working with data in a space, limited to the actions you request. The credentials allow only the requested actions that can be granted in the space and that your access grants allow. Requested…",
             ),
         ),
         (
             "GetTelemetryQueryResults",
-            deferred(
-                "Model requires queryId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the results for the specified query.",
-            ),
+            deferred_missing_binding(&["queryId"], "Returns the results for the specified query."),
         ),
         (
             "GetView",
-            deferred(
-                "Model requires name. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the definition and metadata of the specified view.",
+            deferred_missing_binding(
+                &["name"],
+                "Returns the definition and metadata of the specified view.",
             ),
         ),
     ])
@@ -243,14 +266,13 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListAccessProfiles",
-            deferred(
-                "Model requires spaceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the access profiles in a space.",
-            ),
+            deferred_missing_binding(&["spaceId"], "Returns the access profiles in a space."),
         ),
         (
             "ListAlerts",
-            deferred(
-                "Model requires spaceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists alerts within a space, optionally filtered by exact name(s), a single name prefix, or exact alertId(s), with pagination. Use GetAlert to retrieve a single alert's full detail.",
+            deferred_missing_binding(
+                &["spaceId"],
+                "Lists alerts within a space, optionally filtered by exact name(s), a single name prefix, or exact alertId(s), with pagination. Use GetAlert to retrieve a single alert's full detail.",
             ),
         ),
         (
@@ -285,8 +307,9 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListOmniDashboards",
-            deferred(
-                "Model requires spaceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Returns the dashboards in a space, optionally filtered by name prefix.",
+            deferred_missing_binding(
+                &["spaceId"],
+                "Returns the dashboards in a space, optionally filtered by name prefix.",
             ),
         ),
         (
@@ -309,8 +332,9 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListTelemetryFields",
-            deferred(
-                "Model requires dataSetName. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists fields available for telemetry queries. Returns a list of fields included in the specified dataset, granular to telemetry type. Returned field names reflect the exact stored casing and are case-sensitive when referenced in…",
+            deferred_missing_binding(
+                &["dataSetName"],
+                "Lists fields available for telemetry queries. Returns a list of fields included in the specified dataset, granular to telemetry type. Returned field names reflect the exact stored casing and are case-sensitive when referenced in…",
             ),
         ),
         (
@@ -339,14 +363,16 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "SearchPrincipals",
-            deferred(
-                "Model requires domainId, searchQuery. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Searches Identity Center for users and groups in a domain. The domain must be configured with Identity Center. To grant access to a result, pass its principalId to CreateAccessGrant with a principalType of IDC_USER for a user or…",
+            deferred_missing_binding(
+                &["domainId", "searchQuery"],
+                "Searches Identity Center for users and groups in a domain. The domain must be configured with Identity Center. To grant access to a result, pass its principalId to CreateAccessGrant with a principalType of IDC_USER for a user or…",
             ),
         ),
         (
             "StartTelemetryQuery",
-            deferred(
-                "Model requires queryString, sessionId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Starts a telemetry query within a session. Submits the provided query string for execution in the specified session. Use GetTelemetryQueryResults to poll for results and check query status.",
+            deferred_missing_binding(
+                &["queryString", "sessionId"],
+                "Starts a telemetry query within a session. Submits the provided query string for execution in the specified session. Use GetTelemetryQueryResults to poll for results and check query status.",
             ),
         ),
         (
@@ -357,38 +383,41 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "StopTelemetryQuery",
-            deferred(
-                "Model requires queryId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Stops a running telemetry query.",
-            ),
+            deferred_missing_binding(&["queryId"], "Stops a running telemetry query."),
         ),
         (
             "StopTelemetryQuerySession",
-            deferred(
-                "Model requires sessionId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Stops a telemetry query session. Terminates the specified session. After a session is stopped it cannot be reused.",
+            deferred_missing_binding(
+                &["sessionId"],
+                "Stops a telemetry query session. Terminates the specified session. After a session is stopped it cannot be reused.",
             ),
         ),
         (
             "UpdateAccessProfile",
-            deferred(
-                "Model requires spaceId, profileId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates the name or description of an access profile. Only the provided fields are changed; omitted fields are left unchanged.",
+            deferred_missing_binding(
+                &["spaceId", "profileId"],
+                "Updates the name or description of an access profile. Only the provided fields are changed; omitted fields are left unchanged.",
             ),
         ),
         (
             "UpdateAlert",
-            deferred(
-                "Model requires spaceId, alertId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates an existing alert. Only non-null fields overwrite existing values.",
+            deferred_missing_binding(
+                &["spaceId", "alertId"],
+                "Updates an existing alert. Only non-null fields overwrite existing values.",
             ),
         ),
         (
             "UpdateDomain",
-            deferred(
-                "Model requires domainId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates a domain's name or identity provider configuration. Only the provided fields are changed; omitted fields are left unchanged. Renaming a domain also changes the endpoint URLs derived from its name.",
+            deferred_missing_binding(
+                &["domainId"],
+                "Updates a domain's name or identity provider configuration. Only the provided fields are changed; omitted fields are left unchanged. Renaming a domain also changes the endpoint URLs derived from its name.",
             ),
         ),
         (
             "UpdateDomainForOrganization",
-            deferred(
-                "Model requires domainId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates an organization domain's name or identity provider configuration. Call this operation in the Region where the domain was created. Only the provided fields are changed; omitted fields are left unchanged. Renaming a domain…",
+            deferred_missing_binding(
+                &["domainId"],
+                "Updates an organization domain's name or identity provider configuration. Call this operation in the Region where the domain was created. Only the provided fields are changed; omitted fields are left unchanged. Renaming a domain…",
             ),
         ),
     ])
@@ -398,26 +427,30 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "UpdateIntegration",
-            deferred(
-                "Model requires identifier. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates an existing integration, identified by its id, ARN, or name. Only the fields you provide are changed.",
+            deferred_missing_binding(
+                &["identifier"],
+                "Updates an existing integration, identified by its id, ARN, or name. Only the fields you provide are changed.",
             ),
         ),
         (
             "UpdateOmniDashboard",
-            deferred(
-                "Model requires spaceId, dashboardId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates an existing dashboard within a space. Only the provided fields are changed; omitted fields are left unchanged.",
+            deferred_missing_binding(
+                &["spaceId", "dashboardId"],
+                "Updates an existing dashboard within a space. Only the provided fields are changed; omitted fields are left unchanged.",
             ),
         ),
         (
             "UpdateSpace",
-            deferred(
-                "Model requires spaceId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates a space. Only the provided fields are changed; omitted fields are left unchanged.",
+            deferred_missing_binding(
+                &["spaceId"],
+                "Updates a space. Only the provided fields are changed; omitted fields are left unchanged.",
             ),
         ),
         (
             "UpdateView",
-            deferred(
-                "Model requires name. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates an existing view's definition and/or description. Only the fields you provide are changed. Managed views cannot be updated.",
+            deferred_missing_binding(
+                &["name"],
+                "Updates an existing view's definition and/or description. Only the fields you provide are changed. Managed views cannot be updated.",
             ),
         ),
     ])

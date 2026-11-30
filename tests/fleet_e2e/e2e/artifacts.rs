@@ -44,6 +44,7 @@ pub(super) async fn receipt(directory: &Path, output: &Output) -> Result<Value> 
 pub(super) fn status(
     report: &Value,
     expected: &str,
+    selected_accounts: u64,
     complete: bool,
     sql: bool,
     exported: bool,
@@ -63,7 +64,7 @@ pub(super) fn status(
         );
     }
     ensure!(
-        fixture::number(report, "/selected_accounts")? == 2,
+        fixture::number(report, "/selected_accounts")? == selected_accounts,
         "e2e selected account count"
     );
     Ok(())

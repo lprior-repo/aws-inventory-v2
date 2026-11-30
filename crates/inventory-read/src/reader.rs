@@ -1,12 +1,13 @@
-use cmdb_view::{NativeHeader, NativePageBudget, NativeReader, NativeSnapshot};
+use crate::native::{NativeHeader, NativePageBudget, NativeReader, NativeSnapshot};
 use inventory_core::inventory::ResourceKey;
 use inventory_core::record::ContentHash;
 use serde::{Deserialize, Serialize, Serializer};
 use tokio_util::sync::CancellationToken;
 
-use crate::{Cursor, Query, QuerySpec, ReadError, StoredResource, cursor, error::cancel_read};
+use crate::error::cancel_read;
+use crate::{Cursor, Query, QuerySpec, ReadError, StoredResource, cursor};
 
-pub type ReaderOptions = cmdb_view::NativeReadOptions;
+pub type ReaderOptions = crate::native::NativeReadOptions;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -29,7 +29,8 @@ impl CollectorExit {
 
     fn verify(self, summary: &str) -> Result<(), HarnessError> {
         match self {
-            Self::Complete | Self::CompletedWithOutcomes => completed(summary),
+            Self::Complete => completed(summary, false),
+            Self::CompletedWithOutcomes => completed(summary, true),
             other => Err(HarnessError::invalid(format!(
                 "collector exit {other:?}; see stage log"
             ))),
@@ -41,19 +42,39 @@ pub(super) fn accept(code: Option<i32>, summary: &str) -> Result<(), HarnessErro
     CollectorExit::parse(code).verify(summary)
 }
 
-fn completed(summary: &str) -> Result<(), HarnessError> {
-    [
-        "resource_writes",
-        "rows",
-        "complete",
-        "unsupported",
-        "failed",
-    ]
-    .iter()
-    .try_for_each(|metric| metric_value(summary, metric).map(|_| ()))?;
-    ["partial", "work_remaining", "graph_pending"]
-        .iter()
-        .try_for_each(|metric| zero(summary, metric))
+fn completed(summary: &str, has_outcomes: bool) -> Result<(), HarnessError> {
+    for field in ["resource_writes", "rows"] {
+        metric_value(summary, field)?;
+    }
+    for field in ["partial", "work_remaining", "graph_pending"] {
+        zero(summary, field)?;
+    }
+    let complete = metric_value(summary, "complete")?;
+    if complete == 0 {
+        return Err(HarnessError::invalid("collector completed no scopes"));
+    }
+    let incomplete = ["inaccessible", "unsupported", "failed", "unobserved"]
+        .into_iter()
+        .try_fold(0_u64, |count, field| {
+            checked_add(count, metric_value(summary, field)?)
+        })?;
+    let scopes = metric_value(summary, "scopes")?;
+    if scopes != checked_add(complete, incomplete)? {
+        return Err(HarnessError::invalid(
+            "collector scope total disagrees with outcomes",
+        ));
+    }
+    if has_outcomes != (incomplete != 0) {
+        return Err(HarnessError::invalid(
+            "collector exit disagrees with incomplete scope count",
+        ));
+    }
+    Ok(())
+}
+
+fn checked_add(left: u64, right: u64) -> Result<u64, HarnessError> {
+    left.checked_add(right)
+        .ok_or_else(|| HarnessError::invalid("collector scope total overflow"))
 }
 
 #[cfg(test)]

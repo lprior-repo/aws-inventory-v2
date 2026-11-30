@@ -95,7 +95,7 @@ fn given_divergent_stores_and_concurrent_sweep_when_expanding_then_native_topolo
             let sql = database
                 .edges_page(
                     &a,
-                    cmdb_view::EdgePageRequest {
+                    inventory_read::model::EdgePageRequest {
                         limit: 20,
                         after: None,
                     },
@@ -343,12 +343,14 @@ fn given_real_query_failure_when_storage_is_repaired_then_worker_clears_error_an
                 counts,
                 rows,
                 total,
+                has_more,
                 error,
             } => {
                 assert_eq!(error, Some("invalid stored resource row".to_owned()));
                 assert_eq!(counts, Counts::default());
                 assert_eq!(rows, Vec::<Row>::new());
                 assert_eq!(total, 0);
+                assert!(!has_more);
             }
             other => return Err(format!("expected failed real snapshot, got {other:?}").into()),
         }

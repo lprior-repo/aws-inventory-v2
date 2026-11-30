@@ -5,6 +5,12 @@
 )]
 mod pages;
 mod postgres_support;
+#[allow(
+    dead_code,
+    reason = "shared via #[path]; each test target uses a subset of the helpers"
+)]
+#[path = "authority_support/projection_reads.rs"]
+mod projection_reads;
 use inventory_core::{
     catalog::runtime::ContextProjectionPlan,
     inventory::{
@@ -14,8 +20,7 @@ use inventory_core::{
     record::{Exclusions, FieldId, Key, Record, Value},
 };
 use inventory_engine::inventory::{
-    DatabaseUrl, InventoryStore, PageCommit, PgStore, PgWriteConfig, StoreError, SweepId,
-    WorkLease, WorkSpec,
+    DatabaseUrl, PageCommit, PgStore, PgWriteConfig, StoreError, SweepId, WorkLease, WorkSpec,
 };
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use pages::key as resource;
@@ -215,20 +220,17 @@ async fn given_branch_owned_resources_when_other_branch_is_empty_twice_then_dele
         .await?;
         complete_branch(&store, "resource-miss-1", "RESOURCE", Vec::new(), 300).await?;
         assert!(
-            store
-                .projection_resource(&resource("resource-policy")?)
+            projection_reads::projection_resource(&store, &resource("resource-policy")?)
                 .await?
                 .is_some()
         );
         complete_branch(&store, "resource-miss-2", "RESOURCE", Vec::new(), 400).await?;
         assert!(
-            store
-                .projection_resource(&resource("resource-policy")?)
+            projection_reads::projection_resource(&store, &resource("resource-policy")?)
                 .await?
                 .is_none()
         );
-        let retained = store
-            .projection_resource(&resource("account-policy")?)
+        let retained = projection_reads::projection_resource(&store, &resource("account-policy")?)
             .await?
             .ok_or("unrelated branch deleted")?;
         assert_eq!(retained.key.id.as_str(), "account-policy");
@@ -330,15 +332,13 @@ async fn given_reordered_parent_context_when_detail_is_missing_twice_then_volati
         let store = PgStore::open(url, PgWriteConfig::default()).await?;
         complete_context(&store, "detail-missing-once", &reordered, Vec::new(), 300).await?;
         assert!(
-            store
-                .projection_resource(&resource("detail")?)
+            projection_reads::projection_resource(&store, &resource("detail")?)
                 .await?
                 .is_some()
         );
         complete_context(&store, "detail-missing-twice", &reordered, Vec::new(), 400).await?;
         assert!(
-            store
-                .projection_resource(&resource("detail")?)
+            projection_reads::projection_resource(&store, &resource("detail")?)
                 .await?
                 .is_none()
         );

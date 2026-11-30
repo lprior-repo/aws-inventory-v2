@@ -1,4 +1,4 @@
-use cmdb_view::NativeReadContract;
+use crate::native::NativeReadContract;
 use inventory_core::inventory::ResourceKey;
 use serde::{Deserialize, Serialize, Serializer};
 use sha2::{Digest, Sha256};

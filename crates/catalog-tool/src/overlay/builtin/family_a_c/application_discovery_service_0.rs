@@ -4,44 +4,51 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "AssociateConfigurationItemsToApplication",
-            deferred(
-                "Model requires applicationConfigurationId, configurationIds. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Associates one or more configuration items with an application.",
+            deferred_missing_binding(
+                &["applicationConfigurationId", "configurationIds"],
+                "Associates one or more configuration items with an application.",
             ),
         ),
         (
             "BatchDeleteAgents",
-            deferred(
-                "Model requires deleteAgents. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes one or more agents or collectors as specified by ID. Deleting an agent or collector does not delete the previously discovered data. To delete the data collected, use StartBatchDeleteConfigurationTask .",
+            deferred_missing_binding(
+                &["deleteAgents"],
+                "Deletes one or more agents or collectors as specified by ID. Deleting an agent or collector does not delete the previously discovered data. To delete the data collected, use StartBatchDeleteConfigurationTask .",
             ),
         ),
         (
             "BatchDeleteImportData",
-            deferred(
-                "Model requires importTaskIds. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes one or more import tasks, each identified by their import ID. Each import task has a number of records that can identify servers or applications. Amazon Web Services Application Discovery Service has built-in matching…",
+            deferred_missing_binding(
+                &["importTaskIds"],
+                "Deletes one or more import tasks, each identified by their import ID. Each import task has a number of records that can identify servers or applications. Amazon Web Services Application Discovery Service has built-in matching…",
             ),
         ),
         (
             "CreateApplication",
-            deferred(
-                "Model requires name. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates an application with the given name and description.",
+            deferred_missing_binding(
+                &["name"],
+                "Creates an application with the given name and description.",
             ),
         ),
         (
             "CreateTags",
-            deferred(
-                "Model requires configurationIds, tags. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Creates one or more tags for configuration items. Tags are metadata that help you categorize IT assets. This API accepts a list of multiple configuration items. Do not store sensitive information (like personal data) in tags.",
+            deferred_missing_binding(
+                &["configurationIds", "tags"],
+                "Creates one or more tags for configuration items. Tags are metadata that help you categorize IT assets. This API accepts a list of multiple configuration items. Do not store sensitive information (like personal data) in tags.",
             ),
         ),
         (
             "DeleteApplications",
-            deferred(
-                "Model requires configurationIds. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes a list of applications and their associations with configuration items.",
+            deferred_missing_binding(
+                &["configurationIds"],
+                "Deletes a list of applications and their associations with configuration items.",
             ),
         ),
         (
             "DeleteTags",
-            deferred(
-                "Model requires configurationIds. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Deletes the association between configuration items and one or more tags. This API accepts a list of multiple configuration items.",
+            deferred_missing_binding(
+                &["configurationIds"],
+                "Deletes the association between configuration items and one or more tags. This API accepts a list of multiple configuration items.",
             ),
         ),
         (
@@ -58,14 +65,16 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "DescribeBatchDeleteConfigurationTask",
-            deferred(
-                "Model requires taskId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Takes a unique deletion task identifier as input and returns metadata about a configuration deletion task.",
+            deferred_missing_binding(
+                &["taskId"],
+                "Takes a unique deletion task identifier as input and returns metadata about a configuration deletion task.",
             ),
         ),
         (
             "DescribeConfigurations",
-            deferred(
-                "Model requires configurationIds. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves attributes for a list of configuration item IDs. All of the supplied IDs must be for the same asset type from one of the following: server application process connection Output fields are specific to the asset type…",
+            deferred_missing_binding(
+                &["configurationIds"],
+                "Retrieves attributes for a list of configuration item IDs. All of the supplied IDs must be for the same asset type from one of the following: server application process connection Output fields are specific to the asset type…",
             ),
         ),
         (
@@ -91,8 +100,9 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "DisassociateConfigurationItemsFromApplication",
-            deferred(
-                "Model requires applicationConfigurationId, configurationIds. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Disassociates one or more configuration items from an application.",
+            deferred_missing_binding(
+                &["applicationConfigurationId", "configurationIds"],
+                "Disassociates one or more configuration items from an application.",
             ),
         ),
         (
@@ -109,20 +119,23 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListConfigurations",
-            deferred(
-                "Model requires configurationType. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a list of configuration items as specified by the value passed to the required parameter configurationType . Optional filtering may be applied to refine search results.",
+            deferred_missing_binding(
+                &["configurationType"],
+                "Retrieves a list of configuration items as specified by the value passed to the required parameter configurationType . Optional filtering may be applied to refine search results.",
             ),
         ),
         (
             "ListServerNeighbors",
-            deferred(
-                "Model requires configurationId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Retrieves a list of servers that are one network hop away from a specified server.",
+            deferred_missing_binding(
+                &["configurationId"],
+                "Retrieves a list of servers that are one network hop away from a specified server.",
             ),
         ),
         (
             "StartBatchDeleteConfigurationTask",
-            deferred(
-                "Model requires configurationType, configurationIds. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Takes a list of configurationId as input and starts an asynchronous deletion task to remove the configurationItems. Returns a unique deletion task identifier.",
+            deferred_missing_binding(
+                &["configurationType", "configurationIds"],
+                "Takes a list of configurationId as input and starts an asynchronous deletion task to remove the configurationItems. Returns a unique deletion task identifier.",
             ),
         ),
         (
@@ -133,8 +146,9 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "StartDataCollectionByAgentIds",
-            deferred(
-                "Model requires agentIds. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Instructs the specified agents to start collecting data.",
+            deferred_missing_binding(
+                &["agentIds"],
+                "Instructs the specified agents to start collecting data.",
             ),
         ),
         (
@@ -145,26 +159,30 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "StartImportTask",
-            deferred(
-                "Model requires name, importUrl. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Starts an import task, which allows you to import details of your on-premises environment directly into Amazon Web Services Migration Hub without having to use the Amazon Web Services Application Discovery Service (Application…",
+            deferred_missing_binding(
+                &["name", "importUrl"],
+                "Starts an import task, which allows you to import details of your on-premises environment directly into Amazon Web Services Migration Hub without having to use the Amazon Web Services Application Discovery Service (Application…",
             ),
         ),
         (
             "StopContinuousExport",
-            deferred(
-                "Model requires exportId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Stop the continuous flow of agent's discovered data into Amazon Athena.",
+            deferred_missing_binding(
+                &["exportId"],
+                "Stop the continuous flow of agent's discovered data into Amazon Athena.",
             ),
         ),
         (
             "StopDataCollectionByAgentIds",
-            deferred(
-                "Model requires agentIds. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Instructs the specified agents to stop collecting data.",
+            deferred_missing_binding(
+                &["agentIds"],
+                "Instructs the specified agents to stop collecting data.",
             ),
         ),
         (
             "UpdateApplication",
-            deferred(
-                "Model requires configurationId. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Updates metadata about an application.",
+            deferred_missing_binding(
+                &["configurationId"],
+                "Updates metadata about an application.",
             ),
         ),
     ])

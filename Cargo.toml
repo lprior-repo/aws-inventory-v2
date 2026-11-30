@@ -58,7 +58,6 @@ rust-version.workspace = true
 [features]
 default = []
 sweep = ["dep:inventory-aws", "dep:inventory-sweep", "inventory-aws/sweep-credentials"]
-aws = ["sweep", "inventory-aws/discovery"]
 fleet = ["sweep", "dep:inventory-fleet", "dep:inventory-writer"]
 
 [dependencies]

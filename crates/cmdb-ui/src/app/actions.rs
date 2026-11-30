@@ -1,4 +1,5 @@
 use super::*;
+use crate::chrome::FACET_CONTROLS;
 use crate::frame_time::FrameTimeRecorder;
 
 impl MatchEvent for App {
@@ -57,54 +58,34 @@ impl App {
     }
 
     pub(super) fn handle_filters(&mut self, cx: &mut Cx, actions: &Actions) {
-        self.handle_accounts(cx, actions);
-        self.handle_regions(cx, actions);
-        self.handle_kinds(cx, actions);
-        self.handle_search(cx, actions);
-        self.handle_exact_filters(cx, actions);
-    }
-
-    pub(super) fn handle_search(&mut self, cx: &mut Cx, actions: &Actions) {
+        for controls in &FACET_CONTROLS {
+            for (index, &(button, _)) in controls.chips.iter().enumerate() {
+                if !self.ui.button(cx, button).clicked(actions) {
+                    continue;
+                }
+                let value = self
+                    .table(cx)
+                    .borrow::<ResourceTable>()
+                    .and_then(|table| table.options(controls.facet).into_iter().nth(index));
+                if let Some(value) = value {
+                    let mut filter = self.filter(cx);
+                    let slot = controls.value_mut(&mut filter);
+                    *slot = (slot.as_ref() != Some(&value)).then_some(value);
+                    self.request_filter(cx, filter);
+                }
+            }
+        }
         if let Some(text) = self.ui.text_input(cx, ids!(search_input)).changed(actions) {
             self.set_query(cx, &text);
         }
-    }
-
-    pub(super) fn handle_exact_filters(&mut self, cx: &mut Cx, actions: &Actions) {
-        self.handle_account_filter(cx, actions);
-        self.handle_region_filter(cx, actions);
-        self.handle_kind_filter(cx, actions);
+        for controls in &FACET_CONTROLS {
+            if let Some(text) = self.ui.text_input(cx, controls.input).changed(actions) {
+                let mut filter = self.filter(cx);
+                *controls.value_mut(&mut filter) = exact_filter(&text);
+                self.request_filter(cx, filter);
+            }
+        }
         self.handle_tag_filter(cx, actions);
-    }
-
-    pub(super) fn handle_account_filter(&mut self, cx: &mut Cx, actions: &Actions) {
-        if let Some(text) = self
-            .ui
-            .text_input(cx, ids!(account_filter_input))
-            .changed(actions)
-        {
-            self.set_account(cx, exact_filter(&text));
-        }
-    }
-
-    pub(super) fn handle_region_filter(&mut self, cx: &mut Cx, actions: &Actions) {
-        if let Some(text) = self
-            .ui
-            .text_input(cx, ids!(region_filter_input))
-            .changed(actions)
-        {
-            self.set_region(cx, exact_filter(&text));
-        }
-    }
-
-    pub(super) fn handle_kind_filter(&mut self, cx: &mut Cx, actions: &Actions) {
-        if let Some(text) = self
-            .ui
-            .text_input(cx, ids!(kind_filter_input))
-            .changed(actions)
-        {
-            self.set_kind(cx, exact_filter(&text));
-        }
     }
 
     pub(super) fn handle_tag_filter(&mut self, cx: &mut Cx, actions: &Actions) {
@@ -227,8 +208,11 @@ pub(super) fn exact_filter(value: &str) -> Option<String> {
     (!value.is_empty()).then(|| value.to_owned())
 }
 
-pub(super) fn tag_filter(key: &str, value: Option<&str>) -> Option<cmdb_view::TagFilter> {
-    (!key.is_empty()).then(|| cmdb_view::TagFilter {
+pub(super) fn tag_filter(
+    key: &str,
+    value: Option<&str>,
+) -> Option<inventory_read::model::TagFilter> {
+    (!key.is_empty()).then(|| inventory_read::model::TagFilter {
         key: key.to_owned(),
         value: value.map(str::to_owned),
     })
@@ -245,7 +229,7 @@ pub(super) fn dim_tab(cx: &mut Cx, mut button: ButtonRef) {
 #[cfg(test)]
 mod tests {
     use super::tag_filter;
-    use cmdb_view::TagFilter;
+    use inventory_read::model::TagFilter;
 
     #[test]
     fn given_tag_value_mode_when_filtering_then_empty_exact_values_and_key_only_are_distinct() {
