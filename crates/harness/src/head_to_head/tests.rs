@@ -304,6 +304,43 @@ fn given_seed_oracle_when_counting_then_only_resources_contribute() -> TestResul
 }
 
 #[test]
+fn given_same_seed_identity_twice_then_counts_are_rejected() -> TestResult {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("oracle.tsv");
+    std::fs::write(
+        &path,
+        concat!(
+            "resource\tvpc\ta\tr\tv1\n",
+            "resource\tvpc\ta\tr\tv1\tservice-created\n",
+        ),
+    )?;
+    let error = dataset_counts(&path)
+        .err()
+        .ok_or("duplicate seed inflated counts")?;
+    assert_eq!(error.to_string(), "duplicate oracle resource");
+    Ok(())
+}
+
+#[test]
+fn given_same_seed_id_in_different_scopes_then_both_count() -> TestResult {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("oracle.tsv");
+    std::fs::write(
+        &path,
+        concat!(
+            "resource\tvpc\ta\tr\tv1\n",
+            "resource\tvpc\tb\tr\tv1\n",
+            "resource\tvpc\tb\ts\tv1\n",
+        ),
+    )?;
+    assert_eq!(
+        dataset_counts(&path)?,
+        report::Counts::from([("vpc".into(), 3)])
+    );
+    Ok(())
+}
+
+#[test]
 fn given_service_created_oracle_row_when_counting_then_its_kind_is_included() -> TestResult {
     let root = tempfile::tempdir()?;
     let path = root.path().join("oracle.tsv");
@@ -981,6 +1018,9 @@ fn given_empty_seed_oracle_when_comparing_then_run_is_refused() -> TestResult {
     let oracle = root.path().join("oracle.tsv");
     std::fs::write(&oracle, "")?;
     let error = dataset_counts(&oracle).err().ok_or("expected an error")?;
-    assert_eq!(error.to_string(), "head-to-head seed produced no resources");
+    assert_eq!(
+        error.to_string(),
+        "seed oracle contains no resources; nothing verified"
+    );
     Ok(())
 }
