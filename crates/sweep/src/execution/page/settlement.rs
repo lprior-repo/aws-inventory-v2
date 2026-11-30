@@ -15,6 +15,9 @@ pub(super) async fn finish_error(
             release(store, lease).await?;
             return Err(error);
         }
+        SweepError::Api(inventory_engine::limiter::ApiError::EndpointAbsent) => {
+            StoredOutcome::Unobserved
+        }
         SweepError::Api(inventory_engine::limiter::ApiError::Denied(_)) => {
             StoredOutcome::Inaccessible
         }
@@ -23,7 +26,14 @@ pub(super) async fn finish_error(
         }
         _ => StoredOutcome::Failed,
     };
-    let detail = crate::error_detail::detail(&error, output_shape);
+    let detail = if matches!(
+        &error,
+        SweepError::Api(inventory_engine::limiter::ApiError::EndpointAbsent)
+    ) {
+        "AWS service endpoint does not exist in this Region (DNS NXDOMAIN)".to_owned()
+    } else {
+        crate::error_detail::detail(&error, output_shape)
+    };
     if matches!(outcome, StoredOutcome::Failed) {
         warn_failed(&lease, &error, &detail);
     }

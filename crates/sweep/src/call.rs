@@ -443,7 +443,8 @@ fn credential_error(error: CredentialFailure) -> ApiError {
 fn transport(error: aws_wire::transport::TransportError) -> ApiError {
     let message = error.to_string();
     match error {
-        aws_wire::transport::TransportError::NameResolution => ApiError::Permanent(message),
+        aws_wire::transport::TransportError::NameResolution => ApiError::EndpointAbsent,
+        aws_wire::transport::TransportError::Resolver(_) => ApiError::Transient(message),
         aws_wire::transport::TransportError::Timeout => ApiError::Timeout,
         aws_wire::transport::TransportError::Connect(source)
         | aws_wire::transport::TransportError::Io(source)

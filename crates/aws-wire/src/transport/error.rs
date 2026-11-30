@@ -16,6 +16,9 @@ pub enum TransportError {
     #[error("DNS name does not resolve")]
     NameResolution,
 
+    #[error("DNS resolver failed: {0}")]
+    Resolver(#[source] Source),
+
     #[error("response body exceeds {limit} bytes")]
     BodyTooLarge { limit: usize },
 
@@ -47,6 +50,14 @@ pub(super) fn classify(error: Source) -> TransportError {
         )
     }) {
         return TransportError::NameResolution;
+    }
+    if chain.clone().take(16).any(|source| {
+        matches!(
+            source.downcast_ref::<TransportError>(),
+            Some(TransportError::Resolver(_))
+        )
+    }) {
+        return TransportError::Resolver(error);
     }
 
     let kinds = chain.take(16).fold((false, false, false), inspect);
@@ -117,6 +128,17 @@ fn is_reset(error: &io::Error) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resolver_error_is_not_classified_as_a_missing_name() {
+        let wrapped = io::Error::other(TransportError::Resolver(Box::new(io::Error::other(
+            "SERVFAIL",
+        ))));
+        assert!(matches!(
+            classify(Box::new(wrapped)),
+            TransportError::Resolver(_)
+        ));
+    }
 
     #[test]
     fn classifies_name_resolution_source() {

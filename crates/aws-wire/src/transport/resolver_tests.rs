@@ -4,17 +4,66 @@ use hickory_resolver::{
     config::{ConnectionConfig, LookupIpStrategy, NameServerConfig, ResolverConfig, ResolverOpts},
     net::runtime::TokioRuntimeProvider,
     proto::{
-        op::Message,
+        op::{Message, ResponseCode},
         rr::{RData, Record, RecordType},
     },
 };
 use hyper_util::client::legacy::connect::dns::Name;
-use std::{io, net::SocketAddr, sync::Arc, time::Duration};
+use std::{
+    io,
+    net::SocketAddr,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 use tokio::{net::UdpSocket, sync::Semaphore};
 use tower_service::Service;
 
 type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
+#[tokio::test]
+async fn authoritative_nxdomain_is_cached_but_servfail_is_not_absence() -> TestResult {
+    let server = UdpSocket::bind("127.0.0.1:0").await?;
+    let mut resolver = resolver(server.local_addr()?)?;
+    let mut query = resolver.call(name("missing.test")?);
+    let classified =
+        answer_error(&mut query, &server, "missing.test.", ResponseCode::NXDomain).await?;
+    assert!(matches!(
+        classified,
+        super::super::error::TransportError::NameResolution
+    ));
+
+    let mut cached = resolver.call(name("missing.test")?);
+    let error = match tokio::time::timeout(Duration::from_millis(100), &mut cached).await {
+        Ok(Err(error)) => error,
+        Ok(Ok(_)) => return Err("negative cache returned an address".into()),
+        Err(error) => return Err(error.into()),
+    };
+    assert!(matches!(
+        super::super::error::classify(Box::new(error)),
+        super::super::error::TransportError::NameResolution
+    ));
+    let mut packet = [0; 512];
+    assert_eq!(
+        server
+            .try_recv_from(&mut packet)
+            .map_err(|error| error.kind()),
+        Err(io::ErrorKind::WouldBlock)
+    );
+
+    let mut servfail = resolver.call(name("temporary.test")?);
+    let classified = answer_error(
+        &mut servfail,
+        &server,
+        "temporary.test.",
+        ResponseCode::ServFail,
+    )
+    .await?;
+    assert!(matches!(
+        classified,
+        super::super::error::TransportError::Resolver(_)
+    ));
+    Ok(())
+}
 #[tokio::test]
 async fn cancelled_dns_query_releases_admission_for_a_new_network_lookup() -> TestResult {
     tokio::time::timeout(Duration::from_secs(5), cancellation_recovery()).await??;
@@ -64,6 +113,7 @@ fn resolver(address: SocketAddr) -> Result<Resolver, io::Error> {
     Ok(Resolver {
         inner,
         slots: Arc::new(Semaphore::new(1)),
+        negative_cache: Arc::new(Mutex::new(super::NegativeCache::default())),
     })
 }
 
@@ -103,6 +153,27 @@ async fn answer_query(
     let bytes = response.to_vec().map_err(io::Error::other)?;
     server.send_to(&bytes, peer).await?;
     Ok(())
+}
+
+async fn answer_error(
+    future: &mut Resolving,
+    server: &UdpSocket,
+    expected: &str,
+    code: ResponseCode,
+) -> io::Result<super::super::error::TransportError> {
+    let (packet, peer) = next_packet(future, server).await?;
+    let request = Message::from_vec(&packet).map_err(io::Error::other)?;
+    verify_query(&request, expected)?;
+    let mut response = request.into_response();
+    response.metadata.response_code = code;
+    let bytes = response.to_vec().map_err(io::Error::other)?;
+    server.send_to(&bytes, peer).await?;
+    let error = future
+        .await
+        .map(|_| io::Error::other("DNS error response produced addresses"))
+        .err()
+        .ok_or_else(|| io::Error::other("DNS error response unexpectedly succeeded"))?;
+    Ok(super::super::error::classify(Box::new(error)))
 }
 
 fn verify_query(request: &Message, expected: &str) -> io::Result<()> {
