@@ -1,5 +1,5 @@
 use super::super::{RuntimeCatalogCompileError, encode, model_path};
-use crate::overlay::{ItemSelector, OperationOverlay};
+use crate::overlay::OperationOverlay;
 use inventory_core::{
     catalog::{Member, Operation, Service, Shape, Target},
     record::{FieldId, Value},
@@ -13,7 +13,8 @@ pub(super) fn compile(
     let Some(path) = overlay.tags.as_ref() else {
         return Ok(None);
     };
-    let item = selected_item(service, operation, overlay.items.as_ref())?;
+    let item =
+        super::super::selection::target(service, operation.output()?, overlay.items.as_ref())?;
     let path_str = path.as_str();
     let (fields, target) = if path_str == "$" {
         (Vec::new(), item)
@@ -33,14 +34,6 @@ pub(super) fn compile(
             path: path_str.to_owned(),
         }),
     }
-}
-
-fn selected_item(
-    service: Service<'_>,
-    operation: Operation<'_>,
-    selector: Option<&ItemSelector>,
-) -> Result<Target, RuntimeCatalogCompileError> {
-    super::super::selection::target(service, operation.output()?, selector)
 }
 
 fn resolve(
