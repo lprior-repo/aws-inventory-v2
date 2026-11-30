@@ -27,9 +27,10 @@ impl Default for Config {
             request_deadline: Duration::from_secs(30),
             connect_timeout: Duration::from_secs(10),
             response_body_limit: 8 * 1024 * 1024,
-            max_connections: 128,
-            idle_timeout: Duration::from_secs(1),
-            pool_idle_per_host: 2,
+            max_connections: 4_096,
+            // AWS service endpoints commonly close idle connections at 60s.
+            idle_timeout: Duration::from_secs(55),
+            pool_idle_per_host: 64,
             extra_ca_bundle: None,
             allow_plain_http: false,
         }
@@ -65,5 +66,39 @@ impl Config {
             ));
         }
         Ok(())
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::{Config, Duration};
+
+    #[test]
+    fn defaults_match_the_sweep_concurrency_ceiling() {
+        let config = Config::default();
+
+        assert_eq!(config.max_connections, 4_096);
+        assert_eq!(config.pool_idle_per_host, 64);
+        assert_eq!(config.idle_timeout, Duration::from_secs(55));
+        assert!(config.validate().is_ok());
+    }
+
+    #[test]
+    fn connection_budget_cannot_exceed_the_sweep_ceiling() {
+        let config = Config {
+            max_connections: 4_097,
+            ..Config::default()
+        };
+
+        assert!(config.validate().is_err());
+    }
+    #[test]
+    fn per_host_idle_connections_cannot_exceed_the_global_budget() {
+        let config = Config {
+            max_connections: 64,
+            pool_idle_per_host: 65,
+            ..Config::default()
+        };
+
+        assert!(config.validate().is_err());
     }
 }
