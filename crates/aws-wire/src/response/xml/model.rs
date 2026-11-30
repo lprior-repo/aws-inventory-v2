@@ -19,8 +19,10 @@ enum Key<'a> {
     List,
 }
 
+/// `node` is `None` only for a document with no root element; every child
+/// lookup then finds nothing and every scalar read is an error.
 struct Value<'a> {
-    node: usize,
+    node: Option<usize>,
     target: Target,
     key: Key<'a>,
     timestamp: Option<TimestampFormat>,
@@ -78,7 +80,7 @@ impl<'a, 'd, 'b> Model<'a, 'd, 'b> {
         }
     }
 
-    pub(super) fn run(&mut self, node: usize, target: Target) -> Result<(), DecodeError> {
+    pub(super) fn run(&mut self, node: Option<usize>, target: Target) -> Result<(), DecodeError> {
         self.push(Task::Value(Value {
             node,
             target,
@@ -141,11 +143,8 @@ impl<'a, 'd, 'b> Model<'a, 'd, 'b> {
     }
 
     fn scalar(&mut self, kind: &str, value: Value<'d>) -> Result<(), DecodeError> {
-        scalar::parse(
-            kind,
-            scalar::text(self.document, value.node)?,
-            value.timestamp,
-        )?
-        .write(self.builder, value.key.reference())
+        let node = value.node.ok_or(DecodeError::Invalid("XML element"))?;
+        scalar::parse(kind, self.document.text(node)?, value.timestamp)?
+            .write(self.builder, value.key.reference())
     }
 }
