@@ -5,6 +5,9 @@ They are test payload only, never operator configuration or runtime input.
 Keys are sorted, UTF-8, LF line endings; no cases are filtered or edited.
 
 - Source: <https://github.com/smithy-lang/smithy> at commit `981f95a2cae567752b70749c1f04502c076a7a63` (release 1.75.0).
+- Checked against [Smithy 1.75.1](https://github.com/smithy-lang/smithy/releases/tag/1.75.1)
+  (`9198294b04754622dcd48cfc0ecc60a6acff375d`): the protocol-test source trees
+  are identical to 1.75.0. The vendored ASTs and checksums remain unchanged.
 - License: Apache-2.0, see `LICENSE` and `NOTICE` in this directory (verbatim upstream files).
 
 | File | SHA-256 |
