@@ -86,7 +86,12 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<Rule> {
             | "ListResourceSets",
             "AccessDeniedException",
         ) => Some(Rule::FirewallManager),
-        ("macie2", "ListCustomDataIdentifiers" | "ListMembers", "AccessDeniedException") => {
+        (
+            "macie2",
+            "ListAllowLists" | "ListCustomDataIdentifiers" | "ListMembers" | "GetMacieSession",
+            "AccessDeniedException",
+        ) => Some(Rule::Literal("Macie is not enabled.")),
+        ("macie2", "ListAllowLists", "ValidationException") => {
             Some(Rule::Literal("Macie is not enabled."))
         }
         (
@@ -99,6 +104,16 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<Rule> {
             | "ListMembers",
             "InvalidAccessException",
         ) => Some(Rule::SecurityHub),
+        (
+            "securityhub",
+            "ListConnectorsV2" | "ListAggregatorsV2" | "ListAutomationRulesV2",
+            "ConflictException",
+        ) => Some(Rule::Literal(
+            "Security Hub V2 is not enabled for the account",
+        )),
+        ("securityhub", "ListFreeTrialStatusesV2", "ValidationException") => {
+            Some(Rule::Literal("Organization not found"))
+        }
         ("snow-device-management", "ListDevices", "AccessDeniedException") => {
             Some(Rule::Literal("No devices found in this region."))
         }
@@ -111,6 +126,70 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<Rule> {
         ("redshift", "DescribeClusterSecurityGroups", "InvalidParameterValue") => {
             Some(Rule::Literal(CLUSTER_GROUPS_DISCONTINUED))
         }
+        // Reserved Instances Listings not opted in
+        ("ec2", "DescribeReservedInstancesListings", "OptInRequired") => Some(Rule::Literal(
+            "You are not authorized to use the requested product",
+        )),
+        // Control Tower not set up
+        ("controltower", "ListEnabledControls", "ResourceNotFoundException") => {
+            Some(Rule::Literal("you must create a landing zone first"))
+        }
+        ("controltower", "ListEnabledBaselines", "ValidationException") => Some(Rule::Literal(
+            "could not assume the 'AWSControlTowerAdmin' role",
+        )),
+        // Direct Connect not authorized
+        ("direct-connect", "DescribeInterconnects", "DirectConnectClientException") => {
+            Some(Rule::Literal("is not an authorized Direct Connect partner"))
+        }
+        // ObservabilityAdmin not enabled
+        (
+            "observabilityadmin",
+            "ListTelemetryRules" | "ListTelemetryRulesForOrganization",
+            "ValidationException",
+        ) => Some(Rule::Literal("Telemetry evaluation is not enabled")),
+        // License Manager Linux Subscriptions not onboarded
+        (
+            "license-manager-linux-subscriptions",
+            "ListRegisteredSubscriptionProviders"
+            | "ListLinuxSubscriptions"
+            | "ListLinuxSubscriptionInstances",
+            "ValidationException",
+        ) => Some(Rule::Literal(
+            "Account needs to be onboarded to Linux subscriptions",
+        )),
+        // SSM Contacts not set up
+        ("ssm-contacts", "ListRotations", "ValidationException") => {
+            Some(Rule::Literal("Account not found for the request"))
+        }
+        // QuickSight not subscribed
+        ("quicksight", "ListOAuthClientApplications", "ResourceNotFoundException") => {
+            Some(Rule::Literal("is not subscribed to QuickSight"))
+        }
+        ("quicksight", "ListNamespaces", "ResourceNotFoundException") => {
+            Some(Rule::Literal("Account information for account"))
+        }
+        ("quicksight", "ListVPCConnections", "ResourceNotFoundException") => {
+            Some(Rule::Literal("Account information for account"))
+        }
+        ("quicksight", "ListCustomPermissions", "ResourceNotFoundException") => {
+            Some(Rule::Literal("Namespace default not found in account"))
+        }
+        // Redshift Serverless not set up
+        ("redshift-serverless", "ListTableRestoreStatus", "ResourceNotFoundException") => {
+            Some(Rule::Literal("Workgroup and namespace not found"))
+        }
+        // EFS no replications found
+        ("efs", "DescribeReplicationConfigurations", "ReplicationNotFound") => {
+            Some(Rule::Literal("No replications found"))
+        }
+        // SESv2 sandbox mode
+        ("sesv2", "ListImportJobs", "BadRequestException") => {
+            Some(Rule::Literal("Your account is still in the sandbox"))
+        }
+        // Snowball ListClusters not available
+        ("snowball", "ListClusters", "ValidationException") => Some(Rule::Literal(
+            "The ListClusters operation is not available for this account",
+        )),
         _ => None,
     }
 }

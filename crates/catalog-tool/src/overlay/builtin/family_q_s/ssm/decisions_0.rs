@@ -4,6 +4,12 @@ use crate::classes::DenyReason;
 pub(super) const DECISIONS: &[(&str, Decision)] = &[
     ("AddTagsToResource", Decision::Denied(DenyReason::Mutating)),
     (
+        "ListOpsItemRelatedItems",
+        Decision::Deferred(
+            "Required selector OpsItemId is not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling. Pinned purpose: Lists related items for an OpsItem.",
+        ),
+    ),
+    (
         "AssociateOpsItemRelatedItem",
         Decision::Denied(DenyReason::Mutating),
     ),

@@ -92,14 +92,4 @@ pub(super) const CALLS: &[Inventory] = &[
         tags: None,
         queryable: &[],
     },
-    Inventory {
-        operation: "ListAssociations",
-        items: "AssociationSummaries",
-        identity: ResourceIdentity::Key(&["SourceArn", "DestinationArn", "AssociationType"]),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
-    },
 ];
