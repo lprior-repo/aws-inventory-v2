@@ -1,5 +1,6 @@
 use super::{RuntimeCatalogCompileError, encode, selected_path};
 use crate::overlay::{BindingAlternative, ContextSource, MemberPath};
+use crate::runtime_catalog::plan_validation::validate_binding_alternatives;
 use inventory_core::record::Value;
 
 pub(super) fn encode(
@@ -8,19 +9,7 @@ pub(super) fn encode(
     alternatives: &[BindingAlternative],
     services: &crate::runtime_catalog::ServiceIndex<'_>,
 ) -> Result<Value, RuntimeCatalogCompileError> {
-    if alternatives.is_empty()
-        || alternatives.len() > 8
-        || alternatives.iter().enumerate().any(|(index, alternative)| {
-            alternatives
-                .iter()
-                .take(index)
-                .any(|prior| prior.operation == alternative.operation)
-        })
-    {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: "binding alternatives count".to_owned(),
-        });
-    }
+    validate_binding_alternatives(alternatives, "binding alternatives count")?;
     let entries = alternatives
         .iter()
         .map(|alternative| {

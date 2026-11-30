@@ -1,5 +1,6 @@
 use super::{Descriptor, PageInputs, RuntimeCatalogCompileError, encode, model_path};
 use crate::overlay::{Paginator, TokenPair};
+use crate::runtime_catalog::model_path::map_path_error;
 use inventory_core::record::Value;
 
 pub(super) fn compile(
@@ -220,18 +221,4 @@ fn last_list_item(
         (6, Value::Bool(false)),
         (7, Value::Int(1)),
     ])?])
-}
-
-fn map_path_error<T>(
-    path: &str,
-    result: Result<T, RuntimeCatalogCompileError>,
-) -> Result<T, RuntimeCatalogCompileError> {
-    result.map_err(|error| match error {
-        RuntimeCatalogCompileError::Capability | RuntimeCatalogCompileError::Path { .. } => {
-            RuntimeCatalogCompileError::Path {
-                path: path.to_owned(),
-            }
-        }
-        error => error,
-    })
 }

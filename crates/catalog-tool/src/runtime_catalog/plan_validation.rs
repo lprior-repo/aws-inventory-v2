@@ -1,3 +1,4 @@
+use super::model_path::map_path_error;
 use super::{RuntimeCatalogCompileError, model_path};
 use crate::overlay::{Identity, ItemSelector, OperationOverlay};
 use inventory_core::catalog::{Operation, Service, Target};
@@ -161,16 +162,22 @@ fn validate_purpose_paths(
     Ok(())
 }
 
-fn map_path_error<T>(
+pub(super) fn validate_binding_alternatives(
+    alternatives: &[crate::overlay::BindingAlternative],
     path: &str,
-    result: Result<T, RuntimeCatalogCompileError>,
-) -> Result<T, RuntimeCatalogCompileError> {
-    result.map_err(|error| match error {
-        RuntimeCatalogCompileError::Capability | RuntimeCatalogCompileError::Path { .. } => {
-            RuntimeCatalogCompileError::Path {
-                path: path.to_owned(),
-            }
-        }
-        error => error,
-    })
+) -> Result<(), RuntimeCatalogCompileError> {
+    if alternatives.is_empty()
+        || alternatives.len() > 8
+        || alternatives.iter().enumerate().any(|(index, alternative)| {
+            alternatives
+                .iter()
+                .take(index)
+                .any(|prior| prior.operation == alternative.operation)
+        })
+    {
+        return Err(RuntimeCatalogCompileError::Path {
+            path: path.to_owned(),
+        });
+    }
+    Ok(())
 }

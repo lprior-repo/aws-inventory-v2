@@ -10,6 +10,20 @@ use inventory_core::{
 pub(super) use validation::validate_reviewed_paths;
 pub(super) use validation_context::ValidationContext;
 
+pub(super) fn map_path_error<T>(
+    path: &str,
+    result: Result<T, RuntimeCatalogCompileError>,
+) -> Result<T, RuntimeCatalogCompileError> {
+    result.map_err(|error| match error {
+        RuntimeCatalogCompileError::Capability | RuntimeCatalogCompileError::Path { .. } => {
+            RuntimeCatalogCompileError::Path {
+                path: path.to_owned(),
+            }
+        }
+        error => error,
+    })
+}
+
 pub(super) fn resolve(
     service: Service<'_>,
     mut target: Target,
