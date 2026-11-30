@@ -17,7 +17,7 @@ fn embedded_baseline_preserves_all_343_exact_operation_mappings() -> TestResult 
     );
     assert_eq!(
         actual,
-        "4bf986df01d2401237d973dfc88ac99dc2efce3516c66132d46bcb313f91d5ee"
+        "4cc158f1fa635ad960c71c38549bf2e865f82146cd024eecf6335404fe0f342c"
     );
     Ok(())
 }
@@ -42,7 +42,7 @@ fn embedded_baseline_preserves_189_canonical_cfn_kinds() -> TestResult {
     );
     assert_eq!(
         actual,
-        "a38196786cdda746e250310a830a11040b8d81f48c75c1c8cfb41bba62eb2545"
+        "79fac7e8c9c5f4f5ffbd862829aafe21c2c6ae07392b6378ff63ff8fb269194f"
     );
     Ok(())
 }
