@@ -26,6 +26,14 @@ const CREATE_LOCK_SQL: &str =
 const CREATE_UNLOCK_SQL: &str =
     "SELECT pg_advisory_unlock(hashtextextended('cmdb-bench.pipeline.create',0))";
 
+#[path = "pipeline_batch.rs"]
+mod batch;
+pub(super) use batch::{BatchWorkload, run as run_batch};
+
+#[path = "pipeline_trickle.rs"]
+mod trickle;
+pub(super) use trickle::{TrickleWorkload, run as run_trickle};
+
 #[derive(Clone)]
 pub(super) struct BenchDatabase {
     dsn: String,
@@ -44,6 +52,15 @@ impl BenchDatabase {
     }
 
     async fn create_store(&self, registry: SchemaRegistry) -> BenchResult<PgStore> {
+        self.create_store_with_config(registry, PgWriteConfig::default())
+            .await
+    }
+
+    async fn create_store_with_config(
+        &self,
+        registry: SchemaRegistry,
+        config: PgWriteConfig,
+    ) -> BenchResult<PgStore> {
         let url = DatabaseUrl::parse(&self.dsn)?;
         let lock_pool = PgPoolOptions::new()
             .max_connections(1)
@@ -51,7 +68,7 @@ impl BenchDatabase {
             .await?;
         let mut lock = lock_pool.acquire().await?;
         sqlx::query(CREATE_LOCK_SQL).execute(&mut *lock).await?;
-        let created = PgStore::create_fresh(&url, registry, PgWriteConfig::default()).await;
+        let created = PgStore::create_fresh(&url, registry, config).await;
         let unlocked = sqlx::query(CREATE_UNLOCK_SQL).execute(&mut *lock).await;
         drop(lock);
         lock_pool.close().await;

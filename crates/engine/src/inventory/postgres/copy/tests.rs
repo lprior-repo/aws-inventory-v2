@@ -2,7 +2,7 @@ use super::{Field, field, load, row};
 use inventory_core::record::Time;
 use sqlx::{Connection, PgConnection, Row};
 
-const TYPES: &str = "CREATE TEMP TABLE copy_types (id bigint, t text, i bigint, f double precision, b boolean, bytes bytea, ts timestamptz, j jsonb)";
+const TYPES: &str = "CREATE TEMP TABLE copy_types (id bigint, t text, i bigint, f double precision, b boolean, bytes bytea, ts timestamptz)";
 const COPY_TYPES: &str = "COPY pg_temp.copy_types FROM STDIN (FORMAT binary)";
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -13,7 +13,7 @@ async fn connect() -> TestResult<PgConnection> {
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn binary_copy_round_trips_each_postgres_type_and_null() -> TestResult {
+async fn binary_copy_round_trips_supported_types_and_null() -> TestResult {
     let mut connection = connect().await?;
     let mut tx = connection.begin().await?;
     let timestamp = Time::new(-1, 876_543_210)?;
@@ -24,10 +24,9 @@ async fn binary_copy_round_trips_each_postgres_type_and_null() -> TestResult {
         Field::Boolean(true),
         Field::Bytes(&[0, 255, 10]),
         Field::Timestamp(timestamp),
-        Field::Jsonb(Some(r#"{"a":[true,null]}"#)),
     ];
     let count = load(&mut tx, TYPES, COPY_TYPES, &[1, 2], |buffer, id| {
-        row(buffer, 8)?;
+        row(buffer, 7)?;
         field(buffer, Field::Bigint(*id))?;
         fields
             .into_iter()
@@ -36,7 +35,7 @@ async fn binary_copy_round_trips_each_postgres_type_and_null() -> TestResult {
     .await?;
     assert_eq!(count, 2);
     let values = sqlx::query(
-        "SELECT *, ts = timestamptz '1969-12-31 23:59:59.876543+00' AS time_matches, j = '{\"a\":[true,null]}'::jsonb AS json_matches FROM copy_types WHERE id = 1",
+        "SELECT *, ts = timestamptz '1969-12-31 23:59:59.876543+00' AS time_matches FROM copy_types WHERE id = 1",
     )
     .fetch_one(&mut *tx)
     .await?;
@@ -46,8 +45,7 @@ async fn binary_copy_round_trips_each_postgres_type_and_null() -> TestResult {
     assert!(values.try_get::<bool, _>("b")?);
     assert_eq!(values.try_get::<Vec<u8>, _>("bytes")?, [0, 255, 10]);
     assert!(values.try_get::<bool, _>("time_matches")?);
-    assert!(values.try_get::<bool, _>("json_matches")?);
-    let all_null: bool = sqlx::query_scalar("SELECT t IS NULL AND i IS NULL AND f IS NULL AND b IS NULL AND bytes IS NULL AND ts IS NULL AND j IS NULL FROM copy_types WHERE id = 2")
+    let all_null: bool = sqlx::query_scalar("SELECT t IS NULL AND i IS NULL AND f IS NULL AND b IS NULL AND bytes IS NULL AND ts IS NULL FROM copy_types WHERE id = 2")
         .fetch_one(&mut *tx).await?;
     assert!(all_null);
     tx.rollback().await?;

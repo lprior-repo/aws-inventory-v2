@@ -1081,6 +1081,7 @@ dependencies = [
  "inventory-graph",
  "inventory-harness",
  "inventory-read",
+ "inventory-writer",
  "rcgen",
  "redis",
  "rustls-pki-types",
