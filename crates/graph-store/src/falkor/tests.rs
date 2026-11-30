@@ -1,5 +1,6 @@
 mod boundary;
 mod cycle;
+mod live_plan;
 mod paged;
 mod peer;
 mod transport;
