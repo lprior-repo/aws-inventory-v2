@@ -314,26 +314,67 @@ fn classify_service(
     } else {
         format!("HTTP {status}")
     };
-    let class = match status {
-        http::StatusCode::TOO_MANY_REQUESTS => ErrorClass::Throttle,
-        http::StatusCode::SERVICE_UNAVAILABLE => ErrorClass::Retryable,
-        _ => error.class,
+    let class = match deterministic_error_class(error.code.as_deref()) {
+        Some(class) => class,
+        None if status == http::StatusCode::TOO_MANY_REQUESTS
+            || is_throttle_code(error.code.as_deref()) =>
+        {
+            ErrorClass::Throttle
+        }
+        None if status.is_server_error() => ErrorClass::Retryable,
+        None => error.class,
     };
     match class {
         ErrorClass::Throttle => match error.retry_after {
             Some(duration) => retry_after(message, duration, RetryKind::Throttled),
             None => ApiError::Throttled(message),
         },
-        ErrorClass::Retryable | ErrorClass::ExpiredToken | ErrorClass::ExpiredSignature => {
-            match error.retry_after {
-                Some(duration) => retry_after(message, duration, RetryKind::Transient),
-                None => ApiError::Transient(message),
-            }
-        }
+        ErrorClass::Retryable if status.is_server_error() => match error.retry_after {
+            Some(duration) => retry_after(message, duration, RetryKind::Transient),
+            None => ApiError::Transient(message),
+        },
         ErrorClass::AccessDenied => ApiError::Denied(message),
         ErrorClass::NotSupported => ApiError::UnsupportedType(message),
-        ErrorClass::Fatal => ApiError::Permanent(message),
+        ErrorClass::Retryable
+        | ErrorClass::ExpiredToken
+        | ErrorClass::ExpiredSignature
+        | ErrorClass::Fatal => ApiError::Permanent(message),
     }
+}
+
+fn deterministic_error_class(code: Option<&str>) -> Option<aws_wire::response::errors::ErrorClass> {
+    use aws_wire::response::errors::ErrorClass;
+    match error_code_name(code)? {
+        "AccessDenied"
+        | "AccessDeniedException"
+        | "UnrecognizedClient"
+        | "UnrecognizedClientException" => Some(ErrorClass::AccessDenied),
+        "InvalidAction"
+        | "UnknownOperation"
+        | "UnknownOperationException"
+        | "UnknownOperationError"
+        | "UnknownService"
+        | "UnknownEndpoint" => Some(ErrorClass::NotSupported),
+        "OptInRequired" | "ValidationException" => Some(ErrorClass::Fatal),
+        _ => None,
+    }
+}
+
+fn is_throttle_code(code: Option<&str>) -> bool {
+    matches!(
+        error_code_name(code),
+        Some(
+            "Throttling"
+                | "ThrottlingException"
+                | "TooManyRequests"
+                | "TooManyRequestsException"
+                | "RequestLimitExceeded"
+        )
+    )
+}
+
+fn error_code_name(code: Option<&str>) -> Option<&str> {
+    code.and_then(|value| value.rsplit(['#', ':']).next())
 }
 
 fn retry_after(message: String, duration: std::time::Duration, kind: RetryKind) -> ApiError {
@@ -365,12 +406,24 @@ fn credential_error(error: CredentialFailure) -> ApiError {
 fn transport(error: aws_wire::transport::TransportError) -> ApiError {
     let message = error.to_string();
     match error {
-        aws_wire::transport::TransportError::Timeout => ApiError::Timeout,
-        aws_wire::transport::TransportError::Connect(_)
-        | aws_wire::transport::TransportError::Io(_)
-        | aws_wire::transport::TransportError::Protocol(_) => ApiError::Transient(message),
+        aws_wire::transport::TransportError::Connect(source)
+        | aws_wire::transport::TransportError::Io(source)
+            if connection_reset(source.as_ref()) =>
+        {
+            ApiError::Transient(message)
+        }
         _ => ApiError::Permanent(message),
     }
+}
+
+fn connection_reset(error: &(dyn std::error::Error + 'static)) -> bool {
+    std::iter::successors(Some(error), |source| source.source())
+        .take(16)
+        .any(|source| {
+            source
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|io_error| io_error.kind() == std::io::ErrorKind::ConnectionReset)
+        })
 }
 
 fn permanent(error: impl std::fmt::Display) -> ApiError {

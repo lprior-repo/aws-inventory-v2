@@ -32,6 +32,83 @@ fn given_code_free_service_error_when_classified_then_status_is_reported() {
     ));
 }
 
+fn classified_error(code: Option<&str>, class: aws_wire::response::errors::ErrorClass) -> ApiError {
+    classify_service(
+        aws_wire::response::errors::ServiceError {
+            class,
+            code: code.map(str::to_owned),
+            retry_after: None,
+        },
+        http::StatusCode::BAD_REQUEST,
+    )
+}
+
+fn is_retryable_error(error: &ApiError) -> bool {
+    matches!(
+        error,
+        ApiError::Throttled(_) | ApiError::Transient(_) | ApiError::RetryAfter { .. }
+    )
+}
+
+#[test]
+fn given_deterministic_aws_errors_when_model_marks_retryable_then_classifier_stops() {
+    use aws_wire::response::errors::ErrorClass;
+    [
+        "AccessDeniedException",
+        "UnrecognizedClientException",
+        "OptInRequired",
+        "InvalidAction",
+        "UnknownOperation",
+        "ValidationException",
+    ]
+    .into_iter()
+    .for_each(|code| {
+        assert!(!is_retryable_error(&classified_error(
+            Some(code),
+            ErrorClass::Retryable
+        )));
+    });
+}
+
+#[test]
+fn given_throttle_codes_or_server_status_when_classified_then_errors_are_retryable() {
+    use aws_wire::response::errors::ErrorClass;
+    [
+        "ThrottlingException",
+        "TooManyRequestsException",
+        "RequestLimitExceeded",
+    ]
+    .into_iter()
+    .for_each(|code| {
+        assert!(matches!(
+            classified_error(Some(code), ErrorClass::Fatal),
+            ApiError::Throttled(_)
+        ));
+    });
+    let error = aws_wire::response::errors::ServiceError {
+        class: ErrorClass::Fatal,
+        code: None,
+        retry_after: None,
+    };
+    assert!(matches!(
+        classify_service(error, http::StatusCode::INTERNAL_SERVER_ERROR),
+        ApiError::Transient(_)
+    ));
+}
+
+#[test]
+fn given_transport_reset_when_mapped_then_retry_but_endpoint_failures_stop() {
+    let reset = aws_wire::transport::TransportError::Io(Box::new(std::io::Error::from(
+        std::io::ErrorKind::ConnectionReset,
+    )));
+    assert!(matches!(transport(reset), ApiError::Transient(_)));
+    let nxdomain = aws_wire::transport::TransportError::Connect(Box::new(std::io::Error::new(
+        std::io::ErrorKind::NotFound,
+        "DNS NXDOMAIN",
+    )));
+    assert!(matches!(transport(nxdomain), ApiError::Permanent(_)));
+}
+
 const FIREHOSE_OMITTED: &str = r#"{"DeliveryStreamNames":["alpha"]}"#;
 const FIREHOSE_FALSE: &str = r#"{"DeliveryStreamNames":["alpha"],"HasMoreDeliveryStreams":false}"#;
 const FIREHOSE_TRUE: &str = r#"{"DeliveryStreamNames":["alpha"],"HasMoreDeliveryStreams":true}"#;
@@ -60,8 +137,8 @@ fn continues(
     Ok(next.is_some())
 }
 #[test]
-fn given_xray_tag_pages_when_cursor_is_null_then_collection_ends_without_accepting_null_tags(
-) -> TestResult {
+fn given_xray_tag_pages_when_cursor_is_null_then_collection_ends_without_accepting_null_tags()
+-> TestResult {
     let compiled = fixture::compile(
         "xray",
         "2016-04-12",
@@ -79,13 +156,15 @@ fn given_xray_tag_pages_when_cursor_is_null_then_collection_ends_without_accepti
         "ListTagsForResource",
         r#"{"Tags":[{"Key":"Owner","Value":"ops"}],"NextToken":"page-2"}"#,
     )?);
-    assert!(continues(
-        &compiled,
-        "xray",
-        "ListTagsForResource",
-        r#"{"Tags":[{"Key":"Owner","Value":null}],"NextToken":null}"#,
-    )
-    .is_err());
+    assert!(
+        continues(
+            &compiled,
+            "xray",
+            "ListTagsForResource",
+            r#"{"Tags":[{"Key":"Owner","Value":null}],"NextToken":null}"#,
+        )
+        .is_err()
+    );
     Ok(())
 }
 
@@ -239,8 +318,8 @@ fn given_s3_path_mode_when_selecting_payload_header_then_checksum_is_included() 
     );
 }
 #[test]
-fn given_standard_path_s3_list_buckets_when_signed_then_empty_hash_is_outgoing_and_signed(
-) -> TestResult {
+fn given_standard_path_s3_list_buckets_when_signed_then_empty_hash_is_outgoing_and_signed()
+-> TestResult {
     let credentials = aws_wire::sign::Credentials::new("AKIDEXAMPLE", "fixture-secret", None)?;
     let scope = Scope {
         region: Region::new("us-east-1")?,
