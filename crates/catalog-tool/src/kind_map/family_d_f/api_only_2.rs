@@ -89,4 +89,24 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         kind: "AWS::ApiOnly::FSxBackup",
         reason: "Pinned API resource has no equivalent CFN resource or is an unspecialized polymorphic summary; do not invent a CFN kind.",
     },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::FSxClusterPeer",
+        reason: "FSx for ONTAP cluster peers have distinct peering identifiers and are not FSx file systems.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::FSxSnapmirrorPolicy",
+        reason: "FSx SnapMirror policies are file-system configuration resources with no exact pinned CFN type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::FSxSnapmirrorRelationship",
+        reason: "FSx SnapMirror relationships are replication configuration resources, distinct from their source and destination volumes.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::FSxSnapshotPolicy",
+        reason: "FSx snapshot policies are ONTAP configuration resources with no exact pinned CFN type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::FSxStorageVirtualMachinePeer",
+        reason: "FSx storage virtual machine peers are distinct peering resources, not the storage virtual machine itself.",
+    },
 ];

@@ -86,4 +86,29 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         operation: "DescribeVolumes",
         kind: "AWS::FSx::Volume",
     },
+    OperationMapping {
+        service: "fsx",
+        operation: "DescribeClusterPeers",
+        kind: "AWS::ApiOnly::FSxClusterPeer",
+    },
+    OperationMapping {
+        service: "fsx",
+        operation: "DescribeSnapmirrorPolicies",
+        kind: "AWS::ApiOnly::FSxSnapmirrorPolicy",
+    },
+    OperationMapping {
+        service: "fsx",
+        operation: "DescribeSnapmirrorRelationships",
+        kind: "AWS::ApiOnly::FSxSnapmirrorRelationship",
+    },
+    OperationMapping {
+        service: "fsx",
+        operation: "DescribeSnapshotPolicies",
+        kind: "AWS::ApiOnly::FSxSnapshotPolicy",
+    },
+    OperationMapping {
+        service: "fsx",
+        operation: "DescribeStorageVirtualMachinePeers",
+        kind: "AWS::ApiOnly::FSxStorageVirtualMachinePeer",
+    },
 ];
