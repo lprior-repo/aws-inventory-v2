@@ -220,6 +220,15 @@ fn settings(table: &Table) -> BTreeSet<(&str, &str)> {
         .collect()
 }
 pub(crate) fn compare(before: &Table, after: &Table, options: &Options) -> Result<Report, String> {
+    for (label, table) in [("before", before), ("after", after)] {
+        if let Some((_, status)) = table
+            .headers
+            .iter()
+            .find(|(key, value)| key == "collector.success" && value != "yes")
+        {
+            return Err(format!("{label} collector.success={status}; expected yes"));
+        }
+    }
     let mut report = Report::default();
     if settings(before) != settings(after) {
         if !options.allow_different_server {
@@ -277,6 +286,34 @@ mod tests {
             name: name.into(),
             range: Some(Range { min, median, max }),
         }
+    }
+    #[test]
+    fn failed_collector_tables_are_not_regression_evidence() -> Result<(), String> {
+        let table = |status: &str, median: u64| {
+            parse_table(&format!(
+                "# collector.success\t{status}\nmeasurement\tmin\tmedian\tmax\nP1.ms\t{median}\t{median}\t{median}\n"
+            ))
+        };
+        let successful = table("yes", 20)?;
+        let interrupted = table("no", 1)?;
+        let options = Options {
+            allow_different_server: true,
+            ..Options::default()
+        };
+        assert!(!compare(&successful, &successful, &options)?.regressed);
+        assert_eq!(
+            compare(&successful, &interrupted, &options)
+                .err()
+                .as_deref(),
+            Some("after collector.success=no; expected yes")
+        );
+        assert_eq!(
+            compare(&interrupted, &successful, &options)
+                .err()
+                .as_deref(),
+            Some("before collector.success=no; expected yes")
+        );
+        Ok(())
     }
     #[test]
     fn bands_and_directions_are_exact() {
