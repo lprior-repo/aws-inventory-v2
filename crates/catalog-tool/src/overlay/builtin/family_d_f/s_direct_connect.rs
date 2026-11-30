@@ -169,6 +169,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                     &[
                         "virtualInterfaces.authKey",
                         "virtualInterfaces.bgpPeers.authKey",
+                        "virtualInterfaces.customerRouterConfig",
                     ],
                 )?,
                 &[

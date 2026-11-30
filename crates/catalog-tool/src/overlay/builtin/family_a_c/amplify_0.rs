@@ -106,6 +106,8 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     path("app.buildSpec")?,
                     path("app.autoBranchCreationConfig.basicAuthCredentials")?,
                     path("app.autoBranchCreationConfig.buildSpec")?,
+                    path("app.environmentVariables")?,
+                    path("app.autoBranchCreationConfig.environmentVariables")?,
                 ],
                 ..read(
                     "app",
@@ -159,6 +161,8 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     path("apps.buildSpec")?,
                     path("apps.autoBranchCreationConfig.basicAuthCredentials")?,
                     path("apps.autoBranchCreationConfig.buildSpec")?,
+                    path("apps.environmentVariables")?,
+                    path("apps.autoBranchCreationConfig.environmentVariables")?,
                 ],
                 ..read(
                     "apps",
