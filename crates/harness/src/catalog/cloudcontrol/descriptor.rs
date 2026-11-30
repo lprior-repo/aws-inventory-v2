@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use crate::HarnessError;
 use crate::catalog::archive::{Entry, handlers};
-use crate::catalog::cloudcontrol::{handler_schema, permissions, strings, truthy};
+use crate::catalog::cloudcontrol::{handler_schema, permissions, truthy};
 use crate::catalog::json::Json;
 use crate::catalog::rules::{
     ARN_TEMPLATES, Descriptor, MODEL_REQUIRED, NATIVE, Rule, enrich_rules, reviewed_rules,
@@ -155,18 +155,21 @@ fn schema_fields(name: &str, parts: &Parts) -> Vec<(String, Json)> {
     let primary = &parts.paths.primary;
     let arns = &parts.arns;
     vec![
-        ("primary_identifier".to_owned(), strings(primary)),
+        ("primary_identifier".to_owned(), Json::strings(primary)),
         (
             "identifier_is_arn".to_owned(),
             Json::Bool(identifier_is_arn(primary, arns)),
         ),
-        ("arn_pointers".to_owned(), strings(&arn_list(arns))),
+        ("arn_pointers".to_owned(), Json::strings(&arn_list(arns))),
         ("arn_template".to_owned(), arn_template(name)),
         (
             "arn_identifier_pointer".to_owned(),
             arn_identifier_pointer(name, primary),
         ),
-        ("name_pointers".to_owned(), strings(&parts.name_pointers)),
+        (
+            "name_pointers".to_owned(),
+            Json::strings(&parts.name_pointers),
+        ),
     ]
 }
 
@@ -202,11 +205,11 @@ fn redaction_fields(parts: &Parts) -> Vec<(String, Json)> {
     vec![
         (
             "write_only_properties".to_owned(),
-            strings(&parts.paths.write_only),
+            Json::strings(&parts.paths.write_only),
         ),
         (
             "sensitive_properties".to_owned(),
-            strings(&parts.paths.sensitive),
+            Json::strings(&parts.paths.sensitive),
         ),
         ("relationships".to_owned(), rules_json(&parts.rules)),
     ]
@@ -221,11 +224,11 @@ fn source_fields(entry: &Entry, schema: &Value, columns: &Json) -> Vec<(String, 
         ),
         (
             "read_permissions".to_owned(),
-            strings(&permissions(schema, "read")),
+            Json::strings(&permissions(schema, "read")),
         ),
         (
             "list_permissions".to_owned(),
-            strings(&permissions(schema, "list")),
+            Json::strings(&permissions(schema, "list")),
         ),
         ("columns".to_owned(), columns.clone()),
     ]
