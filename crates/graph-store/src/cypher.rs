@@ -205,6 +205,7 @@ pub(crate) fn layer(
     if !valid || limit > MAX_EDGES.saturating_add(1) {
         return Err(GraphError::Limits);
     }
+    let ordered = frontier.len() > 1;
     let frontier = key_list(frontier)?;
     let expanded = key_list(expanded)?;
     let mut query = Query::new();
@@ -212,10 +213,21 @@ pub(crate) fn layer(
     query.push(&frontier)?;
     query.push(" excluded=")?;
     query.push(&expanded)?;
-    query.push(" UNWIND $frontier AS frontier_key MATCH ")?;
+    // Comparing a property to an UNWIND row prevents FalkorDB from using the key index.
+    query.push(" MATCH (s:Resource) WHERE s.key IN $frontier")?;
+    if ordered {
+        // Restore frontier order before expanding edges: the index returns its own order,
+        // which would otherwise change the edges admitted under LIMIT.
+        query.push(" WITH s ORDER BY reduce(i=0,k IN $frontier | CASE WHEN k=s.key THEN 0 ELSE i+1 END) DESC")?;
+    } else if matches!(direction, Direction::Incoming) {
+        // Keep the indexed lookup separate: FalkorDB otherwise plans the incoming
+        // expansion incorrectly when the preceding MATCH binds its target.
+        query.push(" WITH s")?;
+    }
+    query.push(" MATCH ")?;
     match direction {
-        Direction::Both => query.push("(s:Resource {key:frontier_key})-[r]-(n:Resource) WHERE NOT n.key IN $excluded AND (NOT n.key IN $frontier OR startNode(r)=s)")?,
-        Direction::Incoming => query.push("(n:Resource)-[r]->(s:Resource {key:frontier_key}) WHERE NOT n.key IN $excluded")?,
+        Direction::Both => query.push("(s)-[r]-(n:Resource) WHERE NOT n.key IN $excluded AND (NOT n.key IN $frontier OR startNode(r)=s)")?,
+        Direction::Incoming => query.push("(n:Resource)-[r]->(s) WHERE NOT n.key IN $excluded")?,
     }
     query.push(&format!(" RETURN {TRAVERSAL_FIELDS} LIMIT {limit}"))?;
     Ok(query.finish())

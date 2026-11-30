@@ -39,6 +39,28 @@ impl GraphConnection<FalkorDb> {
             FalkorDb::connect(endpoint, graph).map_err(graph_error)?,
         ))
     }
+
+    /// Read the neighborhood and root tag affiliations together.
+    ///
+    /// # Errors
+    /// Returns a view error for invalid input or a failed graph read.
+    pub async fn neighbors_with_tags(
+        &self,
+        node: &GraphNode,
+        limits: GraphLimits,
+        tag_limit: usize,
+    ) -> Result<(GraphNeighborhood, TagAffiliations), ViewError> {
+        let (result, tags) = self
+            .backend
+            .neighbors_with_tags(
+                &node_key(node)?,
+                backend_limits(limits)?,
+                tag_page_limit(tag_limit)?,
+            )
+            .await
+            .map_err(graph_error)?;
+        Ok((neighborhood(result), tags))
+    }
 }
 
 impl<G: GraphBackend> GraphConnection<G> {
@@ -50,14 +72,8 @@ impl<G: GraphBackend> GraphConnection<G> {
         node: &GraphNode,
         limit: usize,
     ) -> Result<TagAffiliations, ViewError> {
-        if limit == 0 || limit > inventory_read::model::MAX_PAGE_LIMIT {
-            return Err(ViewError::Store(StoreError::PageLimit));
-        }
         self.backend
-            .tag_affiliations(
-                &node_key(node)?,
-                u16::try_from(limit).map_err(|_| ViewError::Store(StoreError::PageLimit))?,
-            )
+            .tag_affiliations(&node_key(node)?, tag_page_limit(limit)?)
             .await
             .map_err(graph_error)
     }
@@ -103,6 +119,13 @@ impl<G: GraphBackend> GraphConnection<G> {
             .await;
         path::convert(result)
     }
+}
+
+fn tag_page_limit(limit: usize) -> Result<u16, ViewError> {
+    if limit == 0 || limit > inventory_read::model::MAX_PAGE_LIMIT {
+        return Err(ViewError::Store(StoreError::PageLimit));
+    }
+    u16::try_from(limit).map_err(|_| ViewError::Store(StoreError::PageLimit))
 }
 
 fn backend_limits(limits: GraphLimits) -> Result<inventory_graph::GraphLimits, ViewError> {
