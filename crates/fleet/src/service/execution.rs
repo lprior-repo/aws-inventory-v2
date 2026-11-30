@@ -76,12 +76,16 @@ async fn execute(
     let cancel = CancellationToken::new();
     let done = CancellationToken::new();
     let mut tasks = JoinSet::new();
-    tasks.spawn(monitor::job(
-        store.clone(),
-        claim.clone(),
-        done.clone(),
+    tasks.spawn(monitor::guarded(
         abort.clone(),
         cancel.clone(),
+        monitor::job(
+            store.clone(),
+            claim.clone(),
+            done.clone(),
+            abort.clone(),
+            cancel.clone(),
+        ),
     ));
     // Transport counters are cumulative over the daemon lifetime. Their field
     // names explicitly identify this; account counters in the report are per-job.
@@ -90,17 +94,7 @@ async fn execute(
     let result = crate::run_parallel(plan, shard, runner, cancel.clone()).await;
     let flushed = runner.flush_writer().await;
     done.cancel();
-    let mut monitor_error = None;
-    while let Some(joined) = tasks.join_next().await {
-        match joined {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => monitor_error = Some(error),
-            Err(_) => monitor_error = Some(Error::Task),
-        }
-    }
-    if let Some(error) = monitor_error {
-        return Err(error);
-    }
+    monitor::join_all(&mut tasks).await?;
     if let Err(error) = flushed {
         tracing::error!(%error, "warm writer barrier failed");
         abort.cancel();
