@@ -25,11 +25,7 @@ impl Snapshot {
         filter: &ResourceFilter,
         request: PageRequest,
     ) -> Result<ResourcePage, StoreError> {
-        validate_page_limit(request.limit)?;
-        let total_matching = count_filtered(&mut self.tx, filter).await?;
-        let mut rows = fetch_page(&mut self.tx, filter, &request).await?;
-        let has_more = rows.len() > request.limit;
-        rows.truncate(request.limit);
+        let (total_matching, rows, has_more) = self.resource_page(filter, &request).await?;
         let resources = decode_resources(self, rows).await?;
         Ok(ResourcePage {
             next: next_resource_cursor(&resources, has_more),
@@ -43,11 +39,7 @@ impl Snapshot {
         filter: &ResourceFilter,
         request: PageRequest,
     ) -> Result<ResourceRowPage, StoreError> {
-        validate_page_limit(request.limit)?;
-        let total_matching = count_filtered(&mut self.tx, filter).await?;
-        let mut rows = fetch_page(&mut self.tx, filter, &request).await?;
-        let has_more = rows.len() > request.limit;
-        rows.truncate(request.limit);
+        let (total_matching, rows, has_more) = self.resource_page(filter, &request).await?;
         let lengths = record_lengths(self, &rows).await?;
         let (rows, truncated) = decode_rows(rows, &lengths)?;
         let tags_truncated = rows.iter().any(|row| row.tags_truncated);
@@ -57,6 +49,19 @@ impl Snapshot {
             total_matching,
             truncated: truncated || tags_truncated,
         })
+    }
+
+    async fn resource_page(
+        &mut self,
+        filter: &ResourceFilter,
+        request: &PageRequest,
+    ) -> Result<(u64, Vec<PgRow>, bool), StoreError> {
+        validate_page_limit(request.limit)?;
+        let total_matching = count_filtered(&mut self.tx, filter).await?;
+        let mut rows = fetch_page(&mut self.tx, filter, request).await?;
+        let has_more = rows.len() > request.limit;
+        rows.truncate(request.limit);
+        Ok((total_matching, rows, has_more))
     }
 
     pub async fn edges_page(
