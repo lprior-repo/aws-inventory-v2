@@ -78,3 +78,16 @@ async fn given_zero_idle_timeout_when_serve_starts_then_it_fails_before_opening_
     );
     Ok(())
 }
+
+#[cfg(feature = "sweep")]
+#[tokio::test]
+async fn serve_rejects_an_interval_above_the_limit_before_opening_the_catalog() -> anyhow::Result<()>
+{
+    let args = serve_args(&["--catalog", "missing.catalog", "--interval", "181d"])?;
+    let result = crate::serve_command::run(args).await;
+    assert_eq!(
+        result.err().map(|error| error.to_string()).as_deref(),
+        Some("interval must be at most 180 days")
+    );
+    Ok(())
+}
