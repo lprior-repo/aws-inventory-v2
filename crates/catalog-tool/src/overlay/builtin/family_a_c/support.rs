@@ -32,7 +32,8 @@ impl MissingBinding<'_> {
         let requires = self.requires.join(", ");
         let model = self.model;
         format!(
-            "Model requires {requires}. No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: {model}"
+            "Model requires {requires}. {} Model: {model}",
+            crate::overlay::model_defer::REASON
         )
     }
 }

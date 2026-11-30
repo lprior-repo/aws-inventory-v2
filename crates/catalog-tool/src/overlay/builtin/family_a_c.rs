@@ -12,6 +12,7 @@ mod amplify_0;
 mod amplifybackend_0;
 mod amplifyuibuilder_0;
 mod api_gateway_0;
+pub(in crate::overlay) use api_gateway_0::MODEL_DEFERRALS as API_GATEWAY_MODEL_DEFERRALS;
 mod apigatewaymanagementapi_0;
 mod apigatewayv2_0;
 mod app_mesh_0;
