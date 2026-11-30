@@ -104,6 +104,7 @@ relation-held	AWS::EC2::VerifiedAccessEndpoint	RdsOptions.SubnetIds	AWS::EC2::Su
 relation-held	AWS::EC2::VerifiedAccessEndpoint	SecurityGroupIds	AWS::EC2::SecurityGroup	GroupId	USES_SECURITY_GROUP	account_region
 relation	AWS::EC2::VerifiedAccessEndpoint	SseSpecification.KmsKeyArn	AWS::KMS::Key	KeyArn	ENCRYPTED_BY	account_region
 relation	AWS::EC2::VerifiedAccessGroup	SseSpecification.KmsKeyArn	AWS::KMS::Key	KeyArn	ENCRYPTED_BY	account_region
+relation	AWS::EC2::VerifiedAccessTrustProvider	SseSpecification.KmsKeyArn	AWS::KMS::Key	KeyArn	ENCRYPTED_BY	account_region
 relation	AWS::EC2::Volume	KmsKeyId	AWS::KMS::Key	KeyArn	ENCRYPTED_BY	account_region
 relation	AWS::EC2::Volume	SnapshotId	AWS::EC2::Snapshot	SnapshotId	USES_SNAPSHOT	account_region
 relation	AWS::EFS::FileSystem	KmsKeyId	AWS::KMS::Key	KeyArn	ENCRYPTED_BY	account_region

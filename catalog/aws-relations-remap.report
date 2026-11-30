@@ -1,4 +1,4 @@
-relations mapped_live=114 mapped_held=63 unmapped=791 total=968
+relations mapped_live=115 mapped_held=63 unmapped=790 total=968
 type	AWS::ACMPCA::CertificateAuthority	mapped_live=0	mapped_held=0	unmapped=0
 type	AWS::AccessAnalyzer::Analyzer	mapped_live=0	mapped_held=0	unmapped=1
 unmapped	AWS::AccessAnalyzer::Analyzer	/AnalyzerConfiguration/InternalAccessConfiguration/InternalAccessAnalysisRule/Inclusions/*/ResourceArns/*	REFERENCES	aws_reference	arn	pointer segment AnalyzerConfiguration not in item shape
@@ -569,8 +569,7 @@ unmapped	AWS::EC2::VerifiedAccessEndpoint	/RdsOptions/RdsDbInstanceArn	REFERENCE
 unmapped	AWS::EC2::VerifiedAccessEndpoint	/RdsOptions/RdsDbProxyArn	REFERENCES	aws_reference	arn	no enumerated kind has this identifier
 type	AWS::EC2::VerifiedAccessGroup	mapped_live=1	mapped_held=0	unmapped=0
 type	AWS::EC2::VerifiedAccessInstance	mapped_live=0	mapped_held=0	unmapped=0
-type	AWS::EC2::VerifiedAccessTrustProvider	mapped_live=0	mapped_held=0	unmapped=1
-unmapped	AWS::EC2::VerifiedAccessTrustProvider	/SseSpecification/KmsKeyArn	ENCRYPTED_BY	aws_kms_key	arn	type not callable
+type	AWS::EC2::VerifiedAccessTrustProvider	mapped_live=1	mapped_held=0	unmapped=0
 type	AWS::EC2::Volume	mapped_live=2	mapped_held=0	unmapped=0
 type	AWS::EC2::VolumeAttachment	mapped_live=0	mapped_held=0	unmapped=2
 unmapped	AWS::EC2::VolumeAttachment	/InstanceId	USES_INSTANCE	aws_ec2_instance	template	type not callable
@@ -1407,7 +1406,7 @@ unmapped_reason	pointer segment Workflows not in item shape	1
 unmapped_reason	pointer segment Workgroup not in item shape	7
 unmapped_reason	pointer segment instanceId not in item shape	5
 unmapped_reason	pointer segment vpcEndpoint not in item shape	3
-unmapped_reason	type not callable	141
+unmapped_reason	type not callable	140
 unmapped_reason	unresolved legacy target name	26
 held	AWS::AmazonMQ::Broker	/SecurityGroups/*	SecurityGroups	AWS::EC2::SecurityGroup	GroupId
 held	AWS::AmazonMQ::Broker	/SubnetIds/*	SubnetIds	AWS::EC2::Subnet	SubnetId

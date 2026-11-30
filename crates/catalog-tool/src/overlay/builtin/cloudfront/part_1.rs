@@ -85,6 +85,9 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                     path(
                         "Distribution.DistributionConfig.TenantConfig.ParameterDefinitions.Definition.StringSchema.Comment",
                     )?,
+                    path(
+                        "Distribution.DistributionConfig.TenantConfig.ParameterDefinitions.Definition.StringSchema.DefaultValue",
+                    )?,
                 ],
                 bind: [(
                     path("Id")?,
@@ -129,42 +132,108 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         (
             "ListDistributionsByAnycastIpListId",
             OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Secret)),
+                class: Some(OverlayClass::Enumerate),
+                scope: Some(Scope::Account),
+                items: Some(ItemSelector::parse("DistributionList.Items")?),
+                identity: Some(Identity::Arn(path("ARN")?)),
+                exclude_response_members: vec![
+                    path("DistributionList.Items.Origins.Items.CustomHeaders.Items.HeaderValue")?,
+                    path("DistributionList.Items.Comment")?,
+                ],
+                bind: [(
+                    path("AnycastIpListId")?,
+                    Binding::From {
+                        operation: name("ListAnycastIpLists")?,
+                        path: path("Id")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                paginator: Some(Paginator::Token(TokenPair {
+                    input: path("Marker")?,
+                    output: path("DistributionList.NextMarker")?,
+                    optional: false,
+                })),
                 ..empty()
             },
         ),
         (
             "ListDistributionsByConnectionFunction",
             OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Secret)),
+                class: Some(OverlayClass::Defer),
+                defer_reason: Some("ConnectionFunctionIdentifier needs the ListConnectionFunctions parent, which is deferred. The filtered set is a subset of ListDistributions, which already enumerates every distribution with exclusions.".to_owned()),
                 ..empty()
             },
         ),
         (
             "ListDistributionsByConnectionMode",
             OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Secret)),
+                class: Some(OverlayClass::Defer),
+                defer_reason: Some("ConnectionMode is an enum (direct, tenant-only) and a single fixed input cannot fan out both values. The filtered set is a subset of ListDistributions, which already enumerates every distribution with exclusions.".to_owned()),
                 ..empty()
             },
         ),
         (
             "ListDistributionsByRealtimeLogConfig",
             OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Secret)),
+                class: Some(OverlayClass::Enumerate),
+                scope: Some(Scope::Account),
+                items: Some(ItemSelector::parse("DistributionList.Items")?),
+                identity: Some(Identity::Arn(path("ARN")?)),
+                exclude_response_members: vec![
+                    path("DistributionList.Items.Origins.Items.CustomHeaders.Items.HeaderValue")?,
+                    path("DistributionList.Items.Comment")?,
+                ],
+                bind: [(
+                    path("RealtimeLogConfigArn")?,
+                    Binding::From {
+                        operation: name("ListRealtimeLogConfigs")?,
+                        path: path("ARN")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                paginator: Some(Paginator::Token(TokenPair {
+                    input: path("Marker")?,
+                    output: path("DistributionList.NextMarker")?,
+                    optional: false,
+                })),
                 ..empty()
             },
         ),
         (
             "ListDistributionsByTrustStore",
             OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Secret)),
+                class: Some(OverlayClass::Enumerate),
+                scope: Some(Scope::Account),
+                items: Some(ItemSelector::parse("DistributionList.Items")?),
+                identity: Some(Identity::Arn(path("ARN")?)),
+                exclude_response_members: vec![
+                    path("DistributionList.Items.Origins.Items.CustomHeaders.Items.HeaderValue")?,
+                    path("DistributionList.Items.Comment")?,
+                ],
+                bind: [(
+                    path("TrustStoreIdentifier")?,
+                    Binding::From {
+                        operation: name("ListTrustStores")?,
+                        path: path("Id")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                paginator: Some(Paginator::Token(TokenPair {
+                    input: path("Marker")?,
+                    output: path("DistributionList.NextMarker")?,
+                    optional: false,
+                })),
                 ..empty()
             },
         ),
         (
             "ListDistributionsByWebACLId",
             OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Secret)),
+                class: Some(OverlayClass::Defer),
+                defer_reason: Some("WebACLId is a WAF web ACL identifier with no modeled parent list in this catalog. The filtered set is a subset of ListDistributions, which already enumerates every distribution with exclusions.".to_owned()),
                 ..empty()
             },
         ),

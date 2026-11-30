@@ -1148,6 +1148,31 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
     },
     OperationMapping {
         service: "cloudfront",
+        operation: "GetDistribution",
+        kind: "AWS::CloudFront::Distribution",
+    },
+    OperationMapping {
+        service: "cloudfront",
+        operation: "ListDistributions",
+        kind: "AWS::CloudFront::Distribution",
+    },
+    OperationMapping {
+        service: "cloudfront",
+        operation: "ListDistributionsByAnycastIpListId",
+        kind: "AWS::CloudFront::Distribution",
+    },
+    OperationMapping {
+        service: "cloudfront",
+        operation: "ListDistributionsByRealtimeLogConfig",
+        kind: "AWS::CloudFront::Distribution",
+    },
+    OperationMapping {
+        service: "cloudfront",
+        operation: "ListDistributionsByTrustStore",
+        kind: "AWS::CloudFront::Distribution",
+    },
+    OperationMapping {
+        service: "cloudfront",
         operation: "ListDistributionTenants",
         kind: "AWS::CloudFront::DistributionTenant",
     },
@@ -1580,6 +1605,16 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         service: "rds",
         operation: "DescribeDBParameterGroups",
         kind: "AWS::RDS::DBParameterGroup",
+    },
+    OperationMapping {
+        service: "rds",
+        operation: "DescribeDBParameters",
+        kind: "AWS::ApiOnly::RdsDBParameter",
+    },
+    OperationMapping {
+        service: "rds",
+        operation: "DescribeDBClusterParameters",
+        kind: "AWS::ApiOnly::RdsDBClusterParameter",
     },
     OperationMapping {
         service: "rds",
