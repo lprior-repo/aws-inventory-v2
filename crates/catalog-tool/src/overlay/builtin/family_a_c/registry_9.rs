@@ -67,15 +67,13 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             .flatten()
             .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "comprehendmedical",
             [
                 super::comprehendmedical_0::part_0()?,
                 super::comprehendmedical_0::part_1()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::comprehendmedical_0::MODEL_DEFERRALS,
         )?,
         service(
             "compute-optimizer",

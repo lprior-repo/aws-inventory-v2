@@ -5,26 +5,20 @@ use super::{
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     Ok(vec![
-        service(
+        super::support::model_deferred_service(
             "amplify",
-            [super::amplify_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::amplify_0::part_0()?],
+            super::amplify_0::MODEL_DEFERRALS,
         )?,
-        service(
+        super::support::model_deferred_service(
             "amplifybackend",
-            [super::amplifybackend_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::amplifybackend_0::part_0()?],
+            super::amplifybackend_0::MODEL_DEFERRALS,
         )?,
-        service(
+        super::support::model_deferred_service(
             "amplifyuibuilder",
-            [super::amplifyuibuilder_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::amplifyuibuilder_0::part_0()?],
+            super::amplifyuibuilder_0::MODEL_DEFERRALS,
         )?,
         api_gateway()?,
         service(

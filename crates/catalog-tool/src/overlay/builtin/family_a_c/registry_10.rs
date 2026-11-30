@@ -82,12 +82,10 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .flatten()
                 .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "continuum",
-            [super::continuum_0::part_0()?, super::continuum_0::part_1()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::continuum_0::part_0()?, super::continuum_0::part_1()?],
+            super::continuum_0::MODEL_DEFERRALS,
         )?,
         service(
             "controlcatalog",

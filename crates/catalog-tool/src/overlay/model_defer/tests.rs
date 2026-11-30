@@ -30,6 +30,48 @@ const PINNED: &[(&str, &str, usize, &str)] = &[
         51,
         "9df2caaea6750b625d1d28649e73368d6def4a483dda616f109b0397f303768e",
     ),
+    (
+        "amplify",
+        "2017-07-25",
+        33,
+        "a0d5652001206fbd01da351e00aed63b097b3a999865f306a666d957fe518d77",
+    ),
+    (
+        "amplifybackend",
+        "2020-08-11",
+        30,
+        "6be0ef79e6af3a3dd3559a7afd721db2ef8cb68a4d77aab878c5b4ce52ab0f21",
+    ),
+    (
+        "amplifyuibuilder",
+        "2021-08-11",
+        28,
+        "80648f1b9733a497978899313ccf78fae5bb09566f1159dc68f8a336e4ecaf3e",
+    ),
+    (
+        "bcm-pricing-calculator",
+        "2024-06-19",
+        31,
+        "53ce7fd0ebc37731867dd4413cf50351566f9ef4a966c9d45c0e690798330ef3",
+    ),
+    (
+        "bedrock-data-automation",
+        "2023-07-26",
+        24,
+        "dce2eebe94f0c45309cc2ac8f0b1d645f8056e9b382ff02ba33473bf9212192d",
+    ),
+    (
+        "comprehendmedical",
+        "2018-10-30",
+        21,
+        "06bd0357a7af99fc20416584bce7a90fa65d3069093fc4612c2af350e73d22c5",
+    ),
+    (
+        "continuum",
+        "2022-07-26",
+        29,
+        "9a90324bf586ab4d849a31016dd42f33fb2d4093dab1951c8e02869578d1f500",
+    ),
 ];
 
 #[test]
