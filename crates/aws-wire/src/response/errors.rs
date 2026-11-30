@@ -51,7 +51,10 @@ pub fn decode(context: super::ResponseContext<'_>) -> Result<ServiceError, super
     }
     let code = match error_header(context.headers)? {
         Some(code) => Some(own_text(code)?),
-        None => body_field(context, Field::Code)?,
+        None => match bare_xml_code(context.body) {
+            Some(code) => Some(own_text(code)?),
+            None => body_field(context, Field::Code)?,
+        },
     };
     let class = match modeled_class(context, code.as_deref())? {
         Some(class) => class,
@@ -220,6 +223,17 @@ fn own_text(value: &str) -> Result<String, super::DecodeError> {
     owned.try_reserve_exact(value.len())?;
     owned.push_str(value);
     Ok(owned)
+}
+
+/// Some services answer unknown routes with a bare XML element (`<UnknownOperationException/>`)
+/// instead of an error envelope; the element name is the error code.
+fn bare_xml_code(body: &[u8]) -> Option<&str> {
+    let text = std::str::from_utf8(body).ok()?.trim();
+    let name = text.strip_prefix('<')?.strip_suffix("/>")?;
+    (!name.is_empty()
+        && name.len() <= MAX_FIELD_BYTES
+        && name.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+    .then_some(name)
 }
 
 fn class_from_code(code: Option<&str>) -> Option<ErrorClass> {

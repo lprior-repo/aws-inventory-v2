@@ -197,3 +197,25 @@ fn given_resource_or_validation_error_when_classified_then_failure_is_not_hidden
         Ok(())
     })
 }
+
+#[test]
+fn given_bare_xml_unknown_operation_on_json_route_when_decoded_then_absence_is_classified()
+-> TestResult {
+    let bytes = compile_service_model(&modeled_error_fixture(), "example#ErrorService")?;
+    let catalog = Catalog::borrow(&bytes)?;
+    let service = catalog.service("ErrorService")?.ok_or("service")?;
+    let operation = service.operations()?.next().ok_or("operation")??;
+    let headers = http::HeaderMap::new();
+    let error = decode(ResponseContext {
+        service,
+        operation,
+        protocol: Protocol::RestJson1,
+        body: b"<UnknownOperationException/>",
+        headers: &headers,
+        status: http::StatusCode::NOT_FOUND,
+        limits: DecodeLimits::default(),
+    })?;
+    assert_eq!(error.code.as_deref(), Some("UnknownOperationException"));
+    assert_eq!(error.class, ErrorClass::NotSupported);
+    Ok(())
+}
