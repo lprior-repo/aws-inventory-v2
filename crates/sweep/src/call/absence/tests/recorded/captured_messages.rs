@@ -112,17 +112,38 @@ const FAMILIES: &[Family] = &[
         original_class: ErrorClass::Fatal,
         captures: &[("DescribeClusterSecurityGroups", b"<ErrorResponse><Error><Code>InvalidParameterValue</Code><Message>Amazon Redshift has discontinued cluster security groups. For security group configuration, associate VPC security groups when creating or modifying your cluster.</Message></Error></ErrorResponse>")],
     },
+    Family {
+        service: "dynamodb",
+        version: "2012-08-10",
+        status: 400,
+        media_type: JSON,
+        code: "ResourceNotFoundException",
+        original_class: ErrorClass::Fatal,
+        captures: &[("DescribeTableReplicaAutoScaling", br#"{"__type":"ResourceNotFoundException","message":"Global table with name: example not found"}"#)],
+    },
+    Family {
+        service: "device-farm",
+        version: "2015-06-23",
+        status: 400,
+        media_type: JSON,
+        code: "ServiceAccountException",
+        original_class: ErrorClass::Fatal,
+        captures: &[("ListVPCEConfigurations", br#"{"__type":"ServiceAccountException","message":"Account not allowlisted for VPCE usage"}"#)],
+    },
 ];
 
 #[test]
 fn given_reviewed_operation_when_captured_and_iam_errors_decode_then_only_capture_is_absent()
 -> TestResult {
     for family in FAMILIES {
-        let operations: Vec<_> = family
+        let mut operations: Vec<_> = family
             .captures
             .iter()
             .map(|(operation, _)| *operation)
             .collect();
+        if family.service == "dynamodb" {
+            operations.push("ListTables");
+        }
         let compiled = fixture::compile(family.service, family.version, &operations)
             .map_err(|error| format!("{}: {error}", family.service))?;
         let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;

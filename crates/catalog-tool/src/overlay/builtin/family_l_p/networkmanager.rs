@@ -1,3 +1,4 @@
+use super::super::name;
 use super::policy::{Group, Id, Resource, compile};
 use crate::overlay::Scope;
 use crate::{
@@ -404,5 +405,13 @@ const RESOURCES: &[Resource] = &[
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("networkmanager", GROUPS, RESOURCES)
+    let mut overlay = compile("networkmanager", GROUPS, RESOURCES)?;
+    let plan = overlay
+        .operations
+        .get_mut(&name("ListSseConnects")?)
+        .ok_or_else(|| NameError {
+            value: "ListSseConnects".to_owned(),
+        })?;
+    plan.page_size = Some(100);
+    Ok(overlay)
 }

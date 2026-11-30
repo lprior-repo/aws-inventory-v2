@@ -7,6 +7,7 @@ enum Rule {
     FirewallManager,
     SecurityHub,
     QuickSightSubscription,
+    OperationNotSupported,
     Literal(&'static str),
     Prefix(&'static str),
     Any(&'static [&'static str]),
@@ -55,6 +56,10 @@ impl Rule {
                     " does not have QuickSight subscription.",
                 ],
             ),
+            Self::OperationNotSupported => equals(
+                message,
+                &["The operation ", operation, " is not supported."],
+            ),
             Self::Literal(expected) => message == expected,
             Self::Prefix(expected) => message.starts_with(expected),
             Self::Any(expected) => expected.contains(&message),
@@ -86,6 +91,10 @@ const TRANSCRIBE_NOT_AUTHORIZED: &str = "Your account isn't authorized to call t
 const BEDROCK_NOT_PERMITTED: &str =
     "You don't have the permissions to perform the requested operation.";
 const UNKNOWN_OPERATION: &[&str] = &["Unknown Operation", "Unknown operation"];
+const CODEGURU_SECURITY_RETIRED: &str = "Amazon CodeGuru Security is no longer supported.";
+const VPCE_NOT_ALLOWLISTED: &str = "Account not allowlisted for VPCE usage";
+const GLOBAL_TABLE_NOT_FOUND: &str = "Global table with name:";
+const DOCDB_ENGINE_UNRECOGNIZED: &str = "Unrecognized engine name: docdb";
 
 fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
     use Verdict::{Absent, Denied, Unsupported};
@@ -213,6 +222,21 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
         }
         ("codebuild", "ListFleets", "InvalidInputException") => {
             Some((Unsupported, Rule::Literal("Unknown operation ListFleets")))
+        }
+        ("ec2", "DescribeCapacityBlocks" | "DescribeCapacityBlockStatus", "Unsupported") => {
+            Some((Unsupported, Rule::OperationNotSupported))
+        }
+        ("codeguru-security", "ListScans", "FeatureNoLongerAvailableException") => {
+            Some((Unsupported, Rule::Literal(CODEGURU_SECURITY_RETIRED)))
+        }
+        ("dynamodb", "DescribeTableReplicaAutoScaling", "ResourceNotFoundException") => {
+            Some((Absent, Rule::Prefix(GLOBAL_TABLE_NOT_FOUND)))
+        }
+        ("docdb", "DescribeDBClusters", "InvalidParameterValue") => {
+            Some((Unsupported, Rule::Literal(DOCDB_ENGINE_UNRECOGNIZED)))
+        }
+        ("device-farm", "ListVPCEConfigurations", "ServiceAccountException") => {
+            Some((Absent, Rule::Literal(VPCE_NOT_ALLOWLISTED)))
         }
         _ => None,
     }
