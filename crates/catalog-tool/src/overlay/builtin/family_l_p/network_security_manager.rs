@@ -45,38 +45,6 @@ const GROUPS: &[Group] = &[
         ),
     },
     Group {
-        operations: &[
-            "GetDeployment",
-            "ListDeploymentSnapshots",
-            "ListResourceSynchronizationStatuses",
-        ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (deploymentIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetPolicy", "ListPolicySnapshots"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (policyIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetRule", "ListRuleSnapshots"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ruleIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetScope", "ListScopeSnapshots"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (scopeIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
         operations: &["GetTemplate", "ListTemplateSnapshots"],
         class: OverlayClass::Defer,
         reason: Some(
@@ -112,6 +80,35 @@ const GROUPS: &[Group] = &[
         operations: &["ListEntityCoverages", "ListProtectedResourceCoverages"],
         class: OverlayClass::Defer,
         reason: Some("No ARN member or modeled identifiers provide a reviewed inventory identity."),
+    },
+    Group {
+        operations: &["ListDeploymentSnapshots"],
+        class: OverlayClass::Defer,
+        reason: Some(
+            "Deployment snapshots are version history, not current deployment configuration.",
+        ),
+    },
+    Group {
+        operations: &["ListPolicySnapshots"],
+        class: OverlayClass::Defer,
+        reason: Some("Policy snapshots are version history, not current policy configuration."),
+    },
+    Group {
+        operations: &["ListRuleSnapshots"],
+        class: OverlayClass::Defer,
+        reason: Some("Rule snapshots are version history, not current rule configuration."),
+    },
+    Group {
+        operations: &["ListScopeSnapshots"],
+        class: OverlayClass::Defer,
+        reason: Some("Scope snapshots are version history, not current scope configuration."),
+    },
+    Group {
+        operations: &["ListResourceSynchronizationStatuses"],
+        class: OverlayClass::Defer,
+        reason: Some(
+            "Resource synchronization responses are status records, not durable resource configuration.",
+        ),
     },
 ];
 
@@ -171,6 +168,63 @@ const RESOURCES: &[Resource] = &[
         query: &["deploymentArn", "deploymentId", "deploymentName", "status"],
         tags: None,
         bindings: &[],
+        fixed: &[],
+    },
+    Resource {
+        operation: "GetDeployment",
+        items: "$",
+        id: Id::Arn("deploymentArn"),
+        scope: Scope::Region,
+        tokens: None,
+        query: &["deploymentArn", "deploymentId", "deploymentName", "status"],
+        tags: None,
+        bindings: &[("deploymentIdentifier", "ListDeployments", "deploymentArn")],
+        fixed: &[],
+    },
+    Resource {
+        operation: "GetPolicy",
+        items: "$",
+        id: Id::Arn("policyArn"),
+        scope: Scope::Region,
+        tokens: None,
+        query: &[
+            "policyArn",
+            "policyId",
+            "policyName",
+            "status",
+            "firewallType",
+        ],
+        tags: None,
+        bindings: &[("policyIdentifier", "ListPolicies", "policyArn")],
+        fixed: &[],
+    },
+    Resource {
+        operation: "GetRule",
+        items: "$",
+        id: Id::Arn("ruleArn"),
+        scope: Scope::Region,
+        tokens: None,
+        query: &[
+            "ruleArn",
+            "ruleId",
+            "ruleName",
+            "firewallType",
+            "ruleType",
+            "status",
+        ],
+        tags: None,
+        bindings: &[("ruleIdentifier", "ListRules", "ruleArn")],
+        fixed: &[],
+    },
+    Resource {
+        operation: "GetScope",
+        items: "$",
+        id: Id::Arn("scopeArn"),
+        scope: Scope::Region,
+        tokens: None,
+        query: &["scopeArn", "scopeId", "scopeName", "status"],
+        tags: None,
+        bindings: &[("scopeIdentifier", "ListScopes", "scopeArn")],
         fixed: &[],
     },
 ];

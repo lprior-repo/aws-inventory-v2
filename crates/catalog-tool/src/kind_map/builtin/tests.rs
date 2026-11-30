@@ -606,6 +606,8 @@ const CENTRAL_ADDED_API_KINDS: &[&str] = &[
     "AWS::ApiOnly::IoTSiteWiseAssetProperty",
     "AWS::ApiOnly::MSKClusterOperation",
     "AWS::ApiOnly::IoTPolicyAttachment",
+    "AWS::ApiOnly::ManagedNotificationChannelAssociation",
+    "AWS::ApiOnly::OmicsConfiguration",
 ];
 mod compilation;
 mod operations;
