@@ -3,17 +3,13 @@ use crate::overlay::{Identity, IdentityField, MemberPath, NameError, ServiceOver
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        (
+        policy::regional_query(
             "ListKeyspaces",
-            policy::query(
-                policy::enumerate(
-                    "keyspaces",
-                    policy::arn("resourceArn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["resourceArn", "keyspaceName"],
-            )?,
-        ),
+            "keyspaces",
+            policy::arn("resourceArn")?,
+            Some(("nextToken", "nextToken")),
+            &["resourceArn", "keyspaceName"],
+        )?,
         (
             "ListTables",
             policy::query(

@@ -16,17 +16,13 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 &["$"],
             )?,
         ),
-        (
+        policy::regional_query(
             "ListMalwareProtectionPlans",
-            policy::query(
-                policy::enumerate(
-                    "MalwareProtectionPlans",
-                    policy::key("MalwareProtectionPlanId")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["MalwareProtectionPlanId"],
-            )?,
-        ),
+            "MalwareProtectionPlans",
+            policy::key("MalwareProtectionPlanId")?,
+            Some(("NextToken", "NextToken")),
+            &["MalwareProtectionPlanId"],
+        )?,
         ("ListFilters", detector_child("FilterNames", "$")?),
         (
             "ListPublishingDestinations",

@@ -7,17 +7,13 @@ use crate::overlay::{
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        (
+        policy::regional_query(
             "ListAssetModels",
-            policy::query(
-                policy::enumerate(
-                    "assetModelSummaries",
-                    policy::arn("arn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["arn", "id"],
-            )?,
-        ),
+            "assetModelSummaries",
+            policy::arn("arn")?,
+            Some(("nextToken", "nextToken")),
+            &["arn", "id"],
+        )?,
         (
             "ListAssets",
             policy::query(
@@ -38,39 +34,27 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 &["arn", "assetModelId"],
             )?,
         ),
-        (
+        policy::regional_query(
             "ListGateways",
-            policy::query(
-                policy::enumerate(
-                    "gatewaySummaries",
-                    policy::key("gatewayId")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["gatewayId"],
-            )?,
-        ),
-        (
+            "gatewaySummaries",
+            policy::key("gatewayId")?,
+            Some(("nextToken", "nextToken")),
+            &["gatewayId"],
+        )?,
+        policy::regional_query(
             "ListPortals",
-            policy::query(
-                policy::enumerate(
-                    "portalSummaries",
-                    policy::key("id")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["id"],
-            )?,
-        ),
-        (
+            "portalSummaries",
+            policy::key("id")?,
+            Some(("nextToken", "nextToken")),
+            &["id"],
+        )?,
+        policy::regional_query(
             "ListComputationModels",
-            policy::query(
-                policy::enumerate(
-                    "computationModelSummaries",
-                    policy::arn("arn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["arn"],
-            )?,
-        ),
+            "computationModelSummaries",
+            policy::arn("arn")?,
+            Some(("nextToken", "nextToken")),
+            &["arn"],
+        )?,
         (
             "ListProjects",
             monitor_child("projectSummaries", "portalId", "ListPortals")?,
@@ -80,45 +64,33 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             monitor_child("dashboardSummaries", "projectId", "ListProjects")?,
         ),
         ("ListAccessPolicies", access_policies()?),
-        (
+        policy::regional_query(
             "ListWorkspaces",
-            policy::query(
-                policy::enumerate(
-                    "workspaceSummaries",
-                    policy::arn("arn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["arn", "name"],
-            )?,
-        ),
-        (
+            "workspaceSummaries",
+            policy::arn("arn")?,
+            Some(("nextToken", "nextToken")),
+            &["arn", "name"],
+        )?,
+        policy::regional_query(
             "ListApplications",
-            policy::query(
-                policy::enumerate(
-                    "applications",
-                    policy::arn("arn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["arn", "id", "workspaceName"],
-            )?,
-        ),
+            "applications",
+            policy::arn("arn")?,
+            Some(("nextToken", "nextToken")),
+            &["arn", "id", "workspaceName"],
+        )?,
         ("ListDatasets", datasets()?),
         (
             "ListPipelines",
             workspace_child("pipelineSummaries", "pipelineArn")?,
         ),
         ("ListTasks", workspace_child("taskSummaries", "taskArn")?),
-        (
+        policy::regional_query(
             "ListTimeSeries",
-            policy::query(
-                policy::enumerate(
-                    "TimeSeriesSummaries",
-                    policy::arn("timeSeriesArn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["timeSeriesArn", "timeSeriesId", "assetId", "propertyId"],
-            )?,
-        ),
+            "TimeSeriesSummaries",
+            policy::arn("timeSeriesArn")?,
+            Some(("nextToken", "nextToken")),
+            &["timeSeriesArn", "timeSeriesId", "assetId", "propertyId"],
+        )?,
     ];
     policy::finish(
         "iotsitewise",

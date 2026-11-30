@@ -34,17 +34,13 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 &["arn"],
             )?,
         ),
-        (
+        policy::regional_query(
             "ListCoreDevices",
-            policy::query(
-                policy::enumerate(
-                    "coreDevices",
-                    policy::key("coreDeviceThingName")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["coreDeviceThingName"],
-            )?,
-        ),
+            "coreDevices",
+            policy::key("coreDeviceThingName")?,
+            Some(("nextToken", "nextToken")),
+            &["coreDeviceThingName"],
+        )?,
         (
             "ListDeployments",
             policy::query(

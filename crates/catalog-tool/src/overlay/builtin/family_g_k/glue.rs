@@ -25,28 +25,20 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 &["$"],
             )?,
         ),
-        (
+        policy::regional_query(
             "ListRegistries",
-            policy::query(
-                policy::enumerate(
-                    "Registries",
-                    policy::arn("RegistryArn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["RegistryArn"],
-            )?,
-        ),
-        (
+            "Registries",
+            policy::arn("RegistryArn")?,
+            Some(("NextToken", "NextToken")),
+            &["RegistryArn"],
+        )?,
+        policy::regional_query(
             "ListSchemas",
-            policy::query(
-                policy::enumerate(
-                    "Schemas",
-                    policy::arn("SchemaArn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["SchemaArn"],
-            )?,
-        ),
+            "Schemas",
+            policy::arn("SchemaArn")?,
+            Some(("NextToken", "NextToken")),
+            &["SchemaArn"],
+        )?,
         (
             "ListWorkflows",
             policy::query(
@@ -102,61 +94,41 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 &["$"],
             )?,
         ),
-        (
+        policy::regional_query(
             "ListDataQualityRulesets",
-            policy::query(
-                policy::enumerate(
-                    "Rulesets",
-                    policy::key("Name")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["Name", "TargetTable"],
-            )?,
-        ),
-        (
+            "Rulesets",
+            policy::key("Name")?,
+            Some(("NextToken", "NextToken")),
+            &["Name", "TargetTable"],
+        )?,
+        policy::regional_query(
             "ListUsageProfiles",
-            policy::query(
-                policy::enumerate(
-                    "Profiles",
-                    policy::key("Name")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["Name"],
-            )?,
-        ),
-        (
+            "Profiles",
+            policy::key("Name")?,
+            Some(("NextToken", "NextToken")),
+            &["Name"],
+        )?,
+        policy::regional_query(
             "GetSecurityConfigurations",
-            policy::query(
-                policy::enumerate(
-                    "SecurityConfigurations",
-                    policy::key("Name")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["Name", "EncryptionConfiguration"],
-            )?,
-        ),
-        (
+            "SecurityConfigurations",
+            policy::key("Name")?,
+            Some(("NextToken", "NextToken")),
+            &["Name", "EncryptionConfiguration"],
+        )?,
+        policy::regional_query(
             "GetDatabases",
-            policy::query(
-                policy::enumerate(
-                    "DatabaseList",
-                    policy::key("Name")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["Name"],
-            )?,
-        ),
-        (
+            "DatabaseList",
+            policy::key("Name")?,
+            Some(("NextToken", "NextToken")),
+            &["Name"],
+        )?,
+        policy::regional_query(
             "DescribeIntegrations",
-            policy::query(
-                policy::enumerate(
-                    "Integrations",
-                    policy::arn("IntegrationArn")?,
-                    Some(("Marker", "Marker")),
-                )?,
-                &["IntegrationArn"],
-            )?,
-        ),
+            "Integrations",
+            policy::arn("IntegrationArn")?,
+            Some(("Marker", "Marker")),
+            &["IntegrationArn"],
+        )?,
     ];
     policy::finish(
         "glue",

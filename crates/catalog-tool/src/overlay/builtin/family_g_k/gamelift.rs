@@ -3,56 +3,40 @@ use crate::overlay::{FixedValue, NameError, OperationOverlay, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        (
+        policy::regional_query(
             "ListAliases",
-            policy::query(
-                policy::enumerate(
-                    "Aliases",
-                    policy::arn("AliasArn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["AliasArn", "RoutingStrategy.FleetId"],
-            )?,
-        ),
-        (
+            "Aliases",
+            policy::arn("AliasArn")?,
+            Some(("NextToken", "NextToken")),
+            &["AliasArn", "RoutingStrategy.FleetId"],
+        )?,
+        policy::regional_query(
             "ListBuilds",
-            policy::query(
-                policy::enumerate(
-                    "Builds",
-                    policy::arn("BuildArn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["BuildArn"],
-            )?,
-        ),
-        (
+            "Builds",
+            policy::arn("BuildArn")?,
+            Some(("NextToken", "NextToken")),
+            &["BuildArn"],
+        )?,
+        policy::regional_query(
             "ListScripts",
-            policy::query(
-                policy::enumerate(
-                    "Scripts",
-                    policy::arn("ScriptArn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["ScriptArn", "ScriptId", "StorageLocation"],
-            )?,
-        ),
-        (
+            "Scripts",
+            policy::arn("ScriptArn")?,
+            Some(("NextToken", "NextToken")),
+            &["ScriptArn", "ScriptId", "StorageLocation"],
+        )?,
+        policy::regional_query(
             "ListContainerFleets",
-            policy::query(
-                policy::enumerate(
-                    "ContainerFleets",
-                    policy::arn("FleetArn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &[
-                    "FleetArn",
-                    "FleetId",
-                    "FleetRoleArn",
-                    "GameServerContainerGroupDefinitionArn",
-                    "PerInstanceContainerGroupDefinitionArn",
-                ],
-            )?,
-        ),
+            "ContainerFleets",
+            policy::arn("FleetArn")?,
+            Some(("NextToken", "NextToken")),
+            &[
+                "FleetArn",
+                "FleetId",
+                "FleetRoleArn",
+                "GameServerContainerGroupDefinitionArn",
+                "PerInstanceContainerGroupDefinitionArn",
+            ],
+        )?,
         (
             "ListLocations",
             OperationOverlay {
@@ -72,28 +56,20 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 )?
             },
         ),
-        (
+        policy::regional_query(
             "DescribeFleetAttributes",
-            policy::query(
-                policy::enumerate(
-                    "FleetAttributes",
-                    policy::arn("FleetArn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["FleetArn", "FleetId", "BuildArn"],
-            )?,
-        ),
-        (
+            "FleetAttributes",
+            policy::arn("FleetArn")?,
+            Some(("NextToken", "NextToken")),
+            &["FleetArn", "FleetId", "BuildArn"],
+        )?,
+        policy::regional_query(
             "ListGameServerGroups",
-            policy::query(
-                policy::enumerate(
-                    "GameServerGroups",
-                    policy::arn("GameServerGroupArn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["GameServerGroupArn"],
-            )?,
-        ),
+            "GameServerGroups",
+            policy::arn("GameServerGroupArn")?,
+            Some(("NextToken", "NextToken")),
+            &["GameServerGroupArn"],
+        )?,
         (
             "DescribeAlias",
             policy::query(
@@ -118,17 +94,13 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 &["BuildArn"],
             )?,
         ),
-        (
+        policy::regional_query(
             "DescribeMatchmakingRuleSets",
-            policy::query(
-                policy::enumerate(
-                    "RuleSets",
-                    policy::arn("RuleSetArn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["RuleSetArn"],
-            )?,
-        ),
+            "RuleSets",
+            policy::arn("RuleSetArn")?,
+            Some(("NextToken", "NextToken")),
+            &["RuleSetArn"],
+        )?,
     ];
     policy::finish(
         "gamelift",

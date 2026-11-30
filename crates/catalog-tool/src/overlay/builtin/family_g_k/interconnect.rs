@@ -2,17 +2,13 @@ use super::policy;
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let approved = vec![(
+    let approved = vec![policy::regional_query(
         "ListConnections",
-        policy::query(
-            policy::enumerate(
-                "connections",
-                policy::arn("arn")?,
-                Some(("nextToken", "nextToken")),
-            )?,
-            &["arn"],
-        )?,
-    )];
+        "connections",
+        policy::arn("arn")?,
+        Some(("nextToken", "nextToken")),
+        &["arn"],
+    )?];
     policy::finish(
         "interconnect",
         approved,

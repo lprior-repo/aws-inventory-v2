@@ -31,28 +31,20 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 &["scanConfigurationArn"],
             )?,
         ),
-        (
+        policy::regional_query(
             "ListCodeSecurityScanConfigurations",
-            policy::query(
-                policy::enumerate(
-                    "configurations",
-                    policy::arn("scanConfigurationArn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["scanConfigurationArn"],
-            )?,
-        ),
-        (
+            "configurations",
+            policy::arn("scanConfigurationArn")?,
+            Some(("nextToken", "nextToken")),
+            &["scanConfigurationArn"],
+        )?,
+        policy::regional_query(
             "ListCodeSecurityIntegrations",
-            policy::query(
-                policy::enumerate(
-                    "integrations",
-                    policy::arn("integrationArn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["integrationArn"],
-            )?,
-        ),
+            "integrations",
+            policy::arn("integrationArn")?,
+            Some(("nextToken", "nextToken")),
+            &["integrationArn"],
+        )?,
         (
             "ListConnectors",
             policy::query(
@@ -72,21 +64,17 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
         ),
-        (
+        policy::regional_query(
             "ListConnectorScanConfigurations",
-            policy::query(
-                policy::enumerate(
-                    "scanConfigurations",
-                    policy::arn("awsConfigConnectorArn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &[
-                    "awsConfigConnectorArn",
-                    "connectorArns",
-                    "scanConfiguration",
-                ],
-            )?,
-        ),
+            "scanConfigurations",
+            policy::arn("awsConfigConnectorArn")?,
+            Some(("nextToken", "nextToken")),
+            &[
+                "awsConfigConnectorArn",
+                "connectorArns",
+                "scanConfiguration",
+            ],
+        )?,
     ];
     policy::finish(
         "inspector2",
