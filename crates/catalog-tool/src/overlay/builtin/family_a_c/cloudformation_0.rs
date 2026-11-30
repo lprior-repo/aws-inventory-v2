@@ -238,12 +238,18 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "DescribeStacks",
-            read(
-                "Stacks",
-                Identity::Key(vec![path("StackId")?]),
-                Scope::Region,
-                token("NextToken", "NextToken")?,
-            )?,
+            OperationOverlay {
+                exclude_response_members: vec![
+                    path("Stacks.Parameters.ParameterValue")?,
+                    path("Stacks.Outputs.OutputValue")?,
+                ],
+                ..read(
+                    "Stacks",
+                    Identity::Key(vec![path("StackId")?]),
+                    Scope::Region,
+                    token("NextToken", "NextToken")?,
+                )?
+            },
         ),
         (
             "DescribeType",

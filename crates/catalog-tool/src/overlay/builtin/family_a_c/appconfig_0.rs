@@ -382,15 +382,9 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListExtensions",
-            OperationOverlay {
-                queryable: vec![path("Arn")?, path("Name")?],
-                ..read(
-                    "Items",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
+            deferred(
+                "Includes AWS-authored reference extensions without an account-owner request filter; the mixed collection is not customer-owned inventory.",
+            ),
         ),
         (
             "ListHostedConfigurationVersions",
