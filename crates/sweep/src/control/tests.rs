@@ -25,7 +25,7 @@ fn control_without_listener_never_constructs_events() {
 }
 
 #[test]
-fn unobserved_scopes_do_not_make_a_run_incomplete() {
+fn given_unobserved_scopes_when_counting_incomplete_then_run_remains_complete() {
     let outcomes = crate::ScopeOutcomes {
         unobserved: 3,
         ..crate::ScopeOutcomes::default()

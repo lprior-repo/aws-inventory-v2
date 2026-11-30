@@ -21,7 +21,7 @@ use tower_service::Service;
 type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
 #[tokio::test]
-async fn authoritative_nxdomain_is_cached_but_servfail_is_not_absence() -> TestResult {
+async fn given_nxdomain_and_servfail_when_resolved_then_only_nxdomain_is_cached() -> TestResult {
     let server = UdpSocket::bind("127.0.0.1:0").await?;
     let mut resolver = resolver(server.local_addr()?)?;
     let mut query = resolver.call(name("missing.test")?);
