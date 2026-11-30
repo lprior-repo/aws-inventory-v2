@@ -1,4 +1,4 @@
-relations live=536 pending=40 declared=119 reviewed=417
+relations live=535 pending=40 declared=118 reviewed=417
 declared thin=0
 AWS::ApiOnly::VoiceIDFraudster -> AWS::VoiceID::Domain (inactive source kind, parent)	source kind AWS::ApiOnly::VoiceIDFraudster is inactive
 AWS::ApiOnly::VoiceIDFraudsterRegistrationJob -> AWS::VoiceID::Domain (inactive source kind, parent)	source kind AWS::ApiOnly::VoiceIDFraudsterRegistrationJob is inactive

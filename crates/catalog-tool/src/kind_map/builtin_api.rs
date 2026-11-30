@@ -481,4 +481,48 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         kind: "AWS::ApiOnly::SnsOriginationNumber",
         reason: "SNS dedicated origination phone number is account-owned sender infrastructure identified by PhoneNumber, not a message or CFN Topic",
     },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::Ec2SecondaryNetworkAcl",
+        reason: "EC2 secondary network ACL inventory is distinct from the legacy NetworkAcl resource model.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::Ec2SecondaryNetworkAclAssociation",
+        reason: "EC2 secondary network ACL associations have distinct association identifiers and lifecycle from primary network ACL associations.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::Ec2SecondaryNetworkAclEntry",
+        reason: "EC2 secondary network ACL entries are keyed policy records, not legacy NetworkAcl entries.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::Ec2TransitGatewayNetworkFunctionAttachment",
+        reason: "EC2 network function attachments are distinct from generic transit gateway attachments and have no equivalent pinned CFN resource.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::Ec2VirtualEdgeNetworkGateway",
+        reason: "EC2 virtual edge network gateways are distinct from standard virtual private gateways and have no exact pinned CFN resource.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayAllowedAdvertisement",
+        reason: "EC2 allowed advertisements are gateway-scoped network configuration records without an exact pinned CFN resource.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayRoute",
+        reason: "EC2 virtual edge gateway FIB and RIB routes are route-table configuration records, distinct from standard EC2 route resources.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayStaticRoute",
+        reason: "EC2 virtual edge gateway static routes are route-table configuration records, distinct from standard EC2 route resources.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayRouteTable",
+        reason: "EC2 virtual edge network gateway route tables are distinct from VPC and transit gateway route tables.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayRouteTableAssociation",
+        reason: "EC2 virtual edge network gateway route table associations have distinct association identifiers and no exact pinned CFN resource.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::Ec2VirtualEdgeNetworkRouteServerPeer",
+        reason: "EC2 virtual edge network route server peers are distinct network infrastructure resources without an exact pinned CFN type.",
+    },
 ];
