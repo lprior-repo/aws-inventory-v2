@@ -2,24 +2,16 @@ use crate::inventory::StoreError;
 use std::num::NonZeroUsize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum DirectCopy {
-    Disabled,
-    Enabled,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PgWriteConfig {
     max_connections: u32,
-    copy_min_rows: Option<NonZeroUsize>,
-    direct_copy: DirectCopy,
+    copy_min_rows: usize,
 }
 
 impl Default for PgWriteConfig {
     fn default() -> Self {
         Self {
             max_connections: 8,
-            copy_min_rows: None,
-            direct_copy: DirectCopy::Disabled,
+            copy_min_rows: 64,
         }
     }
 }
@@ -31,8 +23,7 @@ impl PgWriteConfig {
         }
         Ok(Self {
             max_connections,
-            copy_min_rows: None,
-            direct_copy: DirectCopy::Disabled,
+            copy_min_rows: 64,
         })
     }
 
@@ -43,28 +34,12 @@ impl PgWriteConfig {
     #[must_use]
     pub fn with_copy_min_rows(self, rows: NonZeroUsize) -> Self {
         Self {
-            copy_min_rows: Some(rows),
+            copy_min_rows: rows.get(),
             ..self
         }
     }
 
-    pub fn with_direct_copy(self) -> Result<Self, StoreError> {
-        if self.copy_min_rows.is_none() {
-            return Err(StoreError::Invalid(
-                "direct PostgreSQL COPY requires copy_min_rows",
-            ));
-        }
-        Ok(Self {
-            direct_copy: DirectCopy::Enabled,
-            ..self
-        })
-    }
-
-    pub(super) fn copy_min_rows(self) -> Option<NonZeroUsize> {
+    pub(super) fn copy_min_rows(self) -> usize {
         self.copy_min_rows
-    }
-
-    pub(super) fn direct_copy(self) -> DirectCopy {
-        self.direct_copy
     }
 }

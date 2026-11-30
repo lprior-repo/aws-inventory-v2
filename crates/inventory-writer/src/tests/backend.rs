@@ -5,7 +5,7 @@ use std::sync::{
 use std::time::Duration;
 
 use inventory_engine::inventory::{
-    ChangeStats, CommitResult, StoreError, WorkCommit, WorkCommitResult,
+    ChangeStats, CommitResult, StoreError, WorkBatchFailure, WorkCommit, WorkCommitResult,
 };
 use tokio::sync::{Notify, Semaphore};
 
@@ -129,9 +129,9 @@ impl Controlled {
             .map_err(|_| StoreError::Invalid("fixture lock poisoned"))?
             .extend(items.iter().map(sequence));
         if matches!(self.mode, Mode::Ambiguous) {
-            return Err(StoreError::Postgres(sqlx::Error::Io(std::io::Error::other(
-                "fixture COMMIT acknowledgement lost",
-            ))));
+            return Err(StoreError::Postgres(sqlx::Error::Io(
+                std::io::Error::other("fixture COMMIT acknowledgement lost"),
+            )));
         }
         if matches!(self.mode, Mode::WrongCount) {
             return Ok(Vec::new());
@@ -178,17 +178,28 @@ impl Controlled {
 }
 
 impl Backend for Controlled {
-    async fn commit(&self, items: &[WorkCommit]) -> Result<Vec<WorkCommitResult>, StoreError> {
-        let _flight = self.enter(items)?;
+    async fn commit(
+        &self,
+        items: Vec<WorkCommit>,
+    ) -> Result<Vec<WorkCommitResult>, WorkBatchFailure> {
+        let _flight = match self.enter(&items) {
+            Ok(flight) => flight,
+            Err(error) => return Err(WorkBatchFailure::new(items, error)),
+        };
         if !matches!(self.mode, Mode::BlockSequence(blocked) if !items.iter().any(|item| sequence(item) == blocked))
         {
-            self.permits
-                .acquire()
-                .await
-                .map_err(|_| StoreError::Invalid("fixture closed"))?
-                .forget();
+            match self.permits.acquire().await {
+                Ok(permit) => permit.forget(),
+                Err(_) => {
+                    return Err(WorkBatchFailure::new(
+                        items,
+                        StoreError::Invalid("fixture closed"),
+                    ));
+                }
+            }
         }
-        self.apply(items)
+        self.apply(&items)
+            .map_err(|error| WorkBatchFailure::new(items, error))
     }
 }
 
