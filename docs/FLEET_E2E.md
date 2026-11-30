@@ -1,5 +1,8 @@
 # Fleet end-to-end runbook
 
+For a release gate with a disposable account, use the
+[controlled live AWS check](DISPOSABLE_AWS_E2E.md).
+
 ## Run against a configured AWS account
 
 Build from the repository root using the [catalog bootstrap and build instructions](../README.md#build). Use an existing **read-only** AWS CLI profile for the intended AWS account and an enabled Region with a known EC2 instance, if available. The smoke test uses `DescribeInstances`, `DescribeRegions` and `GetCallerIdentity`. It does not provision AWS resources or change IAM.
