@@ -21,6 +21,10 @@ pub trait AccountRunner: Sync {
         target: &Target,
         cancel: CancellationToken,
     ) -> impl Future<Output = std::result::Result<AccountReport, RunFailure>> + Send;
+
+    fn transport_report(&self) -> Option<crate::TransportReport> {
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug, thiserror::Error)]
@@ -98,7 +102,7 @@ pub async fn run(
         complete: totals.is_complete(selected),
         totals,
         accounts,
-        transport: None,
+        transport: runner.transport_report(),
         global_projection: None,
         writer: None,
         quota: None,

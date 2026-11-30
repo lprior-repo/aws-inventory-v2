@@ -69,7 +69,7 @@ pub struct ProjectionReport {
 
 /// These counters belong to the shared pool, so they are reported once for the
 /// fleet. Subtracting overlapping account snapshots would double-count them.
-#[derive(Clone, Copy, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 pub struct TransportReport {
     pub connections_opened: usize,
     pub connections_open: usize,
@@ -79,9 +79,34 @@ pub struct TransportReport {
     pub http2_requests: usize,
     pub bytes_read: usize,
     pub handshake_ns: u64,
+    pub handshake_p99_ns: u64,
+    pub handshake_max_ns: u64,
     pub hosts: usize,
     pub idle_pool_evictions: usize,
     pub connection_admission_wait_ns: u64,
+    pub successful_api_latency: SuccessfulApiLatencyReport,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct SuccessfulApiLatencyReport {
+    pub overall: ApiLatencyPercentiles,
+    pub top_services_by_max: Vec<ServiceLatencyReport>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize)]
+pub struct ApiLatencyPercentiles {
+    pub samples: u64,
+    pub p50_ns: u64,
+    pub p99_ns: u64,
+    pub p999_ns: u64,
+    pub max_ns: u64,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct ServiceLatencyReport {
+    pub service: Box<str>,
+    pub samples: u64,
+    pub max_ns: u64,
 }
 
 impl From<aws_wire::transport::Statistics> for TransportReport {
@@ -95,9 +120,59 @@ impl From<aws_wire::transport::Statistics> for TransportReport {
             http2_requests: value.http2_requests,
             bytes_read: value.bytes_read,
             handshake_ns: value.handshake_ns,
+            handshake_p99_ns: value.handshake_p99_ns,
+            handshake_max_ns: value.handshake_max_ns,
             hosts: value.hosts,
             idle_pool_evictions: value.idle_pool_evictions,
             connection_admission_wait_ns: value.connection_admission_wait_ns,
+            successful_api_latency: SuccessfulApiLatencyReport::default(),
+        }
+    }
+}
+
+impl
+    From<(
+        aws_wire::transport::Statistics,
+        aws_wire::transport::ApiLatencySummary,
+    )> for TransportReport
+{
+    fn from(
+        (statistics, latency): (
+            aws_wire::transport::Statistics,
+            aws_wire::transport::ApiLatencySummary,
+        ),
+    ) -> Self {
+        let mut report = Self::from(statistics);
+        report.successful_api_latency = latency.into();
+        report
+    }
+}
+
+impl From<aws_wire::transport::ApiLatencySummary> for SuccessfulApiLatencyReport {
+    fn from(value: aws_wire::transport::ApiLatencySummary) -> Self {
+        Self {
+            overall: value.overall.into(),
+            top_services_by_max: value
+                .top_services_by_max
+                .into_iter()
+                .map(|service| ServiceLatencyReport {
+                    service: service.service,
+                    samples: service.samples,
+                    max_ns: service.max_ns,
+                })
+                .collect(),
+        }
+    }
+}
+
+impl From<aws_wire::transport::LatencySummary> for ApiLatencyPercentiles {
+    fn from(value: aws_wire::transport::LatencySummary) -> Self {
+        Self {
+            samples: value.samples,
+            p50_ns: value.p50_ns,
+            p99_ns: value.p99_ns,
+            p999_ns: value.p999_ns,
+            max_ns: value.max_ns,
         }
     }
 }
@@ -164,5 +239,87 @@ mod tests {
         assert_eq!(report.effective_account_execution_workers, 2);
         assert_eq!(report.initial_adaptive_rps, Some(50));
         Ok(())
+    }
+
+    #[test]
+    fn fleet_summary_serializes_latency_percentiles_and_top_services()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let value = serde_json::to_value(report_with_telemetry()?)?;
+        assert_eq!(report_number(&value, "/transport/handshake_p99_ns")?, 41);
+        assert_eq!(report_number(&value, "/transport/handshake_max_ns")?, 52);
+        assert_eq!(
+            report_number(&value, "/transport/successful_api_latency/overall/p999_ns")?,
+            38
+        );
+        for (path, expected) in [
+            ("/transport/successful_api_latency/overall/p50_ns", 11),
+            ("/transport/successful_api_latency/overall/p99_ns", 32),
+            ("/transport/successful_api_latency/overall/max_ns", 44),
+        ] {
+            assert_eq!(report_number(&value, path)?, expected);
+        }
+        let service = value
+            .pointer("/transport/successful_api_latency/top_services_by_max/0/service")
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| std::io::Error::other("top service name is missing"))?;
+        assert_eq!(service, "s3");
+        assert_eq!(
+            report_number(
+                &value,
+                "/transport/successful_api_latency/top_services_by_max/0/max_ns"
+            )?,
+            44
+        );
+        Ok(())
+    }
+
+    fn report_with_telemetry() -> Result<FleetReport, Box<dyn std::error::Error>> {
+        let budget = Budget::new(BudgetSpec::default())?;
+        let transport = TransportReport::from((
+            aws_wire::transport::Statistics {
+                handshake_p99_ns: 41,
+                handshake_max_ns: 52,
+                ..Default::default()
+            },
+            aws_wire::transport::ApiLatencySummary {
+                overall: aws_wire::transport::LatencySummary {
+                    samples: 100,
+                    p50_ns: 11,
+                    p99_ns: 32,
+                    p999_ns: 38,
+                    max_ns: 44,
+                },
+                top_services_by_max: vec![aws_wire::transport::ServiceLatencySummary {
+                    service: "s3".into(),
+                    samples: 10,
+                    max_ns: 44,
+                }],
+            },
+        ));
+        Ok(FleetReport {
+            version: 1,
+            plan_fingerprint: String::new(),
+            shard: Shard::default(),
+            selected_accounts: 1,
+            admission: AdmissionReport::new(&budget, 1),
+            elapsed_ms: 0,
+            complete: true,
+            totals: FleetTotals::default(),
+            accounts: Vec::new(),
+            transport: Some(transport),
+            global_projection: None,
+            writer: None,
+            quota: None,
+        })
+    }
+
+    fn report_number(
+        value: &serde_json::Value,
+        path: &str,
+    ) -> Result<u64, Box<dyn std::error::Error>> {
+        value
+            .pointer(path)
+            .and_then(serde_json::Value::as_u64)
+            .ok_or_else(|| std::io::Error::other("numeric report value is missing").into())
     }
 }
