@@ -40,9 +40,14 @@ catalog-tool = { path = "../catalog-tool" }
 inventory-engine = { path = "../engine" }
 serde_json = { workspace = true, features = ["arbitrary_precision"] }
 tempfile = "3.27.0"
+stats_alloc = "0.1.10"
 hyper = { version = "1.12.0", features = ["server"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
 rcgen = { version = "0.14.10", default-features = false, features = ["aws_lc_rs", "pem"] }
 
 [lints]
 workspace = true
+
+[[bench]]
+name = "decode_xml"
+harness = false
