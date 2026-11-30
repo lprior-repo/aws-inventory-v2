@@ -31,7 +31,10 @@ impl PgStore {
         for batch in works.chunks(5_000) {
             seed::insert(&mut tx, first.sweep(), batch, observed_at, true).await?;
         }
-        if works.iter().all(WorkSpec::is_region_unavailable) {
+        // Duplicate scopes keep their first spec. A later runnable duplicate
+        // cannot make an excluded root pending; decide completion from the
+        // persisted queue rather than from every input spec's availability.
+        if works.iter().any(WorkSpec::is_region_unavailable) {
             completion::excluded_roots(
                 &mut tx,
                 first.sweep(),

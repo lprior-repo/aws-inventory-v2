@@ -78,6 +78,61 @@ async fn only_unavailable_roots_complete_without_claims_or_retirement() -> TestR
     run(complete_with_excluded_roots).await
 }
 
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn excluded_first_duplicate_roots_complete_without_a_claim() -> TestResult {
+    run(async |store, pool, _| {
+        let root = work("excluded-first", None)?;
+        let sweep = root.sweep().clone();
+        let mut excluded = root.clone();
+        excluded.mark_region_unavailable();
+        store
+            .create_sweep_manifest(&sweep, root.scope().account().as_str())
+            .await?;
+        store.seed_works(&[excluded, root]).await?;
+
+        assert_eq!(store.sweep_summary(&sweep).await?.work_pending, 0);
+        assert!(store.claim(&sweep, 100, 20).await?.is_none());
+        let (completed, ended_at) = freshness(pool, &sweep).await?;
+        assert_eq!(completed, 1);
+        assert!(ended_at > 0);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn exclusions_do_not_complete_a_queue_with_a_runnable_root() -> TestResult {
+    run(async |store, pool, _| {
+        for (name, duplicate) in [("runnable-first", true), ("distinct-roots", false)] {
+            let root = work(name, None)?;
+            let sweep = root.sweep().clone();
+            let mut excluded = if duplicate {
+                root.clone()
+            } else {
+                let [_, west] = unavailable_roots(name)?;
+                west
+            };
+            excluded.mark_region_unavailable();
+            store
+                .create_sweep_manifest(&sweep, root.scope().account().as_str())
+                .await?;
+            store.seed_works(&[root, excluded]).await?;
+
+            assert_eq!(store.sweep_summary(&sweep).await?.work_pending, 1);
+            assert_eq!(freshness(pool, &sweep).await?, (0, 0));
+            let lease = claim(store, name, 100).await?;
+            store
+                .commit_page(terminal_page(lease, Vec::new(), 101))
+                .await?;
+            assert_eq!(freshness(pool, &sweep).await?.0, 1);
+        }
+        Ok(())
+    })
+    .await
+}
+
 async fn complete_with_excluded_roots(
     store: &PgStore,
     pool: &PgPool,
