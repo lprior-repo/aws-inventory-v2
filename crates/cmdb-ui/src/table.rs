@@ -170,18 +170,6 @@ impl ResourceTable {
         self.data.selected_row().cloned()
     }
 
-    pub fn account_filter(&self) -> Option<&str> {
-        self.data.account_filter()
-    }
-
-    pub fn region_filter(&self) -> Option<&str> {
-        self.data.region_filter()
-    }
-
-    pub fn kind_filter(&self) -> Option<&str> {
-        self.data.kind_filter()
-    }
-
     pub fn options(&self, facet: crate::data::Facet) -> Vec<String> {
         self.data.options(facet)
     }

@@ -135,6 +135,69 @@ fn shutdown(app: &mut App, cx: &mut Cx) {
 }
 
 #[test]
+fn facet_chips_and_exact_inputs_use_the_displayed_facet() -> TestResult {
+    supervised(|| {
+        let (mut cx, mut app) = app()?;
+        let rows = ["a", "b"]
+            .map(|id| Row {
+                account: format!("account-{id}"),
+                region: format!("region-{id}"),
+                kind: format!("kind-{id}"),
+                id: id.into(),
+                name: id.into(),
+                key: id.into(),
+                record_bytes: None,
+                content_hash: None,
+                tags: Vec::new(),
+                tags_truncated: false,
+                tag_observation: None,
+            })
+            .into();
+        let table_widget = app.table(&mut cx);
+        table_widget
+            .borrow_mut::<ResourceTable>()
+            .ok_or("missing inventory table")?
+            .apply_snapshot(&mut cx, crate::data::Counts::default(), rows, 2, None);
+        app.refresh(&mut cx);
+        let QueuedWorker { worker, start } = support::queued(WorkerConfig::default(), 8, 64);
+        app.worker = Some(worker);
+
+        for (button, mark, label) in [
+            (ids!(staging_button), ids!(staging_mark), "account-b"),
+            (ids!(euwest_button), ids!(euwest_mark), "region-b"),
+            (ids!(s3_button), ids!(s3_mark), "kind-b"),
+        ] {
+            let chip = app.ui.widget(&mut cx, button);
+            assert_eq!(chip.text(), label);
+            assert!(!app.ui.widget(&mut cx, mark).visible());
+            let actions = cx.capture_actions(|cx| {
+                cx.widget_action(chip.widget_uid(), ButtonAction::Clicked(Default::default()))
+            });
+            app.handle_event(&mut cx, &Event::Actions(actions));
+            assert!(app.ui.widget(&mut cx, mark).visible());
+        }
+        assert_eq!(
+            app.filter(&mut cx),
+            Filter {
+                account: Some("account-b".into()),
+                region: Some("region-b".into()),
+                kind: Some("kind-b".into()),
+                ..Filter::default()
+            }
+        );
+        assert!(!app.ui.widget(&mut cx, ids!(sandbox_button)).visible());
+
+        text_action(&mut app, &mut cx, ids!(region_filter_input), "  region-a ");
+        assert_eq!(app.filter(&mut cx).region.as_deref(), Some("region-a"));
+        assert!(!app.ui.widget(&mut cx, ids!(euwest_mark)).visible());
+        assert!(app.ui.widget(&mut cx, ids!(useast_mark)).visible());
+        drop(start);
+        shutdown(&mut app, &mut cx);
+        Ok(())
+    })
+}
+
+#[test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 fn given_inventory_over_two_pages_when_viewer_opens_then_table_loads_all_rows_without_actions()
 -> TestResult {
