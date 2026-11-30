@@ -3,8 +3,8 @@ pub(super) use super::super::lowering::{deferred, denied};
 pub(super) use super::super::{name, path, service};
 pub(super) use crate::classes::DenyReason;
 pub(super) use crate::overlay::{
-    Binding, FixedValue, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass,
-    Paginator, Scope, ServiceOverlay, TokenPair,
+    Binding, FixedValue, Identity, NameError, OperationOverlay, OverlayClass, Paginator, Scope,
+    ServiceOverlay,
 };
 
 pub(super) fn read(
