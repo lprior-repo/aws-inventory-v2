@@ -3,13 +3,33 @@ use crate::kind_map::OperationMapping;
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
     OperationMapping {
         service: "eks",
-        operation: "ListAccessEntries",
+        operation: "DescribeAccessEntry",
         kind: "AWS::EKS::AccessEntry",
     },
     OperationMapping {
         service: "eks",
-        operation: "ListAddons",
+        operation: "DescribeAddon",
         kind: "AWS::EKS::Addon",
+    },
+    OperationMapping {
+        service: "eks",
+        operation: "DescribeFargateProfile",
+        kind: "AWS::EKS::FargateProfile",
+    },
+    OperationMapping {
+        service: "eks",
+        operation: "DescribeIdentityProviderConfig",
+        kind: "AWS::EKS::IdentityProviderConfig",
+    },
+    OperationMapping {
+        service: "eks",
+        operation: "DescribeNodegroup",
+        kind: "AWS::EKS::Nodegroup",
+    },
+    OperationMapping {
+        service: "eks",
+        operation: "ListAssociatedAccessPolicies",
+        kind: "AWS::ApiOnly::EKSAssociatedAccessPolicy",
     },
     OperationMapping {
         service: "eks",
@@ -17,24 +37,19 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         kind: "AWS::ApiOnly::EKSClusterCertificateAuthority",
     },
     OperationMapping {
-        service: "eks",
-        operation: "ListFargateProfiles",
-        kind: "AWS::EKS::FargateProfile",
-    },
-    OperationMapping {
-        service: "eks",
-        operation: "ListIdentityProviderConfigs",
-        kind: "AWS::EKS::IdentityProviderConfig",
-    },
-    OperationMapping {
-        service: "eks",
-        operation: "ListNodegroups",
-        kind: "AWS::EKS::Nodegroup",
+        service: "elastic-load-balancing-v2",
+        operation: "DescribeListenerCertificates",
+        kind: "AWS::ElasticLoadBalancingV2::ListenerCertificate",
     },
     OperationMapping {
         service: "elastic-load-balancing-v2",
         operation: "DescribeTrustStoreAssociations",
         kind: "AWS::ApiOnly::ELBv2TrustStoreAssociation",
+    },
+    OperationMapping {
+        service: "elastic-load-balancing-v2",
+        operation: "DescribeTrustStoreRevocations",
+        kind: "AWS::ElasticLoadBalancingV2::TrustStoreRevocation",
     },
     OperationMapping {
         service: "elb-proxy",

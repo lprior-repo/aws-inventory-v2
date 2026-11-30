@@ -62,6 +62,10 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         reason: "Pinned API resource has no equivalent CFN resource or is an unspecialized polymorphic summary; do not invent a CFN kind.",
     },
     ApiOnlyMapping {
+        kind: "AWS::ApiOnly::EKSAssociatedAccessPolicy",
+        reason: "An EKS access-policy association is a cluster/access-entry-owned configuration relationship without a CloudFormation resource type.",
+    },
+    ApiOnlyMapping {
         kind: "AWS::ApiOnly::EKSClusterCertificateAuthority",
         reason: "EKS cluster certificate-authority summary is a cluster-owned API resource with no separate CloudFormation resource type; only its public metadata is enumerated.",
     },

@@ -615,9 +615,9 @@ type	AWS::EFS::FileSystem	mapped_live=1	mapped_held=0	unmapped=2
 unmapped	AWS::EFS::FileSystem	/ReplicationConfiguration/Destinations/*/FileSystemId	REFERENCES	aws_reference	arn	pointer segment ReplicationConfiguration not in item shape
 unmapped	AWS::EFS::FileSystem	/ReplicationConfiguration/Destinations/*/RoleArn	ASSUMES_ROLE	aws_iam_role	arn	pointer segment ReplicationConfiguration not in item shape
 type	AWS::EKS::AccessEntry	mapped_live=0	mapped_held=0	unmapped=1
-unmapped	AWS::EKS::AccessEntry	/AccessPolicies/*/PolicyArn	REFERENCES	aws_reference	arn	type not callable
+unmapped	AWS::EKS::AccessEntry	/AccessPolicies/*/PolicyArn	REFERENCES	aws_reference	arn	pointer segment AccessPolicies not in item shape
 type	AWS::EKS::Addon	mapped_live=0	mapped_held=0	unmapped=1
-unmapped	AWS::EKS::Addon	/ServiceAccountRoleArn	ASSUMES_ROLE	aws_iam_role	arn	type not callable
+unmapped	AWS::EKS::Addon	/ServiceAccountRoleArn	ASSUMES_ROLE	aws_iam_role	arn	pointer segment ServiceAccountRoleArn not in item shape
 type	AWS::EKS::Cluster	mapped_live=0	mapped_held=0	unmapped=6
 unmapped	AWS::EKS::Cluster	/ComputeConfig/NodeRoleArn	ASSUMES_ROLE	aws_iam_role	arn	pointer segment ComputeConfig not in item shape
 unmapped	AWS::EKS::Cluster	/EncryptionConfig/*/Provider/KeyArn	REFERENCES	aws_reference	arn	pointer segment EncryptionConfig not in item shape
@@ -626,11 +626,11 @@ unmapped	AWS::EKS::Cluster	/ResourcesVpcConfig/SecurityGroupIds/*	USES_SECURITY_
 unmapped	AWS::EKS::Cluster	/ResourcesVpcConfig/SubnetIds/*	USES_SUBNET	aws_vpc_subnet	template	pointer segment ResourcesVpcConfig not in item shape
 unmapped	AWS::EKS::Cluster	/RoleArn	ASSUMES_ROLE	aws_iam_role	arn	pointer segment RoleArn not in item shape
 type	AWS::EKS::FargateProfile	mapped_live=0	mapped_held=0	unmapped=2
-unmapped	AWS::EKS::FargateProfile	/PodExecutionRoleArn	USES_EXECUTION_ROLE	aws_iam_role	arn	type not callable
-unmapped	AWS::EKS::FargateProfile	/Subnets/*	USES_SUBNET	aws_vpc_subnet	template	type not callable
+unmapped	AWS::EKS::FargateProfile	/PodExecutionRoleArn	USES_EXECUTION_ROLE	aws_iam_role	arn	pointer segment PodExecutionRoleArn not in item shape
+unmapped	AWS::EKS::FargateProfile	/Subnets/*	USES_SUBNET	aws_vpc_subnet	template	pointer segment Subnets not in item shape
 type	AWS::EKS::Nodegroup	mapped_live=0	mapped_held=0	unmapped=2
-unmapped	AWS::EKS::Nodegroup	/NodeRole	ASSUMES_ROLE	aws_iam_role	arn	type not callable
-unmapped	AWS::EKS::Nodegroup	/Subnets/*	USES_SUBNET	aws_vpc_subnet	template	type not callable
+unmapped	AWS::EKS::Nodegroup	/NodeRole	ASSUMES_ROLE	aws_iam_role	arn	pointer segment NodeRole not in item shape
+unmapped	AWS::EKS::Nodegroup	/Subnets/*	USES_SUBNET	aws_vpc_subnet	template	pointer segment Subnets not in item shape
 type	AWS::EKS::PodIdentityAssociation	mapped_live=0	mapped_held=0	unmapped=2
 unmapped	AWS::EKS::PodIdentityAssociation	/RoleArn	ASSUMES_ROLE	aws_iam_role	arn	pointer segment RoleArn not in item shape
 unmapped	AWS::EKS::PodIdentityAssociation	/TargetRoleArn	ASSUMES_ROLE	aws_iam_role	arn	pointer segment TargetRoleArn not in item shape
@@ -1213,6 +1213,7 @@ type	AWS::VpcLattice::TargetGroup	mapped_live=0	mapped_held=0	unmapped=0
 mapped, held: path crosses a list (needs E2.2) count=63
 unmapped_reason	identifier matches multiple enumerated kinds	109
 unmapped_reason	no enumerated kind has this identifier	50
+unmapped_reason	pointer segment AccessPolicies not in item shape	1
 unmapped_reason	pointer segment ActionGroups not in item shape	1
 unmapped_reason	pointer segment AgentCollaborators not in item shape	1
 unmapped_reason	pointer segment AgentResourceRoleArn not in item shape	1
@@ -1319,6 +1320,7 @@ unmapped_reason	pointer segment Namespace not in item shape	4
 unmapped_reason	pointer segment NatGatewayMappings not in item shape	1
 unmapped_reason	pointer segment NetworkConfig not in item shape	8
 unmapped_reason	pointer segment NetworkConfiguration not in item shape	6
+unmapped_reason	pointer segment NodeRole not in item shape	1
 unmapped_reason	pointer segment NotificationARNs not in item shape	1
 unmapped_reason	pointer segment NotificationConfiguration not in item shape	2
 unmapped_reason	pointer segment NotificationConfigurations not in item shape	2
@@ -1332,6 +1334,7 @@ unmapped_reason	pointer segment OutPostArn not in item shape	1
 unmapped_reason	pointer segment OutpostConfig not in item shape	1
 unmapped_reason	pointer segment OwnershipVerificationCertificateArn not in item shape	1
 unmapped_reason	pointer segment Placement not in item shape	1
+unmapped_reason	pointer segment PodExecutionRoleArn not in item shape	1
 unmapped_reason	pointer segment PrimaryContainer not in item shape	2
 unmapped_reason	pointer segment ProductionVariants not in item shape	2
 unmapped_reason	pointer segment ProviderARNs not in item shape	1
@@ -1358,6 +1361,7 @@ unmapped_reason	pointer segment SecurityConfig not in item shape	2
 unmapped_reason	pointer segment SecurityGroupIds not in item shape	9
 unmapped_reason	pointer segment SecurityGroups not in item shape	1
 unmapped_reason	pointer segment SelfServiceSAMLProviderArn not in item shape	1
+unmapped_reason	pointer segment ServiceAccountRoleArn not in item shape	1
 unmapped_reason	pointer segment ServiceExecutionRole not in item shape	1
 unmapped_reason	pointer segment ServiceExecutionRoleArn not in item shape	1
 unmapped_reason	pointer segment ServiceRegistries not in item shape	1
@@ -1377,7 +1381,7 @@ unmapped_reason	pointer segment SubnetId not in item shape	3
 unmapped_reason	pointer segment SubnetIds not in item shape	12
 unmapped_reason	pointer segment SubnetMapping not in item shape	1
 unmapped_reason	pointer segment SubnetMappings not in item shape	3
-unmapped_reason	pointer segment Subnets not in item shape	1
+unmapped_reason	pointer segment Subnets not in item shape	3
 unmapped_reason	pointer segment SubscriptionRoleArn not in item shape	1
 unmapped_reason	pointer segment TLSInspectionConfiguration not in item shape	2
 unmapped_reason	pointer segment TargetArn not in item shape	1
@@ -1406,7 +1410,7 @@ unmapped_reason	pointer segment Workflows not in item shape	1
 unmapped_reason	pointer segment Workgroup not in item shape	7
 unmapped_reason	pointer segment instanceId not in item shape	5
 unmapped_reason	pointer segment vpcEndpoint not in item shape	3
-unmapped_reason	type not callable	140
+unmapped_reason	type not callable	134
 unmapped_reason	unresolved legacy target name	26
 held	AWS::AmazonMQ::Broker	/SecurityGroups/*	SecurityGroups	AWS::EC2::SecurityGroup	GroupId
 held	AWS::AmazonMQ::Broker	/SubnetIds/*	SubnetIds	AWS::EC2::Subnet	SubnetId
