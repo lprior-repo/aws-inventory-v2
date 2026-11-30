@@ -6,16 +6,14 @@ use crate::HarnessError;
 use crate::catalog::archive::Entry;
 use crate::catalog::cloudcontrol::{permissions, properties};
 use crate::catalog::json::Json;
-use crate::catalog::parent::model::{pointers, sorted_pointers, strings, type_name};
+use crate::catalog::parent::model::{pointers, sorted_pointers, type_name};
 use crate::catalog::rules::{Descriptor, Rule, enrich_rules, rules_json};
-use crate::catalog::schema::snake;
+use crate::catalog::schema::{redacted_paths, snake};
 use crate::provenance::sha256_hex;
 
 mod fields;
 
-use fields::{
-    arn_paths, columns, name_pointers, native_kind, redacted_paths, seeds, sensitive_set,
-};
+use fields::{arn_paths, columns, name_pointers, native_kind, seeds, sensitive_set};
 
 pub(super) fn make_descriptor(
     family: &str,
@@ -91,17 +89,17 @@ fn schema_fields(
     let identifier_is_arn =
         primary.len() == 1 && primary.first().is_some_and(|value| arns.contains(value));
     vec![
-        ("primary_identifier".to_owned(), strings(primary)),
+        ("primary_identifier".to_owned(), Json::strings(primary)),
         (
             "identifier_is_arn".to_owned(),
             Json::Bool(identifier_is_arn),
         ),
-        ("arn_pointers".to_owned(), strings(&arn_list(arns))),
+        ("arn_pointers".to_owned(), Json::strings(&arn_list(arns))),
         ("arn_template".to_owned(), Json::Null),
         ("arn_identifier_pointer".to_owned(), Json::Null),
         (
             "name_pointers".to_owned(),
-            strings(&name_pointers(resource, properties)),
+            Json::strings(&name_pointers(resource, properties)),
         ),
     ]
 }
@@ -116,8 +114,11 @@ fn redaction_fields(
     rules: &[Rule],
 ) -> Vec<(String, Json)> {
     vec![
-        ("write_only_properties".to_owned(), strings(write_only)),
-        ("sensitive_properties".to_owned(), strings(sensitive)),
+        (
+            "write_only_properties".to_owned(),
+            Json::strings(write_only),
+        ),
+        ("sensitive_properties".to_owned(), Json::strings(sensitive)),
         ("relationships".to_owned(), rules_json(rules)),
     ]
 }
@@ -131,11 +132,11 @@ fn source_fields(entry: &Entry, schema: &Value, columns: Vec<Json>) -> Vec<(Stri
         ),
         (
             "read_permissions".to_owned(),
-            strings(&permissions(schema, "read")),
+            Json::strings(&permissions(schema, "read")),
         ),
         (
             "list_permissions".to_owned(),
-            strings(&permissions(schema, "list")),
+            Json::strings(&permissions(schema, "list")),
         ),
         ("columns".to_owned(), Json::array(columns)),
     ]

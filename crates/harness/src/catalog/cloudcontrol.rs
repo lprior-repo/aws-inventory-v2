@@ -6,7 +6,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 
 use crate::HarnessError;
-use crate::catalog::json::Json;
 
 pub use build::build_resources;
 
@@ -94,15 +93,6 @@ pub(super) fn sorted_pointers(schema: &Value, field: &str) -> Result<Vec<String>
         None => BTreeSet::new(),
     };
     Ok(values.into_iter().collect())
-}
-
-pub(super) fn strings(values: &[String]) -> Json {
-    Json::array(
-        values
-            .iter()
-            .map(|value| Json::string(value.as_str()))
-            .collect(),
-    )
 }
 
 pub(super) fn truthy(value: &Value) -> bool {

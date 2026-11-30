@@ -8,7 +8,7 @@ use crate::catalog::json::Json;
 use crate::catalog::rules::{
     RESERVED, SELF_ARNS, escaped_pointer, sensitive_paths, sensitive_paths_for,
 };
-use crate::catalog::schema::{basic_type, snake, valid_column};
+use crate::catalog::schema::{basic_type, redacted_paths, snake, valid_column};
 
 use super::MAX_COLUMNS;
 
@@ -61,16 +61,6 @@ pub(super) fn paths(
         sensitive,
         columns,
     })
-}
-
-pub(super) fn redacted_paths(write_only: &[String], sensitive: &[String]) -> BTreeSet<String> {
-    let mut redacted: BTreeSet<String> = BTreeSet::new();
-    for value in write_only.iter().chain(sensitive.iter()) {
-        if value.matches('/').count() == 1 {
-            redacted.insert(value.trim_start_matches('/').to_string());
-        }
-    }
-    redacted
 }
 
 pub(super) fn arn_paths(
