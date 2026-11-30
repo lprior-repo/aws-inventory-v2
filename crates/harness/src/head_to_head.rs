@@ -467,50 +467,14 @@ fn seed_error(error: crate::inventory_seed::SeedError) -> HarnessError {
 }
 
 fn dataset_counts(path: &Path) -> Result<report::Counts, HarnessError> {
-    let counts =
-        verify::read_text(path)?
-            .lines()
-            .try_fold(report::Counts::new(), |mut counts, line| {
-                let mut fields = line.split('\t');
-                match std::array::from_fn(|_| fields.next()) {
-                    [
-                        Some("resource"),
-                        Some(kind),
-                        Some(account),
-                        Some(region),
-                        Some(id),
-                        None | Some("service-created"),
-                        None,
-                    ] if [kind, account, region, id]
-                        .iter()
-                        .all(|value| !value.is_empty()) =>
-                    {
-                        let count = counts.entry(kind.into()).or_insert(0);
-                        *count = count
-                            .checked_add(1)
-                            .ok_or_else(|| HarnessError::invalid("seed count overflow"))?;
-                    }
-                    [
-                        Some("edge"),
-                        Some(source_kind),
-                        Some(source_id),
-                        Some(relation),
-                        Some(target_kind),
-                        Some(target_id),
-                        None,
-                    ] if [source_kind, source_id, relation, target_kind, target_id]
-                        .iter()
-                        .all(|value| !value.is_empty()) => {}
-                    _ => return Err(HarnessError::invalid("malformed seed oracle row")),
-                }
-                Ok(counts)
-            })?;
-    if counts.is_empty() {
-        return Err(HarnessError::invalid(
-            "head-to-head seed produced no resources",
-        ));
-    }
-    Ok(counts)
+    verify::oracle_keys(&verify::read_text(path)?)?
+        .into_iter()
+        .map(|(kind, identities)| {
+            u64::try_from(identities.len())
+                .map(|count| (kind, count))
+                .map_err(|_| HarnessError::invalid("seed count overflow"))
+        })
+        .collect()
 }
 
 fn machine() -> Result<Value, HarnessError> {
