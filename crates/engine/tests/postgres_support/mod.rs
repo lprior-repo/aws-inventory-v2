@@ -60,9 +60,26 @@ pub fn branch_registry() -> TestResult<SchemaRegistry> {
     reason = "shared fixture module compiled into separate test targets"
 )]
 pub fn reference_registry() -> TestResult<SchemaRegistry> {
-    let mut extension = extension(1, None, model::plan)?;
-    map_mut(&mut extension)?.insert(key(4)?, Value::List(model::references()?));
-    seal(base(1, model::reference_inputs()?)?, extension).map(|(registry, _)| registry)
+    reference_registry_for_kinds(1)
+}
+
+pub(super) fn reference_registry_for_kinds(count: u32) -> TestResult<SchemaRegistry> {
+    if !matches!(count, 1 | 2) {
+        return Err("reference fixture requires one or two kinds".into());
+    }
+    let mut extension = extension(count, None, model::plan)?;
+    let mut references = model::references()?;
+    if count == 2 {
+        let kinds = Value::List(vec![
+            Value::Text("AWS::Example::Kind0".into()),
+            Value::Text("AWS::Example::Kind1".into()),
+        ]);
+        for reference in &mut references {
+            map_mut(reference)?.insert(key(9)?, kinds.clone());
+        }
+    }
+    map_mut(&mut extension)?.insert(key(4)?, Value::List(references));
+    seal(base(count, model::reference_inputs()?)?, extension).map(|(registry, _)| registry)
 }
 
 fn seal(mut root: Value, mut extension: Value) -> TestResult<(SchemaRegistry, Vec<u8>)> {
