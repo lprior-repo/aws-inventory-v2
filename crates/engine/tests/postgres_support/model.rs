@@ -1,6 +1,6 @@
-use super::{wire, TestResult};
+use super::{TestResult, wire};
 use inventory_core::catalog::CatalogKey;
-use inventory_core::record::{encode_list, Key, ListRef, Record, Value};
+use inventory_core::record::{Key, ListRef, Record, Value, encode_list};
 use std::collections::BTreeMap;
 
 pub(super) fn service(count: u32) -> TestResult<Value> {

@@ -1,5 +1,114 @@
 use super::*;
 
+#[derive(Debug)]
+pub(super) struct AdaptiveConcurrency {
+    target: AtomicUsize,
+    active: AtomicUsize,
+    ceiling: usize,
+    successes: AtomicU64,
+    minimum_latency_ns: AtomicU64,
+    pub(super) changed: Notify,
+}
+
+pub(super) struct ConcurrencyPermit<'a> {
+    controller: &'a AdaptiveConcurrency,
+}
+
+impl AdaptiveConcurrency {
+    pub(super) fn new(ceiling: usize) -> Self {
+        Self {
+            target: AtomicUsize::new(ceiling.clamp(1, 16)),
+            active: AtomicUsize::new(0),
+            ceiling,
+            successes: AtomicU64::new(0),
+            minimum_latency_ns: AtomicU64::new(u64::MAX),
+            changed: Notify::new(),
+        }
+    }
+
+    pub(super) fn target(&self) -> usize {
+        self.target.load(Ordering::Relaxed)
+    }
+
+    pub(super) fn try_acquire(&self) -> Option<ConcurrencyPermit<'_>> {
+        self.active
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |active| {
+                (active < self.target()).then(|| active.saturating_add(1))
+            })
+            .ok()
+            .map(|_| ConcurrencyPermit { controller: self })
+    }
+
+    pub(super) fn feedback<T>(&self, result: &Result<T, ApiError>, elapsed: Duration) {
+        if result.as_ref().err().and_then(retry_kind) == Some(RetryKind::Throttled) {
+            self.reduce();
+            return;
+        }
+        if result.is_err() {
+            return;
+        }
+        let latency = u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX);
+        self.minimum_latency_ns
+            .fetch_min(latency, Ordering::Relaxed);
+        let minimum = self.minimum_latency_ns.load(Ordering::Relaxed);
+        if minimum > 0 && latency > minimum.saturating_mul(2) {
+            self.reduce();
+            return;
+        }
+        let successes = self
+            .successes
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
+                Some(count.saturating_add(1))
+            });
+        let successes = match successes {
+            Ok(previous) => previous.saturating_add(1),
+            Err(current) => current,
+        };
+        let target = u64::try_from(self.target()).unwrap_or(u64::MAX);
+        if successes >= target {
+            self.increase();
+            self.successes.store(0, Ordering::Relaxed);
+        }
+    }
+
+    fn reduce(&self) {
+        let updated = self
+            .target
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |target| {
+                Some(target.saturating_mul(7).saturating_div(10).max(1))
+            });
+        match updated {
+            Ok(_) | Err(_) => {}
+        }
+    }
+
+    fn increase(&self) {
+        let updated = self
+            .target
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |target| {
+                (target < self.ceiling).then_some(target.saturating_add(1))
+            });
+        match updated {
+            Ok(_) | Err(_) => {}
+        }
+    }
+}
+
+impl Drop for ConcurrencyPermit<'_> {
+    fn drop(&mut self) {
+        let updated =
+            self.controller
+                .active
+                .try_update(Ordering::AcqRel, Ordering::Acquire, |active| {
+                    Some(active.saturating_sub(1))
+                });
+        match updated {
+            Ok(_) | Err(_) => {}
+        }
+        self.controller.changed.notify_one();
+    }
+}
+
 pub(super) const HOLD: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -29,9 +138,8 @@ impl Seeking {
     }
 
     pub(super) fn whole_rps(self) -> u32 {
-        u32::try_from(self.current_mrps.saturating_div(1_000))
-            .unwrap_or(u32::MAX)
-            .max(1)
+        let rps = u32::try_from(self.current_mrps.saturating_div(1_000)).unwrap_or(u32::MAX);
+        rps.max(1)
     }
 
     pub(super) fn interval_ns(self) -> Result<u64, ApiError> {

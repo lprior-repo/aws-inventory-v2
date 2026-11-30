@@ -14,12 +14,7 @@ use inventory_core::{
 use inventory_engine::inventory::{PageCommit, PgStore, SchemaRegistry, SweepId, WorkSpec};
 use inventory_harness::postgres::TestDatabase;
 use serde_json::json;
-use std::{
-    collections::BTreeMap,
-    error::Error,
-    fs,
-    path::Path,
-};
+use std::{collections::BTreeMap, error::Error, fs, path::Path};
 
 pub(crate) type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 

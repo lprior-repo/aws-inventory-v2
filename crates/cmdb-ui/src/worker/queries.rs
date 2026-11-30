@@ -39,7 +39,13 @@ async fn read_page(
     resource_filter: &ResourceFilter,
     after: Option<inventory_read::model::PageCursor>,
     with_counts: bool,
-) -> Result<(Option<inventory_read::model::DatabaseCounts>, ResourcePageRows), String> {
+) -> Result<
+    (
+        Option<inventory_read::model::DatabaseCounts>,
+        ResourcePageRows,
+    ),
+    String,
+> {
     let mut snapshot = database
         .snapshot()
         .await
