@@ -185,17 +185,14 @@ pub fn validate_page_limit(limit: usize) -> Result<(), StoreError> {
 }
 
 pub fn cursor_of(resource: &StoredResource) -> PageCursor {
-    let key = &resource.key;
-    PageCursor {
-        account: key.account.as_str().to_owned(),
-        region: key.region.as_str().to_owned(),
-        kind: key.kind.as_str().to_owned(),
-        id: key.id.as_str().to_owned(),
-    }
+    resource_cursor(&resource.key)
 }
 
 pub fn cursor_of_row(row: &ResourceRow) -> PageCursor {
-    let key = &row.key;
+    resource_cursor(&row.key)
+}
+
+fn resource_cursor(key: &ResourceKey) -> PageCursor {
     PageCursor {
         account: key.account.as_str().to_owned(),
         region: key.region.as_str().to_owned(),
@@ -209,27 +206,15 @@ pub fn edge_cursor(edge: &GraphEdge) -> EdgeCursor {
 }
 
 pub fn next_resource_cursor(resources: &[StoredResource], has_more: bool) -> Option<PageCursor> {
-    if has_more {
-        resources.last().map(cursor_of)
-    } else {
-        None
-    }
+    resources.last().filter(|_| has_more).map(cursor_of)
 }
 
 pub fn next_row_cursor(rows: &[ResourceRow], has_more: bool) -> Option<PageCursor> {
-    if has_more {
-        rows.last().map(cursor_of_row)
-    } else {
-        None
-    }
+    rows.last().filter(|_| has_more).map(cursor_of_row)
 }
 
 pub fn next_edge_cursor(edges: &[GraphEdge], has_more: bool) -> Option<EdgeCursor> {
-    if has_more {
-        edges.last().map(edge_cursor)
-    } else {
-        None
-    }
+    edges.last().filter(|_| has_more).map(edge_cursor)
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GraphNode {

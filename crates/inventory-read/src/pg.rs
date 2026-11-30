@@ -75,12 +75,17 @@ impl Database {
     }
 
     pub async fn snapshot(&self) -> Result<Snapshot, StoreError> {
+        let mut snapshot = self.begin_read_snapshot().await?;
+        sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM inventory.resources)")
+            .fetch_one(&mut *snapshot.tx)
+            .await?;
+        Ok(snapshot)
+    }
+
+    async fn begin_read_snapshot(&self) -> Result<Snapshot, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .execute(&mut *tx)
-            .await?;
-        sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM inventory.resources)")
-            .fetch_one(&mut *tx)
             .await?;
         Ok(Snapshot {
             tx,

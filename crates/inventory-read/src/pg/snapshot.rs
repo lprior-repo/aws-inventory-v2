@@ -27,9 +27,7 @@ impl Snapshot {
     ) -> Result<ResourcePage, StoreError> {
         validate_page_limit(request.limit)?;
         let total_matching = count_filtered(&mut self.tx, filter).await?;
-        let mut rows = fetch_page(&mut self.tx, filter, &request).await?;
-        let has_more = rows.len() > request.limit;
-        rows.truncate(request.limit);
+        let (rows, has_more) = fetch_page(&mut self.tx, filter, &request).await?;
         let resources = decode_resources(self, rows).await?;
         Ok(ResourcePage {
             next: next_resource_cursor(&resources, has_more),
@@ -60,9 +58,7 @@ impl Snapshot {
         request: PageRequest,
     ) -> Result<ResourceRowSlice, StoreError> {
         validate_page_limit(request.limit)?;
-        let mut rows = fetch_page(&mut self.tx, filter, &request).await?;
-        let has_more = rows.len() > request.limit;
-        rows.truncate(request.limit);
+        let (rows, has_more) = fetch_page(&mut self.tx, filter, &request).await?;
         let lengths = record_lengths(self, &rows).await?;
         let (rows, truncated) = decode_rows(rows, &lengths)?;
         let tags_truncated = rows.iter().any(|row| row.tags_truncated);
