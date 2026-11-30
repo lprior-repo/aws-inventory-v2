@@ -30,25 +30,12 @@ impl AdaptiveConcurrency {
     }
 
     pub(super) fn try_acquire(&self) -> Option<ConcurrencyPermit<'_>> {
-        for _ in 0..MAX_CONCURRENCY {
-            let active = self.active.load(Ordering::Acquire);
-            if active >= self.target() {
-                return None;
-            }
-            if self
-                .active
-                .compare_exchange(
-                    active,
-                    active.saturating_add(1),
-                    Ordering::AcqRel,
-                    Ordering::Acquire,
-                )
-                .is_ok()
-            {
-                return Some(ConcurrencyPermit { controller: self });
-            }
-        }
-        None
+        self.active
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |active| {
+                (active < self.target()).then(|| active.saturating_add(1))
+            })
+            .ok()
+            .map(|_| ConcurrencyPermit { controller: self })
     }
 
     pub(super) fn feedback<T>(&self, result: &Result<T, ApiError>, elapsed: Duration) {
