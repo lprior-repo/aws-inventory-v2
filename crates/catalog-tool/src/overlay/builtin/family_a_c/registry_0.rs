@@ -2,15 +2,13 @@ use super::support::{NameError, ServiceOverlay, service};
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     Ok(vec![
-        service(
+        super::support::model_deferred_service(
             "accessanalyzer",
             [
                 super::accessanalyzer_0::part_0()?,
                 super::accessanalyzer_0::part_1()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::accessanalyzer_0::MODEL_DEFERRALS,
         )?,
         service(
             "account",
@@ -33,12 +31,10 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .flatten()
                 .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "acm",
-            [super::acm_0::part_0()?, super::acm_0::part_1()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::acm_0::part_0()?, super::acm_0::part_1()?],
+            super::acm_0::MODEL_DEFERRALS,
         )?,
         service(
             "acm-pca",
@@ -65,12 +61,10 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             "aiops",
             [super::aiops_0::part_0()?].into_iter().flatten().collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "amp",
-            [super::amp_0::part_0()?, super::amp_0::part_1()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::amp_0::part_0()?, super::amp_0::part_1()?],
+            super::amp_0::MODEL_DEFERRALS,
         )?,
     ])
 }
