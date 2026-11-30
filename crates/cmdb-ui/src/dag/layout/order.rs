@@ -1,126 +1,86 @@
-use std::cmp::Reverse;
-use std::collections::BinaryHeap;
-
 use super::adjacency::Adjacency;
 use super::{MAX_LAYERS, ORDER_PASSES, f32_index};
 
 pub(super) struct CycleBreak {
     pub(super) kept: Vec<bool>,
     pub(super) back: usize,
+    finished: Vec<usize>,
+}
+
+#[derive(Clone, Copy)]
+enum Visit {
+    New,
+    OnPath,
+    Done,
 }
 
 pub(super) fn break_cycles(out: &[Vec<(usize, usize)>], edge_count: usize) -> CycleBreak {
-    let mut state = vec![0_u8; out.len()];
-    let mut kept = vec![true; edge_count];
-    let mut back = 0_usize;
-    for start in 0..out.len() {
-        if state.get(start).copied().unwrap_or(2) == 0 {
-            back = back.saturating_add(dfs(start, out, &mut state, &mut kept));
-        }
-    }
-    CycleBreak { kept, back }
-}
-
-fn mark_state(node: usize, state: &mut [u8], value: u8) {
-    if let Some(slot) = state.get_mut(node) {
-        *slot = value;
-    }
-}
-
-fn dfs(node: usize, out: &[Vec<(usize, usize)>], state: &mut [u8], kept: &mut [bool]) -> usize {
-    mark_state(node, state, 1);
-    let mut back = 0_usize;
-    if let Some(neighbors) = out.get(node) {
-        for &(target, edge) in neighbors {
-            match state.get(target).copied().unwrap_or(2) {
-                0 => back = back.saturating_add(dfs(target, out, state, kept)),
-                1 => {
-                    if let Some(flag) = kept.get_mut(edge) {
-                        *flag = false;
-                    }
-                    back = back.saturating_add(1);
-                }
-                _ => {}
-            }
-        }
-    }
-    mark_state(node, state, 2);
-    back
-}
-
-pub(super) fn assign_layers(
-    node_count: usize,
-    out: &[Vec<(usize, usize)>],
-    kept: &[bool],
-) -> Vec<usize> {
-    let mut indegree = indegrees(node_count, out, kept);
-    let mut layer = vec![0_usize; node_count];
-    let mut ready = ready_nodes(&indegree);
-    while let Some(Reverse(node)) = ready.pop() {
-        release(node, out, kept, &mut indegree, &mut layer, &mut ready);
-    }
-    layer
-}
-
-fn indegrees(node_count: usize, out: &[Vec<(usize, usize)>], kept: &[bool]) -> Vec<usize> {
-    let mut indegree = vec![0_usize; node_count];
-    for list in out {
-        for &(target, edge) in list {
-            if kept.get(edge).copied().unwrap_or(false)
-                && let Some(slot) = indegree.get_mut(target)
-            {
-                *slot = slot.saturating_add(1);
-            }
-        }
-    }
-    indegree
-}
-
-fn ready_nodes(indegree: &[usize]) -> BinaryHeap<Reverse<usize>> {
-    let mut ready = BinaryHeap::new();
-    for (node, &degree) in indegree.iter().enumerate() {
-        if degree == 0 {
-            ready.push(Reverse(node));
-        }
-    }
-    ready
-}
-
-fn release(
-    node: usize,
-    out: &[Vec<(usize, usize)>],
-    kept: &[bool],
-    indegree: &mut [usize],
-    layer: &mut [usize],
-    ready: &mut BinaryHeap<Reverse<usize>>,
-) {
-    let Some(neighbors) = out.get(node) else {
-        return;
+    let mut states = vec![Visit::New; out.len()];
+    let mut stack = Vec::new();
+    let mut broken = CycleBreak {
+        kept: vec![true; edge_count],
+        back: 0,
+        finished: Vec::with_capacity(out.len()),
     };
-    for &(target, edge) in neighbors {
-        if !kept.get(edge).copied().unwrap_or(false) {
-            continue;
+    for start in 0..out.len() {
+        if let Some(visit @ Visit::New) = states.get_mut(start) {
+            *visit = Visit::OnPath;
+            stack.push((start, 0));
+            finish_branch(out, &mut states, &mut stack, &mut broken);
         }
-        relax(node, target, layer);
-        if let Some(slot) = indegree.get_mut(target) {
-            *slot = slot.saturating_sub(1);
-            if *slot == 0 {
-                ready.push(Reverse(target));
+    }
+    broken
+}
+
+fn finish_branch(
+    out: &[Vec<(usize, usize)>],
+    states: &mut [Visit],
+    stack: &mut Vec<(usize, usize)>,
+    broken: &mut CycleBreak,
+) {
+    while let Some((node, next)) = stack.last_mut() {
+        let Some(&(target, edge)) = out.get(*node).and_then(|edges| edges.get(*next)) else {
+            if let Some(visit) = states.get_mut(*node) {
+                *visit = Visit::Done;
             }
+            broken.finished.push(*node);
+            stack.pop();
+            continue;
+        };
+        *next = next.saturating_add(1);
+        match states.get_mut(target) {
+            Some(visit @ Visit::New) => {
+                *visit = Visit::OnPath;
+                stack.push((target, 0));
+            }
+            Some(Visit::OnPath) => {
+                if let Some(flag) = broken.kept.get_mut(edge) {
+                    *flag = false;
+                }
+                broken.back = broken.back.saturating_add(1);
+            }
+            _ => {}
         }
     }
 }
 
-fn relax(from: usize, to: usize, layer: &mut [usize]) {
-    let next = layer
-        .get(from)
-        .copied()
-        .unwrap_or(0)
-        .saturating_add(1)
-        .min(MAX_LAYERS.saturating_sub(1));
-    if let Some(slot) = layer.get_mut(to) {
-        *slot = (*slot).max(next);
+pub(super) fn assign_layers(out: &[Vec<(usize, usize)>], broken: &CycleBreak) -> Vec<usize> {
+    let mut layers = vec![0_usize; out.len()];
+    // Reverse finish order is topological once edges to active ancestors are ignored.
+    for &node in broken.finished.iter().rev() {
+        let Some((&layer, edges)) = layers.get(node).zip(out.get(node)) else {
+            continue;
+        };
+        let next = layer.saturating_add(1).min(MAX_LAYERS.saturating_sub(1));
+        for &(target, edge) in edges {
+            if broken.kept.get(edge) == Some(&true)
+                && let Some(slot) = layers.get_mut(target)
+            {
+                *slot = (*slot).max(next);
+            }
+        }
     }
+    layers
 }
 
 pub(super) fn order_layers(
@@ -129,9 +89,14 @@ pub(super) fn order_layers(
     adj: &Adjacency,
 ) -> Vec<Vec<usize>> {
     let mut layers = group_layers(layer_of);
+    let mut positions = vec![0; node_count];
+    layers
+        .iter()
+        .for_each(|layer| update_positions(layer, &mut positions));
+    let mut keyed = Vec::new();
     for _ in 0..ORDER_PASSES {
-        sweep_down(&mut layers, node_count, adj, layer_of);
-        sweep_up(&mut layers, node_count, adj, layer_of);
+        sweep_down(&mut layers, &mut positions, &mut keyed, adj);
+        sweep_up(&mut layers, &mut positions, &mut keyed, adj);
     }
     layers
 }
@@ -153,95 +118,70 @@ fn group_layers(layer_of: &[usize]) -> Vec<Vec<usize>> {
     layers
 }
 
-fn sweep_down(layers: &mut [Vec<usize>], node_count: usize, adj: &Adjacency, layer_of: &[usize]) {
-    for layer in 1..layers.len() {
-        let positions = positions_of(layers, node_count);
-        sort_layer(
-            layers.get_mut(layer),
-            &adj.preds,
-            &positions,
-            layer_of,
-            layer.saturating_sub(1),
-        );
-    }
-}
-
-fn sweep_up(layers: &mut [Vec<usize>], node_count: usize, adj: &Adjacency, layer_of: &[usize]) {
-    for layer in (0..layers.len().saturating_sub(1)).rev() {
-        let positions = positions_of(layers, node_count);
-        sort_layer(
-            layers.get_mut(layer),
-            &adj.succs,
-            &positions,
-            layer_of,
-            layer.saturating_add(1),
-        );
-    }
-}
-
-fn positions_of(layers: &[Vec<usize>], node_count: usize) -> Vec<usize> {
-    let mut positions = vec![0_usize; node_count];
-    for layer in layers {
-        for (position, &node) in layer.iter().enumerate() {
-            if let Some(slot) = positions.get_mut(node) {
-                *slot = position;
-            }
-        }
-    }
-    positions
-}
-
-fn sort_layer(
-    layer: Option<&mut Vec<usize>>,
-    neighbors: &[Vec<usize>],
-    positions: &[usize],
-    layer_of: &[usize],
-    target_layer: usize,
+fn sweep_down(
+    layers: &mut [Vec<usize>],
+    positions: &mut [usize],
+    keyed: &mut Vec<(f32, usize)>,
+    adj: &Adjacency,
 ) {
-    let Some(layer) = layer else {
-        return;
-    };
-    layer.sort_by(|&a, &b| {
-        let key_a = barycenter(a, neighbors, positions, layer_of, target_layer);
-        let key_b = barycenter(b, neighbors, positions, layer_of, target_layer);
-        key_a.total_cmp(&key_b).then_with(|| a.cmp(&b))
+    for layer in layers.iter_mut().skip(1) {
+        sort_layer(layer, &adj.preds, positions, keyed);
+    }
+}
+
+fn sweep_up(
+    layers: &mut [Vec<usize>],
+    positions: &mut [usize],
+    keyed: &mut Vec<(f32, usize)>,
+    adj: &Adjacency,
+) {
+    let last = layers.len().saturating_sub(1);
+    for layer in layers.iter_mut().take(last).rev() {
+        sort_layer(layer, &adj.succs, positions, keyed);
+    }
+}
+
+fn update_positions(layer: &[usize], positions: &mut [usize]) {
+    layer.iter().enumerate().for_each(|(position, &node)| {
+        if let Some(slot) = positions.get_mut(node) {
+            *slot = position;
+        }
     });
 }
 
-fn barycenter(
-    node: usize,
+fn sort_layer(
+    layer: &mut [usize],
     neighbors: &[Vec<usize>],
-    positions: &[usize],
-    layer_of: &[usize],
-    target_layer: usize,
-) -> f32 {
-    let (sum, count) = neighbor_sum(node, neighbors, positions, layer_of, target_layer);
-    if count == 0 {
-        f32_index(positions.get(node).copied().unwrap_or(0))
-    } else {
-        sum / f32_index(count)
+    positions: &mut [usize],
+    keyed: &mut Vec<(f32, usize)>,
+) {
+    if layer.len() <= 1 {
+        return;
     }
+    keyed.clear();
+    keyed.extend(
+        layer
+            .iter()
+            .map(|&node| (barycenter(node, neighbors, positions), node)),
+    );
+    keyed.sort_unstable_by(|(a, i), (b, j)| a.total_cmp(b).then_with(|| i.cmp(j)));
+    layer
+        .iter_mut()
+        .zip(keyed.iter())
+        .for_each(|(slot, &(_, node))| {
+            *slot = node;
+        });
+    update_positions(layer, positions);
 }
 
-fn neighbor_sum(
-    node: usize,
-    neighbors: &[Vec<usize>],
-    positions: &[usize],
-    layer_of: &[usize],
-    target_layer: usize,
-) -> (f32, usize) {
-    let mut sum = 0.0;
-    let mut count = 0_usize;
-    if let Some(list) = neighbors.get(node) {
-        for &neighbor in list {
-            if layer_of.get(neighbor).copied() != Some(target_layer) {
-                continue;
-            }
-            if let Some(&position) = positions.get(neighbor) {
-                sum += f32_index(position);
-                count = count.saturating_add(1);
-            }
-        }
-    }
-    (sum, count)
+fn barycenter(node: usize, neighbors: &[Vec<usize>], positions: &[usize]) -> f32 {
+    let Some(neighbors) = neighbors.get(node).filter(|nodes| !nodes.is_empty()) else {
+        return positions.get(node).copied().map_or(0.0, f32_index);
+    };
+    let sum: f32 = neighbors
+        .iter()
+        .filter_map(|&neighbor| positions.get(neighbor).copied())
+        .map(f32_index)
+        .sum();
+    sum / f32_index(neighbors.len())
 }

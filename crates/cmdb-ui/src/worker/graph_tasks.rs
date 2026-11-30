@@ -223,6 +223,7 @@ pub(super) fn database_error(error: String) -> WorkerEvent {
         counts: Counts::default(),
         rows: Vec::new(),
         total: 0,
+        has_more: false,
         error: Some(error),
     }
 }

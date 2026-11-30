@@ -13,22 +13,13 @@ impl Database {
         &self,
         options: NativeReadOptions,
     ) -> Result<(Snapshot, NativeReadContract), NativeReadError> {
-        let mut tx = self.pool.begin().await?;
-        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            .execute(&mut *tx)
-            .await?;
+        let mut snapshot = self.begin_read_snapshot().await?;
         sqlx::query("SELECT set_config('statement_timeout',$1,true),set_config('idle_in_transaction_session_timeout',$2,true),set_config('transaction_timeout',$2,true)")
             .bind(format!("{}ms", options.statement_timeout.as_millis()))
             .bind(format!("{}ms", options.max_snapshot_age.as_millis()))
-            .execute(&mut *tx).await?;
-        let contract = contract(&mut tx).await?;
-        Ok((
-            Snapshot {
-                tx,
-                tables: BTreeMap::new(),
-            },
-            contract,
-        ))
+            .execute(&mut *snapshot.tx).await?;
+        let contract = contract(&mut snapshot.tx).await?;
+        Ok((snapshot, contract))
     }
 }
 

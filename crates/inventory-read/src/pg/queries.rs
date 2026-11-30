@@ -51,20 +51,23 @@ pub(super) async fn fetch_page(
     tx: &mut Transaction<'_, Postgres>,
     filter: &ResourceFilter,
     request: &PageRequest,
-) -> Result<Vec<PgRow>, StoreError> {
+) -> Result<(Vec<PgRow>, bool), StoreError> {
     let mut builder = sqlx::QueryBuilder::<Postgres>::new(METADATA);
     builder.push(" WHERE ").push(FILTER).push(RESOURCE_CURSOR);
     let cursor = request.after.as_ref();
     #[cfg(test)]
     probes::query();
-    Ok(bind_filter(builder.build(), filter)
+    let mut rows = bind_filter(builder.build(), filter)
         .bind(cursor.map(|v| v.account.as_str()))
         .bind(cursor.map(|v| v.region.as_str()))
         .bind(cursor.map(|v| v.kind.as_str()))
         .bind(cursor.map(|v| v.id.as_str()))
         .bind(page_limit(request.limit)?)
         .fetch_all(&mut **tx)
-        .await?)
+        .await?;
+    let has_more = rows.len() > request.limit;
+    rows.truncate(request.limit);
+    Ok((rows, has_more))
 }
 
 pub(super) async fn detail(

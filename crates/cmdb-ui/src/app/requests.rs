@@ -1,4 +1,5 @@
 use super::*;
+use crate::chrome::FACET_CONTROLS;
 
 impl App {
     pub(super) fn request_page(&mut self, cx: &mut Cx) {
@@ -24,7 +25,7 @@ impl App {
         if let Err(error) = result
             && let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>()
         {
-            table.apply_more(cx, &filter, Vec::new(), 0, Some(error));
+            table.apply_more(cx, &filter, Vec::new(), false, Some(error));
         }
     }
 
@@ -57,15 +58,11 @@ impl App {
         self.ui
             .text_input(cx, ids!(search_input))
             .set_text(cx, &filter.query);
-        self.ui
-            .text_input(cx, ids!(account_filter_input))
-            .set_text(cx, filter.account.as_deref().map_or("", |value| value));
-        self.ui
-            .text_input(cx, ids!(region_filter_input))
-            .set_text(cx, filter.region.as_deref().map_or("", |value| value));
-        self.ui
-            .text_input(cx, ids!(kind_filter_input))
-            .set_text(cx, filter.kind.as_deref().map_or("", |value| value));
+        for controls in &FACET_CONTROLS {
+            self.ui
+                .text_input(cx, controls.input)
+                .set_text(cx, controls.value(filter).unwrap_or_default());
+        }
         let key = filter.tag.as_ref().map_or("", |tag| tag.key.as_str());
         let value = filter.tag.as_ref().and_then(|tag| tag.value.as_deref());
         self.ui

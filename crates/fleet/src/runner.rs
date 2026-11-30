@@ -1,6 +1,8 @@
 mod credentials;
 mod lease;
 mod quota;
+#[cfg(test)]
+mod tests;
 
 use std::time::{Duration, Instant};
 
@@ -344,7 +346,7 @@ fn report(
     let incomplete = outcomes
         .incomplete_count()
         .ok_or(RunFailure::failed("scope_count_overflow"))?;
-    let complete = incomplete == 0 && summary.work_remaining == 0;
+    let complete = outcomes.is_collection_complete(summary.work_remaining);
     Ok(AccountReport {
         account: target.account().to_owned(),
         outcome: if complete {

@@ -22,7 +22,7 @@ async fn given_longer_deadline_when_collector_finishes_with_outcomes_then_canoni
 -> TestResult {
     let root = tempfile::tempdir()?;
     let mut command = Command::new("sh");
-    command.args(["-c", "printf 'resource_writes_scope=invocation resource_writes=1 rows=1 complete=1 partial=0 unsupported=1 failed=1 work_remaining=0 graph_pending=0\\n'; exit 2"]);
+    command.args(["-c", "printf 'resource_writes_scope=invocation resource_writes=1 rows=1 scopes=3 complete=1 partial=0 inaccessible=0 unsupported=1 failed=1 unobserved=0 work_remaining=0 graph_pending=0\\n'; exit 2"]);
     let summary = execute_with_timeout(
         command,
         &root.path().join("collector.log"),

@@ -3,8 +3,8 @@ use inventory_core::catalog::CatalogKey;
 use inventory_core::record::{Key, ListRef, Record, Value, encode_list};
 use std::collections::BTreeMap;
 
-pub(super) fn service(count: u32) -> TestResult<Value> {
-    let shapes = vec![shape("Input", Vec::new())?, output()?];
+pub(super) fn service(count: u32, input_members: Vec<Value>) -> TestResult<Value> {
+    let shapes = vec![shape("Input", input_members)?, output()?];
     let bytes = encode_list(&shapes)?;
     let offsets = ListRef::from_bytes(&bytes)?
         .encoded_item_offsets()?
@@ -38,15 +38,21 @@ fn shape(name: &str, members: Vec<Value>) -> TestResult<Value> {
 fn output() -> TestResult<Value> {
     let members = (1_i64..=6)
         .zip([-2, -7, -9, -3, -1, -12])
-        .map(|(id, target)| {
-            catalog_map([
-                (CatalogKey::MemberId, Value::Int(id)),
-                (CatalogKey::MemberTarget, Value::Int(target)),
-                (CatalogKey::MemberRequired, Value::Bool(false)),
-            ])
-        })
+        .map(|(id, target)| member(id, target))
         .collect::<TestResult<Vec<_>>>()?;
     shape("Output", members)
+}
+
+fn member(id: i64, target: i64) -> TestResult<Value> {
+    catalog_map([
+        (CatalogKey::MemberId, Value::Int(id)),
+        (CatalogKey::MemberTarget, Value::Int(target)),
+        (CatalogKey::MemberRequired, Value::Bool(false)),
+    ])
+}
+
+pub(super) fn reference_inputs() -> TestResult<Vec<Value>> {
+    Ok(vec![member(2, -3)?, member(3, -3)?])
 }
 
 fn operation(index: u32) -> TestResult<Value> {
@@ -104,6 +110,34 @@ fn endpoint() -> TestResult<Value> {
     ])
 }
 
+pub(super) fn references() -> TestResult<Vec<Value>> {
+    [(2_i64, "references"), (3, "depends-on")]
+        .into_iter()
+        .map(|(source, relation)| {
+            wire([
+                (1, Value::Text("AWS::Example::Kind0".into())),
+                (2, Value::List(vec![Value::Int(source)])),
+                (3, Value::Text("AWS::Example::Kind0".into())),
+                (4, Value::List(vec![Value::Int(4)])),
+                (5, Value::Text(relation.into())),
+                (6, Value::Int(0)),
+                (7, Value::Int(1)),
+                (
+                    8,
+                    wire([
+                        (1, Value::Int(1)),
+                        (2, Value::Text("aws".into())),
+                        (3, Value::Text("example".into())),
+                        (4, Value::Text("thing/".into())),
+                        (5, Value::Int(0)),
+                    ])?,
+                ),
+                (10, Value::Int(1)),
+            ])
+        })
+        .collect()
+}
+
 fn review() -> TestResult<Value> {
     wire([
         (1, Value::Text("synthetic PostgreSQL fixture".into())),
@@ -125,6 +159,8 @@ fn catalog_map(fields: impl IntoIterator<Item = (CatalogKey, Value)>) -> TestRes
         .map(Value::Map)
 }
 
-pub(super) fn encoded_service(count: u32) -> TestResult<Value> {
-    Ok(Value::Bytes(Record::encode(&service(count)?)?.into_bytes()))
+pub(super) fn encoded_service(count: u32, input_members: Vec<Value>) -> TestResult<Value> {
+    Ok(Value::Bytes(
+        Record::encode(&service(count, input_members)?)?.into_bytes(),
+    ))
 }

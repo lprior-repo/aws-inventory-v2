@@ -14,7 +14,7 @@ fn given_no_postgres_url_when_run_then_usage_error_names_both_server_options() -
     [
         "INVENTORY_POSTGRES_URL",
         "postgres up",
-        "existing PostgreSQL 18+ server",
+        "PostgreSQL 18+ server",
     ]
     .iter()
     .for_each(|part| assert!(message.contains(part)));

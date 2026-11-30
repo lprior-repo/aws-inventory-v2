@@ -90,14 +90,14 @@ async fn verify_pages(fixture: &pg::Fixture) -> TestResult {
         let output = receiver.recv_timeout(Duration::from_secs(3))?;
         let WorkerEvent::PageMore {
             rows,
-            total,
+            has_more,
             error: None,
             ..
         } = output.event
         else {
             return Err(format!("unexpected page result: {:?}", output.event).into());
         };
-        assert_eq!(total, expected_total);
+        assert_eq!(has_more, expected == PAGE_LIMIT);
         assert_eq!(rows.len(), expected);
         actual.extend(rows.into_iter().map(|row| row.id));
     }

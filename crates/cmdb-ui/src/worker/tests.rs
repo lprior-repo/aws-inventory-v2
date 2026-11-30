@@ -42,6 +42,7 @@ fn page(revision: u64, total: u64) -> Output {
             },
             rows: Vec::new(),
             total,
+            has_more: false,
             error: None,
         },
     }
@@ -363,10 +364,11 @@ async fn given_unconfigured_graph_when_user_refreshes_then_database_counts_stay_
             counts,
             rows,
             total,
+            has_more,
             ..
         } => {
             data.set_counts(counts);
-            data.replace_page(rows, total);
+            data.replace_page(rows, total, has_more);
         }
         WorkerEvent::Graph { graph, error } => pending_graph = Some((graph, error)),
         WorkerEvent::GraphStatus { error } => pending_graph = Some((Graph::default(), error)),
@@ -603,14 +605,6 @@ fn postgres_given_database_password_when_debugging_config_then_url_is_never_prin
         );
         assert!(!debug.contains("secret-password"));
     }
-    let config = WorkerConfig {
-        database: Some("postgres://user:pass@localhost/inventory".into()),
-        ..WorkerConfig::default()
-    };
-    assert!(
-        format!("{config:?}")
-            .contains("database: Some(\"postgres://user:pass@localhost/inventory\")")
-    );
     Ok(())
 }
 

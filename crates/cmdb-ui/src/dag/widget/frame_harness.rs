@@ -6,6 +6,7 @@ use makepad_widgets::{Cx, WidgetNode, dvec2};
 
 impl DagView {
     pub fn harness_path(&mut self, cx: &mut Cx, state: PathState) {
+        self.camera.stop();
         let fit = self.harness_fit_scale();
         let pan_zoom = (state.pan * 5.0).min(1.0);
         let scale =

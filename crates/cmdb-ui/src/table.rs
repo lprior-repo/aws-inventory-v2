@@ -170,18 +170,6 @@ impl ResourceTable {
         self.data.selected_row().cloned()
     }
 
-    pub fn account_filter(&self) -> Option<&str> {
-        self.data.account_filter()
-    }
-
-    pub fn region_filter(&self) -> Option<&str> {
-        self.data.region_filter()
-    }
-
-    pub fn kind_filter(&self) -> Option<&str> {
-        self.data.kind_filter()
-    }
-
     pub fn options(&self, facet: crate::data::Facet) -> Vec<String> {
         self.data.options(facet)
     }
@@ -196,9 +184,17 @@ impl ResourceTable {
         counts: crate::data::Counts,
         rows: Vec<Row>,
         total_matching: u64,
+        has_more: bool,
         error: Option<String>,
     ) {
-        apply_snapshot_data(&mut self.data, counts, rows, total_matching, error);
+        apply_snapshot_data(
+            &mut self.data,
+            counts,
+            rows,
+            total_matching,
+            has_more,
+            error,
+        );
         self.pressed = None;
         self.hover = None;
         self.view.redraw(cx);
@@ -213,10 +209,10 @@ impl ResourceTable {
         cx: &mut Cx,
         filter: &crate::data::Filter,
         rows: Vec<Row>,
-        total_matching: u64,
+        has_more: bool,
         error: Option<String>,
     ) -> bool {
-        let accepted = self.data.apply_more(filter, rows, total_matching, error);
+        let accepted = self.data.apply_more(filter, rows, has_more, error);
         if accepted {
             self.view.redraw(cx);
         }

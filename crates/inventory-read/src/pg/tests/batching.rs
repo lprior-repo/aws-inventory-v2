@@ -97,6 +97,36 @@ async fn postgres_given_five_hundred_rows_over_three_kinds_when_paging_then_stat
         5,
         "row-page lengths must reuse the same kind cache"
     );
+    let first = snapshot
+        .page_rows(
+            &filter,
+            PageRequest {
+                limit: 499,
+                after: None,
+            },
+        )
+        .await?;
+    let after = first.next.ok_or("missing keyset continuation")?;
+    probes::reset_queries();
+    let tail = snapshot
+        .page_row_slice(
+            &filter,
+            PageRequest {
+                limit: 499,
+                after: Some(after),
+            },
+        )
+        .await?;
+    assert_eq!(
+        tail.rows,
+        rows.rows.last().into_iter().cloned().collect::<Vec<_>>()
+    );
+    assert_eq!(tail.next, None);
+    assert_eq!(
+        probes::query_count(),
+        2,
+        "continuation reads only metadata and record lengths"
+    );
     snapshot.finish().await?;
     reader.pool.close().await;
     database.finish().await?;

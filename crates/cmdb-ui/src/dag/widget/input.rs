@@ -5,6 +5,10 @@ use super::{DagSelectAction, DagView, DragState};
 use crate::dag::view::{ViewTransform, f32_of};
 
 const CLICK_SLOP: f64 = 4.0;
+/// A release this long after the last pointer motion is a stop, not a fling.
+const FLING_WINDOW: f64 = 0.08;
+/// Weight of the newest pointer sample in the drag velocity estimate.
+const VELOCITY_BLEND: f64 = 0.6;
 
 pub(super) fn scripted_click(view: &mut DagView, cx: &mut Cx, abs: DVec2) {
     let node = hit_node(view, abs);
@@ -14,33 +18,55 @@ pub(super) fn scripted_click(view: &mut DagView, cx: &mut Cx, abs: DVec2) {
 pub(super) fn handle_event(view: &mut DagView, cx: &mut Cx, event: &Event) {
     let area = view.draw_bg.area();
     match event.hits_with_capture_overload(cx, area, true) {
-        Hit::FingerDown(fe) if fe.is_primary_hit() => press(view, cx, fe.abs, fe.digit_id),
-        Hit::FingerMove(fe) => moved(view, cx, fe.abs),
-        Hit::FingerUp(fe) => release(view, cx, fe.abs),
+        Hit::FingerDown(fe) if fe.is_primary_hit() => {
+            press(view, cx, fe.abs, fe.time, fe.digit_id, area);
+        }
+        Hit::FingerMove(fe) => moved(view, cx, fe.abs, fe.time),
+        Hit::FingerUp(fe) => release(view, cx, &fe),
         Hit::FingerHoverIn(_) => cx.set_cursor(MouseCursor::Grab),
         Hit::FingerHoverOut(_) => leave(view, cx),
         Hit::FingerScroll(fs) => scroll(view, cx, event, fs.scroll, fs.abs, area),
+        Hit::KeyDown(ke) if ke.key_code == KeyCode::Escape => view.clear_focus(cx),
         _ => {}
     }
 }
 
-fn press(view: &mut DagView, cx: &mut Cx, abs: DVec2, digit: DigitId) {
+fn press(view: &mut DagView, cx: &mut Cx, abs: DVec2, time: f64, digit: DigitId, area: Area) {
+    // Grabbing the canvas catches it: inertia, zoom and glides stop here.
+    view.camera.stop();
     view.drag = Some(DragState {
         start_abs: abs,
         start_offset: view.view.offset,
         moved: 0.0,
+        last_abs: abs,
+        last_time: time,
+        velocity: DVec2::default(),
     });
     cx.claim_finger_drag(digit);
+    cx.set_key_focus(area);
     cx.set_cursor(MouseCursor::Grabbing);
 }
 
-fn moved(view: &mut DagView, cx: &mut Cx, abs: DVec2) {
+fn moved(view: &mut DagView, cx: &mut Cx, abs: DVec2, time: f64) {
     update_hover(view, cx, abs);
     let Some(mut drag) = view.drag else {
         return;
     };
     let delta = dvec2(abs.x - drag.start_abs.x, abs.y - drag.start_abs.y);
     drag.moved = drag.moved.max(delta.x.hypot(delta.y));
+    let dt = time - drag.last_time;
+    if dt > f64::EPSILON {
+        let sample = dvec2(
+            (abs.x - drag.last_abs.x) / dt,
+            (abs.y - drag.last_abs.y) / dt,
+        );
+        drag.velocity = dvec2(
+            drag.velocity.x + (sample.x - drag.velocity.x) * VELOCITY_BLEND,
+            drag.velocity.y + (sample.y - drag.velocity.y) * VELOCITY_BLEND,
+        );
+        drag.last_abs = abs;
+        drag.last_time = time;
+    }
     view.drag = Some(drag);
     view.view = ViewTransform {
         scale: view.view.scale,
@@ -50,13 +76,34 @@ fn moved(view: &mut DagView, cx: &mut Cx, abs: DVec2) {
     view.redraw(cx);
 }
 
-fn release(view: &mut DagView, cx: &mut Cx, abs: DVec2) {
-    if let Some(drag) = view.drag.take()
-        && drag.moved <= CLICK_SLOP
-    {
-        select_node(view, cx, hit_node(view, abs));
-    }
+fn release(view: &mut DagView, cx: &mut Cx, fe: &FingerUpEvent) {
     cx.set_cursor(MouseCursor::Grab);
+    let Some(drag) = view.drag.take() else {
+        return;
+    };
+    if fe.cancelled {
+        return;
+    }
+    if drag.moved > CLICK_SLOP {
+        if fe.time - drag.last_time <= FLING_WINDOW {
+            view.camera.fling(drag.velocity);
+            view.kick(cx);
+        }
+        return;
+    }
+    match fe.tap_count {
+        1 => {
+            let node = hit_node(view, fe.abs);
+            view.tap_id = node
+                .and_then(|index| view.graph.node(index))
+                .map(|node| node.id().to_owned());
+            select_node(view, cx, node);
+        }
+        // The first tap's node, not a fresh hit test: its selection may have
+        // already swapped in that resource's neighbourhood under the pointer.
+        2 => view.toggle_focus(cx, view.tap_id.clone()),
+        _ => {}
+    }
 }
 
 fn leave(view: &mut DagView, cx: &mut Cx) {
@@ -89,7 +136,7 @@ fn update_hover(view: &mut DagView, cx: &mut Cx, abs: DVec2) {
     let node = hit_node(view, abs);
     if node != view.hover {
         view.hover = node;
-        view.redraw(cx);
+        view.hover_changed(cx);
     }
 }
 
@@ -98,6 +145,9 @@ fn select_node(view: &mut DagView, cx: &mut Cx, node: Option<usize>) {
         return;
     }
     view.selection = node;
+    if let Some(node) = node {
+        view.start_pulse(cx, node);
+    }
     view.redraw(cx);
     emit_selection(view, cx);
 }
@@ -125,6 +175,6 @@ fn zoom_at(view: &mut DagView, cx: &mut Cx, scroll: f64, anchor: DVec2) {
     let steps = (scroll.abs() / 64.0).clamp(0.05, 1.0);
     let base = if scroll > 0.0 { 0.9_f64 } else { 1.0 / 0.9 };
     let factor = f32_of(base.powf(steps));
-    view.view = view.view.zoomed(factor, anchor, view.rect);
-    view.redraw(cx);
+    view.camera.zoom_by(view.view, factor, anchor);
+    view.kick(cx);
 }
