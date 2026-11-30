@@ -70,10 +70,6 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         reason: "A trust-store association is a distinct account-owned relationship between a trust store and resource ARN; no CloudFormation resource type exists for the association.",
     },
     ApiOnlyMapping {
-        kind: "AWS::ApiOnly::ELBProxyCertificateAssociation",
-        reason: "A proxy certificate association is an account-owned relationship between a proxy and ACM certificate; no CloudFormation resource type exists for the association.",
-    },
-    ApiOnlyMapping {
         kind: "AWS::ApiOnly::ElementalInferenceDictionary",
         reason: "Pinned API resource has no equivalent CFN resource or is an unspecialized polymorphic summary; do not invent a CFN kind.",
     },
@@ -100,10 +96,6 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
     ApiOnlyMapping {
         kind: "AWS::ApiOnly::EMRContainersSecurityConfiguration",
         reason: "Pinned API resource has no equivalent CFN resource or is an unspecialized polymorphic summary; do not invent a CFN kind.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::EMRServerlessJobRunAttempt",
-        reason: "An EMR Serverless execution attempt is a distinct job-run resource identified by its parent job run and attempt number; it has no corresponding CloudFormation resource type.",
     },
     ApiOnlyMapping {
         kind: "AWS::ApiOnly::EndUserMessagingBrandProfile",

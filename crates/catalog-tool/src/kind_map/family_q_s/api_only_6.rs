@@ -87,7 +87,7 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
     },
     ApiOnlyMapping {
         kind: "AWS::ApiOnly::SSOProvisionedAccount",
-        reason: "Distinct API-managed SSOProvisionedAccount identified by PermissionSetArn plus one AccountIds entry in sso-admin ListAccountsForProvisionedPermissionSet. It is not the containing permission set, instance or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+        reason: "Distinct API-managed SSOProvisionedAccount identified by InstanceArn, PermissionSetArn, and one AccountIds entry in sso-admin ListAccountsForProvisionedPermissionSet. It is not the containing permission set, instance or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
     },
     ApiOnlyMapping {
         kind: "AWS::ApiOnly::SSOApplicationAssignment",

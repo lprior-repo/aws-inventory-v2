@@ -17,11 +17,6 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         kind: "AWS::ApiOnly::GuardDutyCustomDetectionRuleAssociation",
     },
     OperationMapping {
-        service: "healthlake",
-        operation: "ListDataTransformationJobs",
-        kind: "AWS::ApiOnly::HealthLakeDataTransformationJob",
-    },
-    OperationMapping {
         service: "iam",
         operation: "ListRoles",
         kind: "AWS::IAM::Role",

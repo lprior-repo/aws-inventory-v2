@@ -48,7 +48,7 @@ pub(super) const CALLS: &[Inventory] = &[
     Inventory {
         operation: "ListAccountsForProvisionedPermissionSet",
         items: "AccountIds",
-        identity: ResourceIdentity::Correlated("PermissionSetArn", &["$"]),
+        identity: ResourceIdentity::CorrelatedRequest(&["InstanceArn", "PermissionSetArn"], &["$"]),
         token: Some(("NextToken", "NextToken")),
         scope: Scope::Region,
         input: &[
@@ -89,16 +89,24 @@ pub(super) const CALLS: &[Inventory] = &[
     Inventory {
         operation: "ListAccountAssignments",
         items: "AccountAssignments",
-        identity: ResourceIdentity::Correlated(
-            "PermissionSetArn",
+        identity: ResourceIdentity::CorrelatedRequest(
+            &["InstanceArn", "PermissionSetArn", "AccountId"],
             &["PrincipalId", "PrincipalType"],
         ),
         token: Some(("NextToken", "NextToken")),
         scope: Scope::Region,
         input: &[
-            Input::Account("AccountId"),
-            Input::Parent("InstanceArn", "ListInstances", "InstanceArn"),
-            Input::Parent("PermissionSetArn", "ListPermissionSets", "$"),
+            Input::Context(
+                "InstanceArn",
+                "ListAccountsForProvisionedPermissionSet",
+                "InstanceArn",
+            ),
+            Input::Context(
+                "PermissionSetArn",
+                "ListAccountsForProvisionedPermissionSet",
+                "PermissionSetArn",
+            ),
+            Input::Parent("AccountId", "ListAccountsForProvisionedPermissionSet", "$"),
         ],
         tags: None,
         queryable: &[],

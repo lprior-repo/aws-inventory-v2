@@ -54,10 +54,6 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         reason: "GuardDuty custom detection rule is account-owned configuration with its own ARN; the pinned CloudFormation registry has no custom detection rule resource type.",
     },
     ApiOnlyMapping {
-        kind: "AWS::ApiOnly::HealthLakeDataTransformationJob",
-        reason: "HealthLake data transformation job is an account-owned execution resource identified by JobId; the pinned CloudFormation registry has no transformation job type.",
-    },
-    ApiOnlyMapping {
         kind: "AWS::ApiOnly::GuardDutyCustomDetectionRuleAssociation",
         reason: "GuardDuty custom detection rule association is account-owned configuration identified by AssociationId; the pinned CloudFormation registry has no association resource type.",
     },
