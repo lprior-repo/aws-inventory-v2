@@ -1,4 +1,4 @@
-relations live=539 pending=46 declared=122 reviewed=417
+relations live=537 pending=43 declared=120 reviewed=417
 declared thin=0
 AWS::ApiOnly::VoiceIDFraudster -> AWS::VoiceID::Domain (inactive source kind, parent)	source kind AWS::ApiOnly::VoiceIDFraudster is inactive
 AWS::ApiOnly::VoiceIDFraudsterRegistrationJob -> AWS::VoiceID::Domain (inactive source kind, parent)	source kind AWS::ApiOnly::VoiceIDFraudsterRegistrationJob is inactive
@@ -16,12 +16,9 @@ pending AWS::ApiOnly::AppMeshVirtualRouterData meshName AWS::AppMesh::VirtualRou
 pending AWS::ApiOnly::AppMeshVirtualServiceData meshName AWS::AppMesh::VirtualService - REFERENCES (target identity members cannot be bound)	target identity members cannot be bound
 pending AWS::ApiOnly::DeadlineVolume farmId AWS::ApiOnly::DeadlineVolume - REFERENCES (target identity members cannot be bound)	target identity members cannot be bound
 pending AWS::ApiOnly::GroundStationSatellite satelliteArn com.amazon.awsgsaascontrolplanelambda.r20190311#Satellite - REFERENCES (target kind not callable)	target kind not callable
-pending AWS::ApiOnly::ManagedNotificationEvent arn com.amazonaws.notifications#ManagedNotificationEvent - REFERENCES (target kind not callable)	target kind not callable
 pending AWS::ApiOnly::MediaConnectRouterInput AssociatedDestinationEndpointArns com.amazonaws.mediaconnect#DestinationEndpointResource - REFERENCES (reference path traverses a container (requires E2.2 extraction))	reference path traverses a container (requires E2.2 extraction)
 pending AWS::ApiOnly::MediaConnectRouterOutput AssociatedSourceEndpointArns com.amazonaws.mediaconnect#SourceEndpointResource - REFERENCES (reference path traverses a container (requires E2.2 extraction))	reference path traverses a container (requires E2.2 extraction)
 pending AWS::ApiOnly::MediaConnectSourceEndpoint ConnectedDestinations com.amazonaws.mediaconnect#DestinationEndpointResource - REFERENCES (reference path traverses a container (requires E2.2 extraction))	reference path traverses a container (requires E2.2 extraction)
-pending AWS::ApiOnly::NotificationEvent aggregateNotificationEventArn com.amazonaws.notifications#NotificationEventSchema - REFERENCES (target kind not callable)	target kind not callable
-pending AWS::ApiOnly::NotificationEvent arn com.amazonaws.notifications#NotificationEventSchema - REFERENCES (target kind not callable)	target kind not callable
 pending AWS::ApiOnly::ProtonEnvironmentTemplateVersion arn com.amazonaws.proton#EnvironmentTemplateVersion - REFERENCES (target kind not callable)	target kind not callable
 pending AWS::ApiOnly::ProtonServiceTemplateVersion arn com.amazonaws.proton#ServiceTemplateVersion - REFERENCES (target kind not callable)	target kind not callable
 pending AWS::ApiOnly::ResilienceHubDependency serviceArn com.amazonaws.resiliencehubv2#IamServiceResource - REFERENCES (target kind not callable)	target kind not callable

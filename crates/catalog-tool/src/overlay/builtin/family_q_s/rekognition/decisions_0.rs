@@ -155,12 +155,15 @@ pub(super) const DECISIONS: &[(&str, Decision)] = &[
             "Required selectors DatasetArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members DatasetLabelDescriptions, NextToken. Pinned purpose: This operation applies only to Amazon Rekognition Custom Labels. Lists the labels in a dataset. Amazon Rekognition Custom Labels uses labels to describe images. For more information, see Labeling images . Lists the labels in a dataset. Amazon Rekogni",
         ),
     ),
+    ("ListFaces", Decision::Denied(DenyReason::Content)),
+    ("ListProjectPolicies", Decision::Denied(DenyReason::Content)),
     (
         "ListTagsForResource",
         Decision::Deferred(
             "Tag-only observation must join the originating resource identity with complete-snapshot semantics, not be persisted as a separate resource. Required request members: ResourceArn. Pinned purpose: Returns a list of tags in an Amazon Rekognition collection, stream processor, or Custom Labels model. This operation requires permissions to perform the rekognition:ListTagsForResource action.",
         ),
     ),
+    ("ListUsers", Decision::Denied(DenyReason::Content)),
     ("PutProjectPolicy", Decision::Denied(DenyReason::Mutating)),
     ("RecognizeCelebrities", Decision::Denied(DenyReason::Paid)),
     ("SearchFaces", Decision::Denied(DenyReason::Paid)),

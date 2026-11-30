@@ -504,22 +504,8 @@ const CENTRAL_ADDED_API_KINDS: &[&str] = &[
     "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayRouteTable",
     "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayRouteTableAssociation",
     "AWS::ApiOnly::Ec2VirtualEdgeNetworkRouteServerPeer",
-    "AWS::ApiOnly::RekognitionFace",
-    "AWS::ApiOnly::RekognitionUser",
-    "AWS::ApiOnly::RekognitionProjectPolicy",
-    "AWS::ApiOnly::NetworkSecurityManagerDeploymentSnapshot",
-    "AWS::ApiOnly::NetworkSecurityManagerResourceSyncStatus",
-    "AWS::ApiOnly::NetworkSecurityManagerPolicySnapshot",
-    "AWS::ApiOnly::NetworkSecurityManagerRuleSnapshot",
-    "AWS::ApiOnly::NetworkSecurityManagerScopeSnapshot",
-    "AWS::ApiOnly::ManagedNotificationEvent",
-    "AWS::ApiOnly::NotificationEvent",
     "AWS::ApiOnly::ManagedNotificationChannelAssociation",
-    "AWS::ApiOnly::OmicsAnnotationImportJob",
-    "AWS::ApiOnly::OmicsRunBatch",
     "AWS::ApiOnly::OmicsConfiguration",
-    "AWS::ApiOnly::OmicsVariantImportJob",
-    "AWS::ApiOnly::OmicsRun",
 ];
 mod compilation;
 mod operations;

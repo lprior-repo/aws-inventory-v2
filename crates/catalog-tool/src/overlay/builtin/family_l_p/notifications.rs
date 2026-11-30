@@ -73,6 +73,20 @@ const GROUPS: &[Group] = &[
             "Expansion requires request context (aggregateManagedNotificationEventArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
         ),
     },
+    Group {
+        operations: &["ListManagedNotificationEvents"],
+        class: OverlayClass::Defer,
+        reason: Some(
+            "Managed notification events are event history, not durable notification configuration.",
+        ),
+    },
+    Group {
+        operations: &["ListNotificationEvents"],
+        class: OverlayClass::Defer,
+        reason: Some(
+            "Notification events are event history, not durable notification configuration.",
+        ),
+    },
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -125,31 +139,12 @@ const RESOURCES: &[Resource] = &[
         fixed: &[],
     },
     Resource {
-        operation: "ListManagedNotificationEvents",
-        items: "managedNotificationEvents",
-        id: Id::Arn("arn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["arn"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListNotificationEvents",
-        items: "notificationEvents",
-        id: Id::Arn("arn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["arn"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
         operation: "ListManagedNotificationChannelAssociations",
         items: "channelAssociations",
-        id: Id::Key(&["channelIdentifier"]),
+        id: Id::Correlated(
+            &["managedNotificationConfigurationArn"],
+            &["channelIdentifier"],
+        ),
         scope: Scope::Region,
         tokens: Some(("nextToken", "nextToken")),
         query: &["channelIdentifier", "channelType"],

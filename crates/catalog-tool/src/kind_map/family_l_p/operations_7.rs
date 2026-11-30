@@ -13,43 +13,8 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
     },
     OperationMapping {
         service: "network-security-manager",
-        operation: "ListDeploymentSnapshots",
-        kind: "AWS::ApiOnly::NetworkSecurityManagerDeploymentSnapshot",
-    },
-    OperationMapping {
-        service: "network-security-manager",
-        operation: "ListResourceSynchronizationStatuses",
-        kind: "AWS::ApiOnly::NetworkSecurityManagerResourceSyncStatus",
-    },
-    OperationMapping {
-        service: "network-security-manager",
         operation: "GetPolicy",
         kind: "AWS::NetworkSecurityManager::Policy",
-    },
-    OperationMapping {
-        service: "network-security-manager",
-        operation: "ListPolicySnapshots",
-        kind: "AWS::ApiOnly::NetworkSecurityManagerPolicySnapshot",
-    },
-    OperationMapping {
-        service: "network-security-manager",
-        operation: "GetRule",
-        kind: "AWS::NetworkSecurityManager::Rule",
-    },
-    OperationMapping {
-        service: "network-security-manager",
-        operation: "ListRuleSnapshots",
-        kind: "AWS::ApiOnly::NetworkSecurityManagerRuleSnapshot",
-    },
-    OperationMapping {
-        service: "network-security-manager",
-        operation: "GetScope",
-        kind: "AWS::NetworkSecurityManager::Scope",
-    },
-    OperationMapping {
-        service: "network-security-manager",
-        operation: "ListScopeSnapshots",
-        kind: "AWS::ApiOnly::NetworkSecurityManagerScopeSnapshot",
     },
     OperationMapping {
         service: "networkflowmonitor",
@@ -125,16 +90,6 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         service: "notifications",
         operation: "ListNotificationHubs",
         kind: "AWS::Notifications::NotificationHub",
-    },
-    OperationMapping {
-        service: "notifications",
-        operation: "ListManagedNotificationEvents",
-        kind: "AWS::ApiOnly::ManagedNotificationEvent",
-    },
-    OperationMapping {
-        service: "notifications",
-        operation: "ListNotificationEvents",
-        kind: "AWS::ApiOnly::NotificationEvent",
     },
     OperationMapping {
         service: "notifications",

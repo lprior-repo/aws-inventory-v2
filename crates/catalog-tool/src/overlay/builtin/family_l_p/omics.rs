@@ -205,6 +205,34 @@ const GROUPS: &[Group] = &[
         class: OverlayClass::Deny(DenyReason::Content),
         reason: None,
     },
+    Group {
+        operations: &["ListRuns"],
+        class: OverlayClass::Defer,
+        reason: Some(
+            "Workflow runs are execution records, not durable infrastructure configuration.",
+        ),
+    },
+    Group {
+        operations: &["ListBatch"],
+        class: OverlayClass::Defer,
+        reason: Some(
+            "Run batches are execution records, not durable infrastructure configuration.",
+        ),
+    },
+    Group {
+        operations: &["ListAnnotationImportJobs"],
+        class: OverlayClass::Defer,
+        reason: Some(
+            "Annotation import jobs are transient job records, not durable infrastructure configuration.",
+        ),
+    },
+    Group {
+        operations: &["ListVariantImportJobs"],
+        class: OverlayClass::Defer,
+        reason: Some(
+            "Variant import jobs are transient job records, not durable infrastructure configuration.",
+        ),
+    },
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -319,56 +347,12 @@ const RESOURCES: &[Resource] = &[
         fixed: &[Input::String("type", "PRIVATE")],
     },
     Resource {
-        operation: "ListAnnotationImportJobs",
-        items: "annotationImportJobs",
-        id: Id::Key(&["id"]),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["id", "status"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListBatch",
-        items: "items",
-        id: Id::Key(&["id"]),
-        scope: Scope::Region,
-        tokens: Some(("startingToken", "nextToken")),
-        query: &["id", "status", "name"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
         operation: "ListConfigurations",
         items: "items",
         id: Id::Arn("arn"),
         scope: Scope::Region,
         tokens: Some(("startingToken", "nextToken")),
         query: &["arn", "name", "status"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListRuns",
-        items: "items",
-        id: Id::Arn("arn"),
-        scope: Scope::Region,
-        tokens: Some(("startingToken", "nextToken")),
-        query: &["arn", "status", "name"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListVariantImportJobs",
-        items: "variantImportJobs",
-        id: Id::Key(&["id"]),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["id", "status"],
         tags: None,
         bindings: &[],
         fixed: &[],

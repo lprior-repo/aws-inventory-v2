@@ -97,21 +97,6 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         kind: "AWS::ApiOnly::RekognitionMediaAnalysisJob",
     },
     OperationMapping {
-        service: "rekognition",
-        operation: "ListFaces",
-        kind: "AWS::ApiOnly::RekognitionFace",
-    },
-    OperationMapping {
-        service: "rekognition",
-        operation: "ListUsers",
-        kind: "AWS::ApiOnly::RekognitionUser",
-    },
-    OperationMapping {
-        service: "rekognition",
-        operation: "ListProjectPolicies",
-        kind: "AWS::ApiOnly::RekognitionProjectPolicy",
-    },
-    OperationMapping {
         service: "repostspace",
         operation: "ListSpaces",
         kind: "AWS::ApiOnly::RePostSpace",
