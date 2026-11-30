@@ -7,7 +7,8 @@ use tokio_util::sync::CancellationToken;
 
 use super::{
     ExportMode, ExportOptions, ExportProjection, ExportSummary, checkpoint::Checkpoint,
-    files::Paths, writer::Writer,
+    files::{Paths, require_absent},
+    writer::Writer,
 };
 use crate::{
     Cursor, Query, ReadError, Reader, ResourceHeader, StoredResource, cursor,
@@ -26,7 +27,7 @@ pub(super) async fn export(
     check_cancel(cancel)?;
     let mut paths = Paths::new(output).await?;
     let lock = paths.lock().await?;
-    paths.reject_published().await?;
+    require_absent(&paths.output).await?;
     let native = cancel_read(cancel, reader.native.snapshot()).await?;
     let contract = cursor::contract(native.contract());
     let catalog_digest = base16ct::lower::encode_string(&native.contract().catalog_digest);
@@ -94,7 +95,7 @@ async fn start(
             complete: checkpoint.complete,
         });
     }
-    paths.reject_checkpoint().await?;
+    require_absent(&paths.checkpoint).await?;
     let writer = Writer::create(paths, options).await?;
     let mut state = State {
         writer,
