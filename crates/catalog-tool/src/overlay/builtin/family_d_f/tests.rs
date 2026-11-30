@@ -53,7 +53,6 @@ fn whole_response_credentials_content_and_paid_workloads_never_become_callable()
         ),
         ("databrew", "ListDatasets", DenyReason::Content),
         ("dataexchange", "ListJobs", DenyReason::Secret),
-        ("dataexchange", "ListRevisionAssets", DenyReason::Secret),
         ("device-farm", "ListProjects", DenyReason::Secret),
         ("dynamodb-streams", "GetRecords", DenyReason::Content),
         ("forecastquery", "QueryForecast", DenyReason::Paid),

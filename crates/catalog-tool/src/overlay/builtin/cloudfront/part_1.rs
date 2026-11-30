@@ -74,7 +74,32 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         (
             "GetDistribution",
             OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Secret)),
+                class: Some(OverlayClass::Expand),
+                scope: Some(Scope::Account),
+                items: Some(ItemSelector::parse("Distribution")?),
+                exclude_response_members: vec![
+                    path(
+                        "Distribution.DistributionConfig.Origins.Items.CustomHeaders.Items.HeaderValue",
+                    )?,
+                    path("Distribution.DistributionConfig.Comment")?,
+                    path(
+                        "Distribution.DistributionConfig.TenantConfig.ParameterDefinitions.Definition.StringSchema.Comment",
+                    )?,
+                    path(
+                        "Distribution.DistributionConfig.TenantConfig.ParameterDefinitions.Definition.StringSchema.DefaultValue",
+                    )?,
+                ],
+                bind: [(
+                    path("Id")?,
+                    Binding::From {
+                        operation: name("ListDistributions")?,
+                        path: path("Id")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                identity: Some(Identity::Arn(path("ARN")?)),
+                paginator: Some(Paginator::None),
                 ..empty()
             },
         ),
@@ -107,42 +132,48 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         (
             "ListDistributionsByAnycastIpListId",
             OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Secret)),
+                class: Some(OverlayClass::Defer),
+                defer_reason: Some("Filtered subset of ListDistributions, which already enumerates every distribution with secret exclusions; per-anycast-list fan-out adds calls without new inventory.".to_owned()),
                 ..empty()
             },
         ),
         (
             "ListDistributionsByConnectionFunction",
             OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Secret)),
+                class: Some(OverlayClass::Defer),
+                defer_reason: Some("ConnectionFunctionIdentifier needs the ListConnectionFunctions parent, which is deferred. The filtered set is a subset of ListDistributions, which already enumerates every distribution with exclusions.".to_owned()),
                 ..empty()
             },
         ),
         (
             "ListDistributionsByConnectionMode",
             OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Secret)),
+                class: Some(OverlayClass::Defer),
+                defer_reason: Some("ConnectionMode is an enum (direct, tenant-only) and a single fixed input cannot fan out both values. The filtered set is a subset of ListDistributions, which already enumerates every distribution with exclusions.".to_owned()),
                 ..empty()
             },
         ),
         (
             "ListDistributionsByRealtimeLogConfig",
             OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Secret)),
+                class: Some(OverlayClass::Defer),
+                defer_reason: Some("Filtered subset of ListDistributions, which already enumerates every distribution with secret exclusions; per-realtime-log-config fan-out adds calls without new inventory.".to_owned()),
                 ..empty()
             },
         ),
         (
             "ListDistributionsByTrustStore",
             OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Secret)),
+                class: Some(OverlayClass::Defer),
+                defer_reason: Some("Filtered subset of ListDistributions, which already enumerates every distribution with secret exclusions; per-trust-store fan-out adds calls without new inventory.".to_owned()),
                 ..empty()
             },
         ),
         (
             "ListDistributionsByWebACLId",
             OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Secret)),
+                class: Some(OverlayClass::Defer),
+                defer_reason: Some("WebACLId is a WAF web ACL identifier with no modeled parent list in this catalog. The filtered set is a subset of ListDistributions, which already enumerates every distribution with exclusions.".to_owned()),
                 ..empty()
             },
         ),

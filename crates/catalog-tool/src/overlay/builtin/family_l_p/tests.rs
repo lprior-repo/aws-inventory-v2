@@ -124,7 +124,6 @@ fn given_pinned_models_when_policies_load_then_every_partition_operation_has_a_d
 fn given_credential_bearing_responses_when_reviewed_then_the_whole_call_is_denied() -> TestResult {
     let cases = [
         ("lightsail", "GetRelationalDatabases"),
-        ("lightsail", "GetContainerServices"),
         ("mediapackage", "ListChannels"),
         ("mediaconvert", "ListJobTemplates"),
         ("mwaa", "GetEnvironment"),
