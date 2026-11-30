@@ -241,5 +241,6 @@ async fn tag_affiliations_return_the_exact_scoped_rows_and_provenance() -> TestR
     Ok(())
 }
 
+mod deadline;
 mod replacement;
 mod triangle;
