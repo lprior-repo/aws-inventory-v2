@@ -6,6 +6,7 @@ enum Rule {
     Billing,
     FirewallManager,
     SecurityHub,
+    AccountMessage(&'static str),
     QuickSightSubscription,
     OperationNotSupported,
     Literal(&'static str),
@@ -39,15 +40,18 @@ impl Rule {
                     region,
                 ],
             ),
-            Self::SecurityHub => equals(
-                message,
-                &[
-                    "Account ",
-                    account,
-                    " is not subscribed to Security Hub CSPM in Region ",
-                    region,
-                ],
-            ),
+            Self::SecurityHub => {
+                equals(
+                    message,
+                    &[
+                        "Account ",
+                        account,
+                        " is not subscribed to Security Hub CSPM in Region ",
+                        region,
+                    ],
+                ) || equals(message, &["Account ", account, SECURITY_HUB_CSPM_DISABLED])
+            }
+            Self::AccountMessage(suffix) => equals(message, &["Account ", account, suffix]),
             Self::QuickSightSubscription => equals(
                 message,
                 &[
@@ -95,6 +99,7 @@ const CODEGURU_SECURITY_RETIRED: &str = "Amazon CodeGuru Security is no longer s
 const VPCE_NOT_ALLOWLISTED: &str = "Account not allowlisted for VPCE usage";
 const GLOBAL_TABLE_NOT_FOUND: &str = "Global table with name:";
 const DOCDB_ENGINE_UNRECOGNIZED: &str = "Unrecognized engine name: docdb";
+const SECURITY_HUB_CSPM_DISABLED: &str = " is not subscribed to AWS Security Hub CSPM";
 
 fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
     use Verdict::{Absent, Denied, Unsupported};
@@ -129,11 +134,25 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
             "DescribeActionTargets"
             | "DescribeHub"
             | "GetEnabledStandards"
+            | "GetInsights"
             | "ListAutomationRules"
+            | "ListEnabledProductsForImport"
             | "ListFindingAggregators"
             | "ListMembers",
             "InvalidAccessException",
         ) => Some((Absent, Rule::SecurityHub)),
+        ("securityhub", "ListConnectors", "InvalidAccessException") => Some((
+            Absent,
+            Rule::AccountMessage(" is not subscribed to AWS Security Hub"),
+        )),
+        (
+            "quicksight",
+            "ListAnalyses" | "ListDashboards" | "ListFolders" | "ListTemplates" | "ListThemes",
+            "UnsupportedUserEditionException",
+        ) => Some((
+            Absent,
+            Rule::AccountMessage(" is not subscribed for QuickSight"),
+        )),
         (
             "securityhub",
             "ListConnectorsV2" | "ListAggregatorsV2" | "ListAutomationRulesV2",
