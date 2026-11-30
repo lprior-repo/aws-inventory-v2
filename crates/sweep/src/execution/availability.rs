@@ -54,26 +54,7 @@ fn unavailable(service: &str, region: &str) -> bool {
                 | "us-east-2"
         ),
         // https://docs.aws.amazon.com/general/latest/gr/chime-sdk.html
-        "chime-sdk-identity" => matches!(
-            region,
-            "ap-northeast-1"
-                | "ap-northeast-2"
-                | "ap-northeast-3"
-                | "ap-south-1"
-                | "ap-southeast-1"
-                | "ap-southeast-2"
-                | "ca-central-1"
-                | "eu-north-1"
-                | "eu-west-1"
-                | "eu-west-2"
-                | "eu-west-3"
-                | "sa-east-1"
-                | "us-east-2"
-                | "us-west-1"
-                | "us-west-2"
-        ),
-        // https://docs.aws.amazon.com/general/latest/gr/chime-sdk.html
-        "chime-sdk-messaging" => matches!(
+        "chime-sdk-identity" | "chime-sdk-messaging" => matches!(
             region,
             "ap-northeast-1"
                 | "ap-northeast-2"
@@ -109,7 +90,13 @@ fn unavailable(service: &str, region: &str) -> bool {
             "ap-northeast-3" | "eu-north-1" | "eu-west-3" | "sa-east-1" | "us-west-1"
         ),
         // https://docs.aws.amazon.com/general/latest/gr/billing.html
-        "cost-optimization-hub" => matches!(
+        // https://docs.aws.amazon.com/general/latest/gr/aws-marketplace.html
+        // https://docs.aws.amazon.com/general/latest/gr/r53.html
+        "cost-optimization-hub"
+        | "marketplace-catalog"
+        | "marketplace-entitlement"
+        | "marketplacecommerceanalytics"
+        | "route53domains" => matches!(
             region,
             "ap-northeast-1"
                 | "ap-northeast-2"
@@ -195,7 +182,8 @@ fn unavailable(service: &str, region: &str) -> bool {
                 | "us-west-1"
         ),
         // https://docs.aws.amazon.com/general/latest/gr/iotfleetwise.html
-        "iotfleetwise" => matches!(
+        // https://docs.aws.amazon.com/general/latest/gr/billing.html
+        "iotfleetwise" | "pricing" => matches!(
             region,
             "ap-northeast-1"
                 | "ap-northeast-2"
@@ -275,66 +263,6 @@ fn unavailable(service: &str, region: &str) -> bool {
                 | "us-west-1"
                 | "us-west-2"
         ),
-        // https://docs.aws.amazon.com/general/latest/gr/aws-marketplace.html
-        "marketplace-catalog" => matches!(
-            region,
-            "ap-northeast-1"
-                | "ap-northeast-2"
-                | "ap-northeast-3"
-                | "ap-south-1"
-                | "ap-southeast-1"
-                | "ap-southeast-2"
-                | "ca-central-1"
-                | "eu-central-1"
-                | "eu-north-1"
-                | "eu-west-1"
-                | "eu-west-2"
-                | "eu-west-3"
-                | "sa-east-1"
-                | "us-east-2"
-                | "us-west-1"
-                | "us-west-2"
-        ),
-        // https://docs.aws.amazon.com/general/latest/gr/aws-marketplace.html
-        "marketplace-entitlement" => matches!(
-            region,
-            "ap-northeast-1"
-                | "ap-northeast-2"
-                | "ap-northeast-3"
-                | "ap-south-1"
-                | "ap-southeast-1"
-                | "ap-southeast-2"
-                | "ca-central-1"
-                | "eu-central-1"
-                | "eu-north-1"
-                | "eu-west-1"
-                | "eu-west-2"
-                | "eu-west-3"
-                | "sa-east-1"
-                | "us-east-2"
-                | "us-west-1"
-                | "us-west-2"
-        ),
-        // https://docs.aws.amazon.com/general/latest/gr/aws-marketplace.html
-        "marketplacecommerceanalytics" => matches!(
-            region,
-            "ap-northeast-1"
-                | "ap-northeast-2"
-                | "ap-northeast-3"
-                | "ap-south-1"
-                | "ap-southeast-1"
-                | "ap-southeast-2"
-                | "ca-central-1"
-                | "eu-central-1"
-                | "eu-north-1"
-                | "eu-west-1"
-                | "eu-west-2"
-                | "eu-west-3"
-                | "sa-east-1"
-                | "us-east-2"
-                | "us-west-1"
-                | "us-west-2"
-        ),
         // https://docs.aws.amazon.com/general/latest/gr/migrationhubstrategy.html
         "migrationhubstrategy" => matches!(
             region,
@@ -349,46 +277,8 @@ fn unavailable(service: &str, region: &str) -> bool {
                 | "us-east-2"
                 | "us-west-1"
         ),
-        // https://docs.aws.amazon.com/general/latest/gr/billing.html
-        "pricing" => matches!(
-            region,
-            "ap-northeast-1"
-                | "ap-northeast-2"
-                | "ap-northeast-3"
-                | "ap-southeast-1"
-                | "ap-southeast-2"
-                | "ca-central-1"
-                | "eu-north-1"
-                | "eu-west-1"
-                | "eu-west-2"
-                | "eu-west-3"
-                | "sa-east-1"
-                | "us-east-2"
-                | "us-west-1"
-                | "us-west-2"
-        ),
         // https://docs.aws.amazon.com/general/latest/gr/quicksight.html
         "quicksight" => matches!(region, "ap-northeast-3" | "us-west-1"),
-        // https://docs.aws.amazon.com/general/latest/gr/r53.html
-        "route53domains" => matches!(
-            region,
-            "ap-northeast-1"
-                | "ap-northeast-2"
-                | "ap-northeast-3"
-                | "ap-south-1"
-                | "ap-southeast-1"
-                | "ap-southeast-2"
-                | "ca-central-1"
-                | "eu-central-1"
-                | "eu-north-1"
-                | "eu-west-1"
-                | "eu-west-2"
-                | "eu-west-3"
-                | "sa-east-1"
-                | "us-east-2"
-                | "us-west-1"
-                | "us-west-2"
-        ),
         // https://docs.aws.amazon.com/general/latest/gr/sdb.html
         "sdb" => matches!(
             region,
@@ -403,51 +293,8 @@ fn unavailable(service: &str, region: &str) -> bool {
                 | "us-east-2"
         ),
         // https://docs.aws.amazon.com/general/latest/gr/awssupport.html
-        "support-app" => matches!(
-            region,
-            "ap-northeast-1"
-                | "ap-northeast-2"
-                | "ap-northeast-3"
-                | "ap-south-1"
-                | "ap-southeast-1"
-                | "ap-southeast-2"
-                | "ca-central-1"
-                | "eu-central-1"
-                | "eu-north-1"
-                | "eu-west-2"
-                | "eu-west-3"
-                | "sa-east-1"
-                | "us-east-2"
-                | "us-west-1"
-        ),
-        // https://docs.aws.amazon.com/general/latest/gr/timestream.html
-        "timestream-query" => matches!(
-            region,
-            "ap-northeast-2"
-                | "ap-northeast-3"
-                | "ap-southeast-1"
-                | "ca-central-1"
-                | "eu-north-1"
-                | "eu-west-2"
-                | "eu-west-3"
-                | "sa-east-1"
-                | "us-west-1"
-        ),
-        // https://docs.aws.amazon.com/general/latest/gr/timestream.html
-        "timestream-write" => matches!(
-            region,
-            "ap-northeast-2"
-                | "ap-northeast-3"
-                | "ap-southeast-1"
-                | "ca-central-1"
-                | "eu-north-1"
-                | "eu-west-2"
-                | "eu-west-3"
-                | "sa-east-1"
-                | "us-west-1"
-        ),
         // https://docs.aws.amazon.com/general/latest/gr/workmail.html
-        "workmail" => matches!(
+        "support-app" | "workmail" => matches!(
             region,
             "ap-northeast-1"
                 | "ap-northeast-2"
@@ -462,6 +309,19 @@ fn unavailable(service: &str, region: &str) -> bool {
                 | "eu-west-3"
                 | "sa-east-1"
                 | "us-east-2"
+                | "us-west-1"
+        ),
+        // https://docs.aws.amazon.com/general/latest/gr/timestream.html
+        "timestream-query" | "timestream-write" => matches!(
+            region,
+            "ap-northeast-2"
+                | "ap-northeast-3"
+                | "ap-southeast-1"
+                | "ca-central-1"
+                | "eu-north-1"
+                | "eu-west-2"
+                | "eu-west-3"
+                | "sa-east-1"
                 | "us-west-1"
         ),
         _ => false,
