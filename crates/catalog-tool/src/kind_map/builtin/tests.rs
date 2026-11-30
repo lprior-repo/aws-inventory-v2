@@ -491,6 +491,8 @@ const CENTRAL_ADDED_CFN_KINDS: &[&str] = &[
     "AWS::DMS::ReplicationTask",
     "AWS::SSM::MaintenanceWindowTask",
     "AWS::CloudFront::Distribution",
+    "AWS::ElasticLoadBalancingV2::ListenerCertificate",
+    "AWS::ElasticLoadBalancingV2::TrustStoreRevocation",
 ];
 const CENTRAL_ADDED_API_KINDS: &[&str] = &[
     "AWS::ApiOnly::RdsDBClusterParameter",
@@ -525,6 +527,7 @@ const CENTRAL_ADDED_API_KINDS: &[&str] = &[
     "AWS::ApiOnly::DocDBPendingMaintenanceAction",
     "AWS::ApiOnly::ECRPublicImageTag",
     "AWS::ApiOnly::ECRReplicationBackfillResult",
+    "AWS::ApiOnly::EKSAssociatedAccessPolicy",
     "AWS::ApiOnly::EKSClusterCertificateAuthority",
     "AWS::ApiOnly::ELBProxyCertificateAssociation",
     "AWS::ApiOnly::ELBv2TrustStoreAssociation",

@@ -1,7 +1,8 @@
 use super::super::{empty, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
-    Binding, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Paginator, Scope,
+    Binding, ContextSource, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass,
+    Paginator, Scope,
 };
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -23,13 +24,22 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         ..empty()
     }),
 ("DescribeAccessEntry", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("GET cluster access-entry configuration; output root $, identity accessEntry.accessEntryArn, no paginator. Required principalArn can bind from ListAccessEntries scalar item $, but that item omits required clusterName. Need correlated originating cluster context, not independent principal/cluster bindings. ListAccessEntries also lacks cluster-qualified item identity. EKS AccessEntry kind/relation mappings are absent.".to_owned()),
+        class: Some(OverlayClass::Expand),
+        scope: Some(Scope::Region),
+        items: Some(ItemSelector::parse("accessEntry")?),
+        bind: [(path("clusterName")?, Binding::Context { operation: name("ListAccessEntries")?, source: ContextSource::Request, path: path("clusterName")? }), (path("principalArn")?, Binding::From { operation: name("ListAccessEntries")?, path: path("$")? })].into_iter().collect(),
+        identity: Some(Identity::Arn(path("accessEntryArn")?)),
+        paginator: Some(Paginator::None),
         ..empty()
     }),
 ("DescribeAddon", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("GET installed add-on configuration; output root $, identity addon.addonArn, no paginator. Required addonName can bind from ListAddons scalar item $, but that item omits required clusterName. Need correlated originating cluster context rather than independently joining cluster and add-on names. ConfigurationValues is supplied add-on configuration, not a download endpoint. EKS Addon kind/relation mappings are absent.".to_owned()),
+        class: Some(OverlayClass::Expand),
+        scope: Some(Scope::Region),
+        items: Some(ItemSelector::parse("addon")?),
+        bind: [(path("clusterName")?, Binding::Context { operation: name("ListAddons")?, source: ContextSource::Request, path: path("clusterName")? }), (path("addonName")?, Binding::From { operation: name("ListAddons")?, path: path("$")? })].into_iter().collect(),
+        identity: Some(Identity::Arn(path("addonArn")?)),
+        exclude_response_members: vec![path("addon.configurationValues")?],
+        paginator: Some(Paginator::None),
         ..empty()
     }),
 ("DescribeAddonConfiguration", OperationOverlay {
@@ -47,7 +57,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
     }),
 ("DescribeCertificateAuthority", OperationOverlay {
         class: Some(OverlayClass::Defer),
-        defer_reason: Some("GET CA metadata and explicitly public certificate data, not a private key. Output root $, no paginator; certificateAuthority.id requires cluster-qualified identity. ListCertificateAuthorities.certificateAuthorities[].id supplies certificateAuthorityId but lacks required clusterName. Need request-context identity and correlated parent-cluster provenance, plus reviewed CA kind/relations.".to_owned()),
+        defer_reason: Some("The list summary contains the owned CA metadata needed for inventory; describing it additionally returns certificate data, which is content and excluded.".to_owned()),
         ..empty()
     }),
 ("DescribeCluster", OperationOverlay {
@@ -76,13 +86,21 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         ..empty()
     }),
 ("DescribeFargateProfile", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("GET Fargate scheduling configuration; output root $, identity fargateProfile.fargateProfileArn, no paginator. Required fargateProfileName can bind from ListFargateProfiles scalar item $, but that item omits required clusterName. Need correlated originating cluster context rather than independently joining cluster and profile names. EKS FargateProfile kind/relation mappings are absent.".to_owned()),
+        class: Some(OverlayClass::Expand),
+        scope: Some(Scope::Region),
+        items: Some(ItemSelector::parse("fargateProfile")?),
+        bind: [(path("clusterName")?, Binding::Context { operation: name("ListFargateProfiles")?, source: ContextSource::Request, path: path("clusterName")? }), (path("fargateProfileName")?, Binding::From { operation: name("ListFargateProfiles")?, path: path("$")? })].into_iter().collect(),
+        identity: Some(Identity::Arn(path("fargateProfileArn")?)),
+        paginator: Some(Paginator::None),
         ..empty()
     }),
 ("DescribeIdentityProviderConfig", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("Read-only modeled POST /clusters/{clusterName}/identity-provider-configs/describe; output root $, identity identityProviderConfig.oidc.identityProviderConfigArn, no paginator. Required identityProviderConfig.type/name can bind separately from ListIdentityProviderConfigs item type/name, but the item lacks required clusterName. Need correlated originating cluster context, plus AWS::EKS::IdentityProviderConfig kind/relations.".to_owned()),
+        class: Some(OverlayClass::Expand),
+        scope: Some(Scope::Region),
+        items: Some(ItemSelector::parse("identityProviderConfig")?),
+        bind: [(path("clusterName")?, Binding::Context { operation: name("ListIdentityProviderConfigs")?, source: ContextSource::Request, path: path("clusterName")? }), (path("identityProviderConfig.type")?, Binding::From { operation: name("ListIdentityProviderConfigs")?, path: path("type")? }), (path("identityProviderConfig.name")?, Binding::From { operation: name("ListIdentityProviderConfigs")?, path: path("name")? })].into_iter().collect(),
+        identity: Some(Identity::Arn(path("oidc.identityProviderConfigArn")?)),
+        paginator: Some(Paginator::None),
         ..empty()
     }),
 ("DescribeInsight", OperationOverlay {
@@ -96,8 +114,12 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         ..empty()
     }),
 ("DescribeNodegroup", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("GET managed node-group configuration; output root $, identity nodegroup.nodegroupArn, no paginator. Required nodegroupName can bind from ListNodegroups scalar item $, but that item omits required clusterName. Need correlated originating cluster context, not independent cluster and node-group bindings. EKS Nodegroup kind/relations are absent; preserve SDK IN_CLUSTER, ASSUMES_ROLE and USES_SUBNET parity before cutover.".to_owned()),
+        class: Some(OverlayClass::Expand),
+        scope: Some(Scope::Region),
+        items: Some(ItemSelector::parse("nodegroup")?),
+        bind: [(path("clusterName")?, Binding::Context { operation: name("ListNodegroups")?, source: ContextSource::Request, path: path("clusterName")? }), (path("nodegroupName")?, Binding::From { operation: name("ListNodegroups")?, path: path("$")? })].into_iter().collect(),
+        identity: Some(Identity::Arn(path("nodegroupArn")?)),
+        paginator: Some(Paginator::None),
         ..empty()
     }),
 ("DescribePodIdentityAssociation", OperationOverlay {
