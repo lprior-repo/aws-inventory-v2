@@ -72,9 +72,29 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         kind: "AWS::ECR::RepositoryCreationTemplate",
     },
     OperationMapping {
+        service: "drs",
+        operation: "DescribeRecoverySnapshots",
+        kind: "AWS::ApiOnly::DRSRecoverySnapshot",
+    },
+    OperationMapping {
+        service: "ecr",
+        operation: "DescribeReplicationBackfillResults",
+        kind: "AWS::ApiOnly::ECRReplicationBackfillResult",
+    },
+    OperationMapping {
+        service: "ecr",
+        operation: "ListImages",
+        kind: "AWS::ApiOnly::ECRImage",
+    },
+    OperationMapping {
         service: "ecr",
         operation: "ListReplicationBackfills",
         kind: "AWS::ApiOnly::ECRReplicationBackfill",
+    },
+    OperationMapping {
+        service: "ecr-public",
+        operation: "DescribeImageTags",
+        kind: "AWS::ApiOnly::ECRPublicImageTag",
     },
     OperationMapping {
         service: "efs",

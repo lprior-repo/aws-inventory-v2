@@ -7,12 +7,12 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "health",
         approved,
         DEFERRED,
-        "Event descriptions and affected-entity data are customer operational content; event types/lifecycle tables are reference data. Remaining organization/aggregate calls are not resource inventory and no callable policy is approved.",
-        &[
-            (policy::DenyReason::Mutating, MUTATING),
-            (policy::DenyReason::Content, CONTENT),
-            (policy::DenyReason::ReferenceData, REFERENCEDATA),
-        ],
+        "DescribeAffectedAccountsForOrganization requires EventArn, whose only discovery path is the denied event-content operation. DescribeEventAggregates and the organization aggregates summarize customer events rather than owned resources. DescribeTags, DescribeTagsForOrganization and tag-key/onboarding calls lack an owned-resource identity; they are tag-service metadata, not inventory.",
+            &[
+                (policy::DenyReason::Mutating, MUTATING),
+                (policy::DenyReason::Content, CONTENT),
+                (policy::DenyReason::ReferenceData, REFERENCEDATA),
+            ],
     )
 }
 

@@ -44,14 +44,6 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
         "Requires jobId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves the current state of an asynchronous job, including its status and any resources that it created or updated.",
     ),
     (
-        "ListBrandProfileAttributes",
-        "Requires brandProfileId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves a paginated list of the attributes for a brand profile.",
-    ),
-    (
-        "ListRegistrationsFromBrandProfile",
-        "Requires brandProfileId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves a paginated list of the registrations that were created from a brand profile through the synchronization operations.",
-    ),
-    (
         "ListTagsForResource",
         "Requires resourceArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves the tags that are associated with a resource.",
     ),

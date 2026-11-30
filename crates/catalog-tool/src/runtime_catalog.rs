@@ -193,7 +193,7 @@ pub fn augment_with_sources(
     root.insert(Key::Field(FieldId::new(60_000)?), extension);
     let bytes = inventory_core::record::encode_container(&Value::Map(root), MAX_CATALOG_BYTES)?;
     let runtime = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&bytes)
-        .map_err(|_| RuntimeCatalogCompileError::Capability)?;
+        .map_err(|e| { eprintln!("DBGRT {e:?}"); RuntimeCatalogCompileError::Capability })?;
     skips::validate_receipts(&runtime, checked)?;
     Ok((bytes, inactive))
 }

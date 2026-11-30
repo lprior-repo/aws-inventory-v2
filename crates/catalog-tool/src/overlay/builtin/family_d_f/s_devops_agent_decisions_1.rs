@@ -4,16 +4,8 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
         "Requires agentSpaceId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves a paginated list of the user's recent chat executions",
     ),
     (
-        "ListExecutions",
-        "Requires agentSpaceId, taskId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: List executions",
-    ),
-    (
-        "ListGoals",
-        "Requires agentSpaceId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists goals in the specified agent space with optional filtering",
-    ),
-    (
         "ListJournalRecords",
-        "Requires agentSpaceId, executionId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: List journal records for a specific execution",
+        "Returns journal record contents for executions; these are content records rather than owned resource metadata. Pinned operation: List journal records for a specific execution",
     ),
     (
         "ListPendingMessages",
@@ -26,10 +18,6 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     (
         "ListTagsForResource",
         "Requires resourceArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists tags for the specified AWS DevOps Agent resource.",
-    ),
-    (
-        "ListTriggers",
-        "Requires agentSpaceId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists Triggers in the specified agent space",
     ),
     (
         "ListWebhooks",

@@ -61,4 +61,24 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         operation: "DescribeVirtualEdgeNetworkRouteServerPeers",
         kind: "AWS::ApiOnly::Ec2VirtualEdgeNetworkRouteServerPeer",
     },
+    OperationMapping {
+        service: "ec2",
+        operation: "GetAssociatedIpv6PoolCidrs",
+        kind: "AWS::ApiOnly::Ec2Ipv6PoolCidrAssociation",
+    },
+    OperationMapping {
+        service: "ec2",
+        operation: "GetGroupsForCapacityReservation",
+        kind: "AWS::ApiOnly::Ec2CapacityReservationGroupAssociation",
+    },
+    OperationMapping {
+        service: "ec2",
+        operation: "GetTransitGatewayAttachmentPropagations",
+        kind: "AWS::ApiOnly::Ec2TransitGatewayAttachmentPropagation",
+    },
+    OperationMapping {
+        service: "ec2",
+        operation: "GetTransitGatewayRouteTableAssociations",
+        kind: "AWS::ApiOnly::Ec2TransitGatewayRouteTableAssociation",
+    },
 ];

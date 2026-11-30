@@ -27,6 +27,48 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 &["MalwareProtectionPlanId"],
             )?,
         ),
+        (
+            "ListCustomDetectionRuleAssociations",
+            policy::query(
+                policy::enumerate(
+                    "RuleAssociations",
+                    policy::key("AssociationId")?,
+                    Some(("NextToken", "NextToken")),
+                )?,
+                &[
+                    "AssociationId",
+                    "Arn",
+                    "RuleId",
+                    "Mode",
+                    "CreatedAt",
+                    "UpdatedAt",
+                    "ExpiresAt",
+                ],
+            )?,
+        ),
+        (
+            "ListCustomDetectionRules",
+            policy::query(
+                policy::enumerate(
+                    "Rules",
+                    policy::arn("Arn")?,
+                    Some(("NextToken", "NextToken")),
+                )?,
+                &[
+                    "Arn",
+                    "RuleId",
+                    "Name",
+                    "Severity",
+                    "DataSource",
+                    "Tactic",
+                    "Technique",
+                    "Service",
+                    "Language",
+                    "CreatedAt",
+                    "UpdatedAt",
+                ],
+            )?,
+        ),
         ("ListFilters", detector_child("FilterNames", "$")?),
         (
             "ListPublishingDestinations",
@@ -41,11 +83,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "guardduty",
         approved,
         DEFERRED,
-        "Detector identifiers, detector-qualified filter names and publishing destination metadata are safe; findings and investigations remain content. Set ownership must not be inferred from a member detector.",
-        &[
-            (policy::DenyReason::Mutating, MUTATING),
-            (policy::DenyReason::Content, CONTENT),
-        ],
+        "Custom detection rules and their account-owned associations are callable inventory. DescribeMalwareScans and ListMalwareScans return scan history; ListCoverage reports heterogeneous-resource coverage, not owned resources. ListCustomDetectionRuleOrgConfigurations is organization-level configuration, not an account resource. ListFindings and ListInvestigations are security content; ListInvitations, ListMembers and ListOrganizationAdminAccounts are account relationships. Threat/IP/entity set ownership must not be inferred from a member detector.",
+            &[
+                (policy::DenyReason::Mutating, MUTATING),
+                (policy::DenyReason::Content, CONTENT),
+            ],
     )
 }
 
@@ -100,9 +142,7 @@ const DEFERRED: &[&str] = &[
     "GetTrustedEntitySet",
     "GetUsageStatistics",
     "ListCoverage",
-    "ListCustomDetectionRuleAssociations",
     "ListCustomDetectionRuleOrgConfigurations",
-    "ListCustomDetectionRules",
     "ListFindings",
     "ListInvestigations",
     "ListInvitations",

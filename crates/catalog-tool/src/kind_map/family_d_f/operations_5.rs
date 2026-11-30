@@ -2,6 +2,46 @@ use crate::kind_map::OperationMapping;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
     OperationMapping {
+        service: "eks",
+        operation: "ListAccessEntries",
+        kind: "AWS::EKS::AccessEntry",
+    },
+    OperationMapping {
+        service: "eks",
+        operation: "ListAddons",
+        kind: "AWS::EKS::Addon",
+    },
+    OperationMapping {
+        service: "eks",
+        operation: "ListCertificateAuthorities",
+        kind: "AWS::ApiOnly::EKSClusterCertificateAuthority",
+    },
+    OperationMapping {
+        service: "eks",
+        operation: "ListFargateProfiles",
+        kind: "AWS::EKS::FargateProfile",
+    },
+    OperationMapping {
+        service: "eks",
+        operation: "ListIdentityProviderConfigs",
+        kind: "AWS::EKS::IdentityProviderConfig",
+    },
+    OperationMapping {
+        service: "eks",
+        operation: "ListNodegroups",
+        kind: "AWS::EKS::Nodegroup",
+    },
+    OperationMapping {
+        service: "elastic-load-balancing-v2",
+        operation: "DescribeTrustStoreAssociations",
+        kind: "AWS::ApiOnly::ELBv2TrustStoreAssociation",
+    },
+    OperationMapping {
+        service: "elb-proxy",
+        operation: "ListCertificateAssociations",
+        kind: "AWS::ApiOnly::ELBProxyCertificateAssociation",
+    },
+    OperationMapping {
         service: "elementalinference",
         operation: "ListFeeds",
         kind: "AWS::ApiOnly::ElementalInferenceFeed",
@@ -22,6 +62,11 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         kind: "AWS::ApiOnly::ElementalInferenceQuestionSetVersion",
     },
     OperationMapping {
+        service: "elementalinference",
+        operation: "ListScheduleActions",
+        kind: "AWS::ApiOnly::ElementalInferenceScheduleAction",
+    },
+    OperationMapping {
         service: "emr-containers",
         operation: "ListVirtualClusters",
         kind: "AWS::EMRContainers::VirtualCluster",
@@ -37,6 +82,11 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         kind: "AWS::EMRServerless::Application",
     },
     OperationMapping {
+        service: "emr-serverless",
+        operation: "ListJobRunAttempts",
+        kind: "AWS::ApiOnly::EMRServerlessJobRunAttempt",
+    },
+    OperationMapping {
         service: "emr",
         operation: "ListClusters",
         kind: "AWS::EMR::Cluster",
@@ -48,6 +98,26 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
     },
     OperationMapping {
         service: "emr",
+        operation: "ListInstanceFleets",
+        kind: "AWS::EMR::InstanceFleetConfig",
+    },
+    OperationMapping {
+        service: "emr",
+        operation: "ListInstanceGroups",
+        kind: "AWS::EMR::InstanceGroupConfig",
+    },
+    OperationMapping {
+        service: "emr",
+        operation: "ListInstances",
+        kind: "AWS::EC2::Instance",
+    },
+    OperationMapping {
+        service: "emr",
+        operation: "ListSteps",
+        kind: "AWS::EMR::Step",
+    },
+    OperationMapping {
+        service: "emr",
         operation: "ListStudios",
         kind: "AWS::EMR::Studio",
     },
@@ -55,6 +125,16 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         service: "endusermessaging",
         operation: "ListBrandProfiles",
         kind: "AWS::ApiOnly::EndUserMessagingBrandProfile",
+    },
+    OperationMapping {
+        service: "endusermessaging",
+        operation: "ListBrandProfileAttributes",
+        kind: "AWS::ApiOnly::EndUserMessagingBrandProfileAttribute",
+    },
+    OperationMapping {
+        service: "endusermessaging",
+        operation: "ListRegistrationsFromBrandProfile",
+        kind: "AWS::ApiOnly::EndUserMessagingRegistration",
     },
     OperationMapping {
         service: "entityresolution",

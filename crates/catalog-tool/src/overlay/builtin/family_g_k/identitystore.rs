@@ -1,6 +1,8 @@
+use super::super::lowering;
 use super::policy;
 use crate::overlay::{
-    MemberPath, MissingSelected, NameError, RowPredicate, RowValueType, ServiceOverlay,
+    MemberPath, MissingSelected, NameError, OperationOverlay, RowPredicate, RowValueType,
+    ServiceOverlay,
 };
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
@@ -26,7 +28,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             value_type: RowValueType::String,
             missing: MissingSelected::AllowAbsent,
         });
-    let approved = vec![
+    let mut approved = vec![
         (
             "ListIdentityStores",
             policy::query(
@@ -52,16 +54,48 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         ),
         ("ListGroups", groups),
     ];
+    approved.push(membership_entry()?);
+    approved.push((
+        "ListGroupMembershipsForMember",
+        lowering::deferred("MemberId is a union (UserId) and cannot bind or query as a scalar; no callable parent yields a scalar member identifier"),
+    ));
     policy::finish(
         "identitystore",
         approved,
         DEFERRED,
-        "Identity-store containers, network metadata and store-bound group metadata are approved. Group descriptions, external IDs and audit identifiers are configuration metadata, not user credentials or contact profiles. User profiles remain content-denied; membership traversal is separately reviewed.",
+        "Identity-store containers, network metadata and store-bound group metadata are approved. Group descriptions, external IDs and audit identifiers are configuration metadata, not user credentials or contact profiles. User profiles remain content-denied. ListGroupMembershipsForMember is bound from the IdentityStoreId and MemberId returned by the callable ListGroupMemberships operation.",
         &[
             (policy::DenyReason::Mutating, MUTATING),
             (policy::DenyReason::Content, CONTENT),
         ],
     )
+}
+
+fn membership_entry() -> Result<(&'static str, OperationOverlay), NameError> {
+    let memberships = policy::query(
+        policy::bind(
+            policy::bind(
+                policy::enumerate(
+                    "GroupMemberships",
+                    policy::arn("MembershipArn")?,
+                    Some(("NextToken", "NextToken")),
+                )?,
+                "IdentityStoreId",
+                "ListGroups",
+                "IdentityStoreId",
+            )?,
+            "GroupId",
+            "ListGroups",
+            "GroupId",
+        )?,
+        &[
+            "MembershipArn",
+            "MembershipId",
+            "IdentityStoreId",
+            "GroupId",
+        ],
+    )?;
+    Ok(("ListGroupMemberships", memberships))
 }
 
 const DEFERRED: &[&str] = &[
@@ -71,8 +105,6 @@ const DEFERRED: &[&str] = &[
     "GetGroupMembershipId",
     "GetUserId",
     "IsMemberInGroups",
-    "ListGroupMemberships",
-    "ListGroupMembershipsForMember",
 ];
 
 const MUTATING: &[&str] = &[
