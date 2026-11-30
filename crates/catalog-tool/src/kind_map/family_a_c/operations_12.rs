@@ -88,6 +88,11 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
     },
     OperationMapping {
         service: "cloudtrail",
+        operation: "ListTrails",
+        kind: "AWS::CloudTrail::Trail",
+    },
+    OperationMapping {
+        service: "cloudtrail",
         operation: "ListChannels",
         kind: "AWS::CloudTrail::Channel",
     },

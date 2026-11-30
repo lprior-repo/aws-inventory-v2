@@ -831,8 +831,8 @@ type	AWS::Logs::ScheduledQuery	mapped_live=0	mapped_held=0	unmapped=2
 unmapped	AWS::Logs::ScheduledQuery	/DestinationConfiguration/S3Configuration/RoleArn	ASSUMES_ROLE	aws_iam_role	arn	pointer segment DestinationConfiguration not in item shape
 unmapped	AWS::Logs::ScheduledQuery	/ExecutionRoleArn	USES_EXECUTION_ROLE	aws_iam_role	arn	pointer segment ExecutionRoleArn not in item shape
 type	AWS::Logs::SubscriptionFilter	mapped_live=0	mapped_held=0	unmapped=2
-unmapped	AWS::Logs::SubscriptionFilter	/DestinationArn	REFERENCES	aws_reference	arn	type not callable
-unmapped	AWS::Logs::SubscriptionFilter	/RoleArn	ASSUMES_ROLE	aws_iam_role	arn	type not callable
+unmapped	AWS::Logs::SubscriptionFilter	/DestinationArn	REFERENCES	aws_reference	arn	pointer segment DestinationArn not in item shape
+unmapped	AWS::Logs::SubscriptionFilter	/RoleArn	ASSUMES_ROLE	aws_iam_role	arn	pointer segment RoleArn not in item shape
 type	AWS::MSK::Cluster	mapped_live=0	mapped_held=0	unmapped=3
 unmapped	AWS::MSK::Cluster	/BrokerNodeGroupInfo/ClientSubnets/*	USES_SUBNET	aws_vpc_subnet	template	pointer segment BrokerNodeGroupInfo not in item shape
 unmapped	AWS::MSK::Cluster	/BrokerNodeGroupInfo/SecurityGroups/*	USES_SECURITY_GROUP	aws_vpc_security_group	template	pointer segment BrokerNodeGroupInfo not in item shape
@@ -1255,6 +1255,7 @@ unmapped_reason	pointer segment DeliveryDestinationArn not in item shape	1
 unmapped_reason	pointer segment DeliveryStatusLogging not in item shape	2
 unmapped_reason	pointer segment DeliveryStreamEncryptionConfigurationInput not in item shape	1
 unmapped_reason	pointer segment DeploymentConfiguration not in item shape	2
+unmapped_reason	pointer segment DestinationArn not in item shape	1
 unmapped_reason	pointer segment DestinationConfiguration not in item shape	1
 unmapped_reason	pointer segment DestinationResourceArn not in item shape	1
 unmapped_reason	pointer segment DistributionConfigurationArn not in item shape	1
@@ -1350,7 +1351,7 @@ unmapped_reason	pointer segment ResourcesVpcConfig not in item shape	2
 unmapped_reason	pointer segment RetrievalRoleArn not in item shape	1
 unmapped_reason	pointer segment Role not in item shape	4
 unmapped_reason	pointer segment RoleARN not in item shape	2
-unmapped_reason	pointer segment RoleArn not in item shape	14
+unmapped_reason	pointer segment RoleArn not in item shape	15
 unmapped_reason	pointer segment RuntimeManagementConfig not in item shape	1
 unmapped_reason	pointer segment S3Encryptions not in item shape	1
 unmapped_reason	pointer segment S3KmsKeyArn not in item shape	1
@@ -1410,7 +1411,7 @@ unmapped_reason	pointer segment Workflows not in item shape	1
 unmapped_reason	pointer segment Workgroup not in item shape	7
 unmapped_reason	pointer segment instanceId not in item shape	5
 unmapped_reason	pointer segment vpcEndpoint not in item shape	3
-unmapped_reason	type not callable	134
+unmapped_reason	type not callable	132
 unmapped_reason	unresolved legacy target name	26
 held	AWS::AmazonMQ::Broker	/SecurityGroups/*	SecurityGroups	AWS::EC2::SecurityGroup	GroupId
 held	AWS::AmazonMQ::Broker	/SubnetIds/*	SubnetIds	AWS::EC2::Subnet	SubnetId

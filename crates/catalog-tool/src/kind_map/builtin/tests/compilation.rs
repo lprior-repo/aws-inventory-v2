@@ -203,7 +203,7 @@ fn production_embedded_map_pins_the_complete_api_only_count() -> TestResult {
         "../../../../../../catalog/cloudcontrol-universal.json"
     ))?;
     let api_only = map.api_only();
-    assert_eq!(api_only.len(), 771);
+    assert_eq!(api_only.len(), 772);
     let removed = [
         "AWS::ApiOnly::HealthLakeDataTransformationJob",
         "AWS::ApiOnly::EMRServerlessJobRunAttempt",
