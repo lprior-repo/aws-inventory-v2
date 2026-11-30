@@ -203,11 +203,7 @@ fn production_embedded_map_pins_the_complete_api_only_count() -> TestResult {
         "../../../../../../catalog/cloudcontrol-universal.json"
     ))?;
     let api_only = map.api_only();
-<<<<<<< HEAD
-    assert_eq!(api_only.len(), 724);
-=======
-    assert_eq!(api_only.len(), 711);
->>>>>>> cov-s4
+    assert_eq!(api_only.len(), 731);
     assert!(
         !api_only
             .iter()
