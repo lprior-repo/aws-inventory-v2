@@ -30,25 +30,16 @@ pub(super) async fn run(command: ReadCommand) -> Result<ExitCode> {
         },
     )
     .await?;
-    let result = with_signal(&reader, spec, command).await;
-    reader.close().await;
-    result
-}
-
-async fn with_signal(reader: &Reader, spec: QuerySpec, command: ReadCommand) -> Result<ExitCode> {
     let cancel = CancellationToken::new();
-    let done = CancellationToken::new();
-    let mut tasks = tokio::task::JoinSet::new();
-    let signal_cancel = cancel.clone();
-    let signal_done = done.clone();
-    tasks.spawn(async move {
-        tokio::select! {biased;()=signal_done.cancelled()=>{},result=shutdown_signal()=>{if let Err(error)=result{tracing::warn!(%error,"read signal watcher failed");}signal_cancel.cancel();}}
-    });
-    let result = execute(reader, spec, command, &cancel).await;
-    done.cancel();
-    while let Some(joined) = tasks.join_next().await {
-        joined.context("joining read signal watcher")?;
-    }
+    let watcher = crate::signal_watcher::SignalWatcher::spawn(
+        &cancel,
+        crate::signal_watcher::shutdown_signal(),
+        |error| tracing::warn!(%error, "read signal watcher failed"),
+    );
+    let result = execute(&reader, spec, command, &cancel).await;
+    let joined = watcher.finish("joining read signal watcher").await;
+    reader.close().await;
+    joined?;
     result
 }
 
@@ -146,17 +137,4 @@ fn write_json(value: &impl serde::Serialize) -> Result<()> {
     serde_json::to_writer(&mut stdout, value)?;
     stdout.write_all(b"\n")?;
     Ok(())
-}
-
-async fn shutdown_signal() -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        let mut terminate =
-            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
-        tokio::select! {result=tokio::signal::ctrl_c()=>result,_=terminate.recv()=>Ok(())}
-    }
-    #[cfg(not(unix))]
-    {
-        tokio::signal::ctrl_c().await
-    }
 }
