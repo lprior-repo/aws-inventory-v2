@@ -10,7 +10,7 @@ use crate::request::Protocol;
 use http::{HeaderMap, StatusCode};
 use inventory_core::{
     catalog::{CatalogError, Operation, Service},
-    record::{BuildError, RecordError, MAX_DEPTH, MAX_RECORD_BYTES},
+    record::{BuildError, FieldId, MAX_DEPTH, MAX_RECORD_BYTES, RecordError},
 };
 use std::collections::TryReserveError;
 
@@ -23,6 +23,7 @@ pub struct DecodeLimits {
     depth: usize,
     preserve_fields: bool,
     json_null_root_field: Option<inventory_core::record::FieldId>,
+    truncation_false_presence: Option<(usize, FieldId)>,
     raw_values: bool,
     emulator_numeric_timestamps: bool,
     excluded_members: inventory_core::record::MemberExclusions,
@@ -45,6 +46,7 @@ impl DecodeLimits {
             depth,
             preserve_fields: false,
             json_null_root_field: None,
+            truncation_false_presence: None,
             raw_values: false,
             emulator_numeric_timestamps: false,
             excluded_members: inventory_core::record::MemberExclusions::default(),
@@ -72,6 +74,19 @@ impl DecodeLimits {
     pub fn preserve_json_null_root_field(mut self, field: inventory_core::record::FieldId) -> Self {
         self.json_null_root_field = Some(field);
         self
+    }
+    /// Preserve absence when a false pagination marker would otherwise be synthesized.
+    pub fn preserve_false_truncation_presence(
+        mut self,
+        shape_index: usize,
+        field: FieldId,
+    ) -> Self {
+        self.truncation_false_presence = Some((shape_index, field));
+        self
+    }
+
+    pub(super) fn truncation_false_presence(self, shape_index: usize, field: FieldId) -> bool {
+        self.truncation_false_presence == Some((shape_index, field))
     }
 
     pub fn preserve_raw_values(mut self) -> Self {
@@ -103,6 +118,7 @@ impl Default for DecodeLimits {
             preserve_fields: false,
             json_null_root_field: None,
             raw_values: false,
+            truncation_false_presence: None,
             emulator_numeric_timestamps: false,
             excluded_members: inventory_core::record::MemberExclusions::default(),
         }

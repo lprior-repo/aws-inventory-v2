@@ -117,7 +117,7 @@ impl<'a, 'd, 'b> Model<'a, 'd, 'b> {
                     .service
                     .shape(index)?
                     .ok_or(DecodeError::Invalid("missing XML shape"))?;
-                self.named_value(shape, value)
+                self.named_value(index, shape, value)
             }
             Target::Prelude("unit") => {
                 self.builder.begin_map(value.key.reference())?;
@@ -128,9 +128,14 @@ impl<'a, 'd, 'b> Model<'a, 'd, 'b> {
         }
     }
 
-    fn named_value(&mut self, shape: Shape<'a>, mut value: Value<'d>) -> Result<(), DecodeError> {
+    fn named_value(
+        &mut self,
+        shape_index: usize,
+        shape: Shape<'a>,
+        mut value: Value<'d>,
+    ) -> Result<(), DecodeError> {
         match shape.kind()? {
-            "structure" | "union" => self.structure(value.node, shape, value.key),
+            "structure" | "union" => self.structure(value.node, shape_index, shape, value.key),
             "list" => self.list(shape, value),
             "map" => self.map(shape, value),
             kind => {
