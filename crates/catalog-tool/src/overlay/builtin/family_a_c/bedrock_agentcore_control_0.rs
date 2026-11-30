@@ -753,9 +753,15 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListApiKeyCredentialProviders",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is credentialProviders; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists all API key credential providers in your account.",
-            ),
+            OperationOverlay {
+                queryable: vec![path("credentialProviderArn")?],
+                ..read(
+                    "credentialProviders",
+                    Identity::Arn(path("credentialProviderArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
         ),
         (
             "ListBrowserProfiles",
@@ -954,15 +960,27 @@ pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListOauth2CredentialProviders",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is credentialProviders; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists all OAuth2 credential providers in your account.",
-            ),
+            OperationOverlay {
+                queryable: vec![path("credentialProviderArn")?],
+                ..read(
+                    "credentialProviders",
+                    Identity::Arn(path("credentialProviderArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
         ),
         (
             "ListOnlineEvaluationConfigs",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is onlineEvaluationConfigs; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists all online evaluation configurations in the account, providing summary information about each configuration's status and settings.",
-            ),
+            OperationOverlay {
+                queryable: vec![path("onlineEvaluationConfigArn")?],
+                ..read(
+                    "onlineEvaluationConfigs",
+                    Identity::Arn(path("onlineEvaluationConfigArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
         ),
         (
             "ListPaymentConnectors",
@@ -973,15 +991,27 @@ pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListPaymentCredentialProviders",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is credentialProviders; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists all payment credential providers in the account.",
-            ),
+            OperationOverlay {
+                queryable: vec![path("credentialProviderArn")?],
+                ..read(
+                    "credentialProviders",
+                    Identity::Arn(path("credentialProviderArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
         ),
         (
             "ListPaymentManagers",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is paymentManagers; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists all payment managers in the account.",
-            ),
+            OperationOverlay {
+                queryable: vec![path("paymentManagerArn")?],
+                ..read(
+                    "paymentManagers",
+                    Identity::Arn(path("paymentManagerArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
         ),
         (
             "ListPolicies",
@@ -1005,7 +1035,7 @@ pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         (
             "ListPolicyEngines",
             deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is policyEngines; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves a list of policy engines within the AgentCore Policy system. This operation supports pagination to help administrators discover and manage policy engines across their account. Each policy engine serves as a container…",
+                "ListPolicyEngineSummaries already enumerates these policy-engine resources under the same ARN identity; this list would duplicate the existing inventory collection.",
             ),
         ),
         (

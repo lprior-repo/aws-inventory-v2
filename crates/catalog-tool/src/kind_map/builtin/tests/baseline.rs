@@ -1,8 +1,8 @@
 use super::*;
 #[test]
-fn embedded_baseline_preserves_all_343_exact_operation_mappings() -> TestResult {
+fn embedded_baseline_preserves_all_349_exact_operation_mappings() -> TestResult {
     let map = SOURCE.compile(&Exceptions::builtin())?;
-    assert_eq!(map.operations().len(), 343);
+    assert_eq!(map.operations().len(), 349);
     let actual = digest(
         map.operations()
             .iter()
@@ -23,9 +23,9 @@ fn embedded_baseline_preserves_all_343_exact_operation_mappings() -> TestResult 
 }
 
 #[test]
-fn embedded_baseline_preserves_189_canonical_cfn_kinds() -> TestResult {
+fn embedded_baseline_preserves_195_canonical_cfn_kinds() -> TestResult {
     let map = SOURCE.compile(&Exceptions::builtin())?;
-    assert_eq!(map.entries().len(), 189);
+    assert_eq!(map.entries().len(), 195);
     assert!(map.entries().iter().all(
         |entry| matches!(&entry.target, KindTarget::Mapped { kind, .. } if kind == &entry.cfn_type)
     ));

@@ -3,6 +3,11 @@ use crate::kind_map::OperationMapping;
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
     OperationMapping {
         service: "bedrock-agentcore-control",
+        operation: "ListApiKeyCredentialProviders",
+        kind: "AWS::BedrockAgentCore::ApiKeyCredentialProvider",
+    },
+    OperationMapping {
+        service: "bedrock-agentcore-control",
         operation: "ListHarnesses",
         kind: "AWS::BedrockAgentCore::Harness",
     },
@@ -10,6 +15,26 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         service: "bedrock-agentcore-control",
         operation: "ListMemories",
         kind: "AWS::BedrockAgentCore::Memory",
+    },
+    OperationMapping {
+        service: "bedrock-agentcore-control",
+        operation: "ListOauth2CredentialProviders",
+        kind: "AWS::BedrockAgentCore::OAuth2CredentialProvider",
+    },
+    OperationMapping {
+        service: "bedrock-agentcore-control",
+        operation: "ListOnlineEvaluationConfigs",
+        kind: "AWS::BedrockAgentCore::OnlineEvaluationConfig",
+    },
+    OperationMapping {
+        service: "bedrock-agentcore-control",
+        operation: "ListPaymentCredentialProviders",
+        kind: "AWS::BedrockAgentCore::PaymentCredentialProvider",
+    },
+    OperationMapping {
+        service: "bedrock-agentcore-control",
+        operation: "ListPaymentManagers",
+        kind: "AWS::BedrockAgentCore::PaymentManager",
     },
     OperationMapping {
         service: "bedrock-agentcore-control",

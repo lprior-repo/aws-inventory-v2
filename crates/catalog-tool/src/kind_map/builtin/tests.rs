@@ -2,7 +2,6 @@ use super::*;
 use crate::kind_map::{
     KindTarget, ReviewedRelation, ReviewedRelationSource, ReviewedRelationTarget, ReviewedValuePath,
 };
-use crate::names::Exceptions;
 use sha2::{Digest, Sha256};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -25,7 +24,6 @@ fn target_fields(row: &ReviewedRelation) -> Option<&str> {
 fn scalar_relation_row(row: &ReviewedRelation) -> Result<String, Box<dyn std::error::Error>> {
     Ok(format!(
         "{}\t{}\t{}\t{}\t{}\t{}\n",
-        row.source_kind,
         source_fields(row).ok_or("legacy relation lost its modeled source")?,
         row.target_kinds.primary(),
         target_fields(row).ok_or("legacy relation lost its modeled target")?,
@@ -44,6 +42,36 @@ fn digest(rows: impl Iterator<Item = String>) -> String {
 }
 
 const NEW_SAFE_METADATA_OPERATIONS: &[(&str, &str, &str)] = &[
+    (
+        "bedrock",
+        "ListPromptRouters",
+        "AWS::Bedrock::IntelligentPromptRouter",
+    ),
+    (
+        "bedrock-agentcore-control",
+        "ListApiKeyCredentialProviders",
+        "AWS::BedrockAgentCore::ApiKeyCredentialProvider",
+    ),
+    (
+        "bedrock-agentcore-control",
+        "ListOauth2CredentialProviders",
+        "AWS::BedrockAgentCore::OAuth2CredentialProvider",
+    ),
+    (
+        "bedrock-agentcore-control",
+        "ListPaymentCredentialProviders",
+        "AWS::BedrockAgentCore::PaymentCredentialProvider",
+    ),
+    (
+        "bedrock-agentcore-control",
+        "ListOnlineEvaluationConfigs",
+        "AWS::BedrockAgentCore::OnlineEvaluationConfig",
+    ),
+    (
+        "bedrock-agentcore-control",
+        "ListPaymentManagers",
+        "AWS::BedrockAgentCore::PaymentManager",
+    ),
     (
         "kafkaconnect",
         "ListConnectors",
@@ -444,6 +472,12 @@ const CENTRAL_ADDED_CFN_KINDS: &[&str] = &[
     "AWS::IAM::Role",
     "AWS::IAM::RolePolicy",
     "AWS::IAM::UserPolicy",
+    "AWS::Bedrock::IntelligentPromptRouter",
+    "AWS::BedrockAgentCore::ApiKeyCredentialProvider",
+    "AWS::BedrockAgentCore::OAuth2CredentialProvider",
+    "AWS::BedrockAgentCore::OnlineEvaluationConfig",
+    "AWS::BedrockAgentCore::PaymentManager",
+    "AWS::BedrockAgentCore::PaymentCredentialProvider",
     "AWS::S3Express::DirectoryBucket",
     "AWS::RDS::DBSnapshot",
     "AWS::Route53::KeySigningKey",
