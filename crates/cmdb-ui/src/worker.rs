@@ -16,7 +16,7 @@ use graph_tasks::{GraphAccess, database_error, graph_failure};
 use inventory_read::model::{GraphNode, PageRequest, ResourceFilter};
 use lifecycle::{Cancellation, Shutdown, shutdown_channel};
 use makepad_widgets::makepad_platform::thread::SignalToUI;
-use projection::{graph_from_edges, row_from_resource};
+use projection::graph_from_edges;
 use protocol::{COMMAND_CAPACITY, Command, EVENT_CAPACITY, Output, Revisions, current_events};
 use queries::{load_more, query_graph, refresh_page};
 use std::sync::Arc;

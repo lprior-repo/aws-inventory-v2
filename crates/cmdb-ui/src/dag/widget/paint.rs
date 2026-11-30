@@ -46,13 +46,14 @@ fn label_color(selected: bool, alpha: f32) -> Vec4f {
 
 impl DagView {
     pub(super) fn paint(&mut self, cx: &mut Cx2d) {
+        let visible = self.visible_world();
         self.draw_vector.begin();
-        self.paint_edges();
-        self.paint_nodes();
+        self.paint_edges(visible);
+        self.paint_nodes(visible);
         self.paint_pulse();
         self.paint_relation_chips();
         self.draw_vector.end(cx);
-        self.paint_labels(cx);
+        self.paint_labels(cx, visible);
         self.paint_relation_text(cx);
     }
 
@@ -60,8 +61,7 @@ impl DagView {
         as_f32(self.focus_fade.value)
     }
 
-    fn paint_edges(&mut self) {
-        let visible = self.visible_world();
+    fn paint_edges(&mut self, visible: LayoutRect) {
         for slot in 0..self.dag.edges().len() {
             let Some(&edge) = self.dag.edges().get(slot) else {
                 continue;
@@ -167,19 +167,19 @@ impl DagView {
         self.draw_vector.fill();
     }
 
-    fn paint_nodes(&mut self) {
-        let visible = self.visible_world();
-        for slot in 0..self.dag.order().len() {
-            let Some(&index) = self.dag.order().get(slot) else {
-                continue;
-            };
-            let Some(rect) = self.dag.rect(index) else {
-                continue;
-            };
-            if rect.intersects(visible) {
-                self.paint_node(index, rect);
-            }
-        }
+    fn paint_nodes(&mut self, visible: LayoutRect) {
+        self.dag.visible_columns(visible).for_each(|column| {
+            self.dag.visible_rows(column, visible).for_each(|slot| {
+                if let Some((index, rect)) = self.node_at_slot(slot) {
+                    self.paint_node(index, rect);
+                }
+            });
+        });
+    }
+
+    fn node_at_slot(&self, slot: usize) -> Option<(usize, LayoutRect)> {
+        let &index = self.dag.order().get(slot)?;
+        Some((index, self.dag.rect(index)?))
     }
 
     fn paint_node(&mut self, index: usize, rect: LayoutRect) {
@@ -264,26 +264,23 @@ impl DagView {
         );
     }
 
-    fn paint_labels(&mut self, cx: &mut Cx2d) {
+    fn paint_labels(&mut self, cx: &mut Cx2d, visible: LayoutRect) {
         if self.view.scale < LABEL_MIN_SCALE {
             return;
         }
         let font = (10.0 * self.view.scale).clamp(6.5, 10.0);
         self.draw_text.text_style.font_size = font;
-        let visible = self.visible_world();
         let mut drawn = 0;
-        for slot in 0..self.dag.order().len() {
-            if drawn >= MAX_LABELS {
-                break;
-            }
-            let Some(&index) = self.dag.order().get(slot) else {
-                continue;
-            };
-            let Some(rect) = self.dag.rect(index) else {
-                continue;
-            };
-            if rect.intersects(visible) && self.paint_label(cx, index, rect, font) {
-                drawn = drawn.saturating_add(1);
+        'columns: for column in self.dag.visible_columns(visible) {
+            for slot in self.dag.visible_rows(column, visible) {
+                if drawn >= MAX_LABELS {
+                    break 'columns;
+                }
+                if let Some((index, rect)) = self.node_at_slot(slot)
+                    && self.paint_label(cx, index, rect, font)
+                {
+                    drawn = drawn.saturating_add(1);
+                }
             }
         }
     }

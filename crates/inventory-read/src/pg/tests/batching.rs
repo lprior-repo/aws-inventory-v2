@@ -132,3 +132,81 @@ async fn postgres_given_five_hundred_rows_over_three_kinds_when_paging_then_stat
     database.finish().await?;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_given_mixed_graph_keys_when_reading_headers_then_order_and_metadata_match_details()
+-> TestResult {
+    let (database, _) = populated_database().await?;
+    let reader = Database::open(database.url()).await?;
+    let keys = (1..=200)
+        .map(|i| graph_key(i % 3, i.div_ceil(3)))
+        .collect::<Vec<_>>();
+    let mut keys = keys.into_iter().collect::<Result<Vec<_>, _>>()?;
+    let repeated = keys.first().ok_or("missing graph key")?.clone();
+    keys.insert(1, graph_key(0, 999)?);
+    keys.push(repeated);
+    let mut snapshot = reader.snapshot().await?;
+
+    probes::reset_queries();
+    let rows = snapshot.rows_for_keys(&keys).await?;
+    assert_eq!(probes::query_count(), 7);
+    let mut expected = Vec::new();
+    for key in keys {
+        let node = GraphNode {
+            account: key.account.as_str().to_owned(),
+            region: key.region.as_str().to_owned(),
+            kind: key.kind.as_str().to_owned(),
+            id: key.id.as_str().to_owned(),
+        };
+        if let Some(detail) = snapshot.detail(&node).await? {
+            expected.push(ResourceRow {
+                key: detail.key,
+                name: detail.name,
+                content_hash: detail.content_hash,
+                record_bytes: detail.record.as_bytes().len(),
+                tags: detail.tags,
+                tags_truncated: detail.tags_truncated,
+                tag_observation: detail.tag_observation,
+            });
+        }
+    }
+    assert_eq!(rows.len(), 201);
+    assert_eq!(rows, expected);
+    snapshot.finish().await?;
+    reader.pool.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_given_inconsistent_record_hash_when_reading_graph_headers_then_read_fails()
+-> TestResult {
+    let (database, _) = populated_database().await?;
+    let writer = PgPool::connect(database.url()).await?;
+    sqlx::query(
+        "UPDATE inventory.kind_0 SET content_hash=decode(repeat('fe',32),'hex') WHERE id='id-1'",
+    )
+    .execute(&writer)
+    .await?;
+    writer.close().await;
+    let reader = Database::open(database.url()).await?;
+    let mut snapshot = reader.snapshot().await?;
+    let result = snapshot.rows_for_keys(&[graph_key(0, 1)?]).await;
+
+    assert!(matches!(result, Err(StoreError::StoredRow)));
+    snapshot.finish().await?;
+    reader.pool.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
+fn graph_key(kind: u32, id: u32) -> Result<ResourceKey, StoreError> {
+    resource_key([
+        "111111111111",
+        "us-east-1",
+        &format!("AWS::Example::Kind{kind}"),
+        &format!("id-{id}"),
+    ])
+}
