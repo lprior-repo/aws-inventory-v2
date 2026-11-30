@@ -1,6 +1,6 @@
 use super::{
     DecodeError, ResponseContext,
-    index::{Document, Token},
+    index::Document,
     model::{self, Model},
 };
 use crate::request::Protocol;
@@ -87,15 +87,5 @@ fn shape<'a>(context: ResponseContext<'a>, target: Target) -> Result<Shape<'a>, 
             .ok_or(DecodeError::Invalid("missing XML output shape")),
         Target::Prelude(_) => Err(DecodeError::Unsupported("prelude XML output")),
         _ => Err(DecodeError::Unsupported("XML output target")),
-    }
-}
-
-pub(super) fn element_name<'a>(
-    document: &'a Document<'_>,
-    index: usize,
-) -> Result<&'a str, DecodeError> {
-    match document.tokens.get(index) {
-        Some(Token::Start(start) | Token::Empty(start)) => Ok(start.local_name().into_inner()),
-        _ => Err(DecodeError::Invalid("XML element")),
     }
 }

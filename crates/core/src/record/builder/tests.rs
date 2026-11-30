@@ -155,7 +155,7 @@ fn limits_are_inclusive_and_failures_are_terminal() -> TestResult {
     assert!(RecordBuilder::new(0, 1, 1).is_err());
     assert!(RecordBuilder::new(MAX_RECORD_BYTES.saturating_add(1), 1, 1).is_err());
     assert!(RecordBuilder::new(1, 0, 1).is_err());
-    assert!(RecordBuilder::new(1, 65_537, 1).is_err());
+    assert!(RecordBuilder::new(1, MAX_RECORD_BYTES.saturating_add(1), 1).is_err());
     assert!(RecordBuilder::new(1, 1, 0).is_err());
     assert!(RecordBuilder::new(1, 1, MAX_DEPTH.saturating_add(1)).is_err());
     Ok(())
