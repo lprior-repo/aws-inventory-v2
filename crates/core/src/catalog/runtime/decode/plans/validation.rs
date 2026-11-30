@@ -61,27 +61,15 @@ pub(super) fn validate(parts: &PlanParts<'_>) -> Result<(), RuntimeCatalogError>
     purpose(parts)
 }
 
-fn selected(
-    service: Service<'_>,
-    item: Target,
-    path: &[FieldId],
-) -> Result<Target, RuntimeCatalogError> {
-    let target = tags::resolve(service, item, path)?;
-    if path.is_empty() {
-        scalar(service, target)?;
-    }
-    Ok(target)
-}
-
 fn identity(parts: &PlanParts<'_>, item: Target) -> Result<(), RuntimeCatalogError> {
     let service = parts.service;
     match &parts.identity {
-        IdentityPlan::Arn(path) => text(service, selected(service, item, path)?),
+        IdentityPlan::Arn(path) => text(service, tags::resolve(service, item, path)?),
         IdentityPlan::Key(paths) => paths
             .iter()
-            .try_for_each(|path| scalar(service, selected(service, item, path)?)),
+            .try_for_each(|path| scalar(service, tags::resolve(service, item, path)?)),
         IdentityPlan::Template(parts) => parts.iter().try_for_each(|part| match part {
-            IdentityPart::Field(path) => scalar(service, selected(service, item, path)?),
+            IdentityPart::Field(path) => scalar(service, tags::resolve(service, item, path)?),
             _ => Ok(()),
         }),
         IdentityPlan::Choice(_) | IdentityPlan::CorrelatedKey(_) | IdentityPlan::MapArn { .. } => {
@@ -90,7 +78,7 @@ fn identity(parts: &PlanParts<'_>, item: Target) -> Result<(), RuntimeCatalogErr
     }
 }
 
-fn text(service: Service<'_>, target: Target) -> Result<(), RuntimeCatalogError> {
+pub(super) fn text(service: Service<'_>, target: Target) -> Result<(), RuntimeCatalogError> {
     if matches!(tags::target_kind(service, target)?, "string" | "enum") {
         Ok(())
     } else {
@@ -98,7 +86,7 @@ fn text(service: Service<'_>, target: Target) -> Result<(), RuntimeCatalogError>
     }
 }
 
-fn scalar(service: Service<'_>, target: Target) -> Result<(), RuntimeCatalogError> {
+pub(super) fn scalar(service: Service<'_>, target: Target) -> Result<(), RuntimeCatalogError> {
     if matches!(
         tags::target_kind(service, target)?,
         "string" | "enum" | "byte" | "short" | "integer" | "long" | "boolean"
@@ -364,7 +352,7 @@ pub(super) fn source_compatible(
     destination: &[FieldId],
 ) -> Result<(), RuntimeCatalogError> {
     let item = tags::selected_item(source.service(), source.operation(), source.items())?;
-    let source_target = selected(source.service(), item, path)?;
+    let source_target = tags::resolve(source.service(), item, path)?;
     let target = tags::resolve(child.service(), child.operation().input()?, destination)?;
     let source_kind = tags::target_kind(source.service(), source_target)?;
     let target_kind = tags::target_kind(child.service(), target)?;
