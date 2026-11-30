@@ -1,8 +1,10 @@
-use super::support::{arn, bound, inventory, key, queried, reviewed, scoped, tagged, token};
+use super::support::{
+    arn, bound, inventory, key, queried, reviewed_with_model_deferrals, scoped, tagged, token,
+};
 use crate::overlay::{NameError, Scope, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed(
+    reviewed_with_model_deferrals(
         "direct-connect",
         vec![
             queried(
@@ -165,5 +167,64 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "DescribeVirtualInterfaces",
             crate::classes::DenyReason::Secret,
         )],
+        MODEL_DEFERRALS,
     )
 }
+
+// Explicit deferrals; use the pinned model only to render their diagnostics.
+pub(super) const MODEL_DEFERRALS: &[&str] = &[
+    "AcceptDirectConnectGatewayAssociationProposal",
+    "AllocateConnectionOnInterconnect",
+    "AllocateHostedConnection",
+    "AllocatePrivateVirtualInterface",
+    "AllocatePublicVirtualInterface",
+    "AllocateTransitVirtualInterface",
+    "AssociateConnectionWithLag",
+    "AssociateConnectionsToResiliencyGroup",
+    "AssociateHostedConnection",
+    "AssociateMacSecKey",
+    "AssociateVirtualInterface",
+    "ConfirmConnection",
+    "ConfirmPrivateVirtualInterface",
+    "ConfirmPublicVirtualInterface",
+    "ConfirmTransitVirtualInterface",
+    "CreateConnection",
+    "CreateDirectConnectGateway",
+    "CreateDirectConnectGatewayAssociation",
+    "CreateDirectConnectGatewayAssociationProposal",
+    "CreateInterconnect",
+    "CreateLag",
+    "CreatePrivateVirtualInterface",
+    "CreatePublicVirtualInterface",
+    "CreateResiliencyGroup",
+    "CreateTransitVirtualInterface",
+    "DeleteConnection",
+    "DeleteDirectConnectGateway",
+    "DeleteDirectConnectGatewayAssociationProposal",
+    "DeleteInterconnect",
+    "DeleteLag",
+    "DeleteResiliencyGroup",
+    "DeleteVirtualInterface",
+    "DescribeConnectionLoa",
+    "DescribeConnectionsOnInterconnect",
+    "DescribeHostedConnections",
+    "DescribeInterconnectLoa",
+    "DescribeLoa",
+    "DescribeRouterConfiguration",
+    "DescribeTags",
+    "DisassociateConnectionFromLag",
+    "DisassociateConnectionsFromResiliencyGroup",
+    "DisassociateMacSecKey",
+    "GetResiliencyGroup",
+    "ListResiliencyGroupAssociations",
+    "StartBgpFailoverTest",
+    "StopBgpFailoverTest",
+    "TagResource",
+    "UntagResource",
+    "UpdateConnection",
+    "UpdateConnectionsBillingMode",
+    "UpdateDirectConnectGateway",
+    "UpdateLag",
+    "UpdateResiliencyGroup",
+    "UpdateVirtualInterfaceAttributes",
+];

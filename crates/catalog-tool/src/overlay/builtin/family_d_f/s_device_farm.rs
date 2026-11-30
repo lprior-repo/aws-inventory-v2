@@ -1,9 +1,9 @@
-use super::support::{arn, inventory, queried, reviewed, token};
+use super::support::{arn, inventory, queried, reviewed_with_model_deferrals, token};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed(
+    reviewed_with_model_deferrals(
         "device-farm",
         vec![
             queried(
@@ -62,5 +62,69 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             ("ListTestGridSessions", DenyReason::Content),
             ("CreateTestGridUrl", DenyReason::Secret),
         ],
+        MODEL_DEFERRALS,
     )
 }
+
+// Explicit deferrals; use the pinned model only to render their diagnostics.
+pub(super) const MODEL_DEFERRALS: &[&str] = &[
+    "CreateDevicePool",
+    "CreateInstanceProfile",
+    "CreateNetworkProfile",
+    "CreateProject",
+    "CreateRemoteAccessSession",
+    "CreateTestGridProject",
+    "CreateUpload",
+    "CreateVPCEConfiguration",
+    "DeleteDevicePool",
+    "DeleteInstanceProfile",
+    "DeleteNetworkProfile",
+    "DeleteProject",
+    "DeleteRemoteAccessSession",
+    "DeleteRun",
+    "DeleteTestGridProject",
+    "DeleteUpload",
+    "DeleteVPCEConfiguration",
+    "GetDevice",
+    "GetDeviceInstance",
+    "GetDevicePool",
+    "GetDevicePoolCompatibility",
+    "GetInstanceProfile",
+    "GetJob",
+    "GetNetworkProfile",
+    "GetRemoteAccessSession",
+    "GetRun",
+    "GetSuite",
+    "GetTest",
+    "GetTestGridProject",
+    "GetVPCEConfiguration",
+    "InstallToRemoteAccessSession",
+    "ListDevicePools",
+    "ListJobs",
+    "ListNetworkProfiles",
+    "ListRemoteAccessSessions",
+    "ListRuns",
+    "ListSamples",
+    "ListSuites",
+    "ListTagsForResource",
+    "ListTestGridSessionActions",
+    "ListTestGridSessionArtifacts",
+    "ListTests",
+    "ListUniqueProblems",
+    "PurchaseOffering",
+    "RenewOffering",
+    "ScheduleRun",
+    "StopJob",
+    "StopRemoteAccessSession",
+    "StopRun",
+    "TagResource",
+    "UntagResource",
+    "UpdateDeviceInstance",
+    "UpdateDevicePool",
+    "UpdateInstanceProfile",
+    "UpdateNetworkProfile",
+    "UpdateProject",
+    "UpdateTestGridProject",
+    "UpdateUpload",
+    "UpdateVPCEConfiguration",
+];

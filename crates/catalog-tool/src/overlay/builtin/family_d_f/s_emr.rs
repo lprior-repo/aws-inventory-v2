@@ -1,9 +1,11 @@
-use super::support::{arn, bound, fixed_value, inventory, key, queried, reviewed, token};
+use super::support::{
+    arn, bound, fixed_value, inventory, key, queried, reviewed_with_model_deferrals, token,
+};
 use crate::classes::DenyReason;
 use crate::overlay::{FixedValue, NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed(
+    reviewed_with_model_deferrals(
         "emr",
         vec![
             queried(
@@ -76,5 +78,63 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             ("ListSessions", DenyReason::Secret),
             ("GetSessionEndpoint", DenyReason::Secret),
         ],
+        MODEL_DEFERRALS,
     )
 }
+
+// Explicit deferrals; use the pinned model only to render their diagnostics.
+pub(super) const MODEL_DEFERRALS: &[&str] = &[
+    "AddInstanceFleet",
+    "AddInstanceGroups",
+    "AddJobFlowSteps",
+    "AddTags",
+    "CancelSteps",
+    "CreatePersistentAppUI",
+    "CreateSecurityConfiguration",
+    "CreateStudio",
+    "CreateStudioSessionMapping",
+    "DeleteSecurityConfiguration",
+    "DeleteStudio",
+    "DeleteStudioSessionMapping",
+    "DescribeCluster",
+    "DescribeNotebookExecution",
+    "DescribePersistentAppUI",
+    "DescribeSecurityConfiguration",
+    "DescribeStep",
+    "DescribeStudio",
+    "GetAutoTerminationPolicy",
+    "GetClusterSessionCredentials",
+    "GetManagedScalingPolicy",
+    "GetOnClusterAppUIPresignedURL",
+    "GetPersistentAppUIPresignedURL",
+    "GetSession",
+    "GetStudioSessionMapping",
+    "ListBootstrapActions",
+    "ListInstanceFleets",
+    "ListInstanceGroups",
+    "ListInstances",
+    "ListSteps",
+    "ListSupportedInstanceTypes",
+    "ModifyCluster",
+    "ModifyInstanceFleet",
+    "PutAutoScalingPolicy",
+    "PutAutoTerminationPolicy",
+    "PutBlockPublicAccessConfiguration",
+    "PutManagedScalingPolicy",
+    "RemoveAutoScalingPolicy",
+    "RemoveAutoTerminationPolicy",
+    "RemoveManagedScalingPolicy",
+    "RemoveTags",
+    "RunJobFlow",
+    "SetKeepJobFlowAliveWhenNoSteps",
+    "SetTerminationProtection",
+    "SetUnhealthyNodeReplacement",
+    "SetVisibleToAllUsers",
+    "StartNotebookExecution",
+    "StartSession",
+    "StopNotebookExecution",
+    "TerminateJobFlows",
+    "TerminateSession",
+    "UpdateStudio",
+    "UpdateStudioSessionMapping",
+];

@@ -1,9 +1,9 @@
-use super::support::{inventory, key, queried, reviewed, token};
+use super::support::{inventory, key, queried, reviewed_with_model_deferrals, token};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, Paginator, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed(
+    reviewed_with_model_deferrals(
         "devops-agent",
         vec![
             queried(
@@ -32,10 +32,70 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
         ],
-        &[
-            super::s_devops_agent_decisions_0::ENTRIES,
-            super::s_devops_agent_decisions_1::ENTRIES,
-        ],
+        &[super::s_devops_agent_decisions_0::ENTRIES],
         &[("ListServices", DenyReason::Secret)],
+        MODEL_DEFERRALS,
     )
 }
+
+// Explicit deferrals; use the pinned model only to render their diagnostics.
+pub(super) const MODEL_DEFERRALS: &[&str] = &[
+    "AssociateService",
+    "CreateAgentSpace",
+    "CreateAsset",
+    "CreateAssetFile",
+    "CreateBacklogTask",
+    "CreateChat",
+    "CreatePrivateConnection",
+    "CreateTrigger",
+    "DeleteAgentSpace",
+    "DeleteAsset",
+    "DeleteAssetFile",
+    "DeletePrivateConnection",
+    "DeleteTrigger",
+    "DeregisterService",
+    "DescribePrivateConnection",
+    "DisableOperatorApp",
+    "DisassociateService",
+    "EnableOperatorApp",
+    "GetAgentSpace",
+    "GetAsset",
+    "GetAssetContent",
+    "GetAssetFile",
+    "GetAssociation",
+    "GetBacklogTask",
+    "GetOperatorApp",
+    "GetRecommendation",
+    "GetService",
+    "GetTrigger",
+    "ListAssetFiles",
+    "ListAssetVersions",
+    "ListAssets",
+    "ListAssociations",
+    "ListBacklogTasks",
+    "ListChats",
+    "ListExecutions",
+    "ListGoals",
+    "ListJournalRecords",
+    "ListPendingMessages",
+    "ListRecommendations",
+    "ListTagsForResource",
+    "ListTriggers",
+    "ListWebhooks",
+    "RegisterService",
+    "SendMessage",
+    "TagResource",
+    "UntagResource",
+    "UpdateAgentSpace",
+    "UpdateApprovalAction",
+    "UpdateAsset",
+    "UpdateAssetFile",
+    "UpdateAssociation",
+    "UpdateBacklogTask",
+    "UpdateGoal",
+    "UpdateOperatorAppIdpConfig",
+    "UpdatePrivateConnectionCertificate",
+    "UpdateRecommendation",
+    "UpdateTrigger",
+    "ValidateAwsAssociations",
+];

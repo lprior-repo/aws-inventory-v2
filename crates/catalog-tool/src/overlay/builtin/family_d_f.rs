@@ -25,7 +25,6 @@ mod s_device_farm_decisions_0;
 mod s_device_farm_decisions_1;
 mod s_devops_agent;
 mod s_devops_agent_decisions_0;
-mod s_devops_agent_decisions_1;
 mod s_devops_guru;
 mod s_devops_guru_decisions_0;
 mod s_direct_connect;
@@ -34,9 +33,7 @@ mod s_direct_connect_decisions_1;
 mod s_directory_service;
 mod s_directory_service_data;
 mod s_directory_service_data_decisions_0;
-mod s_directory_service_decisions_0;
 mod s_directory_service_decisions_1;
-mod s_directory_service_decisions_2;
 mod s_dlm;
 mod s_dlm_decisions_0;
 mod s_docdb;
@@ -186,4 +183,12 @@ pub(in crate::overlay) const MODEL_DEFERRALS: &[(&str, &[&str])] = &[
         "database-migration-service",
         s_database_migration_service::MODEL_DEFERRALS,
     ),
+    ("directory-service", s_directory_service::MODEL_DEFERRALS),
+    ("device-farm", s_device_farm::MODEL_DEFERRALS),
+    ("devops-agent", s_devops_agent::MODEL_DEFERRALS),
+    ("drs", s_drs::MODEL_DEFERRALS),
+    ("elasticache", s_elasticache::MODEL_DEFERRALS),
+    ("direct-connect", s_direct_connect::MODEL_DEFERRALS),
+    ("emr", s_emr::MODEL_DEFERRALS),
+    ("frauddetector", s_frauddetector::MODEL_DEFERRALS),
 ];
