@@ -2,6 +2,26 @@ use crate::kind_map::ApiOnlyMapping;
 
 pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
     ApiOnlyMapping {
+        kind: "AWS::ApiOnly::OmicsAnnotationImportJob",
+        reason: "Distinct API-managed OmicsAnnotationImportJob resource identified by jobId in omics ListAnnotationImportJobs annotationImportJobs. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::OmicsRunBatch",
+        reason: "Distinct API-managed OmicsRunBatch resource identified by batchId in omics ListBatch items. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::OmicsConfiguration",
+        reason: "Distinct API-managed OmicsConfiguration resource identified by arn in omics ListConfigurations items. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::OmicsVariantImportJob",
+        reason: "Distinct API-managed OmicsVariantImportJob resource identified by jobId in omics ListVariantImportJobs variantImportJobs. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::OmicsRun",
+        reason: "Distinct API-managed OmicsRun resource identified by arn in omics ListRuns items. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
         kind: "AWS::ApiOnly::NetworkSecurityManagerDeploymentSnapshot",
         reason: "Distinct API-managed NetworkSecurityManagerDeploymentSnapshot resource identified by deploymentIdentifier,deploymentSnapshotId in network-security-manager ListDeploymentSnapshots deploymentSnapshotSummaries. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
     },

@@ -515,6 +515,11 @@ const CENTRAL_ADDED_API_KINDS: &[&str] = &[
     "AWS::ApiOnly::ManagedNotificationEvent",
     "AWS::ApiOnly::NotificationEvent",
     "AWS::ApiOnly::ManagedNotificationChannelAssociation",
+    "AWS::ApiOnly::OmicsAnnotationImportJob",
+    "AWS::ApiOnly::OmicsRunBatch",
+    "AWS::ApiOnly::OmicsConfiguration",
+    "AWS::ApiOnly::OmicsVariantImportJob",
+    "AWS::ApiOnly::OmicsRun",
 ];
 mod compilation;
 mod operations;
