@@ -83,6 +83,29 @@ async fn given_absent_feature_when_settled_then_durable_scope_completes_without_
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL and pinned AWS models"]
+async fn given_dns_nxdomain_when_settled_then_scope_is_unobserved() -> TestResult {
+    let (database, store, sweep, lease) = fixture().await?;
+    let error = SweepError::Api(inventory_engine::limiter::ApiError::EndpointAbsent);
+
+    let result = finish_error(&store, lease, error, None).await?;
+
+    assert_eq!(result.outcomes.unobserved, 1);
+    assert_eq!(result.outcomes.failed, 0);
+    let stored = store.sweep_summary(&sweep).await?;
+    assert_eq!(stored.unobserved_scopes, 1);
+    assert_eq!(stored.failed_scopes, 0);
+    assert_eq!(
+        stored_reasons(database.url()).await?,
+        [Some(
+            "AWS service endpoint does not exist in this Region (DNS NXDOMAIN)".to_owned()
+        )]
+    );
+    store.close().await;
+    Ok(database.finish().await?)
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL and pinned AWS models"]
 async fn given_access_denied_when_settled_then_scope_is_not_reported_as_empty() -> TestResult {
     let (database, store, sweep, lease) = fixture_for(
         "iam",

@@ -121,18 +121,14 @@ fn given_modeled_retryable_400_or_expired_credentials_when_classified_then_retry
 }
 
 #[test]
-fn given_transport_reset_when_mapped_then_retry_but_endpoint_failures_stop() {
-    let reset = aws_wire::transport::TransportError::Io(Box::new(std::io::Error::from(
-        std::io::ErrorKind::ConnectionReset,
-    )));
-    assert!(matches!(
-        classified_transport(reset),
-        ApiError::Transient(_)
+fn given_authoritative_missing_endpoint_when_mapped_then_scope_is_unobserved() {
+    let missing = classified_transport(aws_wire::transport::TransportError::NameResolution);
+    assert!(matches!(missing, ApiError::EndpointAbsent));
+    assert!(!is_retryable_error(&missing));
+    let resolver_error = classified_transport(aws_wire::transport::TransportError::Resolver(
+        Box::new(std::io::Error::other("SERVFAIL")),
     ));
-    let nxdomain = aws_wire::transport::TransportError::NameResolution;
-    let unavailable = classified_transport(nxdomain);
-    assert!(matches!(unavailable, ApiError::Permanent(_)));
-    assert!(!is_retryable_error(&unavailable));
+    assert!(matches!(resolver_error, ApiError::Transient(_)));
 }
 
 #[test]
