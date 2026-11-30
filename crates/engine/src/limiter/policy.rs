@@ -22,7 +22,7 @@ impl Default for ExecutorConfig {
             per_bucket_concurrency: 8,
             requests_per_second: 5,
             max_attempts: 5,
-            attempt_timeout_ms: 30_000,
+            attempt_timeout_ms: 10_000,
             max_backoff_ms: 30_000,
         }
     }

@@ -113,6 +113,8 @@ mod cancellation_wakes_backoff_before_another_attempt;
 mod cancellation_wakes_rate_and_local_reservation_waiters;
 #[path = "limiter/cancelling_a_server_cooldown_wakes_all_bucket_waiters.rs"]
 mod cancelling_a_server_cooldown_wakes_all_bucket_waiters;
+#[path = "limiter/default_timeout_bounds_a_stalled_read_to_ten_seconds.rs"]
+mod default_timeout_bounds_a_stalled_read_to_ten_seconds;
 #[path = "limiter/dropping_a_call_releases_capacity_and_records_cancellation.rs"]
 mod dropping_a_call_releases_capacity_and_records_cancellation;
 #[path = "limiter/every_concurrent_start_obeys_bucket_rate.rs"]
