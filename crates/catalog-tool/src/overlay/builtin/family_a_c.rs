@@ -198,4 +198,14 @@ pub(in crate::overlay) const MODEL_DEFERRALS: &[(&str, &[&str])] = &[
     ),
     ("connectcampaigns", connectcampaigns_0::MODEL_DEFERRALS),
     ("connectcampaignsv2", connectcampaignsv2_0::MODEL_DEFERRALS),
+    ("connect", connect_0::MODEL_DEFERRALS),
+    (
+        "bedrock-agentcore-control",
+        bedrock_agentcore_control_0::MODEL_DEFERRALS,
+    ),
+    ("customer-profiles", customer_profiles_0::MODEL_DEFERRALS),
+    (
+        "cognito-identity-provider",
+        cognito_identity_provider_0::MODEL_DEFERRALS,
+    ),
 ];

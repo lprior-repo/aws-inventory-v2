@@ -2,7 +2,7 @@ use super::support::{NameError, ServiceOverlay, service};
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     Ok(vec![
-        service(
+        super::support::model_deferred_service(
             "bedrock-agentcore-control",
             [
                 super::bedrock_agentcore_control_0::part_0()?,
@@ -11,10 +11,8 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 super::bedrock_agentcore_control_0::part_3()?,
                 super::bedrock_agentcore_control_0::part_4()?,
                 super::bedrock_agentcore_control_1::part_0()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::bedrock_agentcore_control_0::MODEL_DEFERRALS,
         )?,
         super::support::model_deferred_service(
             "bedrock-data-automation",
