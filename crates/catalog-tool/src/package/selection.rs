@@ -21,7 +21,8 @@ const EXCLUDED_ARTIFACT_TREES: [&str; 4] = [
     "emulator-v04-expanded",
 ];
 
-const CREDENTIAL_NAMES: [&str; 5] = [
+const CREDENTIAL_NAMES: [&str; 6] = [
+    ".env",
     "credentials",
     "emulator_credentials",
     "ca.pem",
@@ -135,6 +136,7 @@ fn excluded_directory(relative: &Path) -> bool {
 
 fn excluded_name(name: &OsStr) -> bool {
     if name == OsStr::new(MANIFEST_NAME)
+        || name.as_encoded_bytes().starts_with(b".env.")
         || CREDENTIAL_NAMES
             .iter()
             .any(|credential| name == OsStr::new(credential))
