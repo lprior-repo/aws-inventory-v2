@@ -55,7 +55,27 @@ pub(super) const OPERATIONS: &[OperationMapping<'static>] = &[
     },
     OperationMapping {
         service: "iot",
+        operation: "DescribeCertificate",
+        kind: "AWS::IoT::Certificate",
+    },
+    OperationMapping {
+        service: "iot",
+        operation: "ListCertificatesByCA",
+        kind: "AWS::IoT::Certificate",
+    },
+    OperationMapping {
+        service: "iot",
+        operation: "ListOutgoingCertificates",
+        kind: "AWS::IoT::Certificate",
+    },
+    OperationMapping {
+        service: "iot",
         operation: "ListCertificateProviders",
+        kind: "AWS::IoT::CertificateProvider",
+    },
+    OperationMapping {
+        service: "iot",
+        operation: "DescribeCertificateProvider",
         kind: "AWS::IoT::CertificateProvider",
     },
     OperationMapping {

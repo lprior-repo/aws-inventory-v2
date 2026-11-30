@@ -34,6 +34,43 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
         ),
         (
+            "DescribeCertificate",
+            bound_config(
+                "certificateId",
+                "ListCertificates",
+                "certificateId",
+                policy::arn("certificateDescription.certificateArn")?,
+                &[
+                    "certificateDescription.certificateArn",
+                    "certificateDescription.certificateId",
+                    "certificateDescription.status",
+                    "certificateDescription.certificateMode",
+                ],
+                &[
+                    "certificateDescription.certificatePem",
+                    "certificateDescription.transferData",
+                ],
+            )?,
+        ),
+        (
+            "DescribeCertificateProvider",
+            bound_config(
+                "certificateProviderName",
+                "ListCertificateProviders",
+                "certificateProviderName",
+                policy::arn("certificateProviderArn")?,
+                &[
+                    "certificateProviderArn",
+                    "certificateProviderName",
+                    "lambdaFunctionArn",
+                    "accountDefaultForOperations",
+                    "creationDate",
+                    "lastModifiedDate",
+                ],
+                &[],
+            )?,
+        ),
+        (
             "DescribeAuthorizer",
             bound_config(
                 "authorizerName",
@@ -350,6 +387,27 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
         ),
         (
+            "ListCertificatesByCA",
+            policy::query(
+                policy::bind(
+                    policy::enumerate(
+                        "certificates",
+                        policy::arn("certificateArn")?,
+                        Some(("marker", "nextMarker")),
+                    )?,
+                    "caCertificateId",
+                    "ListCACertificates",
+                    "certificateId",
+                )?,
+                &[
+                    "certificateArn",
+                    "certificateId",
+                    "status",
+                    "certificateMode",
+                ],
+            )?,
+        ),
+        (
             "ListCertificateProviders",
             policy::query(
                 policy::enumerate(
@@ -358,6 +416,24 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                     Some(("nextToken", "nextToken")),
                 )?,
                 &["certificateProviderArn", "certificateProviderName"],
+            )?,
+        ),
+        (
+            "ListOutgoingCertificates",
+            query_config(
+                policy::enumerate(
+                    "outgoingCertificates",
+                    policy::arn("certificateArn")?,
+                    Some(("marker", "nextMarker")),
+                )?,
+                &[
+                    "certificateArn",
+                    "certificateId",
+                    "creationDate",
+                    "transferDate",
+                    "transferredTo",
+                ],
+                &["outgoingCertificates.transferMessage"],
             )?,
         ),
         (
@@ -621,8 +697,6 @@ const DEFERRED: &[&str] = &[
     "DescribeAuditMitigationActionsTask",
     "DescribeAuditSuppression",
     "DescribeAuditTask",
-    "DescribeCertificate",
-    "DescribeCertificateProvider",
     "DescribeDetectMitigationActionsTask",
     "DescribeEncryptionConfiguration",
     "DescribeEventConfigurations",
@@ -655,7 +729,6 @@ const DEFERRED: &[&str] = &[
     "ListAuditMitigationActionsExecutions",
     "ListAuditMitigationActionsTasks",
     "ListAuditTasks",
-    "ListCertificatesByCA",
     "ListCommandExecutions",
     "ListDetectMitigationActionsExecutions",
     "ListDetectMitigationActionsTasks",
@@ -664,7 +737,6 @@ const DEFERRED: &[&str] = &[
     "ListJobExecutionsForThing",
     "ListManagedJobTemplates",
     "ListMetricValues",
-    "ListOutgoingCertificates",
     "ListPolicyPrincipals",
     "ListPrincipalPolicies",
     "ListPrincipalThings",
