@@ -81,4 +81,24 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         kind: "AWS::ApiOnly::KeyspacesStream",
         reason: "CDC stream is a table data-capture attachment, not a standalone pinned CFN Cassandra Table or Kinesis Stream type.",
     },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::IoTSiteWiseAssetModelCompositeModel",
+        reason: "Asset model composite models are account-owned child configuration records identified within their asset model; the pinned CFN registry has no standalone composite-model resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::IoTSiteWiseAssetModelProperty",
+        reason: "Asset model properties are account-owned child configuration records identified within their asset model; the pinned CFN registry has no standalone property resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::IoTSiteWiseAssetProperty",
+        reason: "Asset properties are account-owned child configuration records identified within their asset; the pinned CFN registry has no standalone property resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::MSKClusterOperation",
+        reason: "MSK cluster operations are account-owned cluster-scoped action records with unique operation ARNs; the pinned CFN registry has no standalone cluster-operation resource.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::IoTPolicyAttachment",
+        reason: "An IoT policy attachment is a policy-to-thing-group association with a composite identity; the pinned CFN registry has no standalone attachment resource.",
+    },
 ];

@@ -1,4 +1,4 @@
-use super::policy::{Group, Id, Resource, compile};
+use super::policy::{compile, Group, Id, Resource};
 use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
@@ -70,7 +70,6 @@ const GROUPS: &[Group] = &[
             "DescribeRuleGroupSummary",
             "DescribeTLSInspectionConfiguration",
             "ListAnalysisReports",
-            "ListFirewallPoliciesV2",
         ],
         class: OverlayClass::Defer,
         reason: Some(
@@ -134,6 +133,17 @@ const RESOURCES: &[Resource] = &[
     Resource {
         operation: "ListFirewallPolicies",
         items: "FirewallPolicies",
+        id: Id::Arn("Arn"),
+        scope: Scope::Region,
+        tokens: Some(("NextToken", "NextToken")),
+        query: &["Arn", "Name"],
+        tags: None,
+        bindings: &[],
+        fixed: &[],
+    },
+    Resource {
+        operation: "ListFirewallPoliciesV2",
+        items: "FirewallPoliciesV2",
         id: Id::Arn("Arn"),
         scope: Scope::Region,
         tokens: Some(("NextToken", "NextToken")),

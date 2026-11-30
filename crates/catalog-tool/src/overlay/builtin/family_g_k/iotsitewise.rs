@@ -39,6 +39,36 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
         ),
         (
+            "ListAssetModelCompositeModels",
+            asset_child(
+                "assetModelCompositeModelSummaries",
+                "assetModelId",
+                "ListAssetModels",
+                None,
+                &["id", "name", "type"],
+            )?,
+        ),
+        (
+            "ListAssetModelProperties",
+            asset_child(
+                "assetModelPropertySummaries",
+                "assetModelId",
+                "ListAssetModels",
+                Some("ALL"),
+                &["id", "name", "dataType", "unit"],
+            )?,
+        ),
+        (
+            "ListAssetProperties",
+            asset_child(
+                "assetPropertySummaries",
+                "assetId",
+                "ListAssets",
+                Some("ALL"),
+                &["id", "alias", "unit"],
+            )?,
+        ),
+        (
             "ListGateways",
             policy::query(
                 policy::enumerate(
@@ -284,6 +314,32 @@ fn datasets() -> Result<OperationOverlay, NameError> {
     Ok(value)
 }
 
+fn asset_child(
+    items: &str,
+    parent_input: &str,
+    parent_operation: &str,
+    filter: Option<&str>,
+    members: &[&str],
+) -> Result<OperationOverlay, NameError> {
+    let mut operation = policy::bind(
+        policy::enumerate(
+            items,
+            Identity::CorrelatedKey(vec![
+                IdentityField::Request(MemberPath::new(parent_input)?),
+                IdentityField::Selected(MemberPath::new("id")?),
+            ]),
+            Some(("nextToken", "nextToken")),
+        )?,
+        parent_input,
+        parent_operation,
+        "id",
+    )?;
+    if let Some(value) = filter {
+        operation = policy::fixed(operation, "filter", value)?;
+    }
+    policy::query(operation, members)
+}
+
 const DEFERRED: &[&str] = &[
     "DescribeAccessPolicy",
     "DescribeAction",
@@ -319,9 +375,6 @@ const DEFERRED: &[&str] = &[
     "GetCaptureData",
     "GetSearchResults",
     "ListActions",
-    "ListAssetModelCompositeModels",
-    "ListAssetModelProperties",
-    "ListAssetProperties",
     "ListAssetRelationships",
     "ListAssociatedAssets",
     "ListBulkImportJobs",

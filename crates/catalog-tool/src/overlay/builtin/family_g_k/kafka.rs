@@ -63,6 +63,43 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
         ),
         (
+            "ListClientVpcConnections",
+            policy::query(
+                policy::bind(
+                    policy::enumerate(
+                        "ClientVpcConnections",
+                        policy::arn("VpcConnectionArn")?,
+                        Some(("NextToken", "NextToken")),
+                    )?,
+                    "ClusterArn",
+                    "ListClustersV2",
+                    "ClusterArn",
+                )?,
+                &["VpcConnectionArn", "Owner", "State"],
+            )?,
+        ),
+        (
+            "ListClusterOperationsV2",
+            policy::query(
+                policy::bind(
+                    policy::enumerate(
+                        "ClusterOperationInfoList",
+                        policy::arn("OperationArn")?,
+                        Some(("NextToken", "NextToken")),
+                    )?,
+                    "ClusterArn",
+                    "ListClustersV2",
+                    "ClusterArn",
+                )?,
+                &[
+                    "OperationArn",
+                    "ClusterArn",
+                    "OperationType",
+                    "OperationState",
+                ],
+            )?,
+        ),
+        (
             "ListTopics",
             policy::query(
                 policy::bind(
@@ -142,11 +179,9 @@ const DEFERRED: &[&str] = &[
     "GetBootstrapBrokers",
     "GetClusterPolicy",
     "GetCompatibleKafkaVersions",
-    "ListClientVpcConnections",
     "ListAssessments",
     "ListTopicReassignments",
     "ListClusterOperations",
-    "ListClusterOperationsV2",
     "ListClusters",
     "ListKafkaVersions",
     "ListNodes",
