@@ -1,6 +1,8 @@
 pub mod builder;
 pub mod graph;
 pub mod layout;
+pub mod motion;
+pub mod relations;
 pub mod view;
 pub mod widget;
 

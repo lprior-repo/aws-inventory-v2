@@ -243,7 +243,7 @@ script_mod! {
                                     Label{
                                         width: Fill height: Fit
                                         max_lines: 2
-                                        text: "Selected resource neighborhood · hierarchy = grouping · tags = affiliation"
+                                        text: "Selected resource neighborhood · hierarchy = grouping · tags = affiliation · drag to pan · scroll to zoom · double-click a node to trace its relationships (Esc exits)"
                                         draw_text.color: theme.color_text_meta
                                         draw_text.text_style: theme.font_body_s
                                     }

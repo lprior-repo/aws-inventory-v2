@@ -66,6 +66,30 @@ impl ViewTransform {
         }
     }
 
+    /// Centre the world box `(x, y, width, height)` in `rect`, scaled to fit
+    /// but never closer than `max_scale`.
+    pub fn frame(rect: Rect, bounds: [f32; 4], max_scale: f32) -> Self {
+        let [x, y, width, height] = bounds;
+        if width <= 0.0 || height <= 0.0 || rect.size.x <= 1.0 || rect.size.y <= 1.0 {
+            return Self::default();
+        }
+        let margin = f64::from(FIT_MARGIN) * 2.0;
+        let avail_w = (rect.size.x - margin).max(1.0);
+        let avail_h = (rect.size.y - margin).max(1.0);
+        let scale = (avail_w / f64::from(width))
+            .min(avail_h / f64::from(height))
+            .clamp(f64::from(MIN_SCALE), f64::from(max_scale.min(MAX_SCALE)));
+        let centre_x = f64::from(x) + f64::from(width) * 0.5;
+        let centre_y = f64::from(y) + f64::from(height) * 0.5;
+        Self {
+            scale: f32_of(scale),
+            offset: dvec2(
+                rect.size.x * 0.5 - centre_x * scale,
+                rect.size.y * 0.5 - centre_y * scale,
+            ),
+        }
+    }
+
     pub fn zoomed(self, factor: f32, anchor: DVec2, rect: Rect) -> Self {
         let scale = (self.scale * factor).clamp(MIN_SCALE, MAX_SCALE);
         let (world_x, world_y) = self.to_world(rect, anchor);
