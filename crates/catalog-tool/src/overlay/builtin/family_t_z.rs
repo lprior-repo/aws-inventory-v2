@@ -62,13 +62,11 @@ mod workspaces_web_plans_2;
 mod xray;
 mod xray_plans_1;
 
-use super::{empty, name, path};
-use crate::{
-    classes::DenyReason,
-    overlay::{
-        Binding, Identity, ItemSelector, MemberPath, NameError, OperationOverlay, OverlayClass,
-        Paginator, Scope, ServiceOverlay, TokenPair,
-    },
+use super::lowering::{deferred as defer, denied as deny};
+use super::{lowering, name, path};
+use crate::overlay::{
+    Identity, MemberPath, NameError, OperationOverlay, OverlayClass, Paginator, Scope,
+    ServiceOverlay,
 };
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
@@ -106,31 +104,12 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     )?)?)
 }
 
-fn deny(reason: DenyReason) -> OperationOverlay {
-    OperationOverlay {
-        class: Some(OverlayClass::Deny(reason)),
-        ..empty()
-    }
-}
-
-fn defer(reason: &str) -> OperationOverlay {
-    OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some(reason.to_owned()),
-        ..empty()
-    }
-}
-
 fn paths(values: &[&str]) -> Result<Vec<MemberPath>, NameError> {
-    values.iter().map(|value| path(value)).collect()
+    lowering::members(path, values)
 }
 
 fn token(input: &str, output: &str) -> Result<Paginator, NameError> {
-    Ok(Paginator::Token(TokenPair {
-        input: path(input)?,
-        output: path(output)?,
-        optional: false,
-    }))
+    lowering::token(path, input, output)
 }
 
 fn inventory(
@@ -139,14 +118,7 @@ fn inventory(
     paginator: Paginator,
     scope: Scope,
 ) -> Result<OperationOverlay, NameError> {
-    Ok(OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(scope),
-        items: Some(ItemSelector::parse(items)?),
-        identity: Some(identity),
-        paginator: Some(paginator),
-        ..empty()
-    })
+    lowering::operation(OverlayClass::Enumerate, scope, items, identity, paginator)
 }
 
 fn bind(
@@ -156,12 +128,7 @@ fn bind(
     field: &str,
 ) -> Result<(), NameError> {
     operation.class = Some(OverlayClass::Expand);
-    operation.bind.insert(
-        path(input)?,
-        Binding::From {
-            operation: name(parent)?,
-            path: path(field)?,
-        },
-    );
+    let (input, binding) = lowering::from_entry(path, path, input, parent, field)?;
+    operation.bind.insert(input, binding);
     Ok(())
 }

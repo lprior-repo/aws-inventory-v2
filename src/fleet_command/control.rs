@@ -9,18 +9,13 @@ use crate::cli::{FleetCommand, FleetEndpointArgs, FleetSocketArgs};
 
 pub(super) async fn run(command: FleetCommand) -> Result<ExitCode> {
     let cancel = CancellationToken::new();
-    let done = CancellationToken::new();
-    let mut tasks = tokio::task::JoinSet::new();
-    let signal_cancel = cancel.clone();
-    let signal_done = done.clone();
-    tasks.spawn(async move {
-        tokio::select! {biased;()=signal_done.cancelled()=>{},result=tokio::signal::ctrl_c()=>{if let Err(error)=result{tracing::warn!(%error,"control signal watcher failed");}signal_cancel.cancel();}}
-    });
+    let watcher = crate::signal_watcher::SignalWatcher::spawn(
+        &cancel,
+        tokio::signal::ctrl_c(),
+        |error| tracing::warn!(%error, "control signal watcher failed"),
+    );
     let result = execute(command, &cancel).await;
-    done.cancel();
-    while let Some(joined) = tasks.join_next().await {
-        joined.context("joining control signal watcher")?;
-    }
+    watcher.finish("joining control signal watcher").await?;
     result
 }
 

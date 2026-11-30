@@ -1,4 +1,4 @@
-use inventory_fleet_core::{AccountReport, Budget, BudgetSpec, FleetTotals, Shard};
+use inventory_fleet_core::{AccountReport, Budget, BudgetSpec, FleetPlan, FleetTotals, Shard};
 use serde::Serialize;
 
 #[derive(Debug, Serialize)]
@@ -16,6 +16,34 @@ pub struct FleetReport {
     pub global_projection: Option<ProjectionReport>,
     pub writer: Option<inventory_writer::WriterStats>,
     pub quota: Option<QuotaReport>,
+}
+
+impl FleetReport {
+    pub(crate) fn from_settled_accounts(
+        plan: &FleetPlan,
+        shard: Shard,
+        selected: usize,
+        started: std::time::Instant,
+        totals: FleetTotals,
+        mut accounts: Vec<AccountReport>,
+    ) -> Self {
+        accounts.sort_unstable_by(|left, right| left.account.cmp(&right.account));
+        Self {
+            version: 1,
+            plan_fingerprint: plan.fingerprint_hex(),
+            shard,
+            selected_accounts: selected,
+            admission: AdmissionReport::new(plan.budget(), selected),
+            elapsed_ms: elapsed(started),
+            complete: totals.is_complete(selected),
+            totals,
+            accounts,
+            transport: None,
+            global_projection: None,
+            writer: None,
+            quota: None,
+        }
+    }
 }
 
 /// Validated configuration and derived limits, not sampled rate or CPU telemetry.

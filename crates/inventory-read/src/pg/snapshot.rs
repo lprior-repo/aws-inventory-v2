@@ -25,7 +25,9 @@ impl Snapshot {
         filter: &ResourceFilter,
         request: PageRequest,
     ) -> Result<ResourcePage, StoreError> {
-        let (total_matching, rows, has_more) = self.resource_page(filter, &request).await?;
+        validate_page_limit(request.limit)?;
+        let total_matching = count_filtered(&mut self.tx, filter).await?;
+        let (rows, has_more) = fetch_page(&mut self.tx, filter, &request).await?;
         let resources = decode_resources(self, rows).await?;
         Ok(ResourcePage {
             next: next_resource_cursor(&resources, has_more),
@@ -39,29 +41,32 @@ impl Snapshot {
         filter: &ResourceFilter,
         request: PageRequest,
     ) -> Result<ResourceRowPage, StoreError> {
-        let (total_matching, rows, has_more) = self.resource_page(filter, &request).await?;
-        let lengths = record_lengths(self, &rows).await?;
-        let (rows, truncated) = decode_rows(rows, &lengths)?;
-        let tags_truncated = rows.iter().any(|row| row.tags_truncated);
+        let page = self.page_row_slice(filter, request).await?;
+        let total_matching = count_filtered(&mut self.tx, filter).await?;
         Ok(ResourceRowPage {
-            next: next_row_cursor(&rows, has_more || truncated),
-            rows,
+            rows: page.rows,
+            next: page.next,
             total_matching,
-            truncated: truncated || tags_truncated,
+            truncated: page.truncated,
         })
     }
 
-    async fn resource_page(
+    /// Fetches bounded rows without counting the complete matching set.
+    pub async fn page_row_slice(
         &mut self,
         filter: &ResourceFilter,
-        request: &PageRequest,
-    ) -> Result<(u64, Vec<PgRow>, bool), StoreError> {
+        request: PageRequest,
+    ) -> Result<ResourceRowSlice, StoreError> {
         validate_page_limit(request.limit)?;
-        let total_matching = count_filtered(&mut self.tx, filter).await?;
-        let mut rows = fetch_page(&mut self.tx, filter, request).await?;
-        let has_more = rows.len() > request.limit;
-        rows.truncate(request.limit);
-        Ok((total_matching, rows, has_more))
+        let (rows, has_more) = fetch_page(&mut self.tx, filter, &request).await?;
+        let lengths = record_lengths(self, &rows).await?;
+        let (rows, truncated) = decode_rows(rows, &lengths)?;
+        let tags_truncated = rows.iter().any(|row| row.tags_truncated);
+        Ok(ResourceRowSlice {
+            next: next_row_cursor(&rows, has_more || truncated),
+            rows,
+            truncated: truncated || tags_truncated,
+        })
     }
 
     pub async fn edges_page(
@@ -81,10 +86,7 @@ impl Snapshot {
         })
     }
 
-    pub async fn detail(
-        &mut self,
-        node: &GraphNode,
-    ) -> Result<Option<StoredResource>, StoreError> {
+    pub async fn detail(&mut self, node: &GraphNode) -> Result<Option<StoredResource>, StoreError> {
         resource_key([&node.account, &node.region, &node.kind, &node.id])?;
         match queries::detail(&mut self.tx, node).await? {
             Some(row) => {

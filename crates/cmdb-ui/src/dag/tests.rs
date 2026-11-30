@@ -105,7 +105,7 @@ fn live_neighbor_projection_uses_full_resource_keys_and_hierarchy() {
         "subnet-a",
         "key-subnet",
     );
-    data.replace_page(vec![source_row.clone(), target_row.clone()], 2);
+    data.replace_page(vec![source_row.clone(), target_row.clone()], 2, false);
     data.set_graph(
         crate::data::Graph {
             nodes: vec![source_row, target_row],

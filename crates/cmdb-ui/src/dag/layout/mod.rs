@@ -83,10 +83,11 @@ impl DagLayout {
     }
 
     pub fn placed(graph: &DagGraph, node_count: usize, dropped_nodes: usize) -> Self {
-        let adj = adjacency::Adjacency::build(graph, node_count);
-        let broken = order::break_cycles(&adj.out, graph.edges().len());
+        let out = adjacency::outgoing(graph, node_count);
+        let broken = order::break_cycles(&out, graph.edges().len());
         let (edges, dropped_edges) = collect_edges(graph, node_count, &broken.kept);
-        let layer_of = order::assign_layers(node_count, &adj.out, &broken.kept);
+        let layer_of = order::assign_layers(&out, &broken);
+        let adj = adjacency::Adjacency::between_layers(&out, &layer_of);
         let layers = order::order_layers(node_count, &layer_of, &adj);
         let (rects, width, height, order) = place::place(&layers, node_count);
         Self {

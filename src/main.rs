@@ -13,6 +13,7 @@ mod read_command;
 mod serve_command;
 #[cfg(test)]
 mod serve_tests;
+mod signal_watcher;
 mod sql_command;
 mod sweep_command;
 mod tag_sources;

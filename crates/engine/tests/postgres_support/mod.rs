@@ -1,8 +1,8 @@
 mod model;
 
 use inventory_core::catalog::{
-    runtime::{compiled_inputs_sha256, RuntimeCatalog},
-    CatalogKey, CATALOG_VERSION,
+    CATALOG_VERSION, CatalogKey,
+    runtime::{RuntimeCatalog, compiled_inputs_sha256},
 };
 use inventory_core::record::{FieldId, Key, Record, Value};
 use inventory_engine::inventory::SchemaRegistry;
@@ -11,8 +11,15 @@ use std::collections::BTreeMap;
 
 pub type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
+#[allow(
+    dead_code,
+    reason = "shared fixture module compiled into separate test targets"
+)]
 pub fn registry(count: u32, first_table: Option<&str>) -> TestResult<(SchemaRegistry, Vec<u8>)> {
-    seal(count, extension(count, first_table, model::plan)?)
+    seal(
+        base(count, Vec::new())?,
+        extension(count, first_table, model::plan)?,
+    )
 }
 
 #[allow(
@@ -45,11 +52,20 @@ pub fn branch_registry() -> TestResult<SchemaRegistry> {
         );
         Ok(plan)
     })?;
-    seal(1, extension).map(|(registry, _)| registry)
+    seal(base(1, Vec::new())?, extension).map(|(registry, _)| registry)
 }
 
-fn seal(count: u32, mut extension: Value) -> TestResult<(SchemaRegistry, Vec<u8>)> {
-    let mut root = base(count)?;
+#[allow(
+    dead_code,
+    reason = "shared fixture module compiled into separate test targets"
+)]
+pub fn reference_registry() -> TestResult<SchemaRegistry> {
+    let mut extension = extension(1, None, model::plan)?;
+    map_mut(&mut extension)?.insert(key(4)?, Value::List(model::references()?));
+    seal(base(1, model::reference_inputs()?)?, extension).map(|(registry, _)| registry)
+}
+
+fn seal(mut root: Value, mut extension: Value) -> TestResult<(SchemaRegistry, Vec<u8>)> {
     let models = Sha256::digest(Record::encode(&root)?.as_bytes());
     let encoded = Record::encode(&extension)?;
     let reviewed = compiled_inputs_sha256(encoded.root())?;
@@ -64,7 +80,7 @@ fn seal(count: u32, mut extension: Value) -> TestResult<(SchemaRegistry, Vec<u8>
     ))
 }
 
-fn base(count: u32) -> TestResult<Value> {
+fn base(count: u32, input_members: Vec<Value>) -> TestResult<Value> {
     let fields = [
         (CatalogKey::Format, Value::Int(CATALOG_VERSION)),
         (
@@ -75,7 +91,7 @@ fn base(count: u32) -> TestResult<Value> {
         (CatalogKey::FieldNameOffsets, field_offsets()),
         (
             CatalogKey::Services,
-            Value::List(vec![model::encoded_service(count)?]),
+            Value::List(vec![model::encoded_service(count, input_members)?]),
         ),
     ]
     .into_iter()

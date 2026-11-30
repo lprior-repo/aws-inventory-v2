@@ -1,5 +1,7 @@
 use super::projection::row_from_row;
 use super::*;
+use cmdb_view::{DatabaseSnapshot, ViewError};
+use inventory_read::model::{PageCursor, ResourceRow};
 
 async fn enrich_graph(
     mut snapshot: cmdb_view::DatabaseSnapshot,
@@ -33,80 +35,59 @@ fn resource_filter(filter: Filter) -> ResourceFilter {
     }
 }
 
-/// Reads one keyset page; the returned cursor continues the same filter.
-async fn read_page(
+/// Finishes the database transaction before publishing results to the UI.
+async fn read_snapshot<T>(
     database: &Database,
-    resource_filter: &ResourceFilter,
-    after: Option<inventory_read::model::PageCursor>,
-    with_counts: bool,
-) -> Result<(Option<inventory_read::model::DatabaseCounts>, ResourcePageRows), String> {
+    query: impl AsyncFnOnce(&mut DatabaseSnapshot) -> Result<T, ViewError>,
+) -> Result<T, String> {
     let mut snapshot = database
         .snapshot()
         .await
         .map_err(|error| error.to_string())?;
-    let result = async {
-        let page = snapshot
-            .page_rows(
-                resource_filter,
-                PageRequest {
-                    limit: PAGE_LIMIT,
-                    after,
-                },
-            )
-            .await
-            .map_err(|error| error.to_string())?;
-        let counts = if with_counts {
-            Some(snapshot.counts().await.map_err(|error| error.to_string())?)
-        } else {
-            None
-        };
-        let rows = page
-            .rows
-            .iter()
-            .map(row_from_row)
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok::<_, String>((
-            counts,
-            ResourcePageRows {
-                rows,
-                next: page.next,
-                total: page.total_matching,
-            },
-        ))
-    }
-    .await;
-    // Publishing can block the worker thread; dropping the snapshot only queues a rollback.
+    let result = query(&mut snapshot).await;
     let finished = snapshot.finish().await;
-    let page = result?;
+    let page = result.map_err(|error| error.to_string())?;
     finished.map_err(|error| error.to_string())?;
     Ok(page)
 }
 
-struct ResourcePageRows {
-    rows: Vec<Row>,
-    next: Option<inventory_read::model::PageCursor>,
-    total: u64,
+fn project_rows(rows: &[ResourceRow]) -> Result<Vec<Row>, String> {
+    rows.iter().map(row_from_row).collect()
 }
 
 pub(super) async fn refresh_page(
     database: &Database,
     filter: Filter,
-) -> (WorkerEvent, Option<inventory_read::model::PageCursor>) {
+) -> (WorkerEvent, Option<PageCursor>) {
     let resource_filter = resource_filter(filter);
-    let result = tokio::time::timeout(
-        Duration::from_secs(10),
-        read_page(database, &resource_filter, None, true),
-    )
+    let result = tokio::time::timeout(Duration::from_secs(10), async {
+        let (page, counts) = read_snapshot(database, async |snapshot| {
+            let page = snapshot
+                .page_rows(
+                    &resource_filter,
+                    PageRequest {
+                        limit: PAGE_LIMIT,
+                        after: None,
+                    },
+                )
+                .await?;
+            Ok((page, snapshot.counts().await?))
+        })
+        .await?;
+        let rows = project_rows(&page.rows)?;
+        Ok((counts, rows, page.total_matching, page.next))
+    })
     .await;
     match result {
-        Ok(Ok((counts, page))) => {
+        Ok(Ok((counts, rows, total, next))) => {
             let event = WorkerEvent::Snapshot {
-                counts: counts.map(Counts::from).unwrap_or_default(),
-                rows: page.rows,
-                total: page.total,
+                counts: Counts::from(counts),
+                rows,
+                total,
+                has_more: next.is_some(),
                 error: None,
             };
-            (event, page.next)
+            (event, next)
         }
         Ok(Err(error)) => (database_error(error), None),
         Err(_) => (
@@ -126,37 +107,49 @@ pub(super) async fn load_more(state: &mut WorkerState, filter: Filter) -> Worker
             return WorkerEvent::PageMore {
                 filter,
                 rows: Vec::new(),
-                total: 0,
+                has_more: false,
                 error: Some("inventory page changed; no further rows for this filter".to_owned()),
             };
         }
     };
     let resource_filter = resource_filter(filter.clone());
-    let result = tokio::time::timeout(
-        Duration::from_secs(10),
-        read_page(&state.database, &resource_filter, Some(after), false),
-    )
+    let result = tokio::time::timeout(Duration::from_secs(10), async {
+        let page = read_snapshot(&state.database, async |snapshot| {
+            snapshot
+                .page_row_slice(
+                    &resource_filter,
+                    PageRequest {
+                        limit: PAGE_LIMIT,
+                        after: Some(after),
+                    },
+                )
+                .await
+        })
+        .await?;
+        let rows = project_rows(&page.rows)?;
+        Ok((rows, page.next))
+    })
     .await;
     match result {
-        Ok(Ok((_, page))) => {
-            state.page.next = page.next;
+        Ok(Ok((rows, next))) => {
+            state.page.next = next;
             WorkerEvent::PageMore {
                 filter,
-                rows: page.rows,
-                total: page.total,
+                rows,
+                has_more: state.page.next.is_some(),
                 error: None,
             }
         }
         Ok(Err(error)) => WorkerEvent::PageMore {
             filter,
             rows: Vec::new(),
-            total: 0,
+            has_more: false,
             error: Some(error),
         },
         Err(_) => WorkerEvent::PageMore {
             filter,
             rows: Vec::new(),
-            total: 0,
+            has_more: false,
             error: Some("inventory query timed out after 10 seconds".to_owned()),
         },
     }

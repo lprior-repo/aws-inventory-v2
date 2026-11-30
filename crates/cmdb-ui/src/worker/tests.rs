@@ -42,6 +42,7 @@ fn page(revision: u64, total: u64) -> Output {
             },
             rows: Vec::new(),
             total,
+            has_more: false,
             error: None,
         },
     }
@@ -344,8 +345,8 @@ fn given_full_queue_when_new_selection_rejected_then_accepted_graph_is_preserved
 }
 
 #[tokio::test]
-async fn given_unconfigured_graph_when_user_refreshes_then_database_counts_stay_usable() -> TestResult
-{
+async fn given_unconfigured_graph_when_user_refreshes_then_database_counts_stay_usable()
+-> TestResult {
     let (worker, mut commands, events, _cancellation) = harness(1);
     let mut access = GraphAccess::new(None, None, DEFAULT_GRAPH_LIMITS);
     worker.refresh(Filter::default())?;
@@ -363,15 +364,18 @@ async fn given_unconfigured_graph_when_user_refreshes_then_database_counts_stay_
             counts,
             rows,
             total,
+            has_more,
             ..
         } => {
             data.set_counts(counts);
-            data.replace_page(rows, total);
+            data.replace_page(rows, total, has_more);
         }
         WorkerEvent::Graph { graph, error } => pending_graph = Some((graph, error)),
         WorkerEvent::GraphStatus { error } => pending_graph = Some((Graph::default(), error)),
         WorkerEvent::HarnessGraph { .. } => harness_graphs = harness_graphs.saturating_add(1),
-        WorkerEvent::PageMore { .. } => unreachable!("page-more is not part of the initial snapshot"),
+        WorkerEvent::PageMore { .. } => {
+            unreachable!("page-more is not part of the initial snapshot")
+        }
     });
     assert_eq!(harness_graphs, 0);
     if let Some((graph, error)) = pending_graph {
@@ -605,7 +609,10 @@ fn postgres_given_database_password_when_debugging_config_then_url_is_never_prin
         database: Some("postgres://user:pass@localhost/inventory".into()),
         ..WorkerConfig::default()
     };
-    assert!(format!("{config:?}").contains("database: Some(\"postgres://user:pass@localhost/inventory\")"));
+    assert!(
+        format!("{config:?}")
+            .contains("database: Some(\"postgres://user:pass@localhost/inventory\")")
+    );
     Ok(())
 }
 
