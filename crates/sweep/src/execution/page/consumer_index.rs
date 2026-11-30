@@ -1,11 +1,9 @@
 pub(crate) use inventory_core::catalog::runtime::ExecutionIndex as ConsumerIndex;
 pub(crate) use inventory_core::catalog::runtime::ExecutionIndexError as ConsumerIndexError;
 
-/// Keep the old consumer implementation as a test oracle during the indexed
-/// execution migration. Production uses only the shared core index.
 #[cfg(test)]
-#[path = "consumer_index_legacy.rs"]
-mod legacy;
+#[path = "consumer_index/tests.rs"]
+mod tests;
 
 pub(crate) enum ConsumerIndexRef<'a, 'catalog> {
     Owned(Box<ConsumerIndex<'a, 'catalog>>),
