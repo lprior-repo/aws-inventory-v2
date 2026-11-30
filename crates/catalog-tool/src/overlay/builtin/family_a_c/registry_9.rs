@@ -12,15 +12,13 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             .flatten()
             .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "codestar-connections",
             [
                 super::codeconnections_0::part_0()?,
                 super::codeconnections_0::part_1()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::codeconnections_0::MODEL_DEFERRALS,
         )?,
         service(
             "codestar-notifications",
@@ -36,17 +34,15 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .flatten()
                 .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "cognito-identity-provider",
             [
                 super::cognito_identity_provider_0::part_0()?,
                 super::cognito_identity_provider_0::part_1()?,
                 super::cognito_identity_provider_0::part_2()?,
                 super::cognito_identity_provider_0::part_3()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::cognito_identity_provider_0::MODEL_DEFERRALS,
         )?,
         service(
             "cognito-sync",
@@ -67,15 +63,13 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             .flatten()
             .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "comprehendmedical",
             [
                 super::comprehendmedical_0::part_0()?,
                 super::comprehendmedical_0::part_1()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::comprehendmedical_0::MODEL_DEFERRALS,
         )?,
         service(
             "compute-optimizer",
@@ -84,12 +78,10 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .flatten()
                 .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "compute-optimizer-automation",
-            [super::compute_optimizer_automation_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::compute_optimizer_automation_0::part_0()?],
+            super::compute_optimizer_automation_0::MODEL_DEFERRALS,
         )?,
     ])
 }

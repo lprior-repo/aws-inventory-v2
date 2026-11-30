@@ -282,3 +282,96 @@ fn given_map_at_exact_page_limit_or_one_over_when_selected_then_exact_rows_survi
     ));
     Ok(())
 }
+
+#[test]
+fn compiled_apprunner_round_trips_list_services_pagination() -> TestResult {
+    use crate::{execution::page::cursor::Cursor, input::InputField};
+    use aws_wire::{
+        request::Protocol,
+        response::{DecodeLimits, ResponseContext},
+    };
+    use inventory_core::catalog::runtime::{RuntimeCatalog, RuntimeProtocol};
+    use serde_json::{Value as Json, json};
+
+    const ARN_1: &str =
+        "arn:aws:apprunner:us-east-1:123456789012:service/app-one/0123456789abcdef0123456789abcdef";
+    const ARN_2: &str =
+        "arn:aws:apprunner:us-east-1:123456789012:service/app-two/fedcba9876543210fedcba9876543210";
+    let bytes = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../catalog/aws-api.catalog"
+    ))?;
+    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    let plan = catalog
+        .lookup("apprunner", "ListServices")
+        .ok_or("ListServices absent")?;
+    assert_eq!(plan.kind().as_str(), "AWS::AppRunner::Service");
+    assert_eq!(plan.protocol(), RuntimeProtocol::AwsJson10);
+
+    let headers = http::HeaderMap::new();
+    let decode = |body: &[u8]| {
+        aws_wire::response::decode(ResponseContext {
+            service: plan.service(),
+            operation: plan.operation(),
+            protocol: Protocol::AwsJson10,
+            body,
+            headers: &headers,
+            status: http::StatusCode::OK,
+            limits: DecodeLimits::default(),
+        })
+    };
+    let first = decode(&serde_json::to_vec(&json!({
+        "ServiceSummaryList": [{
+            "ServiceArn": ARN_1, "ServiceName": "app-one", "Status": "RUNNING"
+        }],
+        "NextToken": "page-two"
+    }))?)?;
+    let second = decode(&serde_json::to_vec(&json!({
+        "ServiceSummaryList": [{
+            "ServiceArn": ARN_2, "ServiceName": "app-two", "Status": "PAUSED"
+        }]
+    }))?)?;
+
+    let next = Cursor::default()
+        .next(plan.pagination(), &first, &headers, 10)?
+        .ok_or("ListServices did not checkpoint its continuation")?;
+    let resumed = Cursor::decode(Some(next.cursor.as_bytes()))?;
+    let page_size = plan
+        .pagination()
+        .page_size
+        .as_ref()
+        .ok_or("page size absent")?;
+    let mut fields = resumed.request_fields(plan.pagination())?;
+    fields.push(InputField {
+        path: page_size.path.clone(),
+        value: page_size.value(),
+    });
+    let base = crate::input::root_bindings(plan, None, None)?;
+    let request = crate::request::encode(plan, "https://apprunner.example.test", &base, &fields)?;
+    assert_eq!(request.method(), http::Method::POST);
+    assert_eq!(
+        request
+            .headers()
+            .get("x-amz-target")
+            .and_then(|value| value.to_str().ok()),
+        Some("AppRunner.ListServices")
+    );
+    assert_eq!(
+        serde_json::from_slice::<Json>(request.body())?,
+        json!({"MaxResults": 20, "NextToken": "page-two"})
+    );
+    assert!(
+        resumed
+            .next(plan.pagination(), &second, &headers, 10)?
+            .is_none()
+    );
+
+    for (page, arn) in [(&first, ARN_1), (&second, ARN_2)] {
+        let rows = item_records(page, plan.items())?;
+        let [row] = rows.as_slice() else {
+            return Err("expected exactly one service per fixture page".into());
+        };
+        assert_eq!(resource_id(row, plan.identity(), None)?.as_str(), arn);
+    }
+    Ok(())
+}

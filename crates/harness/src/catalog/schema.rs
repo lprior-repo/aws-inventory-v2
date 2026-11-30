@@ -1,6 +1,8 @@
 mod model;
 mod nodes;
 
+use std::collections::BTreeSet;
+
 use serde_json::Value;
 
 use crate::HarnessError;
@@ -9,6 +11,16 @@ pub use model::empty_model_valid;
 pub use nodes::schema_nodes;
 
 pub const MAX_RELATIONSHIP_RULES: usize = 256;
+
+pub(super) fn redacted_paths(write_only: &[String], sensitive: &[String]) -> BTreeSet<String> {
+    let mut redacted: BTreeSet<String> = BTreeSet::new();
+    for value in write_only.iter().chain(sensitive.iter()) {
+        if value.matches('/').count() == 1 {
+            redacted.insert(value.trim_start_matches('/').to_string());
+        }
+    }
+    redacted
+}
 
 pub fn snake(value: &str) -> String {
     let first = insert_boundaries(value, true);

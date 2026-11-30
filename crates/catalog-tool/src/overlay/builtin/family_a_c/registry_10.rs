@@ -14,7 +14,7 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             .flatten()
             .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "connect",
             [
                 super::connect_0::part_0()?,
@@ -29,10 +29,8 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 super::connect_3::part_2()?,
                 super::connect_2::part_0()?,
                 super::connect_2::part_1()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::connect_0::MODEL_DEFERRALS,
         )?,
         service(
             "connect-contact-lens",
@@ -41,22 +39,18 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .flatten()
                 .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "connectcampaigns",
-            [super::connectcampaigns_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::connectcampaigns_0::part_0()?],
+            super::connectcampaigns_0::MODEL_DEFERRALS,
         )?,
-        service(
+        super::support::model_deferred_service(
             "connectcampaignsv2",
             [
                 super::connectcampaignsv2_0::part_0()?,
                 super::connectcampaignsv2_0::part_1()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::connectcampaignsv2_0::MODEL_DEFERRALS,
         )?,
         service(
             "connectcases",
@@ -82,12 +76,10 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .flatten()
                 .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "continuum",
-            [super::continuum_0::part_0()?, super::continuum_0::part_1()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::continuum_0::part_0()?, super::continuum_0::part_1()?],
+            super::continuum_0::MODEL_DEFERRALS,
         )?,
         service(
             "controlcatalog",

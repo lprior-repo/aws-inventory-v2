@@ -1,7 +1,6 @@
 use super::*;
 use crate::cli::FleetDaemonArgs;
 use inventory_control::{Contract, ControlStore, Options, OptionsSpec, ServiceName};
-use sha2::{Digest, Sha256};
 
 pub(crate) async fn daemon(options: FleetDaemonArgs) -> Result<ExitCode> {
     ensure!(
@@ -33,15 +32,19 @@ async fn serve(
     url: &str,
     options: FleetDaemonArgs,
 ) -> Result<ExitCode> {
-    store.validate_catalog(catalog.raw_bytes()).await?;
+    store.validate_runtime_catalog(catalog).await?;
     let endpoint = super::super::control::endpoint(&options.endpoint)?;
     let name = ServiceName::parse(&options.service_name)?;
     let spec: OptionsSpec = match options.control_options {
         Some(path) => serde_json::from_slice(&read_bounded(&path, 65_536)?)?,
         None => OptionsSpec::default(),
     };
-    let hash: [u8; 32] = Sha256::digest(catalog.raw_bytes()).into();
-    let contract = Contract::new(plan.fingerprint(), &hash, shard.index(), shard.count())?;
+    let contract = Contract::new(
+        plan.fingerprint(),
+        catalog.source_digest(),
+        shard.index(),
+        shard.count(),
+    )?;
     let retained = usize::try_from(options.retain_target_credentials)?;
     let quota_state_entries = usize::try_from(options.run.quota_state_entries)?;
     let control = ControlStore::open(url, name, contract, Options::new(spec)?).await?;

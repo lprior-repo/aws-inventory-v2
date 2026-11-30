@@ -7,6 +7,7 @@ use crate::inventory::{
     ProjectionIdentity, ProjectionState, ProjectionStore, SchemaRegistry, StoreError, SweepId,
     SweepSummary, WorkLease, WorkSpec,
 };
+use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_core::inventory::{AccountId, ScopeOutcome};
 
 impl ProjectionStore for PgStore {
@@ -48,6 +49,12 @@ impl ProjectionStore for PgStore {
 impl InventoryStore for PgStore {
     async fn validate_catalog(&self, catalog: &[u8]) -> Result<(), StoreError> {
         PgStore::validate_catalog(self, catalog).await
+    }
+    async fn validate_runtime_catalog(
+        &self,
+        catalog: &RuntimeCatalog<'_>,
+    ) -> Result<(), StoreError> {
+        PgStore::validate_runtime_catalog(self, catalog).await
     }
     async fn seed_works(&self, works: &[WorkSpec]) -> Result<(), StoreError> {
         PgStore::seed_works(self, works).await

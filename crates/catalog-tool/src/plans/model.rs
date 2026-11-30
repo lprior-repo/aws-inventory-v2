@@ -295,6 +295,6 @@ pub(crate) fn target(value: &Value) -> Option<&str> {
 pub(super) fn trait_value<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
     value.get("traits").and_then(|t| t.get(key))
 }
-pub(super) fn required(value: &Value) -> bool {
+pub(crate) fn required(value: &Value) -> bool {
     trait_value(value, "smithy.api#required").is_some()
 }

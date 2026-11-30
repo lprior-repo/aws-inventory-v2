@@ -4,6 +4,7 @@ use crate::inventory::{
     ChangeStats, CommitResult, InventoryStore, PageCommit, SchemaRegistry, StoreError, SweepId,
     SweepSummary, WorkLease, WorkSpec,
 };
+use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_core::inventory::{AccountId, ScopeOutcome};
 
 /// An account coordinator capability over an existing PostgreSQL pool.
@@ -20,6 +21,12 @@ pub struct PgFleetStore<'a> {
 impl InventoryStore for PgFleetStore<'_> {
     async fn validate_catalog(&self, catalog: &[u8]) -> Result<(), StoreError> {
         self.store.validate_catalog(catalog).await
+    }
+    async fn validate_runtime_catalog(
+        &self,
+        catalog: &RuntimeCatalog<'_>,
+    ) -> Result<(), StoreError> {
+        self.store.validate_runtime_catalog(catalog).await
     }
 
     async fn seed_works(&self, works: &[WorkSpec]) -> Result<(), StoreError> {

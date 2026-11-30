@@ -152,6 +152,10 @@ fn operation_kind<'p>(
             .find(|row| row.service == callable.service() && row.operation == operation)
             .map(|row| row.kind.as_str())
     };
+    let missing = |operation: &str| RuntimeCatalogCompileError::MissingOperationKind {
+        service: callable.service().to_owned(),
+        operation: operation.to_owned(),
+    };
     if let Some(endpoint) = &callable.plan().tag_endpoint {
         let parent = endpoint
             .parents
@@ -159,9 +163,8 @@ fn operation_kind<'p>(
             .ok_or_else(|| RuntimeCatalogCompileError::Path {
                 path: callable.service().to_owned(),
             })?;
-        return mapped(parent.operation.as_str()).ok_or_else(|| RuntimeCatalogCompileError::Path {
-            path: parent.operation.as_str().to_owned(),
-        });
+        let operation = parent.operation.as_str();
+        return mapped(operation).ok_or_else(|| missing(operation));
     }
     if callable.plan().endpoint_discovery {
         return context
@@ -180,7 +183,5 @@ fn operation_kind<'p>(
                 path: callable.service().to_owned(),
             });
     }
-    mapped(callable.operation()).ok_or_else(|| RuntimeCatalogCompileError::Path {
-        path: callable.operation().to_owned(),
-    })
+    mapped(callable.operation()).ok_or_else(|| missing(callable.operation()))
 }

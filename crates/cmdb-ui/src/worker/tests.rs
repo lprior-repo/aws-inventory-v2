@@ -604,6 +604,7 @@ fn postgres_given_database_password_when_debugging_config_then_url_is_never_prin
             Some("Some(\"[PostgreSQL URL redacted]\")")
         );
         assert!(!debug.contains("secret-password"));
+        assert!(!debug.contains(&target));
     }
     Ok(())
 }

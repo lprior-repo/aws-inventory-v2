@@ -28,16 +28,6 @@ pub(super) fn sensitive_set(
     Ok(sensitive.into_iter().collect())
 }
 
-pub(super) fn redacted_paths(write_only: &[String], sensitive: &[String]) -> BTreeSet<String> {
-    let mut redacted: BTreeSet<String> = BTreeSet::new();
-    for value in write_only.iter().chain(sensitive.iter()) {
-        if value.matches('/').count() == 1 {
-            redacted.insert(value.trim_start_matches('/').to_string());
-        }
-    }
-    redacted
-}
-
 pub(super) fn columns(
     name: &str,
     properties: &BTreeMap<String, Value>,

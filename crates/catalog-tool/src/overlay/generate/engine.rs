@@ -59,15 +59,22 @@ impl Generator {
                 scope(endpoint.endpoint()).map(|scope| (service, scope))
             })
             .collect();
+        let mut reviewed = crate::overlay::embedded()?
+            .into_iter()
+            .map(|policy| (policy.service().to_owned(), policy))
+            .collect::<BTreeMap<_, _>>();
+        for (service, names) in crate::overlay::builtin::MODEL_DEFERRALS {
+            if let (Some(value), Some(policy)) = (values.get(*service), reviewed.get_mut(*service))
+            {
+                crate::overlay::model_defer::add_diagnostics(policy, value, names)?;
+            }
+        }
         Ok(Self {
             values,
             vocabulary,
             selected,
             scopes,
-            reviewed: crate::overlay::embedded()?
-                .into_iter()
-                .map(|policy| (policy.service().to_owned(), policy))
-                .collect(),
+            reviewed,
         })
     }
 
@@ -95,6 +102,17 @@ impl Generator {
             .iter()
             .map(|name| Ok(self.service(name, &deny)?.policy))
             .collect()
+    }
+
+    pub(super) fn merge_compiled(
+        self,
+        deny: &DenyList<'_>,
+    ) -> Result<Vec<ServiceOverlay>, Failure> {
+        let generated = self.compile(deny)?;
+        Ok(crate::overlay::merge::merge(
+            self.reviewed.into_values().collect(),
+            generated,
+        )?)
     }
 
     fn service(

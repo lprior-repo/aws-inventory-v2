@@ -12,7 +12,6 @@ const OUTCOME: &[&str] = &[
     "unobserved",
     "graph_pending",
     "work_remaining",
-    "unattributed_resources",
 ];
 const METRICS: &[&str] = &[
     "bootstrap_ms",
@@ -105,7 +104,7 @@ pub(crate) fn parse(output: &str) -> Result<SweepLines, String> {
     })
 }
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     pub(crate) fn valid() -> String {
         let fields = |keys: &[&str]| {
@@ -118,6 +117,15 @@ mod tests {
             fields(OUTCOME),
             fields(METRICS)
         )
+    }
+    #[test]
+    fn parses_the_collectors_default_summary() -> Result<(), String> {
+        let output = include_str!("../../../../tests/sweep-summary-default.txt");
+        let summary = parse(output)?;
+        assert_eq!(summary.get("rows")?, 0);
+        assert_eq!(summary.get("work_remaining")?, 0);
+        assert!(!summary.process_metrics_available);
+        Ok(())
     }
     #[test]
     fn every_required_key_is_checked() -> Result<(), String> {

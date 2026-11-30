@@ -1,5 +1,6 @@
 use super::{RuntimeCatalogCompileError, model_path};
 use crate::overlay::Paginator;
+use crate::runtime_catalog::model_path::map_path_error;
 use inventory_core::catalog::{Operation, Service, Target};
 
 pub(super) fn validate(
@@ -109,18 +110,4 @@ fn validate_last_item_response(
         });
     }
     Ok(())
-}
-
-fn map_path_error<T>(
-    path: &str,
-    result: Result<T, RuntimeCatalogCompileError>,
-) -> Result<T, RuntimeCatalogCompileError> {
-    result.map_err(|error| match error {
-        RuntimeCatalogCompileError::Capability | RuntimeCatalogCompileError::Path { .. } => {
-            RuntimeCatalogCompileError::Path {
-                path: path.to_owned(),
-            }
-        }
-        error => error,
-    })
 }

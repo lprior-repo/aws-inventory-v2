@@ -35,6 +35,15 @@ impl Json {
         Self::String(value.into())
     }
 
+    pub(super) fn strings(values: &[String]) -> Self {
+        Self::array(
+            values
+                .iter()
+                .map(|value| Self::string(value.as_str()))
+                .collect(),
+        )
+    }
+
     pub fn count(value: usize) -> Self {
         Self::Number(value.to_string())
     }

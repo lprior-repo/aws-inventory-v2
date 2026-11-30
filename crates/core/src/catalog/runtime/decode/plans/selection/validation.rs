@@ -1,4 +1,7 @@
-use super::super::{PlanParts, RuntimeCatalogError, tags};
+use super::super::{
+    PlanParts, RuntimeCatalogError, tags,
+    validation::{scalar, text},
+};
 use crate::catalog::runtime::{
     IdentityChoicePlan, IdentityFieldPlan, IdentityLeafPlan, IdentityPart, IdentityPlan,
     IdentityPredicatePlan, ItemPlan, SelectionKind,
@@ -95,21 +98,21 @@ pub(in crate::catalog::runtime::decode::plans) fn validate_identity(
     let item = validate_item(parts.service, parts.operation, &parts.items)?;
     match &parts.identity {
         IdentityPlan::Choice(IdentityChoicePlan::PreferArn { path, fallback, .. }) => {
-            text(parts.service, selected(parts.service, item, path)?)?;
+            text(parts.service, tags::resolve(parts.service, item, path)?)?;
             leaf(parts, item, fallback)
         }
         IdentityPlan::Choice(IdentityChoicePlan::Discriminated(branches)) => {
             branches.iter().try_for_each(|branch| {
                 match &branch.predicate {
                     IdentityPredicatePlan::Present(path) => {
-                        scalar(parts.service, selected(parts.service, item, path)?)?
+                        scalar(parts.service, tags::resolve(parts.service, item, path)?)?
                     }
                     IdentityPredicatePlan::TextEquals { path, .. } => {
-                        text(parts.service, selected(parts.service, item, path)?)?
+                        text(parts.service, tags::resolve(parts.service, item, path)?)?
                     }
                     IdentityPredicatePlan::RequestTextEquals { path, .. } => text(
                         parts.service,
-                        selected(parts.service, parts.operation.input()?, path)?,
+                        tags::resolve(parts.service, parts.operation.input()?, path)?,
                     )?,
                 }
                 leaf(parts, item, &branch.identity)
@@ -135,7 +138,7 @@ pub(in crate::catalog::runtime::decode::plans) fn validate_identity(
             request_url.as_ref().map_or(Ok(()), |path| {
                 text(
                     parts.service,
-                    selected(parts.service, parts.operation.input()?, path)?,
+                    tags::resolve(parts.service, parts.operation.input()?, path)?,
                 )
             })
         }
@@ -149,17 +152,19 @@ fn leaf(
     leaf: &IdentityLeafPlan,
 ) -> Result<(), RuntimeCatalogError> {
     match leaf {
-        IdentityLeafPlan::Arn(path) => text(parts.service, selected(parts.service, item, path)?),
+        IdentityLeafPlan::Arn(path) => {
+            text(parts.service, tags::resolve(parts.service, item, path)?)
+        }
         IdentityLeafPlan::OwnedArn { path, owner, .. } => {
-            text(parts.service, selected(parts.service, item, path)?)?;
-            text(parts.service, selected(parts.service, item, owner)?)
+            text(parts.service, tags::resolve(parts.service, item, path)?)?;
+            text(parts.service, tags::resolve(parts.service, item, owner)?)
         }
         IdentityLeafPlan::Key(paths) => paths
             .iter()
-            .try_for_each(|path| scalar(parts.service, selected(parts.service, item, path)?)),
+            .try_for_each(|path| scalar(parts.service, tags::resolve(parts.service, item, path)?)),
         IdentityLeafPlan::Template(segments) => segments.iter().try_for_each(|part| match part {
             IdentityPart::Field(path) => {
-                scalar(parts.service, selected(parts.service, item, path)?)
+                scalar(parts.service, tags::resolve(parts.service, item, path)?)
             }
             _ => Ok(()),
         }),
@@ -176,21 +181,21 @@ fn identity_field(
 ) -> Result<(), RuntimeCatalogError> {
     match field {
         IdentityFieldPlan::Selected(path) => {
-            scalar(parts.service, selected(parts.service, item, path)?)
+            scalar(parts.service, tags::resolve(parts.service, item, path)?)
         }
         IdentityFieldPlan::SelectedDigest(path) => {
-            digest_target(parts.service, selected(parts.service, item, path)?)
+            digest_target(parts.service, tags::resolve(parts.service, item, path)?)
         }
         IdentityFieldPlan::Request(path) => scalar(
             parts.service,
-            selected(parts.service, parts.operation.input()?, path)?,
+            tags::resolve(parts.service, parts.operation.input()?, path)?,
         ),
         IdentityFieldPlan::SelectedArn(path) => {
-            text(parts.service, selected(parts.service, item, path)?)
+            text(parts.service, tags::resolve(parts.service, item, path)?)
         }
         IdentityFieldPlan::RequestArn(path) => text(
             parts.service,
-            selected(parts.service, parts.operation.input()?, path)?,
+            tags::resolve(parts.service, parts.operation.input()?, path)?,
         ),
         IdentityFieldPlan::SelectedInteger {
             path,
@@ -198,7 +203,7 @@ fn identity_field(
             maximum,
         } => integral(
             parts.service,
-            selected(parts.service, item, path)?,
+            tags::resolve(parts.service, item, path)?,
             *minimum,
             *maximum,
         ),
@@ -208,7 +213,7 @@ fn identity_field(
             maximum,
         } => integral(
             parts.service,
-            selected(parts.service, parts.operation.input()?, path)?,
+            tags::resolve(parts.service, parts.operation.input()?, path)?,
             *minimum,
             *maximum,
         ),
@@ -220,7 +225,7 @@ fn identity_field(
             if !(1..=64).contains(max_items) || !(1..=4096).contains(max_item_bytes) {
                 return Err(RuntimeCatalogError::Bounds);
             }
-            let shape = tags::shape(parts.service, selected(parts.service, item, path)?)?;
+            let shape = tags::shape(parts.service, tags::resolve(parts.service, item, path)?)?;
             if shape.kind()? != "list" {
                 return Err(RuntimeCatalogError::Capability);
             }
@@ -239,7 +244,7 @@ fn map_text(
     item: Target,
     path: &[FieldId],
 ) -> Result<(), RuntimeCatalogError> {
-    let shape = tags::shape(service, selected(service, item, path)?)?;
+    let shape = tags::shape(service, tags::resolve(service, item, path)?)?;
     if shape.kind()? != "map" {
         return Err(RuntimeCatalogError::Capability);
     }
@@ -252,31 +257,6 @@ fn map_text(
         shape.map_value()?.ok_or(RuntimeCatalogError::Capability)?,
     )
 }
-fn selected(
-    service: Service<'_>,
-    item: Target,
-    path: &[FieldId],
-) -> Result<Target, RuntimeCatalogError> {
-    tags::resolve(service, item, path)
-}
-fn text(service: Service<'_>, target: Target) -> Result<(), RuntimeCatalogError> {
-    if matches!(tags::target_kind(service, target)?, "string" | "enum") {
-        Ok(())
-    } else {
-        Err(RuntimeCatalogError::Capability)
-    }
-}
-fn scalar(service: Service<'_>, target: Target) -> Result<(), RuntimeCatalogError> {
-    if matches!(
-        tags::target_kind(service, target)?,
-        "string" | "enum" | "byte" | "short" | "integer" | "long" | "boolean"
-    ) {
-        Ok(())
-    } else {
-        Err(RuntimeCatalogError::Capability)
-    }
-}
-
 fn integral(
     service: Service<'_>,
     target: Target,

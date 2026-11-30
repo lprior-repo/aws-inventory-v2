@@ -11,7 +11,7 @@ pub(in crate::execution) async fn collect_shared(
     progress: &Progress,
 ) -> Result<SweepSummary, SweepError> {
     let bootstrap = resources.bootstrap(shared.catalog(), config, credentials);
-    store.validate_catalog(shared.catalog().raw_bytes()).await?;
+    store.validate_runtime_catalog(shared.catalog()).await?;
     let started = Instant::now();
     let reservation = shared::reserve(Some(&shared.pages), 1, &resources.executor).await?;
     let (sweep, account) = initialize_target(&bootstrap, store, target).await?;
@@ -30,7 +30,14 @@ pub(in crate::execution) async fn collect_shared(
         page_slots: Some(&shared.pages),
         progress,
     };
-    let mut summary = drain_target(&context, &sweep, target, &mut metrics).await?;
+    let mut summary = seed_and_drain(
+        &context,
+        &sweep,
+        &mut metrics,
+        discover_target_regions(&context, target.regions),
+        "region count overflow",
+    )
+    .await?;
     resources.complete(&mut metrics);
     summary.metrics = metrics;
     Ok(summary)
@@ -68,37 +75,17 @@ async fn initialize_target(
     Ok((sweep, account))
 }
 
-async fn drain_target(
+async fn discover_target_regions(
     context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
-    sweep: &SweepId,
-    target: SweepTarget<'_>,
-    metrics: &mut crate::SweepMetrics,
-) -> Result<SweepSummary, SweepError> {
-    let started = Instant::now();
-    let regions = if context.consumers.requires_region_discovery() {
-        let reservation =
-            shared::reserve(context.page_slots, 1, context.bootstrap.executor).await?;
-        let regions = discover_regions(context).await?;
-        drop(reservation);
-        select_regions(regions, target.regions)?
-    } else {
-        Vec::new()
-    };
-    let root_scopes = seed_enumerations(context, sweep, &regions).await?;
-    let region_count =
-        u32::try_from(regions.len()).map_err(|_| SweepError::Operation("region count overflow"))?;
-    context.progress.emit(|| ProgressEvent::Started {
-        sweep: sweep.as_str().to_owned(),
-        account: context.account.as_str().to_owned(),
-        regions: region_count,
-        root_scopes,
-    });
-    metrics.seed_ms = elapsed_ms(started);
-    let budget = match context.bootstrap.config.slice_timeout_secs {
-        Some(seconds) => SliceBudget::starting_at(now_ms()?, seconds),
-        None => SliceBudget::unbounded(),
-    };
-    timed_drain(context, sweep, budget, metrics).await
+    requested: Option<&[RegionId]>,
+) -> Result<Vec<Region>, SweepError> {
+    if !context.consumers.requires_region_discovery() {
+        return Ok(Vec::new());
+    }
+    let reservation = shared::reserve(context.page_slots, 1, context.bootstrap.executor).await?;
+    let regions = discover_regions(context).await?;
+    drop(reservation);
+    select_regions(regions, requested)
 }
 
 fn select_regions(

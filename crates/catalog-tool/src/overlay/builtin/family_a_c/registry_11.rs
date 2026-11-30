@@ -37,17 +37,15 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .flatten()
                 .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "customer-profiles",
             [
                 super::customer_profiles_0::part_0()?,
                 super::customer_profiles_0::part_1()?,
                 super::customer_profiles_0::part_2()?,
                 super::customer_profiles_0::part_3()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::customer_profiles_0::MODEL_DEFERRALS,
         )?,
     ])
 }

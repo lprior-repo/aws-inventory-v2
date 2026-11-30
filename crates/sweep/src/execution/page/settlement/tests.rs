@@ -1,7 +1,7 @@
 use super::*;
 use inventory_core::{catalog::runtime::RuntimeCatalog, inventory::*};
 use inventory_engine::inventory::{
-    DatabaseUrl, PgStore, PgWriteConfig, SchemaRegistry, SweepId, WorkSpec,
+    DatabaseUrl, PageCommit, PgStore, PgWriteConfig, SchemaRegistry, SweepId, WorkSpec,
 };
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use sqlx::{Connection, PgConnection};
@@ -57,6 +57,65 @@ async fn fixture_for(
     let sweep = SweepId::new("absence-settlement".to_owned())?;
     let lease = seed(&store, &sweep, scope(service, operation)?).await?;
     Ok((database, store, sweep, lease))
+}
+
+#[test]
+fn reviewed_absence_only_proves_empty_before_a_continuation() {
+    assert_eq!(absence_outcome(false), StoredOutcome::Complete);
+    assert_eq!(absence_outcome(true), StoredOutcome::Partial);
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL and pinned AWS models"]
+async fn given_committed_prefix_when_service_becomes_absent_then_no_complete_freshness_is_stamped()
+-> TestResult {
+    use sha2::{Digest, Sha256};
+
+    let (database, store, sweep, lease) = fixture().await?;
+    assert!(lease.token().is_none());
+    let checkpoint = b"next-page";
+    store
+        .commit_page(PageCommit {
+            lease,
+            observations: Vec::new(),
+            edges: Vec::new(),
+            unresolved: Vec::new(),
+            tags: Vec::new(),
+            next_token: Some(checkpoint.to_vec()),
+            continuation_digest: Some(Sha256::digest(checkpoint).into()),
+            children: Vec::new(),
+            done: false,
+            observed_at_ms: now_ms()?,
+        })
+        .await?;
+    let continued = store
+        .claim(&sweep, now_ms()?, 60_000)
+        .await?
+        .ok_or("no persisted continuation")?;
+    assert_eq!(continued.token(), Some(checkpoint.as_slice()));
+
+    let reason = "AWSOrganizationsNotInUseException";
+    let error = SweepError::Absent(reason.into());
+    let detail = format!("other: {error}");
+    let summary = finish_error(&store, continued, error, None).await?;
+    assert_eq!(summary.outcomes.partial, 1);
+    assert_eq!(summary.outcomes.complete, 0);
+    let persisted = store.sweep_summary(&sweep).await?;
+    assert_eq!(persisted.complete_scopes, 0);
+    assert_eq!(persisted.partial_scopes, 1);
+    assert_eq!(persisted.work_pending, 0);
+    assert_eq!(stored_reasons(database.url()).await?, [Some(detail)]);
+
+    let mut connection = PgConnection::connect(database.url()).await?;
+    let freshness: i64 =
+        sqlx::query_scalar("SELECT last_complete FROM inventory.work_queue WHERE sweep_id=$1")
+            .bind(sweep.as_str())
+            .fetch_one(&mut connection)
+            .await?;
+    assert_eq!(freshness, -1);
+    connection.close().await?;
+    store.close().await;
+    Ok(database.finish().await?)
 }
 
 #[tokio::test]

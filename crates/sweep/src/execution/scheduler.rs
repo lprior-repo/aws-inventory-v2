@@ -1,4 +1,4 @@
-use futures_util::{StreamExt, stream::FuturesUnordered};
+use futures_util::{FutureExt, StreamExt, stream::FuturesUnordered};
 use std::future::Future;
 
 use super::{SweepError, SweepSummary, add_writes};
@@ -20,6 +20,24 @@ impl ScheduleState {
                 .and_then(|page| add_writes(&mut self.summary, page))
                 .err();
         }
+    }
+}
+
+fn drain_ready<PageFut>(
+    in_flight: &mut FuturesUnordered<PageFut>,
+    state: &mut ScheduleState,
+    completed: &mut impl FnMut(usize),
+) where
+    PageFut: Future<Output = Result<SweepSummary, SweepError>>,
+{
+    // Free the currently ready slots before sizing the next claim. Each probe
+    // retains pending pages; the starting length bounds the work in this pass.
+    for _ in 0..in_flight.len() {
+        let Some(Some(result)) = in_flight.next().now_or_never() else {
+            break;
+        };
+        state.record_page(result);
+        completed(in_flight.len());
     }
 }
 
@@ -107,6 +125,7 @@ where
         if let Some(result) = in_flight.next().await {
             state.record_page(result);
             completed(in_flight.len());
+            drain_ready(&mut in_flight, &mut state, &mut completed);
         }
     }
 
@@ -116,6 +135,12 @@ where
     }
 }
 
+#[cfg(test)]
+#[path = "scheduler/benchmarks.rs"]
+mod benchmarks;
+#[cfg(test)]
+#[path = "scheduler/ready.rs"]
+mod ready;
 #[cfg(test)]
 #[path = "scheduler/tests.rs"]
 mod tests;

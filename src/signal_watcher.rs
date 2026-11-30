@@ -82,4 +82,58 @@ mod tests {
         assert!(!cancel.is_cancelled());
         Ok(())
     }
+
+    #[tokio::test(start_paused = true)]
+    async fn signal_failure_is_reported_and_cancels_work() -> Result<()> {
+        let cancel = CancellationToken::new();
+        let (reported, error) = tokio::sync::oneshot::channel();
+        let watcher = SignalWatcher::spawn(
+            &cancel,
+            ready(Err(io::Error::other("listener failed"))),
+            move |error| assert!(reported.send(error).is_ok()),
+        );
+        tokio::time::timeout(std::time::Duration::from_secs(1), cancel.cancelled()).await?;
+        watcher.finish("joining failed test watcher").await?;
+        assert_eq!(error.await?.to_string(), "listener failed");
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn finishing_drops_the_pending_listener_before_returning() -> Result<()> {
+        let cancel = CancellationToken::new();
+        let (listener, released) = tokio::sync::oneshot::channel::<()>();
+        let watcher = SignalWatcher::spawn(
+            &cancel,
+            async move {
+                let _listener = listener;
+                pending().await
+            },
+            |_| {},
+        );
+        watcher.finish("joining pending test watcher").await?;
+        assert!(released.await.is_err());
+        assert!(!cancel.is_cancelled());
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn signal_cancels_work_while_its_task_is_in_block_in_place() -> Result<()> {
+        let cancel = CancellationToken::new();
+        let (entered, signal) = tokio::sync::oneshot::channel();
+        let watcher = SignalWatcher::spawn(
+            &cancel,
+            async move { signal.await.map_err(io::Error::other) },
+            |_| {},
+        );
+        let cancelled = tokio::task::block_in_place(|| {
+            assert!(entered.send(()).is_ok());
+            tokio::runtime::Handle::current().block_on(tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                cancel.cancelled(),
+            ))
+        });
+        watcher.finish("joining blocking test watcher").await?;
+        cancelled?;
+        Ok(())
+    }
 }

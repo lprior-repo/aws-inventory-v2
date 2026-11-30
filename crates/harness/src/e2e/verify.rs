@@ -184,7 +184,7 @@ fn verified_keys(expected: Keys, coverage: &Coverage) -> Result<Expected, Harnes
     Ok(verified)
 }
 
-fn oracle_keys(text: &str) -> Result<Keys, HarnessError> {
+pub(crate) fn oracle_keys(text: &str) -> Result<Keys, HarnessError> {
     let keys = text
         .lines()
         .filter(|line| !line.is_empty())

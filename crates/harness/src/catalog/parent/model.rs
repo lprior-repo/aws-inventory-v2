@@ -4,7 +4,6 @@ use serde_json::Value;
 
 use crate::HarnessError;
 use crate::catalog::archive::{Archive, Entry};
-use crate::catalog::json::Json;
 use crate::catalog::schema::pointer;
 
 pub(super) fn schema_member<'a>(
@@ -76,13 +75,4 @@ pub(super) fn required_list(value: Option<&Value>) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
-}
-
-pub(super) fn strings(values: &[String]) -> Json {
-    Json::array(
-        values
-            .iter()
-            .map(|value| Json::string(value.as_str()))
-            .collect(),
-    )
 }

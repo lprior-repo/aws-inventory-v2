@@ -6,6 +6,7 @@ mod ecs;
 mod eks;
 mod elastic_load_balancing_v2;
 mod family_a_c;
+pub(super) use family_a_c::MODEL_DEFERRALS;
 mod family_d_f;
 mod family_g_k;
 mod family_l_p;

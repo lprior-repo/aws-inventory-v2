@@ -28,6 +28,10 @@ pub enum RuntimeCatalogCompileError {
         operation: String,
         path: String,
     },
+    #[error(
+        "missing catalog kind mapping for {service}/{operation}; run `moon run aws-inventory:catalog-bootstrap` to generate kind mappings before compiling; if it persists, review the operation's mapping"
+    )]
+    MissingOperationKind { service: String, operation: String },
     #[error("runtime capability metadata is unsupported for kind {kind}, path {path}: {reason}")]
     KindContext {
         kind: String,

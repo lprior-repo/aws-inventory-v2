@@ -4,6 +4,7 @@ use serde_json::Value;
 
 use crate::HarnessError;
 use crate::catalog::archive::{Archive, Entry, handlers};
+use crate::catalog::cloudcontrol::{handler_schema, truthy};
 use crate::catalog::json::Json;
 use crate::catalog::rules::MODEL_REQUIRED;
 use crate::catalog::schema::{empty_model_valid, snake};
@@ -67,7 +68,7 @@ fn classify(name: &str, entry: &Entry, selected: bool) -> Result<Facts, HarnessE
     let read = declared.iter().any(|key| key == "read");
     let listing = declared.iter().any(|key| key == "list");
     let empty = Value::Object(serde_json::Map::new());
-    let handler = handler_schema(&entry.schema).unwrap_or(&empty);
+    let handler = handler_schema(&entry.schema, "list").unwrap_or(&empty);
     let empty_model = listing && empty_model_valid(handler)?;
     let present = truthy(handler);
     let exclusion = exclusion_of(name, read, listing, empty_model, selected);
@@ -195,31 +196,9 @@ fn source_fields(facts: &Facts, descriptor: Option<&Json>) -> Vec<(String, Json)
     ]
 }
 
-pub fn archive_name() -> &'static str {
-    crate::catalog::ARCHIVE
-        .rsplit('/')
-        .next()
-        .unwrap_or(crate::catalog::ARCHIVE)
-}
-
-fn handler_schema(schema: &Value) -> Option<&Value> {
-    schema.get("handlers")?.get("list")?.get("handlerSchema")
-}
-
 fn relationship_count(descriptor: Option<&Json>) -> usize {
     descriptor
         .and_then(|row| row.get("relationships"))
         .and_then(Json::as_array)
         .map_or(0, <[Json]>::len)
-}
-
-fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(flag) => *flag,
-        Value::Number(number) => number.as_f64().is_some_and(|value| value != 0.0),
-        Value::String(text) => !text.is_empty(),
-        Value::Array(items) => !items.is_empty(),
-        Value::Object(object) => !object.is_empty(),
-    }
 }

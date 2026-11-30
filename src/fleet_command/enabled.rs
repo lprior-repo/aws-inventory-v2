@@ -44,7 +44,6 @@ async fn execute(
     cancel: &CancellationToken,
     timings: &mut CollectionTimings,
 ) -> Result<Collected> {
-    use sha2::{Digest, Sha256};
     let started = std::time::Instant::now();
     let plan = read_plan(&options.input.plan)?;
     let shard = Shard::new(options.input.shard_index, options.input.shard_count)?;
@@ -54,7 +53,7 @@ async fn execute(
         .selected(shard)
         .map(|target| target.account().to_owned())
         .collect();
-    let catalog_digest = base16ct::lower::encode_string(&Sha256::digest(catalog.raw_bytes()));
+    let catalog_digest = base16ct::lower::encode_string(catalog.source_digest());
     let value = std::env::var(&options.database_env)
         .with_context(|| format!("set {} to the PostgreSQL URL", options.database_env))?;
     let url = DatabaseUrl::parse(&value)?;
@@ -218,7 +217,7 @@ async fn collect(
         () = cancel.cancelled() => anyhow::bail!("fleet cancelled during catalog validation"),
         result = tokio::time::timeout(
             std::time::Duration::from_millis(options.database_startup_timeout_ms),
-            store.validate_catalog(catalog.raw_bytes()),
+            store.validate_runtime_catalog(catalog),
         ) => { result.context("database catalog validation exceeded startup deadline")??; },
     }
     let resume = match options.resume {

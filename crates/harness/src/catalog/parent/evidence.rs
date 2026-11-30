@@ -1,6 +1,7 @@
+use crate::catalog::ARCHIVE_SHA256;
+use crate::catalog::archive::name as archive_name;
 use crate::catalog::json::Json;
 use crate::catalog::rules::GLOBAL_SENSITIVE;
-use crate::catalog::{ARCHIVE, ARCHIVE_SHA256};
 
 use super::build::{Plans, Resources};
 
@@ -89,8 +90,4 @@ fn limitations() -> Json {
             "Parent discovery uses complete sanitized GetResource properties; missing context records a failure.",
         ),
     ])
-}
-
-fn archive_name() -> &'static str {
-    ARCHIVE.rsplit('/').next().unwrap_or(ARCHIVE)
 }

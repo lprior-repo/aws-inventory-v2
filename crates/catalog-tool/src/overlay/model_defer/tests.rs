@@ -1,0 +1,258 @@
+use super::*;
+use crate::overlay::{Origin, builtin::MODEL_DEFERRALS};
+use sha2::{Digest, Sha256};
+use std::path::PathBuf;
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+const PINNED: &[(&str, &str, usize, &str)] = &[
+    (
+        "api-gateway",
+        "2015-07-09",
+        105,
+        "625507db66959fb16c88fa559201bacc2f3778284529f8bc36def6be3fa177ef",
+    ),
+    (
+        "apigatewayv2",
+        "2018-11-29",
+        92,
+        "99f381897b55444a3d1251ac4c4c54f6e9f7a1554c9b130a10a3c01604a5c90d",
+    ),
+    (
+        "bedrock-agentcore",
+        "2024-02-28",
+        63,
+        "38fb5f6d8c43683b2973b7ebbad79c27a2cb08eb81fa18b4481afce7fd6e07c8",
+    ),
+    (
+        "cloudwatchomni",
+        "2025-01-01",
+        51,
+        "9df2caaea6750b625d1d28649e73368d6def4a483dda616f109b0397f303768e",
+    ),
+    (
+        "amplify",
+        "2017-07-25",
+        33,
+        "a0d5652001206fbd01da351e00aed63b097b3a999865f306a666d957fe518d77",
+    ),
+    (
+        "amplifybackend",
+        "2020-08-11",
+        30,
+        "6be0ef79e6af3a3dd3559a7afd721db2ef8cb68a4d77aab878c5b4ce52ab0f21",
+    ),
+    (
+        "amplifyuibuilder",
+        "2021-08-11",
+        28,
+        "80648f1b9733a497978899313ccf78fae5bb09566f1159dc68f8a336e4ecaf3e",
+    ),
+    (
+        "bcm-pricing-calculator",
+        "2024-06-19",
+        31,
+        "2f7125f920aad588e9ec875102b966e8acf1f81450a611dddc20387b150e7cb7",
+    ),
+    (
+        "bedrock-data-automation",
+        "2023-07-26",
+        24,
+        "dce2eebe94f0c45309cc2ac8f0b1d645f8056e9b382ff02ba33473bf9212192d",
+    ),
+    (
+        "comprehendmedical",
+        "2018-10-30",
+        21,
+        "06bd0357a7af99fc20416584bce7a90fa65d3069093fc4612c2af350e73d22c5",
+    ),
+    (
+        "continuum",
+        "2022-07-26",
+        29,
+        "9a90324bf586ab4d849a31016dd42f33fb2d4093dab1951c8e02869578d1f500",
+    ),
+    (
+        "appfabric",
+        "2023-05-19",
+        20,
+        "fda347298eb87a50fe01bec9f3708f224ce97b24edc187e5aaf57872ee3c079d",
+    ),
+    (
+        "appflow",
+        "2020-08-23",
+        17,
+        "1a36c1d2a74bad4ecc23f21dd8d5cd8d2c1b049df685ac4406549bfc30c01062",
+    ),
+    (
+        "appintegrations",
+        "2020-07-29",
+        15,
+        "df39b99a65a808905741c5907f346f7f6ec54b36e15eacd1b728f58aca3dae01",
+    ),
+    (
+        "arc-region-switch",
+        "2022-07-26",
+        19,
+        "e19bd72486c182c8ee1ca752b82cb3ae70a287daa6b84e41c94581ca9336a948",
+    ),
+    (
+        "backup-gateway",
+        "2021-01-01",
+        19,
+        "786e3b995282099fbfa2fb7ff2c717c8a70134ada8533e0ed1878125c05f329a",
+    ),
+    (
+        "braket",
+        "2019-09-01",
+        15,
+        "75effeb4317b3394baa022f14700987eed6eb8be8463b65b7c9035b99220eabf",
+    ),
+    (
+        "chatbot",
+        "2017-10-11",
+        23,
+        "2bccfdf62a7a5073bba2e7355ff12ac701db3ed1172f9938601624ca111ae6cc",
+    ),
+    (
+        "codeconnections",
+        "2023-12-01",
+        21,
+        "c7feb4ca6d5c13c193fed1076795887f559558704477789f0866377e926a8807",
+    ),
+    (
+        "codeguruprofiler",
+        "2019-07-18",
+        20,
+        "f153a7c285379bb40f0be579ce02a1664aff9896dc64b2c135a896af110fb7cd",
+    ),
+    (
+        "codestar-connections",
+        "2019-12-01",
+        21,
+        "c7feb4ca6d5c13c193fed1076795887f559558704477789f0866377e926a8807",
+    ),
+    (
+        "compute-optimizer-automation",
+        "2025-09-22",
+        16,
+        "f26564dba92941ecc7d8cddf47f2c810bf6660a473236def54d229a11f3b7564",
+    ),
+    (
+        "connectcampaigns",
+        "2021-01-30",
+        20,
+        "f69e0d701b398986515fa274e16e1dbf727b0990207cfc7d62871d343a37335e",
+    ),
+    (
+        "connectcampaignsv2",
+        "2024-04-23",
+        35,
+        "8b778979083fc00d6624abec6c67461018e6c922a299b6d1fd8f1a3c3ca5d47e",
+    ),
+    (
+        "connect",
+        "2017-08-08",
+        335,
+        "5fb9d576ddc68f190c89e831681ea02e6610c520bf6880675dc0bc3defc30fcc",
+    ),
+    (
+        "bedrock-agentcore-control",
+        "2023-06-05",
+        138,
+        "908ce8283908657924d351ccdbddb48676c18cfc66e705c7e338baf60cabeedc",
+    ),
+    (
+        "customer-profiles",
+        "2020-08-15",
+        106,
+        "7b070e1aebc899f8d3436a3391374bbe6fdbda26b64e02c09ba674a71f98875f",
+    ),
+    (
+        "cognito-identity-provider",
+        "2016-04-18",
+        100,
+        "dba3d421ded72def480135756103ceed1a2c27a182b2b571a195c62a4f17a0f5",
+    ),
+];
+
+#[test]
+fn model_deferrals_keep_every_review_decision_and_exact_pinned_reason() -> TestResult {
+    let policies = crate::overlay::embedded()?;
+    assert_eq!(MODEL_DEFERRALS.len(), PINNED.len());
+    for ((service, names), (expected, version, count, digest)) in MODEL_DEFERRALS.iter().zip(PINNED)
+    {
+        assert_eq!(service, expected);
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
+            "../../.local/aws-models/models/{service}/service/{version}/{service}-{version}.json"
+        ));
+        let value = crate::model_source::read_value(&path)?;
+        let original = policies
+            .iter()
+            .find(|policy| policy.service() == *service)
+            .ok_or_else(|| format!("review policy not found: {service}"))?;
+        let mut policy = original.clone();
+        add_diagnostics(&mut policy, &value, names)?;
+        assert_parity(original, &policy, *count, digest)?;
+    }
+    Ok(())
+}
+
+fn assert_parity(
+    original: &ServiceOverlay,
+    policy: &ServiceOverlay,
+    expected_count: usize,
+    digest: &str,
+) -> TestResult {
+    assert_eq!(policy.operations().len(), original.operations().len());
+    let mut reasons = Sha256::new();
+    let mut count = 0;
+    for (name, old) in original.operations() {
+        let Some(entry) = policy.operations().get(name) else {
+            return Err(format!("lost reviewed operation {name}").into());
+        };
+        let mut expected = old.clone();
+        if old.defer_reason.as_deref() == Some(REASON) {
+            assert_eq!(old.class, Some(OverlayClass::Defer));
+            assert_eq!(old.generation_blocker, None);
+            assert_eq!(policy.origin_of(name), Origin::Hand);
+            let reason = entry.defer_reason.as_deref().ok_or("missing reason")?;
+            reasons.update(format!("{name}\t{reason}\n"));
+            expected.defer_reason.clone_from(&entry.defer_reason);
+            count += 1;
+        }
+        assert_eq!(entry, &expected, "review policy changed for {name}");
+    }
+    assert_eq!(count, expected_count);
+    assert_eq!(
+        reasons
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>(),
+        digest,
+        "legacy diagnostic bytes changed for {}",
+        policy.service()
+    );
+    Ok(())
+}
+
+#[test]
+fn documentation_is_single_line_and_truncated_at_a_unicode_boundary() -> Result<(), regex::Error> {
+    let tags = Regex::new(r"<[^>]*>")?;
+    assert_eq!(
+        excerpt(&tags, "<p>API <code>key</code>\nmetadata</p>").as_deref(),
+        Some("API key metadata")
+    );
+    assert_eq!(excerpt(&tags, "<p>\n</p>"), None);
+    let long_word = "é".repeat(EXCERPT_LIMIT);
+    assert_eq!(
+        excerpt(&tags, &long_word).as_deref(),
+        Some(long_word.as_str())
+    );
+    assert_eq!(
+        excerpt(&tags, &format!("{long_word}é")),
+        Some(format!("{long_word}…"))
+    );
+    Ok(())
+}

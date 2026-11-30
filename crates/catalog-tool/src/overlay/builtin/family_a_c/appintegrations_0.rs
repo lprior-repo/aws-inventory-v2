@@ -3,55 +3,6 @@ use super::support::*;
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
         (
-            "CreateApplication",
-            deferred_missing_binding(
-                &["Name", "Namespace", "ApplicationSourceConfig"],
-                "Creates and persists an Application resource.",
-            ),
-        ),
-        (
-            "CreateDataIntegration",
-            deferred_missing_binding(
-                &["Name", "KmsKey"],
-                "Creates and persists a DataIntegration resource. You cannot create a DataIntegration association for a DataIntegration that has been previously associated. Use a different DataIntegration, or recreate the DataIntegration using…",
-            ),
-        ),
-        (
-            "CreateDataIntegrationAssociation",
-            deferred_missing_binding(
-                &["DataIntegrationIdentifier"],
-                "Creates and persists a DataIntegrationAssociation resource.",
-            ),
-        ),
-        (
-            "CreateEventIntegration",
-            deferred_missing_binding(
-                &["Name", "EventFilter", "EventBridgeBus"],
-                "Creates an EventIntegration, given a specified name, description, and a reference to an Amazon EventBridge bus in your account and a partner event source that pushes events to that bus. No objects are created in the your account,…",
-            ),
-        ),
-        (
-            "DeleteApplication",
-            deferred_missing_binding(
-                &["Arn"],
-                "Deletes an application. If the application has associations, you must delete them first. Alternatively, use the force option to delete the application and remove its associations.",
-            ),
-        ),
-        (
-            "DeleteDataIntegration",
-            deferred_missing_binding(
-                &["DataIntegrationIdentifier"],
-                "Deletes the DataIntegration. Only DataIntegrations that don't have any DataIntegrationAssociations can be deleted. Deleting a DataIntegration also deletes the underlying Amazon AppFlow flow and service linked role. You cannot…",
-            ),
-        ),
-        (
-            "DeleteEventIntegration",
-            deferred_missing_binding(
-                &["Name"],
-                "Deletes the specified existing event integration. If the event integration is associated with clients, the request is rejected.",
-            ),
-        ),
-        (
             "GetApplication",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
@@ -73,13 +24,6 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     Paginator::None,
                 )?
             },
-        ),
-        (
-            "GetDataIntegration",
-            deferred_missing_binding(
-                &["Identifier"],
-                "Returns information about the DataIntegration. You cannot create a DataIntegration association for a DataIntegration that has been previously associated. Use a different DataIntegration, or recreate the DataIntegration using the…",
-            ),
         ),
         (
             "GetEventIntegration",
@@ -212,55 +156,24 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
-            "ListTagsForResource",
-            deferred_missing_binding(
-                &["resourceArn"],
-                "Lists the tags for the specified resource.",
-            ),
-        ),
-        (
-            "TagResource",
-            deferred_missing_binding(
-                &["resourceArn", "tags"],
-                "Adds the specified tags to the specified resource.",
-            ),
-        ),
-        (
-            "UntagResource",
-            deferred_missing_binding(
-                &["resourceArn", "tagKeys"],
-                "Removes the specified tags from the specified resource.",
-            ),
-        ),
-        (
-            "UpdateApplication",
-            deferred_missing_binding(&["Arn"], "Updates and persists an Application resource."),
-        ),
-        (
-            "UpdateDataIntegration",
-            deferred_missing_binding(
-                &["Identifier"],
-                "Updates the description of a DataIntegration. You cannot create a DataIntegration association for a DataIntegration that has been previously associated. Use a different DataIntegration, or recreate the DataIntegration using the…",
-            ),
-        ),
-        (
-            "UpdateDataIntegrationAssociation",
-            deferred_missing_binding(
-                &[
-                    "DataIntegrationIdentifier",
-                    "DataIntegrationAssociationIdentifier",
-                    "ExecutionConfiguration",
-                ],
-                "Updates and persists a DataIntegrationAssociation resource. Updating a DataIntegrationAssociation with ExecutionConfiguration will rerun the on-demand job.",
-            ),
-        ),
-        (
-            "UpdateEventIntegration",
-            deferred_missing_binding(
-                &["Name"],
-                "Updates the description of an event integration.",
-            ),
-        ),
     ])
 }
+
+// Explicit review decisions; Smithy supplies diagnostic text only.
+pub(super) const MODEL_DEFERRALS: &[&str] = &[
+    "CreateApplication",
+    "CreateDataIntegration",
+    "CreateDataIntegrationAssociation",
+    "CreateEventIntegration",
+    "DeleteApplication",
+    "DeleteDataIntegration",
+    "DeleteEventIntegration",
+    "GetDataIntegration",
+    "ListTagsForResource",
+    "TagResource",
+    "UntagResource",
+    "UpdateApplication",
+    "UpdateDataIntegration",
+    "UpdateDataIntegrationAssociation",
+    "UpdateEventIntegration",
+];

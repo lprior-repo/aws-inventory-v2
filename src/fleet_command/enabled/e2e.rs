@@ -28,11 +28,10 @@ async fn run_owned(options: FleetE2eArgs) -> Result<ExitCode> {
     let mut report = E2eReport::new(&options, &prepared)?;
     files::write_json(&prepared.directory, "invocation.json", &report).await?;
     let cancel = CancellationToken::new();
-    let result = super::with_signal(
-        &cancel,
-        execute(options, &prepared, &cancel, started, &mut report),
-    )
-    .await;
+    // Keep the large orchestration state behind one allocation per E2E command
+    // so the signal supervisor retains only the owned pointer.
+    let work = Box::pin(execute(options, &prepared, &cancel, started, &mut report));
+    let result = super::with_signal(&cancel, work).await;
     report.phases.total_ms = super::elapsed_ms(started);
     report.status = if cancel.is_cancelled() {
         Status::Cancelled

@@ -16,6 +16,22 @@ use std::{
 };
 use thiserror::Error;
 
+fn violation(
+    service: &str,
+    operation: &str,
+    key: &str,
+    value: &str,
+    rule: ViolationRule,
+) -> Violation {
+    Violation {
+        service: service.to_owned(),
+        operation: operation.to_owned(),
+        key: key.to_owned(),
+        value: value.to_owned(),
+        rule,
+    }
+}
+
 const REPORT_PATH: &str = "catalog/aws-overlay.report";
 const MAX_SERVICES: usize = 4096;
 

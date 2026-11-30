@@ -12,6 +12,8 @@ use super::store::open_store;
 use crate::catalog::read_catalog;
 use crate::cli::ServeArgs;
 
+mod shutdown;
+
 const EXIT_FAILED: u8 = 2;
 const EXIT_INTERRUPTED: u8 = 130;
 
@@ -51,15 +53,7 @@ async fn serve_store(
     );
 
     let shutdown = Shutdown::new();
-    let signal = tokio::spawn({
-        let shutdown = shutdown.clone();
-        async move {
-            match tokio::signal::ctrl_c().await {
-                Ok(()) => shutdown.request(),
-                Err(e) => error!(error = %e, "Ctrl-C handler unavailable"),
-            }
-        }
-    });
+    let watcher = shutdown::watch(&shutdown)?;
     let env = ServeEnv {
         catalog_bytes,
         store,
@@ -69,7 +63,7 @@ async fn serve_store(
     };
 
     let result = serve(&env, interval, env.profiles.len()).await;
-    signal.abort();
+    watcher.finish("joining serve signal watcher").await?;
     match result {
         Ok(report) => {
             info!(

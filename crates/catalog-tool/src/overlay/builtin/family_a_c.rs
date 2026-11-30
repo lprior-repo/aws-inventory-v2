@@ -161,3 +161,51 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     .flatten()
     .collect())
 }
+
+// These lists classify no new calls; they only opt explicit hand deferrals
+// into rebuilding the diagnostic text from Smithy.
+pub(in crate::overlay) const MODEL_DEFERRALS: &[(&str, &[&str])] = &[
+    ("api-gateway", api_gateway_0::MODEL_DEFERRALS),
+    ("apigatewayv2", apigatewayv2_0::MODEL_DEFERRALS),
+    ("bedrock-agentcore", bedrock_agentcore_0::MODEL_DEFERRALS),
+    ("cloudwatchomni", cloudwatchomni_0::MODEL_DEFERRALS),
+    ("amplify", amplify_0::MODEL_DEFERRALS),
+    ("amplifybackend", amplifybackend_0::MODEL_DEFERRALS),
+    ("amplifyuibuilder", amplifyuibuilder_0::MODEL_DEFERRALS),
+    (
+        "bcm-pricing-calculator",
+        bcm_pricing_calculator_0::MODEL_DEFERRALS,
+    ),
+    (
+        "bedrock-data-automation",
+        bedrock_data_automation_0::MODEL_DEFERRALS,
+    ),
+    ("comprehendmedical", comprehendmedical_0::MODEL_DEFERRALS),
+    ("continuum", continuum_0::MODEL_DEFERRALS),
+    ("appfabric", appfabric_0::MODEL_DEFERRALS),
+    ("appflow", appflow_0::MODEL_DEFERRALS),
+    ("appintegrations", appintegrations_0::MODEL_DEFERRALS),
+    ("arc-region-switch", arc_region_switch_0::MODEL_DEFERRALS),
+    ("backup-gateway", backup_gateway_0::MODEL_DEFERRALS),
+    ("braket", braket_0::MODEL_DEFERRALS),
+    ("chatbot", chatbot_0::MODEL_DEFERRALS),
+    ("codeconnections", codeconnections_0::MODEL_DEFERRALS),
+    ("codeguruprofiler", codeguruprofiler_0::MODEL_DEFERRALS),
+    ("codestar-connections", codeconnections_0::MODEL_DEFERRALS),
+    (
+        "compute-optimizer-automation",
+        compute_optimizer_automation_0::MODEL_DEFERRALS,
+    ),
+    ("connectcampaigns", connectcampaigns_0::MODEL_DEFERRALS),
+    ("connectcampaignsv2", connectcampaignsv2_0::MODEL_DEFERRALS),
+    ("connect", connect_0::MODEL_DEFERRALS),
+    (
+        "bedrock-agentcore-control",
+        bedrock_agentcore_control_0::MODEL_DEFERRALS,
+    ),
+    ("customer-profiles", customer_profiles_0::MODEL_DEFERRALS),
+    (
+        "cognito-identity-provider",
+        cognito_identity_provider_0::MODEL_DEFERRALS,
+    ),
+];

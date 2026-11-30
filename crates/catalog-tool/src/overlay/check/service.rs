@@ -1,6 +1,6 @@
 mod flow;
 mod stages;
-use super::{CallableOperation, ReviewedService, Violation, ViolationRule};
+use super::{CallableOperation, ReviewedService, Violation, ViolationRule, violation};
 use crate::{
     classes::{Class, DenyList},
     overlay::{Binding, ServiceOverlay},
@@ -55,20 +55,4 @@ fn binding_cycle_operations<'a>(
     callable: &'a [CallableOperation],
 ) -> BTreeSet<String> {
     stages::cycles(overlay, callable)
-}
-
-pub(super) fn violation(
-    service: &str,
-    operation: &str,
-    key: &str,
-    value: &str,
-    rule: ViolationRule,
-) -> Violation {
-    Violation {
-        service: service.to_owned(),
-        operation: operation.to_owned(),
-        key: key.to_owned(),
-        value: value.to_owned(),
-        rule,
-    }
 }

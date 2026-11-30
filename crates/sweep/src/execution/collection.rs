@@ -141,7 +141,7 @@ pub(super) async fn collect(
         catalog.plans().iter().map(|plan| plan.service_name()),
     );
     let bootstrap = resources.bootstrap(catalog, config, credentials);
-    store.validate_catalog(catalog.raw_bytes()).await?;
+    store.validate_runtime_catalog(catalog).await?;
     let started = Instant::now();
     let (sweep, account) = initialize(&bootstrap, store).await?;
     let mut metrics = crate::SweepMetrics {
@@ -149,7 +149,14 @@ pub(super) async fn collect(
         ..Default::default()
     };
     let context = context(bootstrap, store, account, resources.lease_ms, progress)?;
-    let mut summary = drain(&context, &sweep, &mut metrics).await?;
+    let mut summary = seed_and_drain(
+        &context,
+        &sweep,
+        &mut metrics,
+        discover_regions(&context),
+        "region count exceeds progress range",
+    )
+    .await?;
     // The outbox is global, not account-local. A fleet takes one snapshot after
     // its accounts settle instead of rescanning a growing outbox N times.
     summary.graph_pending = store.projection_state().await?.pending;
@@ -192,16 +199,18 @@ fn context<'a, 'catalog, C: CredentialSource, S: InventoryStore>(
     })
 }
 
-async fn drain(
+async fn seed_and_drain(
     context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
     sweep: &SweepId,
     metrics: &mut crate::SweepMetrics,
+    discover: impl Future<Output = Result<Vec<Region>, SweepError>>,
+    region_overflow: &'static str,
 ) -> Result<SweepSummary, SweepError> {
     let started = Instant::now();
-    let regions = discover_regions(context).await?;
+    let regions = discover.await?;
     let root_scopes = seed_enumerations(context, sweep, &regions).await?;
-    let region_count = u32::try_from(regions.len())
-        .map_err(|_| SweepError::Operation("region count exceeds progress range"))?;
+    let region_count =
+        u32::try_from(regions.len()).map_err(|_| SweepError::Operation(region_overflow))?;
     context.progress.emit(|| ProgressEvent::Started {
         sweep: sweep.as_str().to_owned(),
         account: context.account.as_str().to_owned(),
@@ -213,15 +222,6 @@ async fn drain(
         Some(seconds) => SliceBudget::starting_at(now_ms()?, seconds),
         None => SliceBudget::unbounded(),
     };
-    timed_drain(context, sweep, budget, metrics).await
-}
-
-async fn timed_drain(
-    context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
-    sweep: &SweepId,
-    budget: SliceBudget,
-    metrics: &mut crate::SweepMetrics,
-) -> Result<SweepSummary, SweepError> {
     let started = Instant::now();
     let summary = drain_work(context, sweep, budget).await;
     metrics.drain_ms = elapsed_ms(started);

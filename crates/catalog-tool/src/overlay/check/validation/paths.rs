@@ -1,5 +1,6 @@
 mod member_exclusions;
 mod page_size;
+pub(in crate::overlay::check) use super::super::violation;
 use super::Violation;
 use crate::overlay::ViolationRule;
 use crate::overlay::fixed_input::range as range_matches;
@@ -233,22 +234,6 @@ pub(super) fn fixed_matches(
     model: &Model<'_>,
 ) -> bool {
     crate::overlay::fixed_input::matches(model, member, *target, value)
-}
-
-pub(in crate::overlay::check) fn violation(
-    service: &str,
-    operation: &str,
-    key: &str,
-    value: &str,
-    rule: ViolationRule,
-) -> Violation {
-    Violation {
-        service: service.to_owned(),
-        operation: operation.to_owned(),
-        key: key.to_owned(),
-        value: value.to_owned(),
-        rule,
-    }
 }
 
 pub(in crate::overlay::check::validation) fn explicit_selected<'m>(

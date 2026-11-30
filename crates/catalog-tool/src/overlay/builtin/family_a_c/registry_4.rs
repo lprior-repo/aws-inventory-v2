@@ -30,15 +30,13 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .flatten()
                 .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "bcm-pricing-calculator",
             [
                 super::bcm_pricing_calculator_0::part_0()?,
                 super::bcm_pricing_calculator_0::part_1()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::bcm_pricing_calculator_0::MODEL_DEFERRALS,
         )?,
         service(
             "bcm-recommended-actions",
@@ -79,15 +77,13 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .flatten()
                 .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "bedrock-agentcore",
             [
                 super::bedrock_agentcore_0::part_0()?,
                 super::bedrock_agentcore_0::part_1()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::bedrock_agentcore_0::MODEL_DEFERRALS,
         )?,
     ])
 }

@@ -44,8 +44,16 @@ pub(super) fn row_from_row(row: &ResourceRow) -> Result<Row, String> {
     })
 }
 
-pub(super) fn graph_from_edges(edges: Vec<GraphEdge>) -> Result<Graph, String> {
-    edges.iter().try_fold(Graph::default(), |mut graph, edge| {
+pub(super) fn graph_from_edges(root: &GraphNode, edges: Vec<GraphEdge>) -> Result<Graph, String> {
+    let key = graph_node_key(root)?;
+    let mut graph = Graph {
+        tag_root: Some(key.clone()),
+        ..Graph::default()
+    };
+    // An isolated root has no edge endpoints, but still needs SQL enrichment.
+    // Keeping it first also includes it in the bounded enrichment pass.
+    insert_graph_node(&mut graph, root, key);
+    edges.iter().try_fold(graph, |mut graph, edge| {
         let from = graph_node_key(&edge.from)?;
         let to = graph_node_key(&edge.to)?;
         insert_graph_node(&mut graph, &edge.from, from.clone());
@@ -100,3 +108,7 @@ fn hex_digest(bytes: &[u8]) -> Result<String, String> {
     })?;
     Ok(digest)
 }
+
+#[cfg(test)]
+#[path = "projection/tests.rs"]
+mod tests;

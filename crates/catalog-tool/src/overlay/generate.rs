@@ -37,14 +37,14 @@ pub fn run(
     snapshot.publish(root, &generated, mode)
 }
 
-/// Generated policies for the configured selection, without TOML round trip.
+/// Effective policies for the configured selection, without a TOML round trip.
 pub(super) fn policies(
     root: &Path,
     source: &Path,
     deny: &DenyList<'_>,
 ) -> Result<Vec<ServiceOverlay>, Failure> {
     let generator = Generator::read(source, |values| selection::compiled_services(root, values))?;
-    generator.compile(deny)
+    generator.merge_compiled(deny)
 }
 
 use super::OperationOverlay;

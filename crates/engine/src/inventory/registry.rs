@@ -3,7 +3,6 @@ use super::{
     schema_sets_match,
 };
 use inventory_core::inventory::{KindSchema, ScopeKey};
-use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, sync::Arc};
 impl SchemaRegistry {
     pub fn new(catalog: &[u8], schemas: Vec<Arc<KindSchema>>) -> Result<Self, StoreError> {
@@ -13,12 +12,7 @@ impl SchemaRegistry {
         let runtime = RuntimeCatalog::from_bytes(catalog)?;
         let operations = operations(&runtime);
         let permissions = relation_permissions::Permissions::new(catalog, &runtime)?;
-        let registry = Self::stored(
-            Sha256::digest(catalog).into(),
-            schemas,
-            operations,
-            permissions,
-        )?;
+        let registry = Self::stored(*runtime.source_digest(), schemas, operations, permissions)?;
         if !schema_sets_match(&registry.schemas, runtime.schemas()) {
             return Err(StoreError::Invalid(
                 "kind schemas differ from checked runtime catalog",

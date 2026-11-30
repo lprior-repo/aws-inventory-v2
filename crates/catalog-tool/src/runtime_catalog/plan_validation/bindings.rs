@@ -34,7 +34,9 @@ fn validate_binding(
     match binding {
         Binding::Region | Binding::Account => model_path::string_target(service, target),
         Binding::RegionList => validate_region_list(service, target),
-        Binding::FromAny(alternatives) => validate_alternatives(alternatives, path),
+        Binding::FromAny(alternatives) => {
+            validate_binding_alternatives(alternatives, path.as_str())
+        }
         Binding::Transformed {
             binding,
             transform: crate::overlay::BindingTransform::StripPrefix(prefix),
@@ -69,24 +71,4 @@ fn validate_transform(
         });
     }
     model_path::string_target(service, target)
-}
-
-fn validate_alternatives(
-    alternatives: &[crate::overlay::BindingAlternative],
-    path: &MemberPath,
-) -> Result<(), RuntimeCatalogCompileError> {
-    if alternatives.is_empty()
-        || alternatives.len() > 8
-        || alternatives.iter().enumerate().any(|(index, alternative)| {
-            alternatives
-                .iter()
-                .take(index)
-                .any(|prior| prior.operation == alternative.operation)
-        })
-    {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: path.as_str().to_owned(),
-        });
-    }
-    Ok(())
 }

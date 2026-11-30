@@ -38,7 +38,8 @@ impl CollectorExit {
     }
 }
 
-pub(super) fn accept(code: Option<i32>, summary: &str) -> Result<(), HarnessError> {
+/// Checks that the collector exit and completed scope evidence agree.
+pub fn accept(code: Option<i32>, summary: &str) -> Result<(), HarnessError> {
     CollectorExit::parse(code).verify(summary)
 }
 

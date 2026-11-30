@@ -2,6 +2,7 @@ mod binding_types;
 mod directory;
 pub mod generate;
 mod merge;
+mod model_defer;
 mod parse;
 mod skip;
 mod skip_consumers;
@@ -57,6 +58,8 @@ pub use types::{
     Paginator, ReviewEvidence, Scope, ServiceOverlay, TokenPair,
 };
 
+/// The built-in review decisions without an external model source.
+/// Model-backed diagnostic detail is filled in during compilation.
 pub fn embedded() -> Result<Vec<ServiceOverlay>, NameError> {
     builtin::overlays()
 }
@@ -82,7 +85,7 @@ pub(crate) fn compile_with_deny(
     source: &std::path::Path,
     deny: &crate::classes::DenyList<'_>,
 ) -> Result<Vec<ServiceOverlay>, Box<dyn std::error::Error>> {
-    Ok(with_generated(generate::policies(root, source, deny)?)?)
+    generate::policies(root, source, deny)
 }
 
 pub const MAX_FILE_BYTES: usize = 1_048_576;

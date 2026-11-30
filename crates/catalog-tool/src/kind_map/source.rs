@@ -40,6 +40,18 @@ pub struct OperationMapping<'a> {
     pub kind: &'a str,
 }
 
+pub(super) const fn operation<'a>(
+    service: &'a str,
+    operation: &'a str,
+    kind: &'a str,
+) -> OperationMapping<'a> {
+    OperationMapping {
+        service,
+        operation,
+        kind,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BootstrapMapping<'a> {
     AccountIdentity {

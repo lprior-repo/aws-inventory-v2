@@ -8,8 +8,14 @@ pub(super) async fn finish_error(
 ) -> Result<SweepSummary, SweepError> {
     let outcome = match &error {
         SweepError::Absent(reason) => {
-            tracing::debug!(reason, "inventory scope is empty");
-            return finalize(store, lease, StoredOutcome::Complete, None).await;
+            let outcome = absence_outcome(lease.token().is_some());
+            if outcome == StoredOutcome::Complete {
+                tracing::debug!(reason, "inventory scope is empty");
+                return finalize(store, lease, outcome, None).await;
+            }
+            tracing::debug!(reason, "inventory scope became absent during pagination");
+            let detail = crate::error_detail::detail(&error, output_shape);
+            return finalize(store, lease, outcome, Some(&detail)).await;
         }
         SweepError::Api(inventory_engine::limiter::ApiError::Cancelled) => {
             release(store, lease).await?;
@@ -38,6 +44,15 @@ pub(super) async fn finish_error(
         warn_failed(&lease, &error, &detail);
     }
     finalize(store, lease, outcome, Some(&detail)).await
+}
+
+fn absence_outcome(continued: bool) -> StoredOutcome {
+    if continued {
+        // A committed prefix cannot prove that unobserved pages were empty.
+        StoredOutcome::Partial
+    } else {
+        StoredOutcome::Complete
+    }
 }
 
 fn warn_failed(lease: &WorkLease, error: &SweepError, detail: &str) {
