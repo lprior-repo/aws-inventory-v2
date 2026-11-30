@@ -9,12 +9,19 @@ use super::{package, sha256_hex};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-const INCLUDED: [&str; 3] = ["README.md", "artifacts/keep/note.txt", "src/main.rs"];
+const PUBLIC_CERT: &str = "crates/harness/tests/proxy/amazon-root-ca-1.crt";
+const INCLUDED: [&str; 4] = [
+    "README.md",
+    "artifacts/keep/note.txt",
+    PUBLIC_CERT,
+    "src/main.rs",
+];
 const PREFIX: &str = "aws-inventory-rs/";
-const TREE: [(&str, &str); 23] = [
+const TREE: [(&str, &str); 24] = [
     ("README.md", "readme\n"),
     ("src/main.rs", "fn main() {}\n"),
     ("artifacts/keep/note.txt", "note\n"),
+    (PUBLIC_CERT, "synthetic public certificate fixture\n"),
     ("target/debug/out", "binary\n"),
     (".git/config", "git\n"),
     ("__pycache__/mod.pyc", "cache\n"),
@@ -95,7 +102,7 @@ fn given_tree_with_exclusions_when_packaged_then_payload_and_manifest_are_exact(
 
     let manifest = fs::read_to_string(tree.path().join("MANIFEST.sha256"))?;
     assert_eq!(manifest, expected_manifest(tree.path())?);
-    assert_eq!(receipt.files, 4);
+    assert_eq!(receipt.files, 5);
     assert_eq!(receipt.bytes, fs::metadata(&destination)?.len());
     assert_eq!(receipt.sha256, sha256_hex(&fs::read(&destination)?));
     assert_eq!(entry_names(&destination)?, expected_entry_names());

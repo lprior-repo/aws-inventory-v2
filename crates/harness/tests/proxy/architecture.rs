@@ -85,7 +85,7 @@ async fn valid_ca_with_malformed_tls_authority_fails_before_returning_a_bound_ad
 
 async fn tls_authorities() -> TestResult {
     let mut ca = tempfile::NamedTempFile::new()?;
-    ca.write_all(include_bytes!("ca.pem"))?;
+    ca.write_all(include_bytes!("amazon-root-ca-1.crt"))?;
     valid_tls_authority(ca.path()).await?;
 
     for authority in ["https://-:443", "https://....:443"] {
