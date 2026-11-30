@@ -101,4 +101,34 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         operation: "ListProjects",
         kind: "AWS::SageMaker::Project",
     },
+    OperationMapping {
+        service: "sagemaker",
+        operation: "ListCapacityReservations",
+        kind: "AWS::ApiOnly::SageMakerCapacityReservation",
+    },
+    OperationMapping {
+        service: "sagemaker",
+        operation: "ListGlobalInferenceGateways",
+        kind: "AWS::ApiOnly::SageMakerGlobalInferenceGateway",
+    },
+    OperationMapping {
+        service: "sagemaker",
+        operation: "ListInferenceRouters",
+        kind: "AWS::ApiOnly::SageMakerInferenceRouter",
+    },
+    OperationMapping {
+        service: "sagemaker",
+        operation: "ListClusterNodes",
+        kind: "AWS::ApiOnly::SageMakerClusterNode",
+    },
+    OperationMapping {
+        service: "sagemaker",
+        operation: "ListModelCardVersions",
+        kind: "AWS::ApiOnly::SageMakerModelCardVersion",
+    },
+    OperationMapping {
+        service: "sagemaker",
+        operation: "ListInferenceGateways",
+        kind: "AWS::ApiOnly::SageMakerGlobalInferenceGatewayMember",
+    },
 ];

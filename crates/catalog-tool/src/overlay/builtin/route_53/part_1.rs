@@ -1,8 +1,8 @@
 use super::super::{empty, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
-    Binding, BindingTransform, FixedValue, Identity, ItemSelector, NameError, OperationOverlay,
-    OverlayClass, Paginator, Scope, TokenPair,
+    Binding, BindingTransform, FixedValue, Identity, IdentityField, ItemSelector, NameError,
+    OperationOverlay, OverlayClass, Paginator, Scope, TokenPair,
 };
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -41,12 +41,20 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
     }),
 ("ListCidrBlocks", OperationOverlay {
         class: Some(OverlayClass::Defer),
-        defer_reason: Some("CollectionId can bind ListCidrCollections.Id and NextToken pagination is modeled, but CidrBlocks items contain only CidrBlock/LocationName. Need parent collection identity to prevent identical blocks in different collections colliding; LocationName is optional filtering, not an account-global key.".to_owned()),
+        defer_reason: Some("CidrBlockSummary.LocationName is optional in the model, and the model states no uniqueness for CidrBlock within a collection, so no total parent-scoped identity (CollectionId, CidrBlock, LocationName) is guaranteed.".to_owned()),
         ..empty()
     }),
 ("ListCidrLocations", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("CollectionId can bind ListCidrCollections.Id and NextToken pagination is modeled, but CidrLocations items contain only LocationName. Need parent-input collection identity and relation; names including the default location are not globally unique.".to_owned()),
+        class: Some(OverlayClass::Expand),
+        scope: Some(Scope::Account),
+        items: Some(ItemSelector::parse("CidrLocations")?),
+        quota_group: Some("route53".to_owned()),
+        identity: Some(Identity::CorrelatedKey(vec![
+            IdentityField::Request(path("CollectionId")?),
+            IdentityField::Selected(path("LocationName")?),
+        ])),
+        bind: [(path("CollectionId")?, Binding::From { operation: name("ListCidrCollections")?, path: path("Id")? })].into_iter().collect(),
+        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
         ..empty()
     }),
 ("ListGeoLocations", OperationOverlay {

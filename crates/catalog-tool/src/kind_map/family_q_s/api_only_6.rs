@@ -85,4 +85,40 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         kind: "AWS::ApiOnly::Route53Domain",
         reason: "Registered domain is identified by DomainName and is distinct from a hosted zone, DNS record, or DNSSEC resource; no pinned CFN domain-registration type exists.",
     },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::SSOProvisionedAccount",
+        reason: "Distinct API-managed SSOProvisionedAccount identified by PermissionSetArn plus one AccountIds entry in sso-admin ListAccountsForProvisionedPermissionSet. It is not the containing permission set, instance or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::SSOApplicationAssignment",
+        reason: "Distinct API-managed SSOApplicationAssignment identified by ApplicationArn plus PrincipalId and PrincipalType in sso-admin ListApplicationAssignments ApplicationAssignments. It is not the containing application, principal or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::SSOApplicationAccessScope",
+        reason: "Distinct API-managed SSOApplicationAccessScope identified by ApplicationArn plus Scope in sso-admin ListApplicationAccessScopes Scopes. It is not the containing application or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::ResilienceHubV2Test",
+        reason: "Distinct API-managed ResilienceHubV2Test identified by serviceArn plus testId in resiliencehubv2 ListTests tests. It is not the containing service or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::ResilienceHubV2InputSource",
+        reason: "Distinct API-managed ResilienceHubV2InputSource identified by serviceArn plus inputSourceId in resiliencehubv2 ListInputSources inputSourceSummaries. It is not the containing service or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::SSOAccountAssignment",
+        reason: "Distinct API-managed SSOAccountAssignment resource identified by PermissionSetArn,PrincipalId,PrincipalType within the InstanceArn and account listed by sso-admin ListAccountAssignments AccountAssignments. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::SSOApplicationAuthenticationMethod",
+        reason: "Distinct API-managed SSOApplicationAuthenticationMethod resource identified by ApplicationArn,AuthenticationMethodType in sso-admin ListApplicationAuthenticationMethods AuthenticationMethods. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::SSMAssociationVersion",
+        reason: "Distinct API-managed SSMAssociationVersion resource identified by AssociationId,AssociationVersion in ssm ListAssociationVersions AssociationVersions. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::Route53CidrLocation",
+        reason: "Distinct API-managed Route53CidrLocation resource identified by CollectionId,LocationName in route-53 ListCidrLocations CidrLocations. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
 ];

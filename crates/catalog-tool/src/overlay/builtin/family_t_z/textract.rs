@@ -53,15 +53,10 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             (
                 "ListBlueprints",
                 defer(
-                    "Requires a caller-supplied project identifier; project discovery and complete blueprint identity are not reviewed.",
+                    "Returns AWS-managed and account blueprints with no reviewed ResourceOwner=SELF scope; AWS-managed blueprints are not owned inventory.",
                 ),
             ),
-            (
-                "ListProjects",
-                defer(
-                    "Project inventory identity and account-wide discovery are not reviewed; no safe root binding is available.",
-                ),
-            ),
+            ("ListProjects", textract_plans_1::list_projects()?),
             (
                 "ListTagsForResource",
                 defer(
