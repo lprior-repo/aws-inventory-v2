@@ -113,9 +113,19 @@ impl ControlStore {
         sqlx::query("SELECT pg_advisory_xact_lock(21413,1)")
             .execute(&mut *tx)
             .await?;
-        sqlx::raw_sql(include_str!("store/schema.sql"))
-            .execute(&mut *tx)
-            .await?;
+        // schema.sql commits atomically, so its last object proves the whole schema exists.
+        // Re-running it would queue ShareLock/AccessExclusiveLock DDL on live job tables and
+        // deadlock with running services that read then update a job in one transaction.
+        let installed: bool = sqlx::query_scalar(
+            "SELECT to_regclass('inventory.fleet_control_event_service') IS NOT NULL",
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if !installed {
+            sqlx::raw_sql(include_str!("store/schema.sql"))
+                .execute(&mut *tx)
+                .await?;
+        }
         sqlx::query("INSERT INTO inventory.fleet_control_services(name,contract) VALUES($1,$2) ON CONFLICT(name) DO NOTHING")
             .bind(self.name.as_str()).bind(self.contract.bytes().as_slice()).execute(&mut *tx).await?;
         let found: Vec<u8> = sqlx::query_scalar(
