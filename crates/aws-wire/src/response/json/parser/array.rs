@@ -13,16 +13,16 @@ impl Engine<'_, '_> {
             }
             return Ok(());
         };
-        let value = self.array_child(&array, next)?;
+        let value = self.array_child(&mut array, next)?;
         array.position = Position::Next;
         self.push(Task::Array(array))?;
         self.push(Task::Value(value))
     }
 
-    fn array_child(&self, array: &Array, next: Peek) -> Result<Value, DecodeError> {
+    fn array_child(&self, array: &mut Array, next: Peek) -> Result<Value, DecodeError> {
         let target = if next == Peek::Null
             && !self.context.limits.raw_values
-            && !schema::preserves_null(self.context, array.target)?
+            && !array.preserves_null(self.context)?
         {
             if self.context.limits.preserve_fields && array.target.is_some() {
                 return Err(DecodeError::Invalid(
@@ -31,28 +31,53 @@ impl Engine<'_, '_> {
             }
             None
         } else {
-            element_target(self.context, array.target)?
+            array.child
         };
         Ok(Value {
             target,
-            key: Key::List(self.list_format(array.target)?),
+            key: Key::List(array.list_format(self.context)?),
             depth: array.depth,
         })
     }
+}
 
-    fn list_format(&self, target: Option<Target>) -> Result<Option<TimestampFormat>, DecodeError> {
-        let Some(Target::Shape(index)) = target else {
-            return Ok(None);
-        };
-        let shape = self
-            .context
-            .service
-            .shape(index)?
-            .ok_or(DecodeError::Invalid("missing list shape"))?;
-        if shape.kind()? == "list" {
-            shape.element_wire()?.timestamp_format().map_err(Into::into)
-        } else {
-            Ok(None)
+impl Array {
+    fn preserves_null(&mut self, context: ResponseContext<'_>) -> Result<bool, DecodeError> {
+        if let Some(preserves) = self.preserves_null {
+            return Ok(preserves);
         }
+        let preserves = schema::preserves_null(context, self.target)?;
+        self.preserves_null = Some(preserves);
+        Ok(preserves)
+    }
+
+    fn list_format(
+        &mut self,
+        context: ResponseContext<'_>,
+    ) -> Result<Option<TimestampFormat>, DecodeError> {
+        if let Some(format) = self.format {
+            return Ok(format);
+        }
+        let format = list_format(context, self.target)?;
+        self.format = Some(format);
+        Ok(format)
+    }
+}
+
+fn list_format(
+    context: ResponseContext<'_>,
+    target: Option<Target>,
+) -> Result<Option<TimestampFormat>, DecodeError> {
+    let Some(Target::Shape(index)) = target else {
+        return Ok(None);
+    };
+    let shape = context
+        .service
+        .shape(index)?
+        .ok_or(DecodeError::Invalid("missing list shape"))?;
+    if shape.kind()? == "list" {
+        shape.element_wire()?.timestamp_format().map_err(Into::into)
+    } else {
+        Ok(None)
     }
 }

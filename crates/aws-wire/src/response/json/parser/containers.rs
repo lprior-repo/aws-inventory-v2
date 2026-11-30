@@ -22,8 +22,11 @@ impl Engine<'_, '_> {
         }
         self.push(Task::Array(Array {
             target: value.target,
+            child,
             depth,
             position: Position::First,
+            format: None,
+            preserves_null: None,
         }))
     }
 }
