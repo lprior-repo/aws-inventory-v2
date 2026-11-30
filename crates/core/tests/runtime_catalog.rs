@@ -15,6 +15,49 @@ use std::collections::BTreeMap;
 mod base_catalog;
 use base_catalog::base;
 
+#[test]
+fn source_digest_tracks_original_bytes_across_allocations_and_service_selections()
+-> Result<(), Box<dyn std::error::Error>> {
+    let bytes = base()?;
+    let copied_bytes = bytes.to_vec();
+    let expected: [u8; 32] = Sha256::digest(bytes).into();
+    let catalog = RuntimeCatalog::from_bytes(bytes)?;
+    assert_eq!(catalog.source_digest(), &expected);
+    let selected = catalog.select_services(&["ec2:DescribeVpcs".into()])?;
+    assert_eq!(selected.source_digest(), &expected);
+    assert_eq!(selected.raw_bytes(), bytes);
+    let selected_copy =
+        RuntimeCatalog::from_bytes(&copied_bytes)?.select_services(&["ec2:DescribeVpcs".into()])?;
+    assert_eq!(selected_copy.source_digest(), &expected);
+    assert_eq!(selected_copy.plans().len(), selected.plans().len());
+    Ok(())
+}
+
+#[test]
+fn source_digest_supports_concurrent_first_use() -> Result<(), Box<dyn std::error::Error>> {
+    let bytes = base()?;
+    let catalog = RuntimeCatalog::from_bytes(bytes)?;
+    let expected: [u8; 32] = Sha256::digest(bytes).into();
+    let barrier = std::sync::Barrier::new(8);
+    std::thread::scope(|scope| {
+        let readers: Vec<_> = (0..8)
+            .map(|_| {
+                scope.spawn(|| {
+                    barrier.wait();
+                    catalog.source_digest()
+                })
+            })
+            .collect();
+        for reader in readers {
+            assert_eq!(
+                reader.join().map_err(|_| "digest reader panicked")?,
+                &expected
+            );
+        }
+        Ok::<_, Box<dyn std::error::Error>>(())
+    })
+}
+
 fn field_map(
     entries: impl IntoIterator<Item = (u32, Value)>,
 ) -> Result<Value, Box<dyn std::error::Error>> {

@@ -1,3 +1,4 @@
+use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_core::inventory::{AccountId, ScopeOutcome};
 use inventory_engine::inventory::{
     ChangeStats, CommitResult, InventoryStore, PageCommit, PgFleetStore, SchemaRegistry,
@@ -27,6 +28,12 @@ impl BufferedFleetStore<'_> {
 impl InventoryStore for BufferedFleetStore<'_> {
     async fn validate_catalog(&self, catalog: &[u8]) -> Result<(), StoreError> {
         self.inner.validate_catalog(catalog).await
+    }
+    async fn validate_runtime_catalog(
+        &self,
+        catalog: &RuntimeCatalog<'_>,
+    ) -> Result<(), StoreError> {
+        self.inner.validate_runtime_catalog(catalog).await
     }
     async fn seed_works(&self, works: &[WorkSpec]) -> Result<(), StoreError> {
         self.inner.seed_works(works).await

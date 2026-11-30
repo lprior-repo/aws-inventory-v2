@@ -4,6 +4,7 @@ use super::{
     ProjectionTagCursor, ProjectionTagPage, SchemaRegistry, StoreError, SweepId, SweepSummary,
     WorkLease, WorkSpec,
 };
+use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_core::inventory::{AccountId, ResourceKey, ScopeOutcome};
 
 pub trait InventoryStore: Send + Sync {
@@ -11,6 +12,14 @@ pub trait InventoryStore: Send + Sync {
         &self,
         catalog: &[u8],
     ) -> impl Future<Output = Result<(), StoreError>> + Send;
+    /// Validate a parsed immutable catalog. Stores may reuse its source digest;
+    /// the default preserves any additional checks in their byte validator.
+    fn validate_runtime_catalog(
+        &self,
+        catalog: &RuntimeCatalog<'_>,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send {
+        self.validate_catalog(catalog.raw_bytes())
+    }
     fn seed_works(&self, works: &[WorkSpec])
     -> impl Future<Output = Result<(), StoreError>> + Send;
     fn claim(

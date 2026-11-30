@@ -11,7 +11,7 @@ pub(in crate::execution) async fn collect_shared(
     progress: &Progress,
 ) -> Result<SweepSummary, SweepError> {
     let bootstrap = resources.bootstrap(shared.catalog(), config, credentials);
-    store.validate_catalog(shared.catalog().raw_bytes()).await?;
+    store.validate_runtime_catalog(shared.catalog()).await?;
     let started = Instant::now();
     let reservation = shared::reserve(Some(&shared.pages), 1, &resources.executor).await?;
     let (sweep, account) = initialize_target(&bootstrap, store, target).await?;

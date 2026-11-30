@@ -138,7 +138,7 @@ pub(super) async fn collect(
     progress: &Progress,
 ) -> Result<SweepSummary, SweepError> {
     let bootstrap = resources.bootstrap(catalog, config, credentials);
-    store.validate_catalog(catalog.raw_bytes()).await?;
+    store.validate_runtime_catalog(catalog).await?;
     let started = Instant::now();
     let (sweep, account) = initialize(&bootstrap, store).await?;
     let mut metrics = crate::SweepMetrics {

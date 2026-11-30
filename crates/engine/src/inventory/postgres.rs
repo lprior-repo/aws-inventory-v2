@@ -27,6 +27,7 @@ pub use url::DatabaseUrl;
 use crate::inventory::{
     MAX_CATALOG_BYTES, SchemaRegistry, StoreError, SweepId, UnobservedScope, decode_scope_key,
 };
+use inventory_core::catalog::runtime::RuntimeCatalog;
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
 
@@ -120,6 +121,20 @@ impl PgStore {
         };
         std::future::ready(result)
     }
+
+    /// Reuse the digest bound to a checked catalog instead of hashing its bytes
+    /// for every account. RuntimeCatalog already enforces the input size bound.
+    pub fn validate_runtime_catalog(
+        &self,
+        catalog: &RuntimeCatalog<'_>,
+    ) -> std::future::Ready<Result<(), StoreError>> {
+        std::future::ready(if catalog.source_digest() == self.registry.digest() {
+            Ok(())
+        } else {
+            Err(StoreError::CatalogMismatch)
+        })
+    }
+
     pub async fn unobserved_scopes(
         &self,
         sweep: &SweepId,

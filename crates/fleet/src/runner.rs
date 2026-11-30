@@ -18,7 +18,6 @@ use inventory_sweep::{
     AccountSweepSummary, ResumeMode, SharedSweep, SharedSweepConfig, SweepConfig, SweepControl,
     SweepTarget,
 };
-use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
 use crate::{AccountRunner, CredentialGate, GateStats, RunFailure, TransportReport};
@@ -104,7 +103,7 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
                 .map_err(|_| RunFailure::failed("shard_sts_budget"))?,
         )?;
         let owner = FleetOwner::parse(&uuid::Uuid::new_v4().to_string()).map_err(store_failure)?;
-        let catalog_hash = Sha256::digest(catalog.raw_bytes()).into();
+        let catalog_hash = *catalog.source_digest();
         let credentials = credentials::Sources::new(
             usize::from(spec.active_accounts),
             options.retain_target_credentials.min(plan.targets().len()),

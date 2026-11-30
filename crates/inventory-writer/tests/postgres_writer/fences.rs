@@ -4,6 +4,38 @@ use inventory_engine::inventory::InventoryStore;
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL; isolated PostgreSQL database"]
+async fn runtime_catalog_validation_survives_fleet_and_writer_wrappers() -> TestResult {
+    use inventory_core::catalog::runtime::RuntimeCatalog;
+
+    run(async |fixture| {
+        let (_, bytes) = support::catalog::registry(1, None)?;
+        let (_, wrong_bytes) = support::catalog::registry(1, Some("different_table"))?;
+        let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+        let wrong_catalog = RuntimeCatalog::from_bytes(&wrong_bytes)?;
+        let fleet = fixture.fleet(1).await?;
+        let direct = fixture.store.fleet_store(&fleet);
+        direct.validate_runtime_catalog(&catalog).await?;
+        assert!(matches!(
+            direct.validate_runtime_catalog(&wrong_catalog).await,
+            Err(StoreError::CatalogMismatch)
+        ));
+        let writer = fixture.writer(1)?;
+        let handle = writer.handle();
+        let buffered = handle.fleet_store(&fleet);
+        buffered.validate_runtime_catalog(&catalog).await?;
+        assert!(matches!(
+            buffered.validate_runtime_catalog(&wrong_catalog).await,
+            Err(StoreError::CatalogMismatch)
+        ));
+        assert_eq!(writer.drain(GRACE).await?.accepted_pages, 0);
+        assert_eq!(fixture.counts().await?, (0, 0, 0, 0));
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL; isolated PostgreSQL database"]
 async fn coordinator_takeover_fences_admission_but_allows_previously_leased_page_to_drain()
 -> TestResult {
     run(async |fixture| {
