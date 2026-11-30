@@ -30,6 +30,26 @@ identity = "Cluster.ClusterIdentifier"
 "MasterUserPassword" = "password123"
 
 [[step]]
+id = "vpc"
+service = "ec2"
+operation = "CreateVpc"
+kind = "AWS::EC2::VPC"
+identity = "Vpc.VpcId"
+[step.input]
+CidrBlock = "10.61.0.0/16"
+
+[[step]]
+id = "subnet"
+service = "ec2"
+operation = "CreateSubnet"
+kind = "AWS::EC2::Subnet"
+identity = "Subnet.SubnetId"
+[step.input]
+VpcId = { from = "vpc", path = "Vpc.VpcId" }
+CidrBlock = "10.61.1.0/24"
+AvailabilityZone = "us-east-1a"
+
+[[step]]
 id = "cluster_subnet_group"
 operation = "CreateClusterSubnetGroup"
 kind = "AWS::Redshift::ClusterSubnetGroup"
@@ -37,7 +57,7 @@ identity = "ClusterSubnetGroup.ClusterSubnetGroupName"
 [step.input]
 "ClusterSubnetGroupName" = "inv-cluster-subnet-group"
 "Description" = "Seed subnet group"
-"SubnetIds" = ["subnet-12345678"]
+"SubnetIds" = [{ from = "subnet", path = "Subnet.SubnetId" }]
 
 [[step]]
 id = "scheduled_action"
@@ -97,10 +117,21 @@ id = "endpoint_access"
 operation = "CreateEndpointAccess"
 kind = "AWS::Redshift::EndpointAccess"
 identity = "EndpointName"
+retry_on = "InvalidClusterState"
 [step.input]
-"ClusterIdentifier" = "inventory-thin-redshift-cluster"
+"ClusterIdentifier" = { from = "cluster", path = "Cluster.ClusterIdentifier" }
 "EndpointName" = "inv-endpoint"
-"SubnetGroupName" = "inv-cluster-subnet-group"
+"SubnetGroupName" = { from = "cluster_subnet_group", path = "ClusterSubnetGroup.ClusterSubnetGroupName" }
+
+[[step]]
+id = "integration_source"
+service = "s3"
+operation = "CreateBucket"
+kind = "AWS::S3::Bucket"
+identity = { input = "Bucket", template = "arn:{partition}:s3:::{value}" }
+scope = "account"
+[step.input]
+Bucket = "inventory-thin-redshift-integration-source"
 
 [[step]]
 id = "integration"
@@ -109,8 +140,8 @@ kind = "AWS::Redshift::Integration"
 identity = "IntegrationArn"
 [step.input]
 "IntegrationName" = "inv-integration"
-"SourceArn" = "arn:aws:s3:us-east-1:000000000000:inv-bucket"
-"TargetArn" = "arn:aws:redshift:us-east-1:000000000000:namespace:6f1c2b1e-0000-4000-8000-000000000002"
+"SourceArn" = "arn:aws:s3:::inventory-thin-redshift-integration-source"
+"TargetArn" = { from = "cluster", path = "Cluster.ClusterNamespaceArn" }
 
 [[step]]
 id = "qev2_idc_app"
@@ -139,8 +170,9 @@ id = "usage_limit"
 operation = "CreateUsageLimit"
 kind = "AWS::ApiOnly::RedshiftUsageLimit"
 identity = "UsageLimitId"
+retry_on = "InvalidClusterState"
 [step.input]
-"ClusterIdentifier" = "inventory-thin-redshift-cluster"
+"ClusterIdentifier" = { from = "cluster", path = "Cluster.ClusterIdentifier" }
 "FeatureType" = "concurrency-scaling"
 "LimitType" = "time"
 "Amount" = 1000

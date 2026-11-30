@@ -343,12 +343,15 @@ fn given_our_collector_under_two_names_when_compared_then_counts_are_equal() -> 
         expected
             .as_object()
             .map(|counts| counts.keys().map(String::as_str).collect::<Vec<_>>()),
-        Some(vec!["AWS::S3::Bucket"])
+        Some(vec!["AWS::S3::Bucket", "AWS::S3Express::DirectoryBucket"])
     );
     assert_comparison(&report, &expected, 3)?;
     assert_eq!(
         report.get("common_kinds"),
-        Some(&json!(["AWS::S3::Bucket"]))
+        Some(&json!([
+            "AWS::S3::Bucket",
+            "AWS::S3Express::DirectoryBucket"
+        ]))
     );
     assert_eq!(
         report.get("execution_order"),
