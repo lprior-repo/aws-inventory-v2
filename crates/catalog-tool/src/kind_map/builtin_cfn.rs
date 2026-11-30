@@ -13,7 +13,6 @@ pub(super) const ENTRIES: &[CfnMapping<'static>] = &[
     CfnMapping::canonical("AWS::CloudFront::CloudFrontOriginAccessIdentity"),
     CfnMapping::canonical("AWS::CloudFront::ConnectionGroup"),
     CfnMapping::canonical("AWS::CloudFront::ContinuousDeploymentPolicy"),
-    CfnMapping::canonical("AWS::CloudFront::Distribution"),
     CfnMapping::canonical("AWS::CloudFront::DistributionTenant"),
     CfnMapping::canonical("AWS::CloudFront::FieldLevelEncryptionConfig"),
     CfnMapping::canonical("AWS::CloudFront::FieldLevelEncryptionProfile"),

@@ -488,8 +488,11 @@ const CENTRAL_ADDED_CFN_KINDS: &[&str] = &[
     "AWS::DMS::ReplicationConfig",
     "AWS::DMS::ReplicationTask",
     "AWS::SSM::MaintenanceWindowTask",
+    "AWS::CloudFront::Distribution",
 ];
 const CENTRAL_ADDED_API_KINDS: &[&str] = &[
+    "AWS::ApiOnly::RdsDBClusterParameter",
+    "AWS::ApiOnly::RdsDBParameter",
     "AWS::ApiOnly::SSOProvisionedAccount",
     "AWS::ApiOnly::SSOApplicationAssignment",
     "AWS::ApiOnly::SSOApplicationAccessScope",

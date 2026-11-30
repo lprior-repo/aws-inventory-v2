@@ -231,4 +231,14 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         operation: "ListCidrLocations",
         kind: "AWS::ApiOnly::Route53CidrLocation",
     },
+    OperationMapping {
+        service: "rds",
+        operation: "DescribeDBParameters",
+        kind: "AWS::ApiOnly::RdsDBParameter",
+    },
+    OperationMapping {
+        service: "rds",
+        operation: "DescribeDBClusterParameters",
+        kind: "AWS::ApiOnly::RdsDBClusterParameter",
+    },
 ];

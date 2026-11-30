@@ -450,14 +450,6 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         reason: "Organizations root is an ARN-identified organization container with no exact pinned CFN resource type",
     },
     ApiOnlyMapping {
-        kind: "AWS::ApiOnly::RdsDBClusterParameter",
-        reason: "RDS cluster parameter read is keyed by DBClusterParameterGroupName and has no exact pinned CFN resource type; it is distinct from the instance parameter read",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::RdsDBParameter",
-        reason: "RDS instance parameter read is keyed by DBParameterGroupName and has no exact pinned CFN resource type; it is distinct from the cluster parameter read",
-    },
-    ApiOnlyMapping {
         kind: "AWS::ApiOnly::RdsAccountQuota",
         reason: "RDS account quota is AccountQuotaName-keyed configuration, not a database resource",
     },

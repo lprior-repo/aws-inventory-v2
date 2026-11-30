@@ -176,4 +176,14 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         operation: "ListSourceCredentials",
         kind: "AWS::CodeBuild::SourceCredential",
     },
+    OperationMapping {
+        service: "cloudfront",
+        operation: "GetDistribution",
+        kind: "AWS::CloudFront::Distribution",
+    },
+    OperationMapping {
+        service: "cloudfront",
+        operation: "ListDistributions",
+        kind: "AWS::CloudFront::Distribution",
+    },
 ];

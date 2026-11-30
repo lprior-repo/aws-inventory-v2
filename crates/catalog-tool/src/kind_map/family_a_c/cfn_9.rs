@@ -9,4 +9,5 @@ pub(super) const ENTRIES: &[CfnMapping<'static>] = &[
     CfnMapping::canonical("AWS::Logs::ResourcePolicy"),
     CfnMapping::canonical("AWS::Logs::ScheduledQuery"),
     CfnMapping::canonical("AWS::S3::Bucket"),
+    CfnMapping::canonical("AWS::CloudFront::Distribution"),
 ];

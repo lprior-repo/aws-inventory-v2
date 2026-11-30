@@ -121,4 +121,12 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         kind: "AWS::ApiOnly::Route53CidrLocation",
         reason: "Distinct API-managed Route53CidrLocation resource identified by CollectionId,LocationName in route-53 ListCidrLocations CidrLocations. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
     },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::RdsDBClusterParameter",
+        reason: "RDS cluster parameter read is keyed by DBClusterParameterGroupName and has no exact pinned CFN resource type; it is distinct from the instance parameter read",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::RdsDBParameter",
+        reason: "RDS instance parameter read is keyed by DBParameterGroupName and has no exact pinned CFN resource type; it is distinct from the cluster parameter read",
+    },
 ];
