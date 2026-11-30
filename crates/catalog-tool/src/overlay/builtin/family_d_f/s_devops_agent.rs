@@ -36,6 +36,9 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             super::s_devops_agent_decisions_0::ENTRIES,
             super::s_devops_agent_decisions_1::ENTRIES,
         ],
-        &[("ListServices", DenyReason::Secret)],
+        &[
+            ("GetChat", DenyReason::Content),
+            ("ListServices", DenyReason::Secret),
+        ],
     )
 }

@@ -449,6 +449,13 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         (
+            "DescribeCIMDPolicy",
+            deferred_missing_binding(
+                &["UserPoolId", "CIMDPolicyId"],
+                "Returns the configuration of a Client ID Metadata Document (CIMD) policy.",
+            ),
+        ),
+        (
             "DescribeIdentityProvider",
             deferred_missing_binding(
                 &["UserPoolId", "ProviderName"],
@@ -467,6 +474,13 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             deferred_missing_binding(
                 &["UserPoolId", "ClientId"],
                 "Given the ID of a user pool app client, returns detailed information about the style assigned to the app client.",
+            ),
+        ),
+        (
+            "DescribePointInTimeRecovery",
+            deferred_missing_binding(
+                &["UserPoolId", "RestoreId"],
+                "Returns details about a point-in-time recovery of a user pool, including its status and the point in time that it restores the user pool to.",
             ),
         ),
         (
@@ -540,6 +554,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "Issues an access token for machine-to-machine (M2M) authorization. Your app client provides its client ID and secret, and receives an access token that authorizes requests to your resource servers. To use this operation, you must…",
             ),
         ),
+        ("GetDerivedToken", denied(DenyReason::Secret)),
         (
             "GetDevice",
             deferred_missing_binding(
@@ -658,6 +673,66 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         (
+            "ListCIMDPolicies",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("UserPoolId")?,
+                    Binding::From {
+                        operation: name("ListUserPools")?,
+                        path: path("Id")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                queryable: vec![path("CIMDPolicyId")?, path("PolicyName")?],
+                ..read(
+                    "CIMDPolicies",
+                    Identity::CorrelatedKey(vec![
+                        IdentityField::Request(path("UserPoolId")?),
+                        IdentityField::Selected(path("CIMDPolicyId")?),
+                    ]),
+                    Scope::Region,
+                    token("NextToken", "NextToken")?,
+                )?
+            },
+        ),
+        (
+            "ListClientMetadataURLs",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [
+                    (
+                        path("UserPoolId")?,
+                        Binding::From {
+                            operation: name("ListUserPools")?,
+                            path: path("Id")?,
+                        },
+                    ),
+                    (
+                        path("CIMDPolicyId")?,
+                        Binding::From {
+                            operation: name("ListCIMDPolicies")?,
+                            path: path("CIMDPolicyId")?,
+                        },
+                    ),
+                ]
+                .into_iter()
+                .collect(),
+                queryable: vec![path("URL")?],
+                ..read(
+                    "ClientMetadataURLs",
+                    Identity::CorrelatedKey(vec![
+                        IdentityField::Request(path("UserPoolId")?),
+                        IdentityField::Request(path("CIMDPolicyId")?),
+                        IdentityField::Selected(path("URL")?),
+                    ]),
+                    Scope::Region,
+                    token("NextToken", "NextToken")?,
+                )?
+            },
+        ),
+        (
             "ListDevices",
             deferred_missing_binding(
                 &["AccessToken"],
@@ -705,6 +780,31 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     Identity::CorrelatedKey(vec![
                         IdentityField::Request(path("UserPoolId")?),
                         IdentityField::Selected(path("ProviderName")?),
+                    ]),
+                    Scope::Region,
+                    token("NextToken", "NextToken")?,
+                )?
+            },
+        ),
+        (
+            "ListPointInTimeRecoveries",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("UserPoolId")?,
+                    Binding::From {
+                        operation: name("ListUserPools")?,
+                        path: path("Id")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                queryable: vec![path("RestoreId")?],
+                ..read(
+                    "Restorations",
+                    Identity::CorrelatedKey(vec![
+                        IdentityField::Request(path("UserPoolId")?),
+                        IdentityField::Selected(path("RestoreId")?),
                     ]),
                     Scope::Region,
                     token("NextToken", "NextToken")?,
