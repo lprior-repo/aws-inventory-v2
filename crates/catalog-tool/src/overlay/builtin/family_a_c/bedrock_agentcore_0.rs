@@ -151,6 +151,18 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         (
+            "GetAgentInsight",
+            deferred(
+                "Runtime AgentInsight detail operation on bedrock-agentcore data-plane service. Returns the full Agent Insight including sample sessions and root causes; not an inventory resource.",
+            ),
+        ),
+        (
+            "GetDatasetGeneration",
+            deferred(
+                "Runtime DatasetGeneration detail operation on bedrock-agentcore data-plane service. Returns generation progress counts and request details for a dataset generation; not an inventory resource.",
+            ),
+        ),
+        (
             "GetBatchEvaluation",
             deferred_missing_binding(
                 &["batchEvaluationId"],
@@ -325,6 +337,12 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is abTests; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists all A/B tests in the account.",
             ),
         ),
+        (
+            "ListAgentInsights",
+            deferred(
+                "Runtime AgentInsight list operation on bedrock-agentcore data-plane service. Lists detected Agent Insights across sessions; not an inventory resource.",
+            ),
+        ),
     ])
 }
 
@@ -341,6 +359,12 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListBatchEvaluations",
             deferred(
                 "No safe resource collection plan is approved for this modeled operation. Its output is batchEvaluations; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists all batch evaluations in the account, providing summary information about each evaluation's status and configuration.",
+            ),
+        ),
+        (
+            "ListDatasetGenerations",
+            deferred(
+                "Runtime DatasetGeneration list operation on bedrock-agentcore data-plane service. Lists dataset generations for a dataset; not an inventory resource.",
             ),
         ),
         (
