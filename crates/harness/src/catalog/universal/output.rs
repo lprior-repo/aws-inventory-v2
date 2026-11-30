@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use crate::HarnessError;
-use crate::catalog::json::Json;
+use crate::catalog::{first_difference_line, json::Json};
 
 use super::document;
 
@@ -45,19 +45,4 @@ fn verify(root: &Path, expected: &str) -> Result<(), HarnessError> {
          (first difference at line {})",
         first_difference_line(expected, &committed)
     )))
-}
-
-fn first_difference_line(expected: &str, actual: &[u8]) -> usize {
-    let expected_bytes = expected.as_bytes();
-    let mut index = 0_usize;
-    loop {
-        match (expected_bytes.get(index), actual.get(index)) {
-            (Some(left), Some(right)) if left == right => {
-                index = index.saturating_add(1);
-            }
-            _ => break,
-        }
-    }
-    let prefix = expected_bytes.get(..index).unwrap_or_default();
-    1_usize.saturating_add(prefix.iter().filter(|byte| **byte == b'\n').count())
 }

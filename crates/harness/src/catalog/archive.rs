@@ -11,6 +11,10 @@ use crate::catalog::toml_doc;
 use crate::catalog::{ADDITIONS, ARCHIVE, ARCHIVE_SHA256};
 use crate::provenance::file_sha256;
 
+pub(super) fn name() -> &'static str {
+    ARCHIVE.rsplit('/').next().unwrap_or(ARCHIVE)
+}
+
 pub struct Entry {
     pub file: String,
 

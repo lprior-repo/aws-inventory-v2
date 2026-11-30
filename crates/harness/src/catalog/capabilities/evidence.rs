@@ -1,6 +1,6 @@
 use crate::catalog::json::Json;
 
-use super::archive_name;
+use crate::catalog::archive::name as archive_name;
 
 pub(super) fn document(rows: Vec<Json>, resources_sha256: &str, summary: Json) -> Json {
     Json::object(vec![
