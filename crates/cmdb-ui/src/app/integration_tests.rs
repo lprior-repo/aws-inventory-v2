@@ -134,6 +134,87 @@ fn shutdown(app: &mut App, cx: &mut Cx) {
     assert!(app.shutting_down);
 }
 
+fn with_gated_worker(app: &mut App, action: impl FnOnce(&mut App)) {
+    // The test worker requires a snapshot to be consumed before each subsequent refresh.
+    // Isolate each action so the worker can accept a command without starting any backend.
+    let QueuedWorker { worker, start } = support::queued(WorkerConfig::default(), 1, 64);
+    app.worker = Some(worker);
+    action(app);
+    drop(start);
+    drop(app.worker.take());
+}
+
+#[test]
+fn facet_chips_and_exact_inputs_use_the_displayed_facet() -> TestResult {
+    supervised(|| {
+        let (mut cx, mut app) = app()?;
+        let rows = ["a", "b"]
+            .map(|id| Row {
+                account: format!("account-{id}"),
+                region: format!("region-{id}"),
+                kind: format!("kind-{id}"),
+                id: id.into(),
+                name: id.into(),
+                key: id.into(),
+                record_bytes: None,
+                content_hash: None,
+                tags: Vec::new(),
+                tags_truncated: false,
+                tag_observation: None,
+            })
+            .into();
+        let table_widget = app.table(&mut cx);
+        table_widget
+            .borrow_mut::<ResourceTable>()
+            .ok_or("missing inventory table")?
+            .apply_snapshot(
+                &mut cx,
+                crate::data::Counts::default(),
+                rows,
+                2,
+                false,
+                None,
+            );
+        app.refresh(&mut cx);
+
+        for (button, mark, label) in [
+            (ids!(staging_button), ids!(staging_mark), "account-b"),
+            (ids!(euwest_button), ids!(euwest_mark), "region-b"),
+            (ids!(s3_button), ids!(s3_mark), "kind-b"),
+        ] {
+            let chip = app.ui.widget(&mut cx, button);
+            assert_eq!(chip.text(), label);
+            assert!(!app.ui.widget(&mut cx, mark).visible());
+            let actions = cx.capture_actions(|cx| {
+                cx.widget_action(chip.widget_uid(), ButtonAction::Clicked(Default::default()))
+            });
+            with_gated_worker(&mut app, |app| {
+                app.handle_event(&mut cx, &Event::Actions(actions));
+            });
+            assert!(app.ui.widget(&mut cx, mark).visible(), "{label}");
+        }
+        assert_eq!(
+            app.filter(&mut cx),
+            Filter {
+                account: Some("account-b".into()),
+                region: Some("region-b".into()),
+                kind: Some("kind-b".into()),
+                ..Filter::default()
+            }
+        );
+        assert!(!app.ui.widget(&mut cx, ids!(sandbox_button)).visible());
+
+        with_gated_worker(&mut app, |app| {
+            text_action(app, &mut cx, ids!(region_filter_input), "  region-a ");
+        });
+        assert_eq!(app.filter(&mut cx).region.as_deref(), Some("region-a"));
+        assert!(!app.ui.widget(&mut cx, ids!(euwest_mark)).visible());
+        assert!(app.ui.widget(&mut cx, ids!(useast_mark)).visible());
+        shutdown(&mut app, &mut cx);
+        Ok(())
+    })
+}
+
 #[test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 fn given_inventory_over_two_pages_when_viewer_opens_then_table_loads_all_rows_without_actions()

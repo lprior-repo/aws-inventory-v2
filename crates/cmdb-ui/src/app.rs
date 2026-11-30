@@ -8,7 +8,7 @@ use actions::*;
 use makepad_widgets::makepad_platform::thread::SignalToUI;
 use makepad_widgets::*;
 
-use crate::data::{Facet, Filter};
+use crate::data::Filter;
 use crate::frame_time::FrameTimeRecorder;
 use crate::table::ResourceTable;
 use crate::worker::{DataWorker, WorkerConfig, WorkerEvent};
@@ -57,24 +57,6 @@ impl App {
             .map_or_else(Filter::default, |table| table.filter())
     }
 
-    fn set_account(&mut self, cx: &mut Cx, account: Option<String>) {
-        let mut filter = self.filter(cx);
-        filter.account = account;
-        self.request_filter(cx, filter);
-    }
-
-    fn set_region(&mut self, cx: &mut Cx, region: Option<String>) {
-        let mut filter = self.filter(cx);
-        filter.region = region;
-        self.request_filter(cx, filter);
-    }
-
-    fn set_kind(&mut self, cx: &mut Cx, kind: Option<String>) {
-        let mut filter = self.filter(cx);
-        filter.kind = kind;
-        self.request_filter(cx, filter);
-    }
-
     fn set_query(&mut self, cx: &mut Cx, query: &str) {
         let mut filter = self.filter(cx);
         filter.query = query.trim().to_owned();
@@ -115,38 +97,6 @@ impl App {
         }
         let graph_flag = usize::from(graph);
         script_eval!(cx, { mod.state.graph_view = #(graph_flag) });
-    }
-
-    fn facet_value(&self, cx: &mut Cx, facet: Facet, index: usize) -> Option<String> {
-        self.table(cx)
-            .borrow::<ResourceTable>()?
-            .options(facet)
-            .get(index)
-            .cloned()
-    }
-
-    fn toggle_account(&mut self, cx: &mut Cx, index: usize) {
-        let Some(account) = self.facet_value(cx, Facet::Account, index) else {
-            return;
-        };
-        let active = self.filter(cx).account == Some(account.clone());
-        self.set_account(cx, (!active).then_some(account));
-    }
-
-    fn toggle_region(&mut self, cx: &mut Cx, index: usize) {
-        let Some(region) = self.facet_value(cx, Facet::Region, index) else {
-            return;
-        };
-        let active = self.filter(cx).region == Some(region.clone());
-        self.set_region(cx, (!active).then_some(region));
-    }
-
-    fn toggle_kind(&mut self, cx: &mut Cx, index: usize) {
-        let Some(kind) = self.facet_value(cx, Facet::Kind, index) else {
-            return;
-        };
-        let active = self.filter(cx).kind == Some(kind.clone());
-        self.set_kind(cx, (!active).then_some(kind));
     }
 
     fn reset_filters(&mut self, cx: &mut Cx) {
@@ -258,42 +208,6 @@ impl App {
         self.table(cx)
             .borrow_mut::<ResourceTable>()
             .is_some_and(|mut table| table.apply_graph(cx, graph, error))
-    }
-
-    fn handle_accounts(&mut self, cx: &mut Cx, actions: &Actions) {
-        if self.ui.button(cx, ids!(prod_button)).clicked(actions) {
-            self.toggle_account(cx, 0);
-        }
-        if self.ui.button(cx, ids!(staging_button)).clicked(actions) {
-            self.toggle_account(cx, 1);
-        }
-        if self.ui.button(cx, ids!(sandbox_button)).clicked(actions) {
-            self.toggle_account(cx, 2);
-        }
-    }
-
-    fn handle_regions(&mut self, cx: &mut Cx, actions: &Actions) {
-        if self.ui.button(cx, ids!(useast_button)).clicked(actions) {
-            self.toggle_region(cx, 0);
-        }
-        if self.ui.button(cx, ids!(euwest_button)).clicked(actions) {
-            self.toggle_region(cx, 1);
-        }
-    }
-
-    fn handle_kinds(&mut self, cx: &mut Cx, actions: &Actions) {
-        if self.ui.button(cx, ids!(ec2_button)).clicked(actions) {
-            self.toggle_kind(cx, 0);
-        }
-        if self.ui.button(cx, ids!(s3_button)).clicked(actions) {
-            self.toggle_kind(cx, 1);
-        }
-        if self.ui.button(cx, ids!(rds_button)).clicked(actions) {
-            self.toggle_kind(cx, 2);
-        }
-        if self.ui.button(cx, ids!(lambda_button)).clicked(actions) {
-            self.toggle_kind(cx, 3);
-        }
     }
 
     fn handle_row_clicks(&mut self, cx: &mut Cx, actions: &Actions) {

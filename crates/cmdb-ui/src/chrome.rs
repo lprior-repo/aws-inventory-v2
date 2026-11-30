@@ -1,42 +1,83 @@
 use makepad_widgets::*;
 
-use crate::data::{Facet, Row};
+use crate::data::{Facet, Filter, Row};
 use crate::table::ResourceTable;
+
+type WidgetPath = &'static [LiveId];
+
+pub(crate) struct FacetControls {
+    pub facet: Facet,
+    pub input: WidgetPath,
+    pub chips: &'static [(WidgetPath, WidgetPath)],
+}
+
+pub(crate) const FACET_CONTROLS: [FacetControls; 3] = [
+    FacetControls {
+        facet: Facet::Account,
+        input: ids!(account_filter_input),
+        chips: &[
+            (ids!(prod_button), ids!(prod_mark)),
+            (ids!(staging_button), ids!(staging_mark)),
+            (ids!(sandbox_button), ids!(sandbox_mark)),
+        ],
+    },
+    FacetControls {
+        facet: Facet::Region,
+        input: ids!(region_filter_input),
+        chips: &[
+            (ids!(useast_button), ids!(useast_mark)),
+            (ids!(euwest_button), ids!(euwest_mark)),
+        ],
+    },
+    FacetControls {
+        facet: Facet::Kind,
+        input: ids!(kind_filter_input),
+        chips: &[
+            (ids!(ec2_button), ids!(ec2_mark)),
+            (ids!(s3_button), ids!(s3_mark)),
+            (ids!(rds_button), ids!(rds_mark)),
+            (ids!(lambda_button), ids!(lambda_mark)),
+        ],
+    },
+];
+
+impl FacetControls {
+    pub fn value<'a>(&self, filter: &'a Filter) -> Option<&'a str> {
+        match self.facet {
+            Facet::Account => filter.account.as_deref(),
+            Facet::Region => filter.region.as_deref(),
+            Facet::Kind => filter.kind.as_deref(),
+        }
+    }
+
+    pub fn value_mut<'a>(&self, filter: &'a mut Filter) -> &'a mut Option<String> {
+        match self.facet {
+            Facet::Account => &mut filter.account,
+            Facet::Region => &mut filter.region,
+            Facet::Kind => &mut filter.kind,
+        }
+    }
+}
 
 struct ChromeState {
     summary: String,
     status: String,
     visible_len: usize,
-    filters_clear: bool,
+    filter: Filter,
     selected: Option<Row>,
-    account: Option<String>,
-    region: Option<String>,
-    kind: Option<String>,
-    accounts: Vec<String>,
-    regions: Vec<String>,
-    kinds: Vec<String>,
+    options: [Vec<String>; FACET_CONTROLS.len()],
 }
 
 fn read_state(ui: &WidgetRef, cx: &mut Cx) -> Option<ChromeState> {
     let table_widget = ui.widget(cx, ids!(table));
     let table = table_widget.borrow::<ResourceTable>()?;
-    let filter = table.filter();
     Some(ChromeState {
         summary: table.summary(),
         status: table.status_line(),
         visible_len: table.visible_len(),
-        filters_clear: filter.account.is_none()
-            && filter.region.is_none()
-            && filter.kind.is_none()
-            && filter.query.is_empty()
-            && filter.tag.is_none(),
+        filter: table.filter(),
         selected: table.selected_row(),
-        account: table.account_filter().map(str::to_owned),
-        region: table.region_filter().map(str::to_owned),
-        kind: table.kind_filter().map(str::to_owned),
-        accounts: table.options(Facet::Account),
-        regions: table.options(Facet::Region),
-        kinds: table.options(Facet::Kind),
+        options: FACET_CONTROLS.map(|controls| table.options(controls.facet)),
     })
 }
 
@@ -45,9 +86,18 @@ pub(crate) fn sync_chrome(ui: &WidgetRef, cx: &mut Cx) {
         return;
     };
     write_summary(ui, cx, &state);
-    write_account_chips(ui, cx, &state);
-    write_region_chips(ui, cx, &state);
-    write_kind_chips(ui, cx, &state);
+    for (controls, options) in FACET_CONTROLS.iter().zip(&state.options) {
+        let active = controls.value(&state.filter);
+        for (index, &(button, mark)) in controls.chips.iter().enumerate() {
+            write_chip(
+                ui.widget(cx, button),
+                ui.widget(cx, mark),
+                cx,
+                options.get(index),
+                active,
+            );
+        }
+    }
     write_details(ui, cx, state.selected);
     script_eval!(cx, { mod.state.visible_count = #(state.visible_len) });
 }
@@ -56,7 +106,7 @@ fn write_summary(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
     ui.label(cx, ids!(summary)).set_text(cx, &state.summary);
     ui.label(cx, ids!(table_status)).set_text(cx, &state.status);
     ui.label(cx, ids!(all_mark))
-        .set_visible(cx, state.filters_clear);
+        .set_visible(cx, state.filter == Filter::default());
     [
         ids!(ec2_count),
         ids!(s3_count),
@@ -65,68 +115,6 @@ fn write_summary(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
     ]
     .iter()
     .for_each(|id| ui.label(cx, *id).set_visible(cx, false));
-}
-
-fn write_account_chips(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
-    let active = state.account.as_deref();
-    let chips = [
-        (ids!(prod_button), ids!(prod_mark), state.accounts.first()),
-        (
-            ids!(staging_button),
-            ids!(staging_mark),
-            state.accounts.get(1),
-        ),
-        (
-            ids!(sandbox_button),
-            ids!(sandbox_mark),
-            state.accounts.get(2),
-        ),
-    ];
-    for (button, mark, value) in chips {
-        write_chip(
-            ui.widget(cx, button),
-            ui.widget(cx, mark),
-            cx,
-            value,
-            active,
-        );
-    }
-}
-
-fn write_region_chips(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
-    let button = ui.widget(cx, ids!(useast_button));
-    let mark = ui.widget(cx, ids!(useast_mark));
-    write_chip(
-        button,
-        mark,
-        cx,
-        state.regions.first(),
-        state.region.as_deref(),
-    );
-    let button = ui.widget(cx, ids!(euwest_button));
-    let mark = ui.widget(cx, ids!(euwest_mark));
-    write_chip(
-        button,
-        mark,
-        cx,
-        state.regions.get(1),
-        state.region.as_deref(),
-    );
-}
-
-fn write_kind_chips(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
-    let button = ui.widget(cx, ids!(ec2_button));
-    let mark = ui.widget(cx, ids!(ec2_mark));
-    write_chip(button, mark, cx, state.kinds.first(), state.kind.as_deref());
-    let button = ui.widget(cx, ids!(s3_button));
-    let mark = ui.widget(cx, ids!(s3_mark));
-    write_chip(button, mark, cx, state.kinds.get(1), state.kind.as_deref());
-    let button = ui.widget(cx, ids!(rds_button));
-    let mark = ui.widget(cx, ids!(rds_mark));
-    write_chip(button, mark, cx, state.kinds.get(2), state.kind.as_deref());
-    let button = ui.widget(cx, ids!(lambda_button));
-    let mark = ui.widget(cx, ids!(lambda_mark));
-    write_chip(button, mark, cx, state.kinds.get(3), state.kind.as_deref());
 }
 
 fn write_chip(

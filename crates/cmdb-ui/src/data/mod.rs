@@ -230,18 +230,6 @@ impl Data {
         changed
     }
 
-    pub fn account_filter(&self) -> Option<&str> {
-        self.filter.account.as_deref()
-    }
-
-    pub fn region_filter(&self) -> Option<&str> {
-        self.filter.region.as_deref()
-    }
-
-    pub fn kind_filter(&self) -> Option<&str> {
-        self.filter.kind.as_deref()
-    }
-
     pub fn filter(&self) -> &Filter {
         &self.filter
     }
