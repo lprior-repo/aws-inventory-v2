@@ -353,6 +353,8 @@ fn classify_service(
         || is_throttle_code(error.code.as_deref())
     {
         ErrorClass::Throttle
+    } else if status == http::StatusCode::SERVICE_UNAVAILABLE {
+        ErrorClass::Retryable
     } else if let Some(class) = deterministic_error_class(error.code.as_deref()) {
         class
     } else if error.code.is_none() && status.is_server_error() {
