@@ -214,6 +214,15 @@ fn settings(table: &Table) -> BTreeSet<(&str, &str)> {
                         | "idle_timeout_ms"
                         | "pool_idle_per_host"
                         | "max_rps"
+                        | "catalog_sha256"
+                        | "emulator_version"
+                        | "seed_resources_and_edges"
+                        | "seed_steps"
+                        | "machine"
+                        | "cores"
+                        | "memory"
+                        | "postgres_copy_min_rows"
+                        | "postgres_copy_direct"
                 )
         })
         .map(|(key, value)| (key.as_str(), value.as_str()))
@@ -233,12 +242,14 @@ pub(crate) fn compare(before: &Table, after: &Table, options: &Options) -> Resul
     if settings(before) != settings(after) {
         if !options.allow_different_server {
             return Err(
-                "different profile or server settings; pass --allow-different-server".into(),
+                "different profile, workload, or server settings; pass --allow-different-server"
+                    .into(),
             );
         }
-        report
-            .lines
-            .push("note: different profile or server settings; numbers are not comparable".into());
+        report.lines.push(
+            "note: different profile, workload, or server settings; numbers are not comparable"
+                .into(),
+        );
     }
     if let Some(extra) = after
         .rows
@@ -418,6 +429,54 @@ mod tests {
                 .any(|line| line.contains("not comparable"))
         );
         Ok(())
+    }
+    #[test]
+    fn changed_workload_or_host_is_not_comparable_by_default() -> Result<(), String> {
+        [
+            "catalog_sha256",
+            "emulator_version",
+            "seed_resources_and_edges",
+            "seed_steps",
+            "machine",
+            "cores",
+            "memory",
+            "postgres_copy_min_rows",
+            "postgres_copy_direct",
+        ]
+        .into_iter()
+        .try_for_each(|key| {
+            let table = |value| {
+                parse_table(&format!(
+                    "# {key}\t{value}\nmeasurement\tmin\tmedian\tmax\nP1.ms\t100\t100\t100\n"
+                ))
+            };
+            let before = table("1")?;
+            let after = table("2")?;
+            assert!(
+                compare(&before, &before, &Options::default()).is_ok(),
+                "{key}"
+            );
+            assert!(
+                compare(&before, &after, &Options::default()).is_err(),
+                "{key}"
+            );
+            let diagnostic = compare(
+                &before,
+                &after,
+                &Options {
+                    allow_different_server: true,
+                    band_percent: None,
+                },
+            )?;
+            assert!(
+                diagnostic
+                    .lines
+                    .iter()
+                    .any(|line| line.contains("not comparable")),
+                "{key}"
+            );
+            Ok(())
+        })
     }
     #[test]
     fn missing_after_measurement_is_named() -> Result<(), String> {
