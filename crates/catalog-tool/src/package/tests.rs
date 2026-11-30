@@ -233,3 +233,35 @@ fn given_payload_root_when_packaged_then_only_one_manifest_entry_exists() -> Tes
     );
     Ok(())
 }
+
+#[test]
+fn local_environment_files_are_excluded_from_zip_and_manifest() -> TestResult {
+    let tree = tempfile::tempdir()?;
+    let output = tempfile::tempdir()?;
+    fs::create_dir(tree.path().join("nested"))?;
+    for name in [
+        ".env",
+        ".env.local",
+        "nested/.env",
+        "nested/.env.production",
+        "README.md",
+    ] {
+        fs::write(tree.path().join(name), "synthetic fixture")?;
+    }
+    let destination = output.path().join("bundle.zip");
+    let receipt = package(tree.path(), &destination)?;
+    assert_eq!(receipt.files, 2);
+    assert_eq!(
+        entry_names(&destination)?,
+        [
+            format!("{PREFIX}README.md"),
+            format!("{PREFIX}MANIFEST.sha256"),
+        ]
+    );
+    let manifest = fs::read_to_string(tree.path().join("MANIFEST.sha256"))?;
+    assert_eq!(
+        parse_manifest(&manifest)?.into_keys().collect::<Vec<_>>(),
+        ["README.md"]
+    );
+    Ok(())
+}
