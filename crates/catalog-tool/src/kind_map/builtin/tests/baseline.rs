@@ -48,9 +48,9 @@ fn embedded_baseline_preserves_189_canonical_cfn_kinds() -> TestResult {
 }
 
 #[test]
-fn embedded_baseline_preserves_all_120_api_only_reasons() -> TestResult {
+fn embedded_baseline_preserves_all_131_api_only_reasons() -> TestResult {
     let map = SOURCE.compile(&Exceptions::builtin())?;
-    assert_eq!(map.api_only().len(), 120);
+    assert_eq!(map.api_only().len(), 131);
     let actual = digest(
         map.api_only()
             .iter()

@@ -493,6 +493,17 @@ const CENTRAL_ADDED_API_KINDS: &[&str] = &[
     "AWS::ApiOnly::MigrationStrategyImportFileTask",
     "AWS::ApiOnly::MigrationStrategyServer",
     "AWS::ApiOnly::MediaPackageVodAsset",
+    "AWS::ApiOnly::Ec2SecondaryNetworkAcl",
+    "AWS::ApiOnly::Ec2SecondaryNetworkAclAssociation",
+    "AWS::ApiOnly::Ec2SecondaryNetworkAclEntry",
+    "AWS::ApiOnly::Ec2TransitGatewayNetworkFunctionAttachment",
+    "AWS::ApiOnly::Ec2VirtualEdgeNetworkGateway",
+    "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayAllowedAdvertisement",
+    "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayRoute",
+    "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayStaticRoute",
+    "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayRouteTable",
+    "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayRouteTableAssociation",
+    "AWS::ApiOnly::Ec2VirtualEdgeNetworkRouteServerPeer",
 ];
 mod compilation;
 mod operations;
