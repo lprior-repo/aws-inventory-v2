@@ -18,6 +18,9 @@ struct Family {
 
 pub(super) const FMS: &[u8] = b"\xbf\x66__type\x75AccessDeniedException\x67Message\x78\x4cNo default admin could be found for account 000000000000 in Region us-east-1\xff";
 const SECURITY_HUB: &[u8] = br#"{"__type":"InvalidAccessException","Message":"Account 000000000000 is not subscribed to Security Hub CSPM in Region us-east-1"}"#;
+const SECURITY_HUB_CSPM_DISABLED: &[u8] = br#"{"__type":"InvalidAccessException","message":"Account 294022175841 is not subscribed to AWS Security Hub CSPM"}"#;
+const SECURITY_HUB_NOT_SUBSCRIBED: &[u8] = br#"{"__type":"InvalidAccessException","message":"Account 294022175841 is not subscribed to AWS Security Hub"}"#;
+const QUICKSIGHT_NOT_SUBSCRIBED: &[u8] = br#"{"__type":"UnsupportedUserEditionException","message":"Account 294022175841 is not subscribed for QuickSight"}"#;
 const FAMILIES: &[Family] = &[
     Family {
         service: "billingconductor",
@@ -131,6 +134,99 @@ const FAMILIES: &[Family] = &[
         captures: &[("ListVPCEConfigurations", br#"{"__type":"ServiceAccountException","message":"Account not allowlisted for VPCE usage"}"#)],
     },
 ];
+const RUN1_FAMILIES: &[Family] = &[
+    Family {
+        service: "securityhub",
+        version: "2018-10-26",
+        status: 401,
+        media_type: JSON,
+        code: "InvalidAccessException",
+        original_class: ErrorClass::AccessDenied,
+        captures: &[
+            ("DescribeActionTargets", SECURITY_HUB_CSPM_DISABLED),
+            ("DescribeHub", SECURITY_HUB_CSPM_DISABLED),
+            ("GetEnabledStandards", SECURITY_HUB_CSPM_DISABLED),
+            ("GetInsights", SECURITY_HUB_CSPM_DISABLED),
+            ("ListAutomationRules", SECURITY_HUB_CSPM_DISABLED),
+            ("ListEnabledProductsForImport", SECURITY_HUB_CSPM_DISABLED),
+            ("ListFindingAggregators", SECURITY_HUB_CSPM_DISABLED),
+        ],
+    },
+    Family {
+        service: "securityhub",
+        version: "2018-10-26",
+        status: 401,
+        media_type: JSON,
+        code: "InvalidAccessException",
+        original_class: ErrorClass::AccessDenied,
+        captures: &[("ListConnectors", SECURITY_HUB_NOT_SUBSCRIBED)],
+    },
+    Family {
+        service: "quicksight",
+        version: "2018-04-01",
+        status: 403,
+        media_type: JSON,
+        code: "UnsupportedUserEditionException",
+        original_class: ErrorClass::AccessDenied,
+        captures: &[
+            ("ListAnalyses", QUICKSIGHT_NOT_SUBSCRIBED),
+            ("ListDashboards", QUICKSIGHT_NOT_SUBSCRIBED),
+            ("ListFolders", QUICKSIGHT_NOT_SUBSCRIBED),
+            ("ListTemplates", QUICKSIGHT_NOT_SUBSCRIBED),
+            ("ListThemes", QUICKSIGHT_NOT_SUBSCRIBED),
+        ],
+    },
+];
+
+#[test]
+fn given_run_one_subscription_errors_when_captured_then_only_matching_message_is_absent()
+-> TestResult {
+    for family in RUN1_FAMILIES {
+        let operations = family
+            .captures
+            .iter()
+            .map(|(operation, _)| *operation)
+            .collect::<Vec<_>>();
+        let compiled = fixture::compile(family.service, family.version, &operations)?;
+        let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+        for &(operation, body) in family.captures {
+            let plan = catalog
+                .lookup(family.service, operation)
+                .ok_or("plan absent")?;
+            let reason = format!(
+                "AWS service failure: {:?} ({})",
+                family.original_class, family.code
+            );
+            let captured = crate::call::validate_status(
+                plan,
+                wire(family.status, family.media_type, body)?,
+                "294022175841",
+                "us-east-2",
+            )?;
+            assert!(
+                matches!(captured.decode(plan, false), Err(SweepError::Absent(actual)) if actual == reason),
+                "{} {operation}: captured message did not classify absent",
+                family.service
+            );
+            let unrelated =
+                error_response(family, family.status, family.code, "different message")?;
+            assert!(
+                matches!(
+                    crate::call::validate_status(
+                        plan,
+                        unrelated,
+                        "294022175841",
+                        "us-east-2"
+                    ),
+                    Err(ApiError::Denied(actual)) if actual == reason
+                ),
+                "{} {operation}: unrelated message was not denied",
+                family.service
+            );
+        }
+    }
+    Ok(())
+}
 
 #[test]
 fn given_reviewed_operation_when_captured_and_iam_errors_decode_then_only_capture_is_absent()
