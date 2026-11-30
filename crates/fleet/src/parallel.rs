@@ -9,7 +9,7 @@ use inventory_fleet_core::{
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::{AccountRunner, FleetReport, orchestration::execute, report::elapsed};
+use crate::{AccountRunner, FleetReport, orchestration::execute};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ParallelError {
@@ -56,7 +56,7 @@ fn scoped(
     let spec = plan.budget().spec();
     let workers = usize::from(spec.execution_workers.min(spec.active_accounts)).min(selected.len());
     if workers == 0 {
-        return finish(plan, shard, started, Vec::new());
+        return finish(plan, shard, started, selected.len(), Vec::new());
     }
     let queue = Queue {
         targets: &selected,
@@ -127,14 +127,7 @@ fn scoped(
         }
         first.map_or(Ok(groups), Err)
     })?;
-    let mut results = Vec::new();
-    results
-        .try_reserve_exact(selected.len())
-        .map_err(inventory_fleet_core::Error::from)?;
-    for mut group in groups {
-        results.append(&mut group);
-    }
-    finish(plan, shard, started, results)
+    finish(plan, shard, started, selected.len(), groups)
 }
 
 struct Queue<'a, 'target> {
@@ -199,35 +192,22 @@ fn finish(
     plan: &FleetPlan,
     shard: Shard,
     started: Instant,
-    results: Vec<(TargetId, AccountReport)>,
+    selected: usize,
+    groups: Vec<Vec<(TargetId, AccountReport)>>,
 ) -> Result<FleetReport, ParallelError> {
-    let selected = plan.selected_count(shard);
     let mut totals = FleetTotals::default();
     let mut accounts = Vec::new();
     accounts
-        .try_reserve_exact(results.len())
+        .try_reserve_exact(selected)
         .map_err(inventory_fleet_core::Error::from)?;
-    for (id, report) in results {
+    for (id, report) in groups.into_iter().flatten() {
         let outcome = AccountOutcome::new(plan, id, report)?;
         totals.record(&outcome)?;
         accounts.push(outcome.into_report());
     }
-    accounts.sort_unstable_by(|left, right| left.account.cmp(&right.account));
-    Ok(FleetReport {
-        version: 1,
-        plan_fingerprint: plan.fingerprint_hex(),
-        shard,
-        selected_accounts: selected,
-        admission: crate::AdmissionReport::new(plan.budget(), selected),
-        elapsed_ms: elapsed(started),
-        complete: totals.is_complete(selected),
-        totals,
-        accounts,
-        transport: None,
-        global_projection: None,
-        writer: None,
-        quota: None,
-    })
+    Ok(FleetReport::from_settled_accounts(
+        plan, shard, selected, started, totals, accounts,
+    ))
 }
 
 struct WorkerGuard {
