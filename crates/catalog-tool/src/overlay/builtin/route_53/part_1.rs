@@ -41,12 +41,12 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
     }),
 ("ListCidrBlocks", OperationOverlay {
         class: Some(OverlayClass::Defer),
-        defer_reason: Some("CollectionId can bind ListCidrCollections.Id and NextToken pagination is modeled, but CidrBlocks items contain only CidrBlock/LocationName. Need parent collection identity to prevent identical blocks in different collections colliding; LocationName is optional filtering, not an account-global key.".to_owned()),
+        defer_reason: Some("CidrBlockSummary.LocationName is optional in the model, and the model states no uniqueness for CidrBlock within a collection, so no total parent-scoped identity (CollectionId, CidrBlock, LocationName) is guaranteed.".to_owned()),
         ..empty()
     }),
 ("ListCidrLocations", OperationOverlay {
         class: Some(OverlayClass::Defer),
-        defer_reason: Some("CollectionId can bind ListCidrCollections.Id and NextToken pagination is modeled, but CidrLocations items contain only LocationName. Need parent-input collection identity and relation; names including the default location are not globally unique.".to_owned()),
+        defer_reason: Some("LocationSummary.LocationName is optional in the model, so the parent-scoped identity (CollectionId, LocationName) is not total for every returned location.".to_owned()),
         ..empty()
     }),
 ("ListGeoLocations", OperationOverlay {

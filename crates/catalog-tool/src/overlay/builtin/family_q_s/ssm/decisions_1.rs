@@ -128,12 +128,7 @@ pub(super) const DECISIONS: &[(&str, Decision)] = &[
             "Required selectors PatchGroup are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members BaselineId, PatchGroup, OperatingSystem. Pinned purpose: Retrieves the patch baseline that should be used for the specified patch group.",
         ),
     ),
-    (
-        "GetResourcePolicies",
-        Decision::Deferred(
-            "Required selectors ResourceArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members NextToken, Policies. Pinned purpose: Returns an array of the Policy object.",
-        ),
-    ),
+    ("GetResourcePolicies", Decision::Denied(DenyReason::Content)),
     (
         "GetServiceSetting",
         Decision::Deferred(
@@ -149,7 +144,7 @@ pub(super) const DECISIONS: &[(&str, Decision)] = &[
     (
         "ListAssociationVersions",
         Decision::Deferred(
-            "Required selectors AssociationId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members AssociationVersions, NextToken. Pinned purpose: Retrieves all versions of an association for a specific association ID.",
+            "AssociationVersionInfo.AssociationVersion is optional in the model, so (AssociationId, AssociationVersion) is not total per item; the item carries no required identity member.",
         ),
     ),
     (
@@ -167,7 +162,7 @@ pub(super) const DECISIONS: &[(&str, Decision)] = &[
     (
         "ListDocumentVersions",
         Decision::Deferred(
-            "Required selectors Name are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members DocumentVersions, NextToken. Pinned purpose: List all versions for a document.",
+            "Required Name needs a callable in-service parent; ListDocuments is not in the callable inventory, so no owned parent binding exists.",
         ),
     ),
     (

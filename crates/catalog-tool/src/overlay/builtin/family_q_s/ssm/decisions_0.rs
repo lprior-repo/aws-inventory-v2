@@ -206,7 +206,7 @@ pub(super) const DECISIONS: &[(&str, Decision)] = &[
     (
         "DescribeMaintenanceWindowTasks",
         Decision::Deferred(
-            "Required selectors WindowId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Tasks, NextToken. Pinned purpose: Lists the tasks in a maintenance window. For maintenance window tasks without a specified target, you can't supply values for --max-errors and --max-concurrency . Instead, the system inserts a placeholder value of 1 , which may be reported in the res",
+            "MaintenanceWindowTask.WindowTaskId is optional in the model, so (WindowId, WindowTaskId) is not total per item; TaskArn is also optional.",
         ),
     ),
     (

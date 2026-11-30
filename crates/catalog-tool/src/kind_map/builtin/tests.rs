@@ -458,6 +458,14 @@ const CENTRAL_ADDED_CFN_KINDS: &[&str] = &[
     "AWS::DMS::ReplicationTask",
 ];
 const CENTRAL_ADDED_API_KINDS: &[&str] = &[
+    "AWS::ApiOnly::SSOProvisionedAccount",
+    "AWS::ApiOnly::SSOApplicationAssignment",
+    "AWS::ApiOnly::SSOApplicationAccessScope",
+    "AWS::ApiOnly::SageMakerClusterNode",
+    "AWS::ApiOnly::SageMakerModelCardVersion",
+    "AWS::ApiOnly::SageMakerGlobalInferenceGatewayMember",
+    "AWS::ApiOnly::ResilienceHubV2Test",
+    "AWS::ApiOnly::ResilienceHubV2InputSource",
     "AWS::ApiOnly::TextractProject",
     "AWS::ApiOnly::WorkSpacesAccountModel",
     "AWS::ApiOnly::WorkSpacesAgenticConnector",

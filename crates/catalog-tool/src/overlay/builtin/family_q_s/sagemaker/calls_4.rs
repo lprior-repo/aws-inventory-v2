@@ -1,4 +1,4 @@
-use super::super::construction::{Inventory, ResourceIdentity};
+use super::super::construction::{Input, Inventory, ResourceIdentity};
 use crate::overlay::Scope;
 
 pub(super) const CALLS: &[Inventory] = &[
@@ -129,6 +129,20 @@ pub(super) const CALLS: &[Inventory] = &[
         token: Some(("NextToken", "NextToken")),
         scope: Scope::Region,
         input: &[],
+        tags: None,
+        queryable: &[],
+    },
+    Inventory {
+        operation: "ListInferenceGateways",
+        items: "InferenceGatewaySummaries",
+        identity: ResourceIdentity::Correlated("Identifier", &["ClusterArn", "Namespace", "Name"]),
+        token: Some(("NextToken", "NextToken")),
+        scope: Scope::Region,
+        input: &[Input::Parent(
+            "Identifier",
+            "ListGlobalInferenceGateways",
+            "Arn",
+        )],
         tags: None,
         queryable: &[],
     },

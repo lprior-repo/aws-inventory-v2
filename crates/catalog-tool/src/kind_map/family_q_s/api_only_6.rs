@@ -85,4 +85,24 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         kind: "AWS::ApiOnly::Route53Domain",
         reason: "Registered domain is identified by DomainName and is distinct from a hosted zone, DNS record, or DNSSEC resource; no pinned CFN domain-registration type exists.",
     },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::SSOProvisionedAccount",
+        reason: "Distinct API-managed SSOProvisionedAccount identified by PermissionSetArn plus one AccountIds entry in sso-admin ListAccountsForProvisionedPermissionSet. It is not the containing permission set, instance or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::SSOApplicationAssignment",
+        reason: "Distinct API-managed SSOApplicationAssignment identified by ApplicationArn plus PrincipalId and PrincipalType in sso-admin ListApplicationAssignments ApplicationAssignments. It is not the containing application, principal or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::SSOApplicationAccessScope",
+        reason: "Distinct API-managed SSOApplicationAccessScope identified by ApplicationArn plus Scope in sso-admin ListApplicationAccessScopes Scopes. It is not the containing application or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::ResilienceHubV2Test",
+        reason: "Distinct API-managed ResilienceHubV2Test identified by serviceArn plus testId in resiliencehubv2 ListTests tests. It is not the containing service or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::ResilienceHubV2InputSource",
+        reason: "Distinct API-managed ResilienceHubV2InputSource identified by serviceArn plus inputSourceId in resiliencehubv2 ListInputSources inputSourceSummaries. It is not the containing service or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
 ];

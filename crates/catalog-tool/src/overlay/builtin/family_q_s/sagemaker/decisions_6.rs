@@ -97,12 +97,6 @@ pub(super) const DECISIONS: &[(&str, Decision)] = &[
         ),
     ),
     (
-        "ListInferenceGateways",
-        Decision::Deferred(
-            "Requires an identifier selector not produced by a reviewed SageMaker inventory root.",
-        ),
-    ),
-    (
         "AddInferenceGateway",
         Decision::Denied(DenyReason::Mutating),
     ),
