@@ -134,6 +134,16 @@ fn shutdown(app: &mut App, cx: &mut Cx) {
     assert!(app.shutting_down);
 }
 
+fn with_gated_worker(app: &mut App, action: impl FnOnce(&mut App)) {
+    // The test worker requires a snapshot to be consumed before each subsequent refresh.
+    // Isolate each action so the worker can accept a command without starting any backend.
+    let QueuedWorker { worker, start } = support::queued(WorkerConfig::default(), 1, 64);
+    app.worker = Some(worker);
+    action(app);
+    drop(start);
+    drop(app.worker.take());
+}
+
 #[test]
 fn facet_chips_and_exact_inputs_use_the_displayed_facet() -> TestResult {
     supervised(|| {
@@ -159,8 +169,6 @@ fn facet_chips_and_exact_inputs_use_the_displayed_facet() -> TestResult {
             .ok_or("missing inventory table")?
             .apply_snapshot(&mut cx, crate::data::Counts::default(), rows, 2, None);
         app.refresh(&mut cx);
-        let QueuedWorker { worker, start } = support::queued(WorkerConfig::default(), 8, 64);
-        app.worker = Some(worker);
 
         for (button, mark, label) in [
             (ids!(staging_button), ids!(staging_mark), "account-b"),
@@ -173,8 +181,10 @@ fn facet_chips_and_exact_inputs_use_the_displayed_facet() -> TestResult {
             let actions = cx.capture_actions(|cx| {
                 cx.widget_action(chip.widget_uid(), ButtonAction::Clicked(Default::default()))
             });
-            app.handle_event(&mut cx, &Event::Actions(actions));
-            assert!(app.ui.widget(&mut cx, mark).visible());
+            with_gated_worker(&mut app, |app| {
+                app.handle_event(&mut cx, &Event::Actions(actions));
+            });
+            assert!(app.ui.widget(&mut cx, mark).visible(), "{label}");
         }
         assert_eq!(
             app.filter(&mut cx),
@@ -187,11 +197,12 @@ fn facet_chips_and_exact_inputs_use_the_displayed_facet() -> TestResult {
         );
         assert!(!app.ui.widget(&mut cx, ids!(sandbox_button)).visible());
 
-        text_action(&mut app, &mut cx, ids!(region_filter_input), "  region-a ");
+        with_gated_worker(&mut app, |app| {
+            text_action(app, &mut cx, ids!(region_filter_input), "  region-a ");
+        });
         assert_eq!(app.filter(&mut cx).region.as_deref(), Some("region-a"));
         assert!(!app.ui.widget(&mut cx, ids!(euwest_mark)).visible());
         assert!(app.ui.widget(&mut cx, ids!(useast_mark)).visible());
-        drop(start);
         shutdown(&mut app, &mut cx);
         Ok(())
     })
