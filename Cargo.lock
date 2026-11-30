@@ -758,9 +758,11 @@ dependencies = [
 name = "aws-wire"
 version = "0.6.0"
 dependencies = [
+ "aws-config",
  "aws-credential-types",
  "aws-sigv4",
  "aws-smithy-runtime-api",
+ "aws-types",
  "base16ct",
  "base64 0.23.1",
  "bytes",
