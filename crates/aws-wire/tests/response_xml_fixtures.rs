@@ -9,15 +9,18 @@ mod fixture_oracle;
 mod protocol_fixtures;
 #[path = "response_xml_fixtures/mod.rs"]
 mod response_xml_fixtures;
+#[allow(dead_code)]
+#[path = "../benches/decode_xml/large.rs"]
+mod large;
 
 use aws_wire::{
     request::Protocol,
     response::{DecodeLimits, ResponseContext},
 };
 use http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
-use inventory_core::catalog::Catalog;
+use inventory_core::{catalog::Catalog, record::ValueRef};
 use serde_json::Value as Json;
-use std::error::Error;
+use std::{error::Error, fs};
 
 use protocol_fixtures::load;
 use response_xml_fixtures::model;
@@ -274,5 +277,69 @@ fn context<'a>(
         headers,
         status,
         limits: DecodeLimits::default(),
+    }
+}
+
+#[test]
+fn ec2_describe_instances_two_thousand_instances_decodes_all() -> Result<(), Box<dyn Error>> {
+    let case = large::cases()
+        .into_iter()
+        .find(|case| case.name == "ec2 DescribeInstances 2000")
+        .ok_or("2000-instance case")?;
+    let fixture: Json = serde_json::from_str(&fs::read_to_string(case.model)?)?;
+    let catalog_bytes = model::compile_service(&fixture, case.service_id)?;
+    let catalog = Catalog::borrow(&catalog_bytes)?;
+    let service = catalog
+        .service("AmazonEC2")?
+        .ok_or("compiled service exists")?;
+    let mut found = None;
+    for entry in service.operations()? {
+        let entry = entry?;
+        if entry.name()? == case.operation {
+            found = Some(entry);
+            break;
+        }
+    }
+    let operation = found.ok_or("compiled catalog operation")?;
+    let record = aws_wire::response::decode(ResponseContext {
+        service,
+        operation,
+        protocol: case.protocol,
+        body: case.body.as_bytes(),
+        headers: &HeaderMap::new(),
+        status: StatusCode::OK,
+        limits: DecodeLimits::default(),
+    })?;
+    let instances = count_instances(ValueRef::Map(record.root()))?;
+    assert_eq!(instances, 2_000);
+    Ok(())
+}
+
+/// Counts maps that carry an `instanceId` (text starting `i-`). Only instance
+/// records have such text in this fixture, so the count is the decoded
+/// instance total regardless of how the compiled field ids are numbered.
+fn count_instances(value: ValueRef<'_>) -> Result<usize, Box<dyn Error>> {
+    match value {
+        ValueRef::List(items) => {
+            let mut total = 0_usize;
+            for item in items.iter()? {
+                total = total.saturating_add(count_instances(item?)?);
+            }
+            Ok(total)
+        }
+        ValueRef::Map(map) => {
+            let mut total = 0_usize;
+            let mut is_instance = false;
+            for entry in map.iter()? {
+                let (_, value) = entry?;
+                match value {
+                    ValueRef::Text(text) if text.starts_with("i-") => is_instance = true,
+                    ValueRef::Text(_) => {}
+                    nested => total = total.saturating_add(count_instances(nested)?),
+                }
+            }
+            Ok(total.saturating_add(usize::from(is_instance)))
+        }
+        _ => Ok(0),
     }
 }

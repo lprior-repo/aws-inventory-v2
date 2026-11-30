@@ -1,18 +1,16 @@
 //! Large XML bodies shaped like real EC2, IAM and S3 list responses, compiled
 //! against the real Smithy models in `.local/aws-models`.
 //!
-//! The decoder caps a body at 65,536 XML events (start, end, text and attribute
-//! events each count), so fully nested instances top out near 700 per body.
 //! Each instance keeps 30 elements (nesting `blockDeviceMapping`, `tagSet`,
-//! `networkInterfaceSet` and `privateIpAddressesSet`). The 7,800-byte
-//! `description` padding per interface is synthetic text: it is one event
-//! regardless of length, and it brings the body to roughly 6 MB.
+//! `networkInterfaceSet` and `privateIpAddressesSet`). The `description`
+//! padding per interface is synthetic text that brings the body to the size of
+//! a large real page. The 2,000-instance page is the largest DescribeInstances
+//! page the collector requests (MaxResults 1000 per reservation page is far
+//! below it), and it stays under the 16 MiB response body limit.
 
 use aws_wire::request::Protocol;
 
-const EC2_INSTANCES: usize = 700;
 const EC2_PER_RESERVATION: usize = 20;
-const EC2_DESCRIPTION_PAD: usize = 7_800;
 const IAM_ROLES: usize = 1_000;
 const S3_VERSIONS: usize = 1_000;
 
@@ -29,29 +27,30 @@ pub struct LargeCase {
 
 pub fn cases() -> Vec<LargeCase> {
     vec![
-        ec2_describe_instances(),
+        ec2_describe_instances("ec2 DescribeInstances 700", 700, 7_800),
+        ec2_describe_instances("ec2 DescribeInstances 2000", 2_000, 7_000),
         iam_list_roles(),
         s3_list_object_versions(),
     ]
 }
 
-fn ec2_describe_instances() -> LargeCase {
+fn ec2_describe_instances(name: &'static str, instances: usize, pad: usize) -> LargeCase {
     let mut body = String::from(
         r#"<DescribeInstancesResponse xmlns="http://ec2.amazonaws.com/doc/2016-11-15/"><requestId>bench-request</requestId><reservationSet>"#,
     );
-    let instances: Vec<usize> = (0..EC2_INSTANCES).collect();
-    for (reservation, group) in instances.chunks(EC2_PER_RESERVATION).enumerate() {
+    let numbers: Vec<usize> = (0..instances).collect();
+    for (reservation, group) in numbers.chunks(EC2_PER_RESERVATION).enumerate() {
         body.push_str(&format!(
             "<item><reservationId>r-{reservation:017x}</reservationId><ownerId>123456789012</ownerId><groupSet><item><groupId>sg-{reservation:08x}</groupId><groupName>group-{reservation}</groupName></item></groupSet><instancesSet>"
         ));
         for &n in group {
-            push_instance(&mut body, n);
+            push_instance(&mut body, n, pad);
         }
         body.push_str("</instancesSet></item>");
     }
     body.push_str("</reservationSet></DescribeInstancesResponse>");
     LargeCase {
-        name: "ec2 DescribeInstances",
+        name,
         model: concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../.local/aws-models/models/ec2/service/2016-11-15/ec2-2016-11-15.json"
@@ -64,9 +63,9 @@ fn ec2_describe_instances() -> LargeCase {
     }
 }
 
-fn push_instance(body: &mut String, n: usize) {
+fn push_instance(body: &mut String, n: usize, pad: usize) {
     let [lo, hi, ..] = n.to_le_bytes();
-    let pad = "x".repeat(EC2_DESCRIPTION_PAD);
+    let pad = "x".repeat(pad);
     body.push_str(&format!(
         "<item><instanceId>i-{n:017x}</instanceId><imageId>ami-{n:08x}</imageId><instanceState><code>16</code><name>running</name></instanceState><privateIpAddress>10.0.{hi}.{lo}</privateIpAddress><instanceType>m7i.large</instanceType><vpcId>vpc-0abc1234</vpcId><subnetId>subnet-{n:08x}</subnetId><blockDeviceMapping><item><deviceName>/dev/xvda</deviceName><ebs><volumeId>vol-{n:017x}</volumeId><status>attached</status><deleteOnTermination>true</deleteOnTermination></ebs></item></blockDeviceMapping><tagSet><item><key>Name</key><value>instance-{n}</value></item></tagSet><networkInterfaceSet><item><networkInterfaceId>eni-{n:017x}</networkInterfaceId><privateIpAddress>10.1.{hi}.{lo}</privateIpAddress><status>in-use</status><description>{pad}</description><privateIpAddressesSet><item><privateIpAddress>10.1.{hi}.{lo}</privateIpAddress></item></privateIpAddressesSet></item></networkInterfaceSet></item>"
     ));

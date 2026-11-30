@@ -1,11 +1,10 @@
 //! XML response decode throughput, allocation and peak-memory baseline.
 //!
 //! Small bodies: the Smithy awsQuery, ec2Query and restXml success fixtures.
-//! Large bodies: real-model DescribeInstances (700 instances, the node-cap
-//! ceiling), ListRoles (1,000 roles) and ListObjectVersions (1,000 interleaved
-//! entries). Each large
-//! body decodes in its own child process so its peak RSS starts from a clean
-//! baseline.
+//! Large bodies: real-model DescribeInstances (700 and 2,000 instances),
+//! ListRoles (1,000 roles) and ListObjectVersions (1,000 interleaved entries).
+//! Each large body decodes in its own child process so its peak RSS starts
+//! from a clean baseline.
 
 #[path = "decode_xml/large.rs"]
 mod large;

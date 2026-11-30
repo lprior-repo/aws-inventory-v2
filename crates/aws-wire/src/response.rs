@@ -14,8 +14,6 @@ use inventory_core::{
 };
 use std::collections::TryReserveError;
 
-const MAX_NODES: usize = 65_536;
-
 #[derive(Clone, Copy, Debug)]
 pub struct DecodeLimits {
     body_bytes: usize,
@@ -33,7 +31,7 @@ impl DecodeLimits {
         if body_bytes == 0 || body_bytes > MAX_RECORD_BYTES {
             return Err(DecodeError::Limit("response body"));
         }
-        if nodes == 0 || nodes > MAX_NODES {
+        if nodes == 0 || nodes > MAX_RECORD_BYTES {
             return Err(DecodeError::Limit("response nodes"));
         }
         if depth == 0 || depth > MAX_DEPTH {
@@ -98,7 +96,7 @@ impl Default for DecodeLimits {
     fn default() -> Self {
         Self {
             body_bytes: MAX_RECORD_BYTES,
-            nodes: MAX_NODES,
+            nodes: MAX_RECORD_BYTES,
             depth: MAX_DEPTH,
             preserve_fields: false,
             json_null_root_field: None,
