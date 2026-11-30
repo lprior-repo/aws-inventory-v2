@@ -215,13 +215,54 @@ fn decode_response(
     let tag_endpoint = matches!(plan.purpose(), PlanPurpose::TagEndpoint(_));
     let record = decode_record(plan, &response, tag_endpoint, emulator_numeric_timestamps)?;
     if !tag_endpoint {
-        confirm_truncation_presence(plan, &response, &record, emulator_numeric_timestamps)?;
+        confirm_truncation_presence(plan, &record)?;
     }
     Ok(DecodedResponse {
         record,
         headers: response.headers,
         http_version: response.version,
     })
+}
+
+fn truncation_false_marker(
+    plan: &CallablePlan<'_>,
+) -> Result<Option<(usize, inventory_core::record::FieldId)>, SweepError> {
+    let Some(path) = plan.pagination().truncated_path.as_deref() else {
+        return Ok(None);
+    };
+    if path.is_empty() {
+        return Err(SweepError::Model(
+            inventory_core::catalog::CatalogError::Reference,
+        ));
+    }
+    let mut fields = path.iter();
+    let mut target = plan.operation().output()?;
+    while let Some(field) = fields.next() {
+        let inventory_core::catalog::Target::Shape(index) = target else {
+            return Err(SweepError::Model(
+                inventory_core::catalog::CatalogError::Reference,
+            ));
+        };
+        let shape = plan.service().shape(index)?.ok_or(SweepError::Model(
+            inventory_core::catalog::CatalogError::Reference,
+        ))?;
+        let member = shape
+            .members()?
+            .find_map(|entry| match entry {
+                Ok(member) if member.id == *field => Some(Ok(member)),
+                Ok(_) => None,
+                Err(error) => Some(Err(error)),
+            })
+            .transpose()?
+            .ok_or(SweepError::Model(
+                inventory_core::catalog::CatalogError::Reference,
+            ))?;
+        if fields.as_slice().is_empty() {
+            return Ok(Some((index, *field)));
+        }
+        target = member.target;
+    }
+    Ok(None)
 }
 
 fn decode_record(
@@ -232,6 +273,10 @@ fn decode_record(
 ) -> Result<Record, SweepError> {
     let limits =
         aws_wire::response::DecodeLimits::default().excluding_members(plan.excluded_members());
+    let limits = match truncation_false_marker(plan)? {
+        Some((shape_index, field)) => limits.preserve_false_truncation_presence(shape_index, field),
+        None => limits,
+    };
     let limits = if emulator_numeric_timestamps {
         limits.allow_emulator_numeric_timestamps()
     } else {
@@ -265,18 +310,8 @@ fn decode_record(
     aws_wire::response::decode(context).map_err(SweepError::from)
 }
 
-fn confirm_truncation_presence(
-    plan: &CallablePlan<'_>,
-    response: &Response,
-    record: &Record,
-    emulator_numeric_timestamps: bool,
-) -> Result<(), SweepError> {
-    let pagination = plan.pagination();
-    if cursor::truncation_flag(pagination, record)? != Some(false) {
-        return Ok(());
-    }
-    let evidence = decode_record(plan, response, true, emulator_numeric_timestamps)?;
-    cursor::truncation_flag(pagination, &evidence).map(|_| ())
+fn confirm_truncation_presence(plan: &CallablePlan<'_>, record: &Record) -> Result<(), SweepError> {
+    cursor::truncation_flag(plan.pagination(), record).map(|_| ())
 }
 
 fn validate_status(

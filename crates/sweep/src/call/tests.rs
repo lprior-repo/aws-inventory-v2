@@ -60,8 +60,8 @@ fn continues(
     Ok(next.is_some())
 }
 #[test]
-fn given_xray_tag_pages_when_cursor_is_null_then_collection_ends_without_accepting_null_tags(
-) -> TestResult {
+fn given_xray_tag_pages_when_cursor_is_null_then_collection_ends_without_accepting_null_tags()
+-> TestResult {
     let compiled = fixture::compile(
         "xray",
         "2016-04-12",
@@ -79,13 +79,15 @@ fn given_xray_tag_pages_when_cursor_is_null_then_collection_ends_without_accepti
         "ListTagsForResource",
         r#"{"Tags":[{"Key":"Owner","Value":"ops"}],"NextToken":"page-2"}"#,
     )?);
-    assert!(continues(
-        &compiled,
-        "xray",
-        "ListTagsForResource",
-        r#"{"Tags":[{"Key":"Owner","Value":null}],"NextToken":null}"#,
-    )
-    .is_err());
+    assert!(
+        continues(
+            &compiled,
+            "xray",
+            "ListTagsForResource",
+            r#"{"Tags":[{"Key":"Owner","Value":null}],"NextToken":null}"#,
+        )
+        .is_err()
+    );
     Ok(())
 }
 
@@ -239,8 +241,8 @@ fn given_s3_path_mode_when_selecting_payload_header_then_checksum_is_included() 
     );
 }
 #[test]
-fn given_standard_path_s3_list_buckets_when_signed_then_empty_hash_is_outgoing_and_signed(
-) -> TestResult {
+fn given_standard_path_s3_list_buckets_when_signed_then_empty_hash_is_outgoing_and_signed()
+-> TestResult {
     let credentials = aws_wire::sign::Credentials::new("AKIDEXAMPLE", "fixture-secret", None)?;
     let scope = Scope {
         region: Region::new("us-east-1")?,
@@ -279,5 +281,61 @@ fn given_standard_path_s3_list_buckets_when_signed_then_empty_hash_is_outgoing_a
         .and_then(|value| value.split(',').next())
         .ok_or("signed header list absent")?;
     assert_eq!(signed_headers, "host;x-amz-content-sha256;x-amz-date");
+    Ok(())
+}
+#[test]
+fn given_explicit_truncation_flags_when_decoded_then_record_bytes_match_plain_decode() -> TestResult
+{
+    let firehose = fixture::compile("firehose", "2015-08-04", &["ListDeliveryStreams"])?;
+    compare_decode_bytes(
+        &firehose,
+        "firehose",
+        "ListDeliveryStreams",
+        FIREHOSE_FALSE.as_bytes(),
+    )?;
+    compare_decode_bytes(
+        &firehose,
+        "firehose",
+        "ListDeliveryStreams",
+        FIREHOSE_TRUE.as_bytes(),
+    )?;
+    let iam = fixture::compile("iam", "2010-05-08", &["ListRoles"])?;
+    for value in ["false", "true"] {
+        let body = format!("{IAM_ROLES_OPEN}<IsTruncated>{value}</IsTruncated>{IAM_ROLES_CLOSE}");
+        compare_decode_bytes(&iam, "iam", "ListRoles", body.as_bytes())?;
+    }
+    Ok(())
+}
+
+fn compare_decode_bytes(
+    compiled: &fixture::Compiled,
+    service_name: &str,
+    operation_name: &str,
+    body: &[u8],
+) -> TestResult {
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    let plan = catalog
+        .lookup(service_name, operation_name)
+        .ok_or("enumeration plan missing")?;
+    let response = Response {
+        status: http::StatusCode::OK,
+        headers: http::HeaderMap::new(),
+        body: bytes::Bytes::copy_from_slice(body),
+        version: http::Version::HTTP_11,
+    };
+    let actual = decode_record(plan, &response, false, false)?;
+    let limits =
+        aws_wire::response::DecodeLimits::default().excluding_members(plan.excluded_members());
+    let context = aws_wire::response::ResponseContext {
+        service: plan.service(),
+        operation: plan.operation(),
+        protocol: protocol(plan.protocol()),
+        body,
+        headers: &response.headers,
+        status: response.status,
+        limits,
+    };
+    let expected = aws_wire::response::decode(context)?;
+    assert_eq!(actual.as_bytes(), expected.as_bytes());
     Ok(())
 }

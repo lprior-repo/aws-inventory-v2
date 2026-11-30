@@ -6,20 +6,23 @@ struct WalkState<'a, 'c, 'r> {
     frames: &'a mut Vec<Frame>,
     context: &'c ResponseContext<'r>,
     nodes: &'a mut usize,
+    member_index: &'a mut ShapeMemberIndex<'r>,
 }
 
-pub(super) fn walk(
+pub(super) fn walk<'c, 'r>(
     decoder: &mut Decoder<'_>,
     builder: &mut RecordBuilder,
     frames: &mut Vec<Frame>,
-    context: &ResponseContext<'_>,
+    context: &'c ResponseContext<'r>,
     nodes: &mut usize,
 ) -> Result<(), DecodeError> {
+    let mut member_index = ShapeMemberIndex::new();
     let mut state = WalkState {
         builder,
         frames,
         context,
         nodes,
+        member_index: &mut member_index,
     };
     while !state.frames.is_empty() {
         if !state.finish_frame(decoder)? {
@@ -86,7 +89,8 @@ impl WalkState<'_, '_, '_> {
             .frames
             .last_mut()
             .ok_or(DecodeError::Invalid("CBOR stack"))?;
-        let (target, key, modeled) = child(decoder, frame, self.context.service)?;
+        let (target, key, modeled) =
+            child(decoder, frame, self.context.service, self.member_index)?;
         self.count_child()?;
         if matches!(key, Some(KeyRef::Field(id)) if self.context.limits.excluded_members.contains(id))
         {

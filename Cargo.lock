@@ -765,6 +765,7 @@ dependencies = [
  "base64 0.23.1",
  "bytes",
  "catalog-tool",
+ "criterion",
  "flate2",
  "h2",
  "hickory-resolver",

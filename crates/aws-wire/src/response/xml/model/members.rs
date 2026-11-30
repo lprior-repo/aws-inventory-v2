@@ -18,6 +18,7 @@ impl<'a, 'd> Model<'a, 'd, '_> {
     pub(super) fn structure(
         &mut self,
         node: usize,
+        shape_index: usize,
         shape: Shape<'a>,
         key: Key<'d>,
     ) -> Result<(), DecodeError> {
@@ -25,7 +26,7 @@ impl<'a, 'd> Model<'a, 'd, '_> {
         self.builder.begin_map(key.reference())?;
         self.push(Task::End)?;
         let count = shape.members()?.try_fold(0_usize, |count, item| {
-            let present = self.member(node, item?, layout)?;
+            let present = self.member(node, shape_index, item?, layout)?;
             count
                 .checked_add(usize::from(present))
                 .ok_or(DecodeError::Limit("XML members"))
@@ -47,6 +48,7 @@ impl<'a, 'd> Model<'a, 'd, '_> {
     fn member(
         &mut self,
         node: usize,
+        shape_index: usize,
         member: Member<'a>,
         layout: Layout,
     ) -> Result<bool, DecodeError> {
@@ -58,17 +60,22 @@ impl<'a, 'd> Model<'a, 'd, '_> {
                 headers::decode_member(self.context, member, self.builder)?;
                 Ok(false)
             }
-            HttpBinding::Payload => self.payload(node, member),
+            HttpBinding::Payload => self.payload(node, shape_index, member),
             HttpBinding::Document
             | HttpBinding::Label
             | HttpBinding::Query(_)
-            | HttpBinding::QueryParams => self.body_member(node, member, layout),
+            | HttpBinding::QueryParams => self.body_member(node, shape_index, member, layout),
         }
     }
 
-    fn payload(&mut self, node: usize, member: Member<'a>) -> Result<bool, DecodeError> {
+    fn payload(
+        &mut self,
+        node: usize,
+        shape_index: usize,
+        member: Member<'a>,
+    ) -> Result<bool, DecodeError> {
         if !self.document.has_root {
-            return self.absent(member);
+            return self.absent(shape_index, member);
         }
         self.push(Task::Value(Value {
             node,
@@ -79,9 +86,10 @@ impl<'a, 'd> Model<'a, 'd, '_> {
         Ok(true)
     }
 
-    fn absent(&mut self, member: Member<'a>) -> Result<bool, DecodeError> {
+    fn absent(&mut self, shape_index: usize, member: Member<'a>) -> Result<bool, DecodeError> {
         defaults::apply_member(
             self.builder,
+            shape_index,
             member,
             self.context.service,
             self.context.limits,
@@ -92,18 +100,19 @@ impl<'a, 'd> Model<'a, 'd, '_> {
     fn body_member(
         &mut self,
         node: usize,
+        shape_index: usize,
         member: Member<'a>,
         layout: Layout,
     ) -> Result<bool, DecodeError> {
         if member.wire()?.xml_attribute()? {
-            return self.attribute(node, member);
+            return self.attribute(node, shape_index, member);
         }
         if matches!(layout, Layout::Unwrapped) {
-            return self.payload(node, member);
+            return self.payload(node, shape_index, member);
         }
         let nodes = schema::matching_children(self.document, node, schema::member_name(member)?)?;
         if nodes.is_empty() {
-            return self.absent(member);
+            return self.absent(shape_index, member);
         }
         let task = self.bound_member(member, nodes)?;
         self.push(task)?;
@@ -177,9 +186,14 @@ impl<'a, 'd> Model<'a, 'd, '_> {
         }))
     }
 
-    fn attribute(&mut self, node: usize, member: Member<'a>) -> Result<bool, DecodeError> {
+    fn attribute(
+        &mut self,
+        node: usize,
+        shape_index: usize,
+        member: Member<'a>,
+    ) -> Result<bool, DecodeError> {
         if !self.document.has_root {
-            return self.absent(member);
+            return self.absent(shape_index, member);
         }
         let start = match self.document.tokens.get(node) {
             Some(Token::Start(start) | Token::Empty(start)) => start,
@@ -192,7 +206,7 @@ impl<'a, 'd> Model<'a, 'd, '_> {
                 return Ok(true);
             }
         }
-        self.absent(member)
+        self.absent(shape_index, member)
     }
 
     fn attribute_value(
