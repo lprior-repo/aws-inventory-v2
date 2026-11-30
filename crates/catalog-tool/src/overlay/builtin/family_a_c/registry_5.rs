@@ -16,12 +16,10 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             .flatten()
             .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "bedrock-data-automation",
-            [super::bedrock_data_automation_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::bedrock_data_automation_0::part_0()?],
+            super::bedrock_data_automation_0::MODEL_DEFERRALS,
         )?,
         service(
             "bedrock-data-automation-runtime",

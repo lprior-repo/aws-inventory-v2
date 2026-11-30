@@ -169,4 +169,17 @@ pub(in crate::overlay) const MODEL_DEFERRALS: &[(&str, &[&str])] = &[
     ("apigatewayv2", apigatewayv2_0::MODEL_DEFERRALS),
     ("bedrock-agentcore", bedrock_agentcore_0::MODEL_DEFERRALS),
     ("cloudwatchomni", cloudwatchomni_0::MODEL_DEFERRALS),
+    ("amplify", amplify_0::MODEL_DEFERRALS),
+    ("amplifybackend", amplifybackend_0::MODEL_DEFERRALS),
+    ("amplifyuibuilder", amplifyuibuilder_0::MODEL_DEFERRALS),
+    (
+        "bcm-pricing-calculator",
+        bcm_pricing_calculator_0::MODEL_DEFERRALS,
+    ),
+    (
+        "bedrock-data-automation",
+        bedrock_data_automation_0::MODEL_DEFERRALS,
+    ),
+    ("comprehendmedical", comprehendmedical_0::MODEL_DEFERRALS),
+    ("continuum", continuum_0::MODEL_DEFERRALS),
 ];
