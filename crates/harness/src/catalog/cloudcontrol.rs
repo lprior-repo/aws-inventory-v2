@@ -12,13 +12,6 @@ pub use build::build_resources;
 
 pub const EXPECTED_TYPES: usize = 397;
 
-pub fn archive_name() -> &'static str {
-    crate::catalog::ARCHIVE
-        .rsplit('/')
-        .next()
-        .unwrap_or(crate::catalog::ARCHIVE)
-}
-
 pub(super) fn properties(schema: &Value) -> BTreeMap<String, Value> {
     schema
         .get("properties")

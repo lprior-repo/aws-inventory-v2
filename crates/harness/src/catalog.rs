@@ -142,7 +142,7 @@ fn first_difference_line(expected: &str, actual: &[u8]) -> usize {
 fn upstream_manifest(root: &Path) -> Result<Json, HarnessError> {
     let text = std::fs::read_to_string(root.join(UPSTREAM_MANIFEST))?;
     let mut manifest = Json::from_serde(&toml_doc::parse(&text)?);
-    let name = ARCHIVE.rsplit('/').next().unwrap_or(ARCHIVE);
+    let name = archive::name();
     manifest.set("sources", Json::array(matching_sources(&manifest, name)));
     manifest.set("discarded_acquisitions", discarded_acquisitions());
     Ok(manifest)

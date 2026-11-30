@@ -6,7 +6,9 @@ use crate::catalog::json::Json;
 use crate::catalog::rules::{GLOBAL_SENSITIVE, SELECTED};
 
 use super::descriptor::descriptor;
-use super::{EXPECTED_TYPES, archive_name};
+use crate::catalog::archive::name as archive_name;
+
+use super::EXPECTED_TYPES;
 
 const SOURCE_KIND: &str = "official_aws_cloudformation_registry_schema_archive";
 const SOURCE_URL: &str =
