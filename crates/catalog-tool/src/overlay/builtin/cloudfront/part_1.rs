@@ -74,7 +74,29 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         (
             "GetDistribution",
             OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Secret)),
+                class: Some(OverlayClass::Expand),
+                scope: Some(Scope::Account),
+                items: Some(ItemSelector::parse("Distribution")?),
+                exclude_response_members: vec![
+                    path(
+                        "Distribution.DistributionConfig.Origins.Items.CustomHeaders.Items.HeaderValue",
+                    )?,
+                    path("Distribution.DistributionConfig.Comment")?,
+                    path(
+                        "Distribution.DistributionConfig.TenantConfig.ParameterDefinitions.Definition.StringSchema.Comment",
+                    )?,
+                ],
+                bind: [(
+                    path("Id")?,
+                    Binding::From {
+                        operation: name("ListDistributions")?,
+                        path: path("Id")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                identity: Some(Identity::Arn(path("ARN")?)),
+                paginator: Some(Paginator::None),
                 ..empty()
             },
         ),

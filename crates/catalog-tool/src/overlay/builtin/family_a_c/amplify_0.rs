@@ -131,7 +131,41 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "Returns a backend environment for an Amplify app. This API is available only to Amplify Gen 1 applications where the backend is created using Amplify Studio or the Amplify command line interface (CLI). This API isn’t available to…",
             ),
         ),
-        ("GetBranch", denied(DenyReason::Secret)),
+        (
+            "GetBranch",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [
+                    (
+                        path("appId")?,
+                        Binding::From {
+                            operation: name("ListApps")?,
+                            path: path("appId")?,
+                        },
+                    ),
+                    (
+                        path("branchName")?,
+                        Binding::From {
+                            operation: name("ListBranches")?,
+                            path: path("branchName")?,
+                        },
+                    ),
+                ]
+                .into_iter()
+                .collect(),
+                exclude_response_members: vec![
+                    path("branch.basicAuthCredentials")?,
+                    path("branch.buildSpec")?,
+                    path("branch.environmentVariables")?,
+                ],
+                ..read(
+                    "branch",
+                    Identity::Arn(path("branchArn")?),
+                    Scope::Region,
+                    Paginator::None,
+                )?
+            },
+        ),
         (
             "GetDomainAssociation",
             deferred_missing_binding(
@@ -186,7 +220,32 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "Lists the backend environments for an Amplify app. This API is available only to Amplify Gen 1 applications where the backend is created using Amplify Studio or the Amplify command line interface (CLI). This API isn’t available…",
             ),
         ),
-        ("ListBranches", denied(DenyReason::Secret)),
+        (
+            "ListBranches",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("appId")?,
+                    Binding::From {
+                        operation: name("ListApps")?,
+                        path: path("appId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                exclude_response_members: vec![
+                    path("branches.basicAuthCredentials")?,
+                    path("branches.buildSpec")?,
+                    path("branches.environmentVariables")?,
+                ],
+                ..read(
+                    "branches",
+                    Identity::Arn(path("branchArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
         (
             "ListDomainAssociations",
             deferred_missing_binding(

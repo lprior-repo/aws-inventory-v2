@@ -1,3 +1,4 @@
+use super::super::empty;
 use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -88,7 +89,29 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "Returns information about a job. Used for custom actions only. When this API is called, CodePipeline returns temporary credentials for the S3 bucket used to store artifacts for the pipeline, if the action requires access to that…",
             ),
         ),
-        ("GetPipeline", denied(DenyReason::Secret)),
+        (
+            "GetPipeline",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                scope: Some(Scope::Region),
+                items: Some(ItemSelector::parse("pipeline")?),
+                exclude_response_members: vec![path(
+                    "pipeline.stages.actions.environmentVariables",
+                )?],
+                bind: [(
+                    path("name")?,
+                    Binding::From {
+                        operation: name("ListPipelines")?,
+                        path: path("name")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                identity: Some(Identity::Key(vec![path("name")?])),
+                paginator: Some(Paginator::None),
+                ..empty()
+            },
+        ),
         ("GetPipelineExecution", denied(DenyReason::Secret)),
         (
             "GetPipelineState",
