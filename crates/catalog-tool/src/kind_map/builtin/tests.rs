@@ -504,6 +504,9 @@ const CENTRAL_ADDED_API_KINDS: &[&str] = &[
     "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayRouteTable",
     "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayRouteTableAssociation",
     "AWS::ApiOnly::Ec2VirtualEdgeNetworkRouteServerPeer",
+    "AWS::ApiOnly::RekognitionFace",
+    "AWS::ApiOnly::RekognitionUser",
+    "AWS::ApiOnly::RekognitionProjectPolicy",
 ];
 mod compilation;
 mod operations;

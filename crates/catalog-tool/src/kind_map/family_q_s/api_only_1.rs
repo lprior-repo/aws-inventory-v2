@@ -38,6 +38,18 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         reason: "Distinct API-managed RekognitionMediaAnalysisJob resource identified by JobId in rekognition ListMediaAnalysisJobs MediaAnalysisJobs. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
     },
     ApiOnlyMapping {
+        kind: "AWS::ApiOnly::RekognitionFace",
+        reason: "Distinct API-managed RekognitionFace resource identified by CollectionId,FaceId in rekognition ListFaces Faces. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::RekognitionUser",
+        reason: "Distinct API-managed RekognitionUser resource identified by CollectionId,UserId in rekognition ListUsers Users. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::RekognitionProjectPolicy",
+        reason: "Distinct API-managed RekognitionProjectPolicy resource identified by ProjectArn,PolicyName in rekognition ListProjectPolicies ProjectPolicies. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
         kind: "AWS::ApiOnly::RePostSpace",
         reason: "Distinct API-managed RePostSpace resource identified by @arn in repostspace ListSpaces spaces. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
     },
