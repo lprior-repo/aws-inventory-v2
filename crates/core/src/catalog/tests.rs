@@ -89,7 +89,11 @@ fn embedded_empty_placeholder_reports_generation_command() -> TestResult {
     let Err(error @ CatalogError::Empty) = Catalog::open(b"") else {
         return Err("expected Empty".into());
     };
-    assert!(error.to_string().contains("models compile --write"));
+    assert!(
+        error
+            .to_string()
+            .contains("moon run aws-inventory:catalog-bootstrap")
+    );
     Ok(())
 }
 #[test]

@@ -20,7 +20,7 @@ pub const MAX_CATALOG_BYTES: usize = 67_108_864;
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum CatalogError {
-    #[error("empty catalog; run `cargo run -p catalog-tool -- models compile --write`")]
+    #[error("empty catalog; run `moon run aws-inventory:catalog-bootstrap`")]
     Empty,
 
     #[error(transparent)]
