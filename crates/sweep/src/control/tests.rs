@@ -25,15 +25,6 @@ fn control_without_listener_never_constructs_events() {
 }
 
 #[test]
-fn given_unobserved_scopes_when_counting_incomplete_then_run_remains_complete() {
-    let outcomes = crate::ScopeOutcomes {
-        unobserved: 3,
-        ..crate::ScopeOutcomes::default()
-    };
-    assert_eq!(outcomes.incomplete_count(), Some(0));
-}
-
-#[test]
 fn control_unread_bounded_listener_counts_every_dropped_event() -> TestResult {
     let (sender, mut receiver) = tokio::sync::mpsc::channel(1);
     let progress = Progress::new(Some(sender));

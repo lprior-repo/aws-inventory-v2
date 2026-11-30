@@ -97,7 +97,7 @@ pub struct SweepSummary {
 }
 
 impl ScopeOutcomes {
-    /// Counts scopes requiring follow-up, or returns `None` on overflow.
+    /// Counts scopes that did not complete, or returns `None` on overflow.
     #[must_use]
     pub fn incomplete_count(&self) -> Option<u64> {
         [
@@ -105,6 +105,7 @@ impl ScopeOutcomes {
             self.inaccessible,
             self.unsupported,
             self.failed,
+            self.unobserved,
         ]
         .into_iter()
         .try_fold(0, u64::checked_add)
