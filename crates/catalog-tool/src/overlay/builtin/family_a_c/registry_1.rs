@@ -45,16 +45,14 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .flatten()
                 .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "appconfig",
             [
                 super::appconfig_0::part_0()?,
                 super::appconfig_0::part_1()?,
                 super::appconfig_0::part_2()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::appconfig_0::MODEL_DEFERRALS,
         )?,
         service(
             "appconfigdata",

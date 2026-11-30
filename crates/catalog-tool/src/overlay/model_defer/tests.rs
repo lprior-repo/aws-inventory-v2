@@ -228,6 +228,60 @@ const PINNED: &[(&str, &str, usize, &str)] = &[
         70,
         "ba1d7df483d1726142fb7d7089887248560b6280fdf5f2262ab3f63f87998fad",
     ),
+    (
+        "athena",
+        "2017-05-18",
+        60,
+        "a420c4540bf88b622079d146941a07f8a00f9b6f585e1e5b9fa4db4e2fc073dd",
+    ),
+    (
+        "cloudformation",
+        "2010-05-15",
+        51,
+        "cfb34693c1707bc2dca4d2675284c47977a7dfa38f2d6ca33185cf88b542577a",
+    ),
+    (
+        "auditmanager",
+        "2017-07-25",
+        46,
+        "ef86bf49533e93e68377c13246b80824ded329a6dedfc86bb3f99fd87dd87468",
+    ),
+    (
+        "appsync",
+        "2017-07-25",
+        59,
+        "86beb1e27026ce0fa5436b81ad33aa036f193f1de0ccbb350f518902093bd4d1",
+    ),
+    (
+        "chime",
+        "2018-05-01",
+        47,
+        "7482e695140dc8d1bbb7b7edfcc063d838a96a98f0d67a99e59fc2d6825c50ca",
+    ),
+    (
+        "clouddirectory",
+        "2017-01-11",
+        42,
+        "8693483eb8a89cb472058f33710d2f263100e62b36fff3f28eb4f61c123eb465",
+    ),
+    (
+        "appconfig",
+        "2019-10-09",
+        38,
+        "23a6f9f1d015e9868a4197fd624d3a3f68b7eb6da68667ec94dec96a280e2cfe",
+    ),
+    (
+        "auto-scaling",
+        "2011-01-01",
+        40,
+        "5e9bd2fa9857e0e7efbfb8d9d92bf3c0f04bb01bd4c96acd86c2025dade96169",
+    ),
+    (
+        "cloudtrail",
+        "2013-11-01",
+        39,
+        "a24ef7a9b50416d73fc22d653e0bc78315f3393c65f8ad4112afd3e86b97202a",
+    ),
 ];
 
 #[test]

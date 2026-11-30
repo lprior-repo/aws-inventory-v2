@@ -3,13 +3,6 @@ use super::support::*;
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
         (
-            "AttachInstances",
-            deferred_missing_binding(
-                &["AutoScalingGroupName"],
-                "Attaches one or more EC2 instances to the specified Auto Scaling group. When you attach instances, Amazon EC2 Auto Scaling increases the desired capacity of the group by the number of instances being attached. If the number of…",
-            ),
-        ),
-        (
             "AttachLoadBalancerTargetGroups",
             deferred_missing_binding(
                 &["AutoScalingGroupName", "TargetGroupARNs"],
@@ -24,110 +17,11 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         (
-            "AttachTrafficSources",
-            deferred_missing_binding(
-                &["AutoScalingGroupName", "TrafficSources"],
-                "Attaches one or more traffic sources to the specified Auto Scaling group. You can use any of the following as traffic sources for an Auto Scaling group: Application Load Balancer Classic Load Balancer Gateway Load Balancer…",
-            ),
-        ),
-        (
-            "BatchDeleteScheduledAction",
-            deferred_missing_binding(
-                &["AutoScalingGroupName", "ScheduledActionNames"],
-                "Deletes one or more scheduled actions for the specified Auto Scaling group.",
-            ),
-        ),
-        (
-            "BatchPutScheduledUpdateGroupAction",
-            deferred_missing_binding(
-                &["AutoScalingGroupName", "ScheduledUpdateGroupActions"],
-                "Creates or updates one or more scheduled scaling actions for an Auto Scaling group.",
-            ),
-        ),
-        (
-            "CancelInstanceRefresh",
-            deferred_missing_binding(
-                &["AutoScalingGroupName"],
-                "Cancels an instance refresh or rollback that is in progress. If an instance refresh or rollback is not in progress, an ActiveInstanceRefreshNotFound error occurs. This operation is part of the instance refresh feature in Amazon…",
-            ),
-        ),
-        (
-            "CompleteLifecycleAction",
-            deferred_missing_binding(
-                &[
-                    "LifecycleHookName",
-                    "AutoScalingGroupName",
-                    "LifecycleActionResult",
-                ],
-                "Completes the lifecycle action for the specified token or instance with the specified result. This step is a part of the procedure for adding a lifecycle hook to an Auto Scaling group: (Optional) Create a launch template or…",
-            ),
-        ),
-        (
-            "CreateAutoScalingGroup",
-            deferred_missing_binding(
-                &["AutoScalingGroupName", "MinSize", "MaxSize"],
-                "We strongly recommend using a launch template when calling this operation to ensure full functionality for Amazon EC2 Auto Scaling and Amazon EC2. Creates an Auto Scaling group with the specified name and attributes. If you…",
-            ),
-        ),
-        (
-            "CreateLaunchConfiguration",
-            deferred_missing_binding(
-                &["LaunchConfigurationName"],
-                "Creates a launch configuration. If you exceed your maximum limit of launch configurations, the call fails. To query this limit, call the DescribeAccountLimits API. For information about updating this limit, see Quotas for Amazon…",
-            ),
-        ),
-        (
-            "CreateOrUpdateTags",
-            deferred_missing_binding(
-                &["Tags"],
-                "Creates or updates tags for the specified Auto Scaling group. When you specify a tag with a key that already exists, the operation overwrites the previous tag definition, and you do not get an error message. For more information,…",
-            ),
-        ),
-        (
-            "DeleteAutoScalingGroup",
-            deferred_missing_binding(
-                &["AutoScalingGroupName"],
-                "Deletes the specified Auto Scaling group. If the group has instances or scaling activities in progress, you must specify the option to force the deletion in order for it to succeed. The force delete operation will also terminate…",
-            ),
-        ),
-        (
-            "DeleteLaunchConfiguration",
-            deferred_missing_binding(
-                &["LaunchConfigurationName"],
-                "Deletes the specified launch configuration. The launch configuration must not be attached to an Auto Scaling group. When this call completes, the launch configuration is no longer available for use.",
-            ),
-        ),
-        (
             "DeleteLifecycleHook",
             deferred_missing_binding(
                 &["LifecycleHookName", "AutoScalingGroupName"],
                 "Deletes the specified lifecycle hook. If there are any outstanding lifecycle actions, they are completed first ( ABANDON for launching instances, CONTINUE for terminating instances).",
             ),
-        ),
-        (
-            "DeleteNotificationConfiguration",
-            deferred_missing_binding(
-                &["AutoScalingGroupName", "TopicARN"],
-                "Deletes the specified notification.",
-            ),
-        ),
-        (
-            "DeletePolicy",
-            deferred_missing_binding(
-                &["PolicyName"],
-                "Deletes the specified scaling policy. Deleting either a step scaling policy or a simple scaling policy deletes the underlying alarm action, but does not delete the alarm, even if it no longer has an associated action. For more…",
-            ),
-        ),
-        (
-            "DeleteScheduledAction",
-            deferred_missing_binding(
-                &["AutoScalingGroupName", "ScheduledActionName"],
-                "Deletes the specified scheduled action.",
-            ),
-        ),
-        (
-            "DeleteTags",
-            deferred_missing_binding(&["Tags"], "Deletes the specified tags."),
         ),
         (
             "DeleteWarmPool",
@@ -179,25 +73,11 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is AutoScalingNotificationTypes; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Describes the notification types that are supported by Amazon EC2 Auto Scaling.",
             ),
         ),
-        (
-            "DescribeInstanceRefreshes",
-            deferred_missing_binding(
-                &["AutoScalingGroupName"],
-                "Gets information about the instance refreshes for the specified Auto Scaling group from the previous six weeks. This operation is part of the instance refresh feature in Amazon EC2 Auto Scaling, which helps you update instances…",
-            ),
-        ),
         ("DescribeLaunchConfigurations", denied(DenyReason::Content)),
         (
             "DescribeLifecycleHookTypes",
             deferred(
                 "No safe resource collection plan is approved for this modeled operation. Its output is LifecycleHookTypes; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Describes the available types of lifecycle hooks. The following hook types are supported: autoscaling:EC2_INSTANCE_LAUNCHING autoscaling:EC2_INSTANCE_TERMINATING",
-            ),
-        ),
-        (
-            "DescribeLifecycleHooks",
-            deferred_missing_binding(
-                &["AutoScalingGroupName"],
-                "Gets information about the lifecycle hooks for the specified Auto Scaling group.",
             ),
         ),
         (
@@ -280,24 +160,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         (
-            "DescribeTrafficSources",
-            deferred_missing_binding(
-                &["AutoScalingGroupName"],
-                "Gets information about the traffic sources for the specified Auto Scaling group. You can optionally provide a traffic source type. If you provide a traffic source type, then the results only include that traffic source type. If…",
-            ),
-        ),
-        (
             "DescribeWarmPool",
             deferred_missing_binding(
                 &["AutoScalingGroupName"],
                 "Gets information about a warm pool and its instances. For more information, see Warm pools for Amazon EC2 Auto Scaling in the Amazon EC2 Auto Scaling User Guide .",
-            ),
-        ),
-        (
-            "DetachInstances",
-            deferred_missing_binding(
-                &["AutoScalingGroupName", "ShouldDecrementDesiredCapacity"],
-                "Removes one or more instances from the specified Auto Scaling group. After the instances are detached, you can manage them independent of the Auto Scaling group. If you do not specify the option to decrement the desired capacity,…",
             ),
         ),
         (
@@ -315,90 +181,6 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         (
-            "DetachTrafficSources",
-            deferred_missing_binding(
-                &["AutoScalingGroupName", "TrafficSources"],
-                "Detaches one or more traffic sources from the specified Auto Scaling group. When you detach a traffic source, it enters the Removing state while deregistering the instances in the group. When all instances are deregistered, then…",
-            ),
-        ),
-        (
-            "DisableMetricsCollection",
-            deferred_missing_binding(
-                &["AutoScalingGroupName"],
-                "Disables group metrics collection for the specified Auto Scaling group.",
-            ),
-        ),
-        (
-            "EnableMetricsCollection",
-            deferred_missing_binding(
-                &["AutoScalingGroupName", "Granularity"],
-                "Enables group metrics collection for the specified Auto Scaling group. You can use these metrics to track changes in an Auto Scaling group and to set alarms on threshold values. You can view group metrics using the Amazon EC2…",
-            ),
-        ),
-        (
-            "EnterStandby",
-            deferred_missing_binding(
-                &["AutoScalingGroupName", "ShouldDecrementDesiredCapacity"],
-                "Moves the specified instances into the standby state. If you choose to decrement the desired capacity of the Auto Scaling group, the instances can enter standby as long as the desired capacity of the Auto Scaling group after the…",
-            ),
-        ),
-        (
-            "ExecutePolicy",
-            deferred_missing_binding(
-                &["PolicyName"],
-                "Executes the specified policy. This can be useful for testing the design of your scaling policy.",
-            ),
-        ),
-        (
-            "ExitStandby",
-            deferred_missing_binding(
-                &["AutoScalingGroupName"],
-                "Moves the specified instances out of the standby state. After you put the instances back in service, the desired capacity is incremented. For more information, see Temporarily removing instances from your Auto Scaling group in…",
-            ),
-        ),
-        (
-            "GetPredictiveScalingForecast",
-            deferred_missing_binding(
-                &["AutoScalingGroupName", "PolicyName", "StartTime", "EndTime"],
-                "Retrieves the forecast data for a predictive scaling policy. Load forecasts are predictions of the hourly load values using historical load data from CloudWatch and an analysis of historical trends. Capacity forecasts are…",
-            ),
-        ),
-        (
-            "LaunchInstances",
-            deferred_missing_binding(
-                &["AutoScalingGroupName", "RequestedCapacity", "ClientToken"],
-                "Launches a specified number of instances in an Auto Scaling group. Returns instance IDs and other details if launch is successful or error details if launch is unsuccessful.",
-            ),
-        ),
-        (
-            "PutAccountSetting",
-            deferred_missing_binding(
-                &["Name", "Value"],
-                "Modifies an account setting for your account. You can use this operation to opt in or opt out of features provided through account settings when permitted. Account settings give you control over features that might have…",
-            ),
-        ),
-        (
-            "PutLifecycleHook",
-            deferred_missing_binding(
-                &["LifecycleHookName", "AutoScalingGroupName"],
-                "Creates or updates a lifecycle hook for the specified Auto Scaling group. Lifecycle hooks let you create solutions that are aware of events in the Auto Scaling instance lifecycle, and then perform a custom action on instances…",
-            ),
-        ),
-        (
-            "PutNotificationConfiguration",
-            deferred_missing_binding(
-                &["AutoScalingGroupName", "TopicARN", "NotificationTypes"],
-                "Configures an Auto Scaling group to send notifications when specified events take place. Subscribers to the specified topic can have messages delivered to an endpoint such as a web server or an email address. This configuration…",
-            ),
-        ),
-        (
-            "PutScalingPolicy",
-            deferred_missing_binding(
-                &["AutoScalingGroupName", "PolicyName"],
-                "Creates or updates a scaling policy for an Auto Scaling group. Scaling policies are used to scale an Auto Scaling group based on configurable metrics. If no policies are defined, the dynamic scaling and predictive scaling…",
-            ),
-        ),
-        (
             "PutScheduledUpdateGroupAction",
             deferred_missing_binding(
                 &["AutoScalingGroupName", "ScheduledActionName"],
@@ -406,77 +188,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         (
-            "PutWarmPool",
-            deferred_missing_binding(
-                &["AutoScalingGroupName"],
-                "Creates or updates a warm pool for the specified Auto Scaling group. A warm pool is a pool of pre-initialized EC2 instances that sits alongside the Auto Scaling group. Whenever your application needs to scale out, the Auto…",
-            ),
-        ),
-        (
-            "RecordLifecycleActionHeartbeat",
-            deferred_missing_binding(
-                &["LifecycleHookName", "AutoScalingGroupName"],
-                "Records a heartbeat for the lifecycle action associated with the specified token or instance. This extends the timeout by the length of time defined using the PutLifecycleHook API call. This step is a part of the procedure for…",
-            ),
-        ),
-        (
-            "ResumeProcesses",
-            deferred_missing_binding(
-                &["AutoScalingGroupName"],
-                "Resumes the specified suspended auto scaling processes, or all suspended process, for the specified Auto Scaling group. For more information, see Suspend and resume Amazon EC2 Auto Scaling processes in the Amazon EC2 Auto Scaling…",
-            ),
-        ),
-        (
-            "RollbackInstanceRefresh",
-            deferred_missing_binding(
-                &["AutoScalingGroupName"],
-                "Cancels an instance refresh that is in progress and rolls back any changes that it made. Amazon EC2 Auto Scaling replaces any instances that were replaced during the instance refresh. This restores your Auto Scaling group to the…",
-            ),
-        ),
-        (
-            "SetDesiredCapacity",
-            deferred_missing_binding(
-                &["AutoScalingGroupName", "DesiredCapacity"],
-                "Sets the size of the specified Auto Scaling group. If a scale-in activity occurs as a result of a new DesiredCapacity value that is lower than the current size of the group, the Auto Scaling group uses its termination policy to…",
-            ),
-        ),
-        (
             "SetInstanceHealth",
             deferred_missing_binding(
                 &["InstanceId", "HealthStatus"],
                 "Sets the health status of the specified instance. For more information, see Set up a custom health check for your Auto Scaling group in the Amazon EC2 Auto Scaling User Guide .",
-            ),
-        ),
-        (
-            "SetInstanceProtection",
-            deferred_missing_binding(
-                &[
-                    "InstanceIds",
-                    "AutoScalingGroupName",
-                    "ProtectedFromScaleIn",
-                ],
-                "Updates the instance protection settings of the specified instances. This operation cannot be called on instances in a warm pool. For more information, see Use instance scale-in protection in the Amazon EC2 Auto Scaling User…",
-            ),
-        ),
-        (
-            "StartInstanceRefresh",
-            deferred_missing_binding(
-                &["AutoScalingGroupName"],
-                "Starts an instance refresh. This operation is part of the instance refresh feature in Amazon EC2 Auto Scaling, which helps you update instances in your Auto Scaling group. This feature is helpful, for example, when you have a new…",
-            ),
-        ),
-        (
-            "SuspendProcesses",
-            deferred_missing_binding(
-                &["AutoScalingGroupName"],
-                "Suspends the specified auto scaling processes, or all processes, for the specified Auto Scaling group. If you suspend either the Launch or Terminate process types, it can prevent other process types from functioning properly. For…",
-            ),
-        ),
-        (
-            "TerminateInstanceInAutoScalingGroup",
-            deferred_missing_binding(
-                &["ShouldDecrementDesiredCapacity"],
-                "Terminates the specified instance and optionally adjusts the desired group size. This operation cannot be called on instances in a warm pool. This call simply makes a termination request. The instances are not terminated…",
             ),
         ),
     ])
@@ -491,3 +206,47 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
     )])
 }
+
+// Explicit review decisions; Smithy supplies diagnostic text only.
+pub(super) const MODEL_DEFERRALS: &[&str] = &[
+    "AttachInstances",
+    "AttachTrafficSources",
+    "BatchDeleteScheduledAction",
+    "BatchPutScheduledUpdateGroupAction",
+    "CancelInstanceRefresh",
+    "CompleteLifecycleAction",
+    "CreateAutoScalingGroup",
+    "CreateLaunchConfiguration",
+    "CreateOrUpdateTags",
+    "DeleteAutoScalingGroup",
+    "DeleteLaunchConfiguration",
+    "DeleteNotificationConfiguration",
+    "DeletePolicy",
+    "DeleteScheduledAction",
+    "DeleteTags",
+    "DescribeInstanceRefreshes",
+    "DescribeLifecycleHooks",
+    "DescribeTrafficSources",
+    "DetachInstances",
+    "DetachTrafficSources",
+    "DisableMetricsCollection",
+    "EnableMetricsCollection",
+    "EnterStandby",
+    "ExecutePolicy",
+    "ExitStandby",
+    "GetPredictiveScalingForecast",
+    "LaunchInstances",
+    "PutAccountSetting",
+    "PutLifecycleHook",
+    "PutNotificationConfiguration",
+    "PutScalingPolicy",
+    "PutWarmPool",
+    "RecordLifecycleActionHeartbeat",
+    "ResumeProcesses",
+    "RollbackInstanceRefresh",
+    "SetDesiredCapacity",
+    "SetInstanceProtection",
+    "StartInstanceRefresh",
+    "SuspendProcesses",
+    "TerminateInstanceInAutoScalingGroup",
+];
