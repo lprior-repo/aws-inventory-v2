@@ -1,4 +1,6 @@
+use super::super::{empty, name, path};
 use super::support::*;
+use crate::overlay::ItemSelector;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
@@ -369,10 +371,22 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListBranches",
-            deferred_missing_binding(
-                &["repositoryName"],
-                "Gets information about one or more branches in a repository.",
-            ),
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                scope: Some(Scope::Region),
+                items: Some(ItemSelector::parse("branches")?),
+                bind: [(
+                    path("repositoryName")?,
+                    Binding::From {
+                        operation: name("ListRepositories")?,
+                        path: path("repositoryName")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                identity: Some(Identity::Key([path("$")?].into_iter().collect())),
+                ..empty()
+            },
         ),
         (
             "ListFileCommitHistory",

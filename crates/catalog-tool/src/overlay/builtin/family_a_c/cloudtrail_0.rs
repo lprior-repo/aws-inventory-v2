@@ -347,9 +347,12 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListTrails",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is Trails; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists trails that are in the current account.",
-            ),
+            read(
+                "Trails",
+                Identity::Arn(path("TrailARN")?),
+                Scope::Region,
+                token("NextToken", "NextToken")?,
+            )?,
         ),
         (
             "LookupEvents",

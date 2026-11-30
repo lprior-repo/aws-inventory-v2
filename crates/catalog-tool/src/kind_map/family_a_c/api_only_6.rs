@@ -65,4 +65,8 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         kind: "AWS::ApiOnly::ConformancePackStatus",
         reason: "AWS Config conformance-pack status is compliance-run state keyed by ConformancePackArn, not the ConformancePack definition; no pinned CFN type for pack status.",
     },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::LogsSubscriptionFilter",
+        reason: "CloudWatch Logs subscription filter has no corresponding CFN type; the filter is identified by its name within a log group, not by an ARN.",
+    },
 ];
