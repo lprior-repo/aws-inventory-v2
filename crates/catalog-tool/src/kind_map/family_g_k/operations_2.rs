@@ -12,16 +12,6 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         kind: "AWS::ApiOnly::IdentityStore",
     },
     OperationMapping {
-        service: "identitystore",
-        operation: "ListGroupMemberships",
-        kind: "AWS::ApiOnly::IdentityStoreGroupMembership",
-    },
-    OperationMapping {
-        service: "identitystore",
-        operation: "ListGroupMembershipsForMember",
-        kind: "AWS::ApiOnly::IdentityStoreGroupMembership",
-    },
-    OperationMapping {
         service: "imagebuilder",
         operation: "ListImagePipelines",
         kind: "AWS::ImageBuilder::ImagePipeline",

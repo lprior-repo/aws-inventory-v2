@@ -62,10 +62,6 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         reason: "Identity store container has no pinned CFN type; CFN IdentityStore User/Group types represent children, not the store.",
     },
     ApiOnlyMapping {
-        kind: "AWS::ApiOnly::IdentityStoreGroupMembership",
-        reason: "IdentityStore group membership is a first-class relationship resource identified by MembershipArn; the pinned CloudFormation registry has no GroupMembership type.",
-    },
-    ApiOnlyMapping {
         kind: "AWS::ApiOnly::ImageBuilderImagePackage",
         reason: "Image Builder package metadata is account-owned image-build inventory identified by image build ARN, package name, and package version; the pinned CloudFormation registry has no package resource type.",
     },

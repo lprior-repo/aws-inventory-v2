@@ -34,25 +34,6 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
         ),
         (
-            "DescribeCertificate",
-            bound_config(
-                "certificateId",
-                "ListCertificates",
-                "certificateId",
-                policy::arn("certificateDescription.certificateArn")?,
-                &[
-                    "certificateDescription.certificateArn",
-                    "certificateDescription.certificateId",
-                    "certificateDescription.status",
-                    "certificateDescription.certificateMode",
-                ],
-                &[
-                    "certificateDescription.certificatePem",
-                    "certificateDescription.transferData",
-                ],
-            )?,
-        ),
-        (
             "DescribeCertificateProvider",
             bound_config(
                 "certificateProviderName",
@@ -697,6 +678,7 @@ const DEFERRED: &[&str] = &[
     "DescribeAuditMitigationActionsTask",
     "DescribeAuditSuppression",
     "DescribeAuditTask",
+    "DescribeCertificate",
     "DescribeDetectMitigationActionsTask",
     "DescribeEncryptionConfiguration",
     "DescribeEventConfigurations",

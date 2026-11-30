@@ -30,6 +30,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                 exclude_response_members: vec![path(
                     "VerifiedAccessTrustProviders.OidcOptions.ClientSecret",
                 )?],
+                tags: Some(path("Tags")?),
                 paginator: Some(Paginator::Token(TokenPair {
                     input: path("NextToken")?,
                     output: path("NextToken")?,

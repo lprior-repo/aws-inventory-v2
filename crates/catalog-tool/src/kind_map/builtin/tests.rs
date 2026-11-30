@@ -264,7 +264,6 @@ const NEW_SAFE_METADATA_OPERATIONS: &[(&str, &str, &str)] = &[
         "GetArchiveRule",
         "AWS::AccessAnalyzer::ArchiveRule",
     ),
-    ("iot", "DescribeCertificate", "AWS::IoT::Certificate"),
     (
         "iot",
         "DescribeCertificateProvider",
@@ -546,7 +545,6 @@ const CENTRAL_ADDED_API_KINDS: &[&str] = &[
     "AWS::ApiOnly::GreengrassCoreClientDeviceAssociation",
     "AWS::ApiOnly::GuardDutyCustomDetectionRule",
     "AWS::ApiOnly::GuardDutyCustomDetectionRuleAssociation",
-    "AWS::ApiOnly::IdentityStoreGroupMembership",
     "AWS::ApiOnly::ImageBuilderImagePackage",
     "AWS::ApiOnly::OrganizationsDelegatedService",
     "AWS::ApiOnly::IAMAccountAlias",
