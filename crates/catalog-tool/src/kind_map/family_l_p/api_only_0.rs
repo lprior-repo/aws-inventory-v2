@@ -2,6 +2,26 @@ use crate::kind_map::ApiOnlyMapping;
 
 pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
     ApiOnlyMapping {
+        kind: "AWS::ApiOnly::NetworkSecurityManagerDeploymentSnapshot",
+        reason: "Distinct API-managed NetworkSecurityManagerDeploymentSnapshot resource identified by deploymentIdentifier,deploymentSnapshotId in network-security-manager ListDeploymentSnapshots deploymentSnapshotSummaries. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::NetworkSecurityManagerResourceSyncStatus",
+        reason: "Distinct API-managed NetworkSecurityManagerResourceSyncStatus resource identified by deploymentIdentifier,arn in network-security-manager ListResourceSynchronizationStatuses resourceSynchronizationStatuses. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::NetworkSecurityManagerPolicySnapshot",
+        reason: "Distinct API-managed NetworkSecurityManagerPolicySnapshot resource identified by policyIdentifier,policySnapshotId in network-security-manager ListPolicySnapshots policySnapshotSummaries. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::NetworkSecurityManagerRuleSnapshot",
+        reason: "Distinct API-managed NetworkSecurityManagerRuleSnapshot resource identified by ruleIdentifier,ruleSnapshotId in network-security-manager ListRuleSnapshots ruleSnapshotSummaries. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::NetworkSecurityManagerScopeSnapshot",
+        reason: "Distinct API-managed NetworkSecurityManagerScopeSnapshot resource identified by scopeIdentifier,scopeSnapshotId in network-security-manager ListScopeSnapshots scopeSnapshotSummaries. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
         kind: "AWS::ApiOnly::FlatRatePricingSubscription",
         reason: "FlatRatePricingSubscription is a native metadata resource absent from the pinned 1881 CloudFormation schemas; preserve its own stable identity rather than aliasing an unrelated CFN resource.",
     },

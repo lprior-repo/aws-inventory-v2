@@ -507,6 +507,11 @@ const CENTRAL_ADDED_API_KINDS: &[&str] = &[
     "AWS::ApiOnly::RekognitionFace",
     "AWS::ApiOnly::RekognitionUser",
     "AWS::ApiOnly::RekognitionProjectPolicy",
+    "AWS::ApiOnly::NetworkSecurityManagerDeploymentSnapshot",
+    "AWS::ApiOnly::NetworkSecurityManagerResourceSyncStatus",
+    "AWS::ApiOnly::NetworkSecurityManagerPolicySnapshot",
+    "AWS::ApiOnly::NetworkSecurityManagerRuleSnapshot",
+    "AWS::ApiOnly::NetworkSecurityManagerScopeSnapshot",
 ];
 mod compilation;
 mod operations;

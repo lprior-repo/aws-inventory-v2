@@ -7,6 +7,51 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         kind: "AWS::NetworkSecurityManager::Deployment",
     },
     OperationMapping {
+        service: "network-security-manager",
+        operation: "GetDeployment",
+        kind: "AWS::NetworkSecurityManager::Deployment",
+    },
+    OperationMapping {
+        service: "network-security-manager",
+        operation: "ListDeploymentSnapshots",
+        kind: "AWS::ApiOnly::NetworkSecurityManagerDeploymentSnapshot",
+    },
+    OperationMapping {
+        service: "network-security-manager",
+        operation: "ListResourceSynchronizationStatuses",
+        kind: "AWS::ApiOnly::NetworkSecurityManagerResourceSyncStatus",
+    },
+    OperationMapping {
+        service: "network-security-manager",
+        operation: "GetPolicy",
+        kind: "AWS::NetworkSecurityManager::Policy",
+    },
+    OperationMapping {
+        service: "network-security-manager",
+        operation: "ListPolicySnapshots",
+        kind: "AWS::ApiOnly::NetworkSecurityManagerPolicySnapshot",
+    },
+    OperationMapping {
+        service: "network-security-manager",
+        operation: "GetRule",
+        kind: "AWS::NetworkSecurityManager::Rule",
+    },
+    OperationMapping {
+        service: "network-security-manager",
+        operation: "ListRuleSnapshots",
+        kind: "AWS::ApiOnly::NetworkSecurityManagerRuleSnapshot",
+    },
+    OperationMapping {
+        service: "network-security-manager",
+        operation: "GetScope",
+        kind: "AWS::NetworkSecurityManager::Scope",
+    },
+    OperationMapping {
+        service: "network-security-manager",
+        operation: "ListScopeSnapshots",
+        kind: "AWS::ApiOnly::NetworkSecurityManagerScopeSnapshot",
+    },
+    OperationMapping {
         service: "networkflowmonitor",
         operation: "ListMonitors",
         kind: "AWS::NetworkFlowMonitor::Monitor",
