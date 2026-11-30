@@ -347,12 +347,9 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListTrails",
-            read(
-                "Trails",
-                Identity::Arn(path("TrailARN")?),
-                Scope::Region,
-                token("NextToken", "NextToken")?,
-            )?,
+            deferred(
+                "ListTrails returns only trail name, ARN, and home Region and can include a multi-Region trail's shadow in every Region. DescribeTrails already enumerates full trail records with includeShadowTrails=false, so it is the nonduplicating regional trail source; keep this alias deferred.",
+            ),
         ),
         (
             "LookupEvents",

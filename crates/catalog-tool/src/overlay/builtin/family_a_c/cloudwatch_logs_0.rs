@@ -1,7 +1,8 @@
 use super::super::{empty, name, path};
 use super::support::*;
 use crate::overlay::{
-    ExecutionBranch, IdentityBranch, IdentityChoice, IdentityLeaf, IdentityPredicate, ItemSelector,
+    ExecutionBranch, IdentityBranch, IdentityChoice, IdentityField, IdentityLeaf,
+    IdentityPredicate, ItemSelector,
 };
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -493,7 +494,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )]
                 .into_iter()
                 .collect(),
-                identity: Some(Identity::Key([path("filterName")?].into_iter().collect())),
+                identity: Some(Identity::CorrelatedKey(vec![
+                    IdentityField::Request(path("logGroupName")?),
+                    IdentityField::Selected(path("filterName")?),
+                ])),
                 paginator: Some(token("nextToken", "nextToken")?),
                 ..empty()
             },

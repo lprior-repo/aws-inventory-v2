@@ -19,7 +19,7 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
     OperationMapping {
         service: "cloudwatch-logs",
         operation: "DescribeSubscriptionFilters",
-        kind: "AWS::ApiOnly::LogsSubscriptionFilter",
+        kind: "AWS::Logs::SubscriptionFilter",
     },
     OperationMapping {
         service: "cloudwatch-logs",

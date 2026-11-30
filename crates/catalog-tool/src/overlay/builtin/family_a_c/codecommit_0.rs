@@ -1,6 +1,6 @@
 use super::super::{empty, name, path};
 use super::support::*;
-use crate::overlay::ItemSelector;
+use crate::overlay::{IdentityField, ItemSelector};
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
@@ -384,7 +384,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )]
                 .into_iter()
                 .collect(),
-                identity: Some(Identity::Key([path("$")?].into_iter().collect())),
+                identity: Some(Identity::CorrelatedKey(vec![
+                    IdentityField::Request(path("repositoryName")?),
+                    IdentityField::Selected(path("$")?),
+                ])),
                 ..empty()
             },
         ),
