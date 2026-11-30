@@ -2,22 +2,18 @@ use super::support::{NameError, ServiceOverlay, service};
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     Ok(vec![
-        service(
+        super::support::model_deferred_service(
             "appflow",
-            [super::appflow_0::part_0()?, super::appflow_0::part_1()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::appflow_0::part_0()?, super::appflow_0::part_1()?],
+            super::appflow_0::MODEL_DEFERRALS,
         )?,
-        service(
+        super::support::model_deferred_service(
             "appintegrations",
             [
                 super::appintegrations_0::part_0()?,
                 super::appintegrations_0::part_1()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::appintegrations_0::MODEL_DEFERRALS,
         )?,
         service(
             "application-auto-scaling",

@@ -52,9 +52,10 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             .flatten()
             .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "braket",
-            [super::braket_0::part_0()?].into_iter().flatten().collect(),
+            [super::braket_0::part_0()?],
+            super::braket_0::MODEL_DEFERRALS,
         )?,
         service(
             "budgets",
@@ -63,12 +64,10 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .flatten()
                 .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "chatbot",
-            [super::chatbot_0::part_0()?, super::chatbot_0::part_1()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::chatbot_0::part_0()?, super::chatbot_0::part_1()?],
+            super::chatbot_0::MODEL_DEFERRALS,
         )?,
         service(
             "chime",

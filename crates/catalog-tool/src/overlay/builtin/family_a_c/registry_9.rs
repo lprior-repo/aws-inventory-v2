@@ -12,15 +12,13 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             .flatten()
             .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "codestar-connections",
             [
                 super::codeconnections_0::part_0()?,
                 super::codeconnections_0::part_1()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::codeconnections_0::MODEL_DEFERRALS,
         )?,
         service(
             "codestar-notifications",
@@ -82,12 +80,10 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .flatten()
                 .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "compute-optimizer-automation",
-            [super::compute_optimizer_automation_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::compute_optimizer_automation_0::part_0()?],
+            super::compute_optimizer_automation_0::MODEL_DEFERRALS,
         )?,
     ])
 }

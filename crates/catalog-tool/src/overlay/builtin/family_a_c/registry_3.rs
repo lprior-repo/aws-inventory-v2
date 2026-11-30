@@ -2,12 +2,10 @@ use super::support::{NameError, ServiceOverlay, service};
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     Ok(vec![
-        service(
+        super::support::model_deferred_service(
             "arc-region-switch",
-            [super::arc_region_switch_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::arc_region_switch_0::part_0()?],
+            super::arc_region_switch_0::MODEL_DEFERRALS,
         )?,
         service(
             "arc-zonal-shift",
@@ -82,15 +80,13 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             .flatten()
             .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "backup-gateway",
             [
                 super::backup_gateway_0::part_0()?,
                 super::backup_gateway_0::part_1()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::backup_gateway_0::MODEL_DEFERRALS,
         )?,
     ])
 }
