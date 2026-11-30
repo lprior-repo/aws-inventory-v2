@@ -1,4 +1,6 @@
+use super::error::TransportError;
 use hickory_resolver::{Hosts, TokioResolver, lookup_ip::LookupIpIntoIter};
+
 use hyper_util::client::legacy::connect::dns::Name;
 use std::{
     io,
@@ -55,18 +57,22 @@ async fn resolve(
     slots: Arc<Semaphore>,
 ) -> io::Result<Addresses> {
     let _permit = slots.acquire().await.map_err(io::Error::other)?;
-    let addresses = resolver
-        .lookup_ip(name.as_str())
-        .await
-        .map_err(io::Error::other)?;
+    let addresses = resolver.lookup_ip(name.as_str()).await.map_err(|error| {
+        if error.is_nx_domain() {
+            name_resolution_error()
+        } else {
+            io::Error::other(error)
+        }
+    })?;
     if addresses.iter().next().is_none() {
-        return Err(io::Error::new(
-            io::ErrorKind::NotFound,
-            "DNS lookup returned no addresses",
-        ));
+        return Err(name_resolution_error());
     }
     let address: fn(IpAddr) -> SocketAddr = socket_address;
     Ok(addresses.into_iter().map(address))
+}
+
+fn name_resolution_error() -> io::Error {
+    io::Error::new(io::ErrorKind::NotFound, TransportError::NameResolution)
 }
 
 fn socket_address(address: IpAddr) -> SocketAddr {

@@ -1,4 +1,4 @@
-use bytes::{Bytes, BytesMut};
+use bytes::Bytes;
 use http_body_util::{BodyExt, Limited};
 use hyper::body::Incoming;
 use std::io;
@@ -9,7 +9,7 @@ pub(super) async fn collect(body: Limited<Incoming>) -> Result<Bytes, Source> {
     let mut body = body;
     let mut collected = Collected::Empty;
     while let Some(frame) = body.frame().await {
-        let frame = frame.map_err(|error| Box::new(error) as Source)?;
+        let frame = frame?;
         if let Ok(bytes) = frame.into_data() {
             collected.push(bytes)?;
         }
@@ -20,7 +20,7 @@ pub(super) async fn collect(body: Limited<Incoming>) -> Result<Bytes, Source> {
 enum Collected {
     Empty,
     One(Bytes),
-    Multiple(BytesMut),
+    Multiple(Vec<u8>),
 }
 
 impl Collected {
@@ -32,7 +32,7 @@ impl Collected {
                     .len()
                     .checked_add(bytes.len())
                     .ok_or_else(|| allocation_error(io::Error::other("body length overflow")))?;
-                let mut joined = BytesMut::new();
+                let mut joined = Vec::new();
                 joined.try_reserve(capacity).map_err(allocation_error)?;
                 joined.extend_from_slice(first);
                 joined.extend_from_slice(&bytes);
@@ -50,7 +50,7 @@ impl Collected {
         match self {
             Self::Empty => Bytes::new(),
             Self::One(bytes) => bytes,
-            Self::Multiple(buffer) => buffer.freeze(),
+            Self::Multiple(buffer) => Bytes::from(buffer),
         }
     }
 }
@@ -62,10 +62,10 @@ fn allocation_error(error: impl std::error::Error + Send + Sync + 'static) -> So
 mod tests {
     use super::Collected;
     use bytes::Bytes;
-    use std::io;
 
     #[test]
-    fn one_frame_keeps_the_original_bytes_allocation() -> Result<(), Box<dyn std::error::Error>> {
+    fn one_frame_keeps_the_original_bytes_allocation()
+    -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let original = Bytes::from_static(b"one response frame");
         let address = original.as_ptr();
         let mut collected = Collected::Empty;
@@ -78,7 +78,7 @@ mod tests {
 
     #[test]
     fn multiple_frames_are_combined_without_recopying_prior_chunks()
-    -> Result<(), Box<dyn std::error::Error>> {
+    -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let mut collected = Collected::Empty;
         collected.push(Bytes::from_static(b"first"))?;
         collected.push(Bytes::from_static(b" second"))?;

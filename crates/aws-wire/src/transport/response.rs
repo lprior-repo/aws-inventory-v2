@@ -118,6 +118,7 @@ mod tests {
         let body = Bytes::from_static(b"data");
         let output = decompress(body.clone(), &mut headers, 4)?;
 
+        assert_eq!(output.as_ptr(), body.as_ptr());
         assert_eq!(output, body);
         assert!(headers.contains_key(CONTENT_LENGTH));
         Ok(())

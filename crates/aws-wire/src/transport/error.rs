@@ -13,6 +13,9 @@ pub enum TransportError {
     #[error("TLS failed: {0}")]
     Tls(#[source] Source),
 
+    #[error("DNS name does not resolve")]
+    NameResolution,
+
     #[error("response body exceeds {limit} bytes")]
     BodyTooLarge { limit: usize },
 
@@ -37,6 +40,15 @@ pub(super) fn classify(error: Source) -> TransportError {
     }) {
         return TransportError::Timeout;
     }
+    if chain.clone().take(16).any(|source| {
+        matches!(
+            source.downcast_ref::<TransportError>(),
+            Some(TransportError::NameResolution)
+        )
+    }) {
+        return TransportError::NameResolution;
+    }
+
     let kinds = chain.take(16).fold((false, false, false), inspect);
     match kinds {
         (true, _, _) => TransportError::Tls(error),
@@ -101,4 +113,17 @@ fn is_reset(error: &io::Error) -> bool {
             | io::ErrorKind::BrokenPipe
             | io::ErrorKind::UnexpectedEof
     )
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classifies_name_resolution_source() {
+        let error = io::Error::new(io::ErrorKind::NotFound, TransportError::NameResolution);
+        assert!(matches!(
+            classify(Box::new(error)),
+            TransportError::NameResolution
+        ));
+    }
 }
