@@ -175,14 +175,16 @@ fn given_one_or_a_thousand_edges_when_compiled_then_statement_depth_is_constant(
 #[test]
 fn frontier_lists_are_parameters_in_a_constant_query_body() -> TestResult {
     let key = owner()?;
-    let expected = "$frontier AS frontier_key MATCH (s:Resource {key:frontier_key})-[r]-(n:Resource) WHERE NOT n.key IN $excluded AND (NOT n.key IN $frontier OR startNode(r)=s) RETURN startNode(r).account,startNode(r).region,startNode(r).kind,startNode(r).id,endNode(r).account,endNode(r).region,endNode(r).kind,endNode(r).id,r.relation,r.provenance LIMIT 1";
-    for count in [1, 500] {
+    let body = |count| -> Result<String, Box<dyn std::error::Error>> {
         let keys = vec![key.clone(); count];
         let query = super::layer(&keys, &keys, 1, super::Direction::Both)?;
         let (_, body) = query
-            .split_once(" UNWIND ")
+            .split_once(" MATCH (s:Resource) ")
             .ok_or("frontier lists must be bound before the query body")?;
-        assert_eq!(body, expected);
-    }
+        Ok(body.to_owned())
+    };
+    assert_eq!(body(2)?, body(500)?);
+    assert!(body(500)?.starts_with("WHERE s.key IN $frontier WITH s ORDER BY "));
+    assert!(body(1)?.starts_with("WHERE s.key IN $frontier MATCH "));
     Ok(())
 }

@@ -13,13 +13,22 @@ pub(crate) async fn read<const COMPLETE: bool>(
     limits: GraphLimits,
     direction: Direction,
 ) -> Result<GraphNeighborhood, GraphError> {
-    let mut state = Traversal::new(root, limits)?;
     let mut session = graph.read_session().await?;
-    expand(&mut session, &mut state, direction, 0).await?;
-    expand(&mut session, &mut state, direction, 1).await?;
-    finish(&mut session, &mut state, direction).await?;
+    read_in_session::<COMPLETE>(&mut session, root, limits, direction).await
+}
+
+pub(crate) async fn read_in_session<const COMPLETE: bool>(
+    session: &mut ReadSession<'_>,
+    root: &NodeKey,
+    limits: GraphLimits,
+    direction: Direction,
+) -> Result<GraphNeighborhood, GraphError> {
+    let mut state = Traversal::new(root, limits)?;
+    expand(session, &mut state, direction, 0).await?;
+    expand(session, &mut state, direction, 1).await?;
+    finish(session, &mut state, direction).await?;
     if COMPLETE {
-        complete(&mut session, &mut state).await?;
+        complete(session, &mut state).await?;
     }
     Ok(GraphNeighborhood {
         edges: state.edges,

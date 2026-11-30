@@ -102,11 +102,10 @@ impl GraphAccess {
             Ok(session) => &session.connection,
             Err(failure) => return scoped_graph_failure(&node, failure.error.clone()),
         };
-        let result = tokio::time::timeout(Duration::from_secs(8), async {
-            let neighborhood = connection.neighbors(&node, self.limits).await?;
-            let tags = connection.tag_affiliations(&node, TAG_LIMIT).await?;
-            Ok::<_, cmdb_view::ViewError>((neighborhood, tags))
-        })
+        let result = tokio::time::timeout(
+            Duration::from_secs(8),
+            connection.neighbors_with_tags(&node, self.limits, TAG_LIMIT),
+        )
         .await;
         let (event, access_failure) = match result {
             Ok(Ok((neighborhood, tags))) => (neighborhood_event(&node, neighborhood, tags), false),
