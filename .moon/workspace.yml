@@ -1,0 +1,6 @@
+versionConstraint: '=2.6.6'
+projects:
+  aws-inventory: '.'
+telemetry: false
+vcs:
+  defaultBranch: main
