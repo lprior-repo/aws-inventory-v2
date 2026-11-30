@@ -432,6 +432,28 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         (
+            "GetAgentInsightStore",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("agentInsightStoreId")?,
+                    Binding::From {
+                        operation: name("ListAgentInsightStores")?,
+                        path: path("agentInsightStoreId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                queryable: vec![path("agentInsightStoreArn")?],
+                ..read(
+                    "$",
+                    Identity::Arn(path("agentInsightStoreArn")?),
+                    Scope::Region,
+                    Paginator::None,
+                )?
+            },
+        ),
+        (
             "GetApiKeyCredentialProvider",
             deferred_missing_binding(
                 &["name"],
@@ -683,6 +705,18 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 &["name"],
                 "Retrieves information about a workload identity.",
             ),
+        ),
+        (
+            "ListAgentInsightStores",
+            OperationOverlay {
+                queryable: vec![path("agentInsightStoreArn")?],
+                ..read(
+                    "agentInsightStores",
+                    Identity::Arn(path("agentInsightStoreArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
         ),
         (
             "ListAgentRuntimeEndpoints",

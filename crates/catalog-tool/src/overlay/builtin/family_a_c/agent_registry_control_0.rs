@@ -29,6 +29,28 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         ("GetRegistry", denied(DenyReason::Content)),
         (
+            "GetPublisher",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("publisherArn")?,
+                    Binding::From {
+                        operation: name("ListPublishers")?,
+                        path: path("publisherArn")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                queryable: vec![path("publisherArn")?],
+                ..read(
+                    "$",
+                    Identity::Arn(path("publisherArn")?),
+                    Scope::Region,
+                    Paginator::None,
+                )?
+            },
+        ),
+        (
             "GetRegistryRecord",
             deferred_missing_binding(
                 &["registryId", "recordId"],
@@ -54,6 +76,18 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 ..read(
                     "items",
                     Identity::Arn(path("publisherArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
+        (
+            "ListPublisherAssociations",
+            OperationOverlay {
+                queryable: vec![path("recordArn")?],
+                ..read(
+                    "items",
+                    Identity::Arn(path("recordArn")?),
                     Scope::Region,
                     token("nextToken", "nextToken")?,
                 )?
