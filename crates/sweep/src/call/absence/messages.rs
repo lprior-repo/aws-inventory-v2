@@ -186,6 +186,9 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
             Unsupported,
             Rule::Literal("The operation is not supported in this AWS Region"),
         )),
+        ("chime-sdk-voice", "ListVoiceConnectorGroups", "ForbiddenException") => {
+            Some((Unsupported, Rule::Literal("Request is not permitted")))
+        }
         ("gamelift", "ListContainerFleets", "UnsupportedRegionException") => Some((
             Unsupported,
             Rule::Literal("This region does not support GameLift Containers."),
