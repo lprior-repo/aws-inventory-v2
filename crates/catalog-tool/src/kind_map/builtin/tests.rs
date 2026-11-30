@@ -458,6 +458,11 @@ const CENTRAL_ADDED_CFN_KINDS: &[&str] = &[
     "AWS::DMS::ReplicationTask",
 ];
 const CENTRAL_ADDED_API_KINDS: &[&str] = &[
+    "AWS::ApiOnly::TextractProject",
+    "AWS::ApiOnly::WorkSpacesAccountModel",
+    "AWS::ApiOnly::WorkSpacesAgenticConnector",
+    "AWS::ApiOnly::WorkSpacesAgenticContext",
+    "AWS::ApiOnly::WorkSpacesAgenticPersonaConfiguration",
     "AWS::ApiOnly::OrganizationsDelegatedService",
     "AWS::ApiOnly::IAMAccountAlias",
     "AWS::ApiOnly::IAMServiceSpecificCredential",
@@ -473,6 +478,9 @@ const CENTRAL_ADDED_API_KINDS: &[&str] = &[
     "AWS::ApiOnly::EventBridgeV2EventSource",
     "AWS::ApiOnly::EventBridgeV2Subscriber",
     "AWS::ApiOnly::SageMakerTrainingPlanExtension",
+    "AWS::ApiOnly::SageMakerCapacityReservation",
+    "AWS::ApiOnly::SageMakerGlobalInferenceGateway",
+    "AWS::ApiOnly::SageMakerInferenceRouter",
     "AWS::ApiOnly::SageMakerAlias",
     "AWS::ApiOnly::SageMakerApp",
     "AWS::ApiOnly::SageMakerAutoMLCandidate",

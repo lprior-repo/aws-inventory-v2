@@ -105,4 +105,16 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         kind: "AWS::ApiOnly::SAPComponent",
         reason: "Distinct API-managed SAPComponent resource identified by @Arn in ssm-sap ListComponents Components. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
     },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::SageMakerCapacityReservation",
+        reason: "Distinct API-managed SageMakerCapacityReservation resource identified by @SMCapacityReservationArn in sagemaker ListCapacityReservations CapacityReservationSummaries. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::SageMakerGlobalInferenceGateway",
+        reason: "Distinct API-managed SageMakerGlobalInferenceGateway resource identified by @Arn in sagemaker ListGlobalInferenceGateways GlobalInferenceGatewaySummaries. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::SageMakerInferenceRouter",
+        reason: "Distinct API-managed SageMakerInferenceRouter resource identified by @InferenceRouterArn in sagemaker ListInferenceRouters InferenceRouters. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
 ];

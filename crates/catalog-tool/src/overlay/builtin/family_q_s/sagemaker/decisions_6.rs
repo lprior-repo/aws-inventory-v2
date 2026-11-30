@@ -97,27 +97,9 @@ pub(super) const DECISIONS: &[(&str, Decision)] = &[
         ),
     ),
     (
-        "ListCapacityReservations",
-        Decision::Deferred(
-            "No reviewed account or region scope and capacity-reservation enumeration contract is available.",
-        ),
-    ),
-    (
-        "ListGlobalInferenceGateways",
-        Decision::Deferred(
-            "No reviewed account/region-scoped global gateway enumeration and identity contract is available.",
-        ),
-    ),
-    (
         "ListInferenceGateways",
         Decision::Deferred(
             "Requires an identifier selector not produced by a reviewed SageMaker inventory root.",
-        ),
-    ),
-    (
-        "ListInferenceRouters",
-        Decision::Deferred(
-            "No reviewed account/region-scoped inference-router enumeration and identity contract is available.",
         ),
     ),
     (

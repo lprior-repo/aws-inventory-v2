@@ -333,9 +333,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             ),
             (
                 "ListAccountModels",
-                defer(
-                    "Account model inventory has no reviewed account identity and model enumeration contract.",
-                ),
+                workspaces_plans_1::list_account_models()?,
             ),
             (
                 "ListAgentEnforcedPolicies",
@@ -345,21 +343,15 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             ),
             (
                 "ListAgenticConnectors",
-                defer(
-                    "Requires a reviewed workspace parent binding for connector enumeration; none is available.",
-                ),
+                workspaces_plans_1::list_agentic_connectors()?,
             ),
             (
                 "ListAgenticContexts",
-                defer(
-                    "Requires a reviewed workspace parent binding for context enumeration; none is available.",
-                ),
+                workspaces_plans_1::list_agentic_contexts()?,
             ),
             (
                 "ListAgenticPersonaConfigurations",
-                defer(
-                    "Requires a reviewed workspace parent binding for persona enumeration; none is available.",
-                ),
+                workspaces_plans_1::list_agentic_persona_configurations()?,
             ),
             (
                 "ListSupportedModels",
