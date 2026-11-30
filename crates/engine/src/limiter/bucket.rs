@@ -88,12 +88,8 @@ impl Bucket {
         Ok(true)
     }
 
-    pub(super) fn feedback<T>(
-        &self,
-        result: &Result<T, ApiError>,
-        elapsed: Duration,
-    ) -> Result<(), ApiError> {
-        self.concurrency.feedback(result, elapsed);
+    pub(super) fn feedback<T>(&self, result: &Result<T, ApiError>) -> Result<(), ApiError> {
+        self.concurrency.feedback(result);
         let outcome = self
             .state
             .lock()

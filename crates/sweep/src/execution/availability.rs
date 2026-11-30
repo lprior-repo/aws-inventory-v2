@@ -85,7 +85,8 @@ mod tests {
     fn published_region_gaps_exclude_only_mapped_services() {
         assert!(unavailable("forecast", "ap-northeast-3"));
         assert!(!unavailable("forecast", "us-west-2"));
-        assert!(!unavailable("forecast", "eu-central-2"));
+        assert!(!unavailable("forecast", "eu-central-1"));
+        assert!(unavailable("forecast", "eu-central-2"));
         assert!(!unavailable("unmapped-service", "us-east-1"));
     }
 

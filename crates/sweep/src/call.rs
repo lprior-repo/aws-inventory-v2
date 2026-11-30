@@ -349,15 +349,16 @@ fn classify_service(
     } else {
         format!("HTTP {status}")
     };
-    let class = match deterministic_error_class(error.code.as_deref()) {
-        Some(class) => class,
-        None if status == http::StatusCode::TOO_MANY_REQUESTS
-            || is_throttle_code(error.code.as_deref()) =>
-        {
-            ErrorClass::Throttle
-        }
-        None if status.is_server_error() => ErrorClass::Retryable,
-        None => error.class,
+    let class = if status == http::StatusCode::TOO_MANY_REQUESTS
+        || is_throttle_code(error.code.as_deref())
+    {
+        ErrorClass::Throttle
+    } else if let Some(class) = deterministic_error_class(error.code.as_deref()) {
+        class
+    } else if error.code.is_none() && status.is_server_error() {
+        ErrorClass::Retryable
+    } else {
+        error.class
     };
     match class {
         ErrorClass::Throttle => match error.retry_after {

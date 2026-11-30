@@ -161,19 +161,20 @@ proptest! {
 }
 
 #[test]
-fn given_successes_throttle_and_latency_spikes_when_feedback_arrives_then_concurrency_uses_aimd()
+fn given_successes_and_throttle_when_feedback_arrives_then_concurrency_uses_aimd()
 -> Result<(), Box<dyn std::error::Error>> {
     let controller = AdaptiveConcurrency::new(32);
     let success = Ok(());
-    (0..16).for_each(|_| controller.feedback(&success, Duration::from_millis(10)));
+    (0..16).for_each(|_| controller.feedback(&success));
     assert_eq!(controller.target(), 17);
 
     let throttled: Result<(), ApiError> = Err(ApiError::Throttled("quota".to_owned()));
-    controller.feedback(&throttled, Duration::from_millis(10));
+    controller.feedback(&throttled);
     assert_eq!(controller.target(), 11);
 
-    controller.feedback(&success, Duration::from_millis(30));
-    assert_eq!(controller.target(), 7);
+    let transient: Result<(), ApiError> = Err(ApiError::Transient("reset".to_owned()));
+    controller.feedback(&transient);
+    assert_eq!(controller.target(), 11);
     Ok(())
 }
 

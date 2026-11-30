@@ -13,7 +13,6 @@ impl ApiExecutor {
         Fut: Future<Output = Result<T, ApiError>>,
     {
         let _permit = self.admit(bucket).await?;
-        let started = Instant::now();
         increment(&self.counters.attempts);
         if attempt > 0 {
             increment(&self.counters.retries);
@@ -30,7 +29,7 @@ impl ApiExecutor {
             },
         };
 
-        self.feedback(bucket, &result, started.elapsed())?;
+        self.feedback(bucket, &result)?;
         result
     }
 
@@ -38,7 +37,6 @@ impl ApiExecutor {
         &self,
         bucket: &Bucket,
         result: &Result<T, ApiError>,
-        elapsed: Duration,
     ) -> Result<(), ApiError> {
         match result.as_ref().err().and_then(retry_kind) {
             Some(RetryKind::Throttled) => {
@@ -49,7 +47,7 @@ impl ApiExecutor {
             }
             Some(RetryKind::Transient) | None => {}
         }
-        let outcome = bucket.feedback(result, elapsed);
+        let outcome = bucket.feedback(result);
         if matches!(outcome, Err(ApiError::RetryAfterRejected(_))) {
             increment(&self.counters.rejected_retry_hints);
         } else if matches!(result, Err(ApiError::RetryAfter { .. })) && outcome.is_ok() {

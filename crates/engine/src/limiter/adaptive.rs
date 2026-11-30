@@ -6,7 +6,6 @@ pub(super) struct AdaptiveConcurrency {
     active: AtomicUsize,
     ceiling: usize,
     successes: AtomicU64,
-    minimum_latency_ns: AtomicU64,
     pub(super) changed: Notify,
 }
 
@@ -21,7 +20,6 @@ impl AdaptiveConcurrency {
             active: AtomicUsize::new(0),
             ceiling,
             successes: AtomicU64::new(0),
-            minimum_latency_ns: AtomicU64::new(u64::MAX),
             changed: Notify::new(),
         }
     }
@@ -39,20 +37,12 @@ impl AdaptiveConcurrency {
             .map(|_| ConcurrencyPermit { controller: self })
     }
 
-    pub(super) fn feedback<T>(&self, result: &Result<T, ApiError>, elapsed: Duration) {
+    pub(super) fn feedback<T>(&self, result: &Result<T, ApiError>) {
         if result.as_ref().err().and_then(retry_kind) == Some(RetryKind::Throttled) {
             self.reduce();
             return;
         }
         if result.is_err() {
-            return;
-        }
-        let latency = u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX);
-        self.minimum_latency_ns
-            .fetch_min(latency, Ordering::Relaxed);
-        let minimum = self.minimum_latency_ns.load(Ordering::Relaxed);
-        if minimum > 0 && latency > minimum.saturating_mul(2) {
-            self.reduce();
             return;
         }
         let successes = self
