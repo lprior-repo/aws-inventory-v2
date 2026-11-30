@@ -127,6 +127,21 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         kind: "AWS::Notifications::NotificationHub",
     },
     OperationMapping {
+        service: "notifications",
+        operation: "ListManagedNotificationEvents",
+        kind: "AWS::ApiOnly::ManagedNotificationEvent",
+    },
+    OperationMapping {
+        service: "notifications",
+        operation: "ListNotificationEvents",
+        kind: "AWS::ApiOnly::NotificationEvent",
+    },
+    OperationMapping {
+        service: "notifications",
+        operation: "ListManagedNotificationChannelAssociations",
+        kind: "AWS::ApiOnly::ManagedNotificationChannelAssociation",
+    },
+    OperationMapping {
         service: "notificationscontacts",
         operation: "ListEmailContacts",
         kind: "AWS::NotificationsContacts::EmailContact",

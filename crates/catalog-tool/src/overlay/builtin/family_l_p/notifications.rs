@@ -49,11 +49,7 @@ const GROUPS: &[Group] = &[
         ),
     },
     Group {
-        operations: &[
-            "GetNotificationsAccessForOrganization",
-            "ListManagedNotificationEvents",
-            "ListNotificationEvents",
-        ],
+        operations: &["GetNotificationsAccessForOrganization"],
         class: OverlayClass::Defer,
         reason: Some(
             "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
@@ -68,13 +64,6 @@ const GROUPS: &[Group] = &[
         class: OverlayClass::Defer,
         reason: Some(
             "Expansion requires request context (notificationConfigurationArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListManagedNotificationChannelAssociations"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (managedNotificationConfigurationArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
         ),
     },
     Group {
@@ -131,6 +120,43 @@ const RESOURCES: &[Resource] = &[
         bindings: &[(
             "notificationConfigurationArn",
             "ListNotificationConfigurations",
+            "arn",
+        )],
+        fixed: &[],
+    },
+    Resource {
+        operation: "ListManagedNotificationEvents",
+        items: "managedNotificationEvents",
+        id: Id::Arn("arn"),
+        scope: Scope::Region,
+        tokens: Some(("nextToken", "nextToken")),
+        query: &["arn"],
+        tags: None,
+        bindings: &[],
+        fixed: &[],
+    },
+    Resource {
+        operation: "ListNotificationEvents",
+        items: "notificationEvents",
+        id: Id::Arn("arn"),
+        scope: Scope::Region,
+        tokens: Some(("nextToken", "nextToken")),
+        query: &["arn"],
+        tags: None,
+        bindings: &[],
+        fixed: &[],
+    },
+    Resource {
+        operation: "ListManagedNotificationChannelAssociations",
+        items: "managedNotificationChannelAssociations",
+        id: Id::Key(&["arn"]),
+        scope: Scope::Region,
+        tokens: Some(("nextToken", "nextToken")),
+        query: &["arn"],
+        tags: None,
+        bindings: &[(
+            "managedNotificationConfigurationArn",
+            "ListManagedNotificationConfigurations",
             "arn",
         )],
         fixed: &[],

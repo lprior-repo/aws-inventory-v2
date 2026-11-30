@@ -512,6 +512,9 @@ const CENTRAL_ADDED_API_KINDS: &[&str] = &[
     "AWS::ApiOnly::NetworkSecurityManagerPolicySnapshot",
     "AWS::ApiOnly::NetworkSecurityManagerRuleSnapshot",
     "AWS::ApiOnly::NetworkSecurityManagerScopeSnapshot",
+    "AWS::ApiOnly::ManagedNotificationEvent",
+    "AWS::ApiOnly::NotificationEvent",
+    "AWS::ApiOnly::ManagedNotificationChannelAssociation",
 ];
 mod compilation;
 mod operations;

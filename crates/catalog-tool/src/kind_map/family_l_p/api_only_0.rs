@@ -22,6 +22,18 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         reason: "Distinct API-managed NetworkSecurityManagerScopeSnapshot resource identified by scopeIdentifier,scopeSnapshotId in network-security-manager ListScopeSnapshots scopeSnapshotSummaries. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
     },
     ApiOnlyMapping {
+        kind: "AWS::ApiOnly::ManagedNotificationEvent",
+        reason: "Distinct API-managed ManagedNotificationEvent resource identified by arn in notifications ListManagedNotificationEvents managedNotificationEvents. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::NotificationEvent",
+        reason: "Distinct API-managed NotificationEvent resource identified by arn in notifications ListNotificationEvents notificationEvents. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::ManagedNotificationChannelAssociation",
+        reason: "Distinct API-managed ManagedNotificationChannelAssociation resource identified by arn in notifications ListManagedNotificationChannelAssociations managedNotificationChannelAssociations. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
         kind: "AWS::ApiOnly::FlatRatePricingSubscription",
         reason: "FlatRatePricingSubscription is a native metadata resource absent from the pinned 1881 CloudFormation schemas; preserve its own stable identity rather than aliasing an unrelated CFN resource.",
     },
