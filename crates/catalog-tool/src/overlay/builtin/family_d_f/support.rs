@@ -81,24 +81,12 @@ pub(super) fn fixed_value(
     Ok(entry)
 }
 
-pub(super) fn fixed_integer(mut entry: Entry, input: &str, value: i64) -> Result<Entry, NameError> {
-    entry
-        .1
-        .fixed
-        .extend([(MemberPath::new(input)?, FixedValue::Integer(value))]);
-    Ok(entry)
+pub(super) fn fixed_integer(entry: Entry, input: &str, value: i64) -> Result<Entry, NameError> {
+    fixed_value(entry, input, FixedValue::Integer(value))
 }
 
-pub(super) fn fixed_boolean(
-    mut entry: Entry,
-    input: &str,
-    value: bool,
-) -> Result<Entry, NameError> {
-    entry
-        .1
-        .fixed
-        .extend([(MemberPath::new(input)?, FixedValue::Boolean(value))]);
-    Ok(entry)
+pub(super) fn fixed_boolean(entry: Entry, input: &str, value: bool) -> Result<Entry, NameError> {
+    fixed_value(entry, input, FixedValue::Boolean(value))
 }
 
 pub(super) fn without_settings(entry: Entry) -> Result<Entry, NameError> {

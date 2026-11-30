@@ -1,51 +1,44 @@
-use crate::dag::graph::{DagEdge, DagGraph};
+use crate::dag::graph::DagGraph;
 
 pub(super) struct Adjacency {
-    pub(super) out: Vec<Vec<(usize, usize)>>,
     pub(super) preds: Vec<Vec<usize>>,
     pub(super) succs: Vec<Vec<usize>>,
 }
 
 impl Adjacency {
-    pub(super) fn build(graph: &DagGraph, node_count: usize) -> Self {
+    pub(super) fn between_layers(out: &[Vec<(usize, usize)>], layer_of: &[usize]) -> Self {
         let mut adj = Self {
-            out: vec![Vec::new(); node_count],
-            preds: vec![Vec::new(); node_count],
-            succs: vec![Vec::new(); node_count],
+            preds: vec![Vec::new(); out.len()],
+            succs: vec![Vec::new(); out.len()],
         };
-        for (edge_index, edge) in graph.edges().iter().enumerate() {
-            adj.push(edge, edge_index, node_count);
+        // Keep one neighbor per pair for ordering; the drawn edges are unchanged.
+        for (node, (edges, &layer)) in out.iter().zip(layer_of).enumerate() {
+            let next = layer.saturating_add(1);
+            for &(target, _) in edges {
+                if layer_of.get(target) == Some(&next)
+                    && let Some(succs) = adj.succs.get_mut(node)
+                    && succs.last() != Some(&target)
+                    && let Some(preds) = adj.preds.get_mut(target)
+                {
+                    succs.push(target);
+                    preds.push(node);
+                }
+            }
         }
-        adj.sort();
         adj
     }
+}
 
-    fn push(&mut self, edge: &DagEdge, edge_index: usize, node_count: usize) {
-        if edge.overlay || edge.from >= node_count || edge.to >= node_count {
-            return;
-        }
-        if let Some(list) = self.out.get_mut(edge.from) {
+pub(super) fn outgoing(graph: &DagGraph, node_count: usize) -> Vec<Vec<(usize, usize)>> {
+    let mut out = vec![Vec::new(); node_count];
+    for (edge_index, edge) in graph.edges().iter().enumerate() {
+        if !edge.overlay
+            && edge.to < node_count
+            && let Some(list) = out.get_mut(edge.from)
+        {
             list.push((edge.to, edge_index));
         }
-        if let Some(list) = self.preds.get_mut(edge.to) {
-            list.push(edge.from);
-        }
-        if let Some(list) = self.succs.get_mut(edge.from) {
-            list.push(edge.to);
-        }
     }
-
-    fn sort(&mut self) {
-        for list in &mut self.out {
-            list.sort_unstable();
-        }
-        for list in &mut self.preds {
-            list.sort_unstable();
-            list.dedup();
-        }
-        for list in &mut self.succs {
-            list.sort_unstable();
-            list.dedup();
-        }
-    }
+    out.iter_mut().for_each(|edges| edges.sort_unstable());
+    out
 }

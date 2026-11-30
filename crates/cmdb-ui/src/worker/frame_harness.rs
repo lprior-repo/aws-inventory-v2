@@ -34,7 +34,7 @@ async fn load_nodes(snapshot: &mut DatabaseSnapshot) -> Result<(DagGraph, Vec<Gr
             after,
         };
         let page = snapshot
-            .page_rows(&ResourceFilter::default(), request)
+            .page_row_slice(&ResourceFilter::default(), request)
             .await
             .map_err(|error| error.to_string())?;
         page.rows

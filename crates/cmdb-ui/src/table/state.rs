@@ -39,15 +39,16 @@ pub(super) fn apply_snapshot_data(
     counts: Counts,
     rows: Vec<Row>,
     total_matching: u64,
+    has_more: bool,
     error: Option<String>,
 ) {
     data.set_loading(false);
     if error.is_some() {
         data.set_counts(Counts::default());
-        data.replace_page(Vec::new(), 0);
+        data.replace_page(Vec::new(), 0, false);
     } else {
         data.set_counts(counts);
-        data.replace_page(rows, total_matching);
+        data.replace_page(rows, total_matching, has_more);
     }
     data.set_graph(Graph::default(), None);
     data.set_error(error);

@@ -340,3 +340,31 @@ fn crossing_edges_order_nodes_to_reduce_crossings() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn given_parallel_hierarchy_edges_when_laid_out_then_geometry_is_unchanged() {
+    let mut graph = DagGraph::default();
+    for index in 0..5 {
+        graph.add_node(NodeKind::Ec2, format!("n{index}"), format!("node {index}"));
+    }
+    for (from, to) in [(0, 3), (2, 3), (1, 4)] {
+        assert!(graph.add_edge(from, to));
+    }
+    let single = DagLayout::compute(&graph);
+
+    assert!(graph.add_hierarchy_edge(2, 3, "REFERENCES".to_owned()));
+    let parallel = DagLayout::compute(&graph);
+
+    assert_eq!(parallel.order(), single.order());
+    for index in 0..5 {
+        assert_eq!(parallel.rect(index), single.rect(index));
+    }
+    assert_eq!(
+        parallel
+            .edges()
+            .iter()
+            .filter(|edge| edge.from == 2 && edge.to == 3)
+            .count(),
+        2
+    );
+}

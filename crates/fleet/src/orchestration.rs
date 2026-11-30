@@ -64,45 +64,27 @@ pub async fn run(
     // Only constant-time accounting occurs between polls. Output is emitted by
     // the caller after all child futures have completed or been cancelled.
     while let Some((id, report)) = jobs.next().await {
-        let outcome = match AccountOutcome::new(plan, id, report) {
+        let settled = AccountOutcome::new(plan, id, report).and_then(|outcome| {
+            totals.record(&outcome)?;
+            Ok(outcome)
+        });
+        let outcome = match settled {
             Ok(outcome) => outcome,
             Err(error) => {
                 local.cancel();
-                if failure.is_none() {
-                    failure = Some(error);
-                }
+                failure.get_or_insert(error);
                 continue;
             }
         };
-        if let Err(error) = totals.record(&outcome) {
-            local.cancel();
-            if failure.is_none() {
-                failure = Some(error);
-            }
-            continue;
-        }
         tracing::info!(account = outcome.report().account, outcome = ?outcome.report().outcome, elapsed_ms = outcome.report().elapsed_ms, "fleet account settled");
         accounts.push(outcome.into_report());
     }
     if let Some(error) = failure {
         return Err(error);
     }
-    accounts.sort_unstable_by(|left, right| left.account.cmp(&right.account));
-    Ok(FleetReport {
-        version: 1,
-        plan_fingerprint: plan.fingerprint_hex(),
-        shard,
-        selected_accounts: selected,
-        admission: crate::AdmissionReport::new(plan.budget(), selected),
-        elapsed_ms: elapsed(started),
-        complete: totals.is_complete(selected),
-        totals,
-        accounts,
-        transport: None,
-        global_projection: None,
-        writer: None,
-        quota: None,
-    })
+    Ok(FleetReport::from_settled_accounts(
+        plan, shard, selected, started, totals, accounts,
+    ))
 }
 
 pub(crate) async fn execute(

@@ -24,11 +24,14 @@ const TERMINAL: &str = "SELECT done OR EXISTS(SELECT 1 FROM work_tokens t \
 
 const DRAINS: &str = "WITH terminal AS MATERIALIZED (\
     SELECT * FROM UNNEST($2::text[],$3::bytea[]) t(sweep,scope)), \
-    children AS MATERIALIZED (SELECT * FROM UNNEST($4::text[],$5::bytea[]) c(sweep,scope)) \
+    children AS MATERIALIZED (\
+        SELECT DISTINCT ON (sweep,scope) sweep,scope,unavailable \
+        FROM UNNEST($4::text[],$5::bytea[],$6::boolean[]) WITH ORDINALITY \
+            c(sweep,scope,unavailable,ordinal) ORDER BY sweep,scope,ordinal) \
     SELECT sweep FROM UNNEST($1::text[]) s(sweep) \
     WHERE NOT EXISTS(SELECT 1 FROM work_queue w WHERE w.sweep_id=s.sweep AND w.state<>2 \
         AND NOT EXISTS(SELECT 1 FROM terminal t WHERE t.sweep=w.sweep_id AND t.scope=w.scope_key)) \
-    AND NOT EXISTS(SELECT 1 FROM children c WHERE c.sweep=s.sweep \
+    AND NOT EXISTS(SELECT 1 FROM children c WHERE c.sweep=s.sweep AND NOT c.unavailable \
         AND NOT EXISTS(SELECT 1 FROM work_queue w WHERE w.sweep_id=c.sweep AND w.scope_key=c.scope))";
 
 struct Transitions<'a> {
@@ -37,6 +40,7 @@ struct Transitions<'a> {
     terminal_scopes: Vec<&'a [u8]>,
     child_sweeps: Vec<&'a str>,
     child_scopes: Vec<Vec<u8>>,
+    child_unavailable: Vec<bool>,
 }
 
 impl<'a> Transitions<'a> {
@@ -52,6 +56,7 @@ impl<'a> Transitions<'a> {
             terminal_scopes: Vec::new(),
             child_sweeps: Vec::new(),
             child_scopes: Vec::new(),
+            child_unavailable: Vec::new(),
         };
         for (index, (input, terminal)) in prepared.inputs.iter().zip(terminal).enumerate() {
             let lease = input.item.lease();
@@ -74,8 +79,12 @@ impl<'a> Transitions<'a> {
                 .into_iter()
                 .flat_map(|page| &page.children)
             {
+                // Seed INSERT keeps the first spec for a new scope.
                 transitions.child_sweeps.push(child.sweep().as_str());
                 transitions.child_scopes.push(encode_scope(child.scope())?);
+                transitions
+                    .child_unavailable
+                    .push(child.is_region_unavailable());
             }
         }
         for (index, input) in prepared.inputs.iter().enumerate() {
@@ -104,6 +113,7 @@ impl<'a> Transitions<'a> {
             .bind(self.terminal_scopes)
             .bind(self.child_sweeps)
             .bind(self.child_scopes)
+            .bind(self.child_unavailable)
             .fetch_all(&mut **tx)
             .await?;
         drained

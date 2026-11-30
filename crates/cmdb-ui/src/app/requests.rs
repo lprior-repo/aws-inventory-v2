@@ -25,7 +25,7 @@ impl App {
         if let Err(error) = result
             && let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>()
         {
-            table.apply_more(cx, &filter, Vec::new(), 0, Some(error));
+            table.apply_more(cx, &filter, Vec::new(), false, Some(error));
         }
     }
 

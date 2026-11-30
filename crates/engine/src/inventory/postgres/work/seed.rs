@@ -35,7 +35,7 @@ pub(in crate::inventory::postgres) async fn insert(
     let tokens: Vec<_> = works.iter().map(|work| work.token.as_deref()).collect();
     let bindings: Vec<_> = works.iter().map(|work| work.bindings.as_slice()).collect();
     let contexts: Vec<_> = works.iter().map(|work| work.context.as_slice()).collect();
-    let unavailable: Vec<_> = works.iter().map(|work| work.region_unavailable).collect();
+    let unavailable: Vec<_> = works.iter().map(WorkSpec::is_region_unavailable).collect();
     sqlx::query(
         "WITH inserted AS (
              INSERT INTO work_queue(sweep_id,scope_key,token,bindings,context,state,generation,lease_until,last_complete)
@@ -43,7 +43,9 @@ pub(in crate::inventory::postgres) async fn insert(
                     CASE WHEN $7 AND NOT unavailable THEN COALESCE((
                         SELECT MAX(observed_at) FROM scope_outcomes WHERE scope_key=k AND outcome='complete'
                     ),-1) ELSE -1 END
-             FROM UNNEST($2::bytea[],$3::bytea[],$4::bytea[],$5::bytea[],$6::bool[]) AS u(k,t,b,c,unavailable)
+             FROM UNNEST($2::bytea[],$3::bytea[],$4::bytea[],$5::bytea[],$6::bool[])
+                 WITH ORDINALITY AS u(k,t,b,c,unavailable,ordinal)
+             ORDER BY ordinal
              ON CONFLICT DO NOTHING RETURNING scope_key,state
          )
          INSERT INTO scope_outcomes(sweep_id,scope_key,outcome,observed_at,detail)

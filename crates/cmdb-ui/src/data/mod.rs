@@ -56,6 +56,7 @@ pub struct Data {
     graph: Graph,
     counts: Counts,
     total_matching: u64,
+    has_more: bool,
     loading: bool,
     more_pending: bool,
     error: Option<String>,
@@ -66,7 +67,7 @@ pub struct Data {
 }
 
 impl Data {
-    pub fn replace_page(&mut self, rows: Vec<Row>, total_matching: u64) {
+    pub fn replace_page(&mut self, rows: Vec<Row>, total_matching: u64, has_more: bool) {
         let previous = self.selected.as_ref().map(|row| row.key.clone());
         rows.iter().for_each(|row| {
             add_option(&mut self.accounts, &row.account);
@@ -75,6 +76,7 @@ impl Data {
         });
         self.rows = rows;
         self.total_matching = total_matching;
+        self.has_more = has_more;
         self.more_pending = false;
         self.selected = previous
             .and_then(|key| self.rows.iter().find(|row| row.key == key).cloned())
@@ -83,10 +85,9 @@ impl Data {
         self.graph_error = None;
     }
 
-    /// True while loaded rows are fewer than the matching total for the current filter.
+    /// True when the worker has a continuation cursor for the current filter.
     pub fn has_more(&self) -> bool {
-        !self.loading
-            && u64::try_from(self.rows.len()).is_ok_and(|loaded| loaded < self.total_matching)
+        !self.loading && self.has_more
     }
 
     /// Marks a next-page request as in flight; returns the filter it must carry.
@@ -103,7 +104,7 @@ impl Data {
         &mut self,
         filter: &Filter,
         rows: Vec<Row>,
-        total_matching: u64,
+        has_more: bool,
         error: Option<String>,
     ) -> bool {
         if !self.more_pending || self.filter != *filter {
@@ -125,7 +126,7 @@ impl Data {
             add_option(&mut self.kinds, &row.kind);
         });
         self.rows.extend(rows);
-        self.total_matching = total_matching;
+        self.has_more = has_more;
         true
     }
 

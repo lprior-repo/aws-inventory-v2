@@ -171,6 +171,7 @@ fn given_cached_access_failure_and_current_selection_when_stale_success_arrives_
                 },
                 rows: vec![],
                 total: 0,
+                has_more: false,
                 error: None,
             },
         );
