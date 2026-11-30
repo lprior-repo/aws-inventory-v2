@@ -14,7 +14,7 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             .flatten()
             .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "connect",
             [
                 super::connect_0::part_0()?,
@@ -29,10 +29,8 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 super::connect_3::part_2()?,
                 super::connect_2::part_0()?,
                 super::connect_2::part_1()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::connect_0::MODEL_DEFERRALS,
         )?,
         service(
             "connect-contact-lens",

@@ -34,17 +34,15 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .flatten()
                 .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "cognito-identity-provider",
             [
                 super::cognito_identity_provider_0::part_0()?,
                 super::cognito_identity_provider_0::part_1()?,
                 super::cognito_identity_provider_0::part_2()?,
                 super::cognito_identity_provider_0::part_3()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::cognito_identity_provider_0::MODEL_DEFERRALS,
         )?,
         service(
             "cognito-sync",

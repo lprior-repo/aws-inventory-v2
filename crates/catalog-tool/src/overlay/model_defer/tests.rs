@@ -150,6 +150,30 @@ const PINNED: &[(&str, &str, usize, &str)] = &[
         35,
         "8b778979083fc00d6624abec6c67461018e6c922a299b6d1fd8f1a3c3ca5d47e",
     ),
+    (
+        "connect",
+        "2017-08-08",
+        335,
+        "5fb9d576ddc68f190c89e831681ea02e6610c520bf6880675dc0bc3defc30fcc",
+    ),
+    (
+        "bedrock-agentcore-control",
+        "2023-06-05",
+        138,
+        "649cf38820950281a7a3adbc7daa5012021f427956f3b49dd357649ebf9bf60e",
+    ),
+    (
+        "customer-profiles",
+        "2020-08-15",
+        106,
+        "7b070e1aebc899f8d3436a3391374bbe6fdbda26b64e02c09ba674a71f98875f",
+    ),
+    (
+        "cognito-identity-provider",
+        "2016-04-18",
+        100,
+        "dba3d421ded72def480135756103ceed1a2c27a182b2b571a195c62a4f17a0f5",
+    ),
 ];
 
 #[test]
