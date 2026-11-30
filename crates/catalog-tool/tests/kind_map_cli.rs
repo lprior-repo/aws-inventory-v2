@@ -10,7 +10,7 @@ use std::{
 
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 const MODEL: &str = r#"{"smithy":"2.0","shapes":{
-"n#Service":{"type":"service","operations":[{"target":"n#ListWidgets"}],"traits":{
+"n#Service":{"type":"service","version":"2026-01-01","operations":[{"target":"n#ListWidgets"}],"traits":{
 "aws.api#service":{"sdkId":"Example Service","cloudFormationName":"Example"},"aws.auth#sigv4":{"name":"example"},
 "smithy.rules#endpointRuleSet":{"version":"1.0","parameters":{"Region":{"type":"string"}},"rules":[{"type":"endpoint","conditions":[],"endpoint":{"url":"https://example.test","properties":{"authSchemes":[{"name":"sigv4","signingName":"example","signingRegion":"us-east-1"}]}}}]},
 "smithy.rules#endpointTests":{"testCases":[{"params":{"Region":"us-east-1"},"expect":{"endpoint":{"url":"https://example.test","properties":{"authSchemes":[{"name":"sigv4","signingName":"example","signingRegion":"us-east-1"}]}}}}]}}},
@@ -189,5 +189,55 @@ fn names_given_changed_name_report_when_checked_then_drift_is_not_overwritten() 
     assert!(!output.status.success());
     assert!(String::from_utf8(output.stderr)?.contains("line 1 differs:"));
     assert_eq!(fs::read(path)?, b"changed\n");
+    Ok(())
+}
+
+#[path = "../src/smithy/compile/tests/git.rs"]
+mod git;
+
+#[test]
+fn missing_kind_identifies_operation_and_bootstrap_restores_catalog_generation() -> Result {
+    let root = given_root()?;
+    let model = MODEL.replace(
+        "\"aws.api#service\":",
+        "\"smithy.protocols#rpcv2Cbor\":{},\"aws.api#service\":",
+    );
+    let source = git::repository(&model)?;
+    let catalog = root.path().join("catalog");
+    fs::write(catalog.join("field-ids.txt"), "Arn\nName\nWidgets\n")?;
+    fs::write(root.path().join(catalog_tool::relations::ROWS_PATH), b"")?;
+
+    let compile = || {
+        Command::new(env!("CARGO_BIN_EXE_catalog-tool"))
+            .args(["models", "compile", "--root"])
+            .arg(root.path())
+            .arg("--source")
+            .arg(source.path())
+            .arg("--write")
+            .output()
+    };
+    let output = compile()?;
+    assert_eq!(output.status.code(), Some(1));
+    let error = String::from_utf8(output.stderr)?;
+    assert!(
+        error.contains("missing catalog kind mapping for example/ListWidgets"),
+        "{error}"
+    );
+    assert!(
+        error.contains("moon run aws-inventory:catalog-bootstrap"),
+        "{error}"
+    );
+    assert!(!catalog.join("aws-api.catalog").exists());
+
+    then_success(when_generate(root.path(), "--write")?)?;
+    then_success(compile()?)?;
+    let bytes = fs::read(catalog.join("aws-api.catalog"))?;
+    let artifact = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&bytes)?;
+    assert!(
+        artifact
+            .plans()
+            .iter()
+            .any(|plan| plan.operation_name() == "ListWidgets")
+    );
     Ok(())
 }

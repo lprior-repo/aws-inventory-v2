@@ -45,7 +45,7 @@ pub enum CompileError {
     #[error("cannot read model Git commit: {0}")]
     Commit(String),
 
-    #[error("catalog differs; run `catalog-tool models compile --write`")]
+    #[error("catalog differs; run `moon run aws-inventory:catalog-bootstrap`")]
     Stale,
 
     #[error("model must be inside a named service directory: {0}")]
