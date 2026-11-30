@@ -166,6 +166,10 @@ impl ResourceTable {
         self.data.visible_len()
     }
 
+    pub(crate) fn selected_key(&self) -> Option<String> {
+        self.data.selected_row().map(|row| row.key.clone())
+    }
+
     pub fn selected_row(&self) -> Option<Row> {
         self.data.selected_row().cloned()
     }

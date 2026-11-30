@@ -216,6 +216,66 @@ fn facet_chips_and_exact_inputs_use_the_displayed_facet() -> TestResult {
 }
 
 #[test]
+fn graph_pane_sync_preserves_selection_counts_and_offline_status() -> TestResult {
+    supervised(|| {
+        let (mut cx, app) = app()?;
+        let row = Row {
+            account: ACCOUNT.into(),
+            region: REGION.into(),
+            kind: KIND.into(),
+            id: "fixture".into(),
+            name: "fixture".into(),
+            key: "fixture-key".into(),
+            record_bytes: None,
+            content_hash: None,
+            tags: Vec::new(),
+            tags_truncated: false,
+            tag_observation: None,
+        };
+        let key = row.key.clone();
+        let table = app.table(&mut cx);
+        {
+            let mut state = table.borrow_mut::<ResourceTable>().ok_or("missing table")?;
+            assert!(state.apply_selection_result(&mut cx, row.clone(), Ok(())));
+            let graph = Graph {
+                nodes: vec![row],
+                ..Graph::default()
+            };
+            assert!(state.apply_graph(&mut cx, graph, None));
+        }
+        crate::graph_view::sync(&app.ui, &mut cx);
+        let dag = app.ui.widget(&mut cx, ids!(dag));
+        {
+            let state = dag
+                .borrow::<crate::dag::widget::DagView>()
+                .ok_or("missing DAG")?;
+            assert_eq!(state.selected_id(), Some(key.as_str()));
+            assert_eq!(state.node_count(), 4);
+            assert_eq!(state.edge_count(), 3);
+        }
+        let counts = app.ui.label(&mut cx, ids!(graph_counts));
+        assert!(counts.text().starts_with("4 visual nodes · 3 visual edges"));
+        {
+            let mut state = table.borrow_mut::<ResourceTable>().ok_or("missing table")?;
+            assert!(state.clear_selection(&mut cx));
+            assert!(state.apply_graph(
+                &mut cx,
+                Graph::default(),
+                Some("fixture graph outage".into()),
+            ));
+        }
+        crate::graph_view::sync(&app.ui, &mut cx);
+        assert_eq!(counts.text(), "Graph offline · fixture graph outage");
+        let state = dag
+            .borrow::<crate::dag::widget::DagView>()
+            .ok_or("missing DAG")?;
+        assert_eq!(state.selected_id(), None);
+        assert_eq!(state.node_count(), 0);
+        Ok(())
+    })
+}
+
+#[test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 fn given_inventory_over_two_pages_when_viewer_opens_then_table_loads_all_rows_without_actions()
 -> TestResult {
