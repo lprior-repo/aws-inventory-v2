@@ -57,6 +57,23 @@ impl FalkorDb {
         })
     }
 
+    /// Read the neighborhood and root tags on one read connection and deadline.
+    ///
+    /// # Errors
+    /// Returns a graph error if either read fails or the tag limit is invalid.
+    pub async fn neighbors_with_tags(
+        &self,
+        key: &NodeKey,
+        limits: GraphLimits,
+        tag_limit: u16,
+    ) -> Result<(GraphNeighborhood, crate::TagAffiliations), GraphError> {
+        let tags = crate::tags::TagRead::new(key, tag_limit)?;
+        let mut session = self.read_session().await?;
+        let neighborhood =
+            traversal::read_in_session::<true>(&mut session, key, limits, Direction::Both).await?;
+        Ok((neighborhood, tags.execute(&mut session).await?))
+    }
+
     pub(crate) async fn request(&self, query: &str) -> Result<redis::Value, GraphError> {
         if query.len() > MAX_QUERY_BYTES {
             return Err(GraphError::QueryTooLarge);
@@ -179,7 +196,8 @@ impl GraphBackend for FalkorDb {
         key: &NodeKey,
         limit: u16,
     ) -> Result<crate::TagAffiliations, GraphError> {
-        crate::tags::read(self, key, limit).await
+        let tags = crate::tags::TagRead::new(key, limit)?;
+        tags.execute(&mut self.read_session().await?).await
     }
 
     async fn upsert_node(&self, row: &NodeRow) -> Result<(), GraphError> {

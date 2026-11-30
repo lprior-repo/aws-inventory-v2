@@ -83,6 +83,27 @@ pub(super) async fn detail(
         .await?)
 }
 
+pub(super) fn key_join(query: &mut sqlx::QueryBuilder<Postgres>, keys: &[ResourceKey]) {
+    query.push(" JOIN unnest(")
+        .push_bind(keys.iter().map(|key| key.account.as_str()).collect::<Vec<_>>()).push("::text[],")
+        .push_bind(keys.iter().map(|key| key.region.as_str()).collect::<Vec<_>>()).push("::text[],")
+        .push_bind(keys.iter().map(|key| key.kind.as_str()).collect::<Vec<_>>()).push("::text[],")
+        .push_bind(keys.iter().map(|key| key.id.as_str()).collect::<Vec<_>>())
+        .push("::text[]) WITH ORDINALITY AS p(account,region,kind,id,ordinal) ON (r.account,r.region,r.kind,r.id)=(p.account,p.region,p.kind,p.id)");
+}
+
+pub(super) async fn keyed_metadata(
+    tx: &mut Transaction<'_, Postgres>,
+    keys: &[ResourceKey],
+) -> Result<Vec<PgRow>, StoreError> {
+    let mut query = sqlx::QueryBuilder::new(METADATA);
+    key_join(&mut query, keys);
+    query.push(" ORDER BY p.ordinal");
+    #[cfg(test)]
+    probes::query();
+    Ok(query.build().fetch_all(&mut **tx).await?)
+}
+
 pub(super) async fn table_for<'a>(
     snapshot: &'a mut Snapshot,
     kind: &str,
