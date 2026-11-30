@@ -1,4 +1,5 @@
-use super::super::empty;
+use super::super::lowering;
+pub(super) use super::super::lowering::{deferred, denied};
 pub(super) use super::super::{name, path, service};
 pub(super) use crate::classes::DenyReason;
 pub(super) use crate::overlay::{
@@ -12,29 +13,11 @@ pub(super) fn read(
     scope: Scope,
     paginator: Paginator,
 ) -> Result<OperationOverlay, NameError> {
-    Ok(OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(scope),
-        items: Some(ItemSelector::parse(items)?),
-        identity: Some(identity),
-        paginator: Some(paginator),
-        ..empty()
-    })
+    lowering::operation(OverlayClass::Enumerate, scope, items, identity, paginator)
 }
 
 pub(super) fn token(input: &str, output: &str) -> Result<Paginator, NameError> {
-    Ok(Paginator::Token(TokenPair::new(
-        path(input)?,
-        path(output)?,
-    )))
-}
-
-pub(super) fn deferred(reason: &str) -> OperationOverlay {
-    OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some(reason.to_owned()),
-        ..empty()
-    }
+    lowering::token(path, input, output)
 }
 
 /// A reviewed operation whose request/identity binding is not yet approved.
@@ -56,13 +39,6 @@ impl MissingBinding<'_> {
 
 pub(super) fn deferred_missing_binding(requires: &[&str], model: &str) -> OperationOverlay {
     deferred(&MissingBinding { requires, model }.render())
-}
-
-pub(super) fn denied(reason: DenyReason) -> OperationOverlay {
-    OperationOverlay {
-        class: Some(OverlayClass::Deny(reason)),
-        ..empty()
-    }
 }
 
 #[cfg(test)]
