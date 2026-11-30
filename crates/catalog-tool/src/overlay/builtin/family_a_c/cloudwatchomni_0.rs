@@ -475,7 +475,15 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListLookups",
-            deferred("Lookup summaries lack a reviewed stable identity and safe inventory scope."),
+            OperationOverlay {
+                queryable: vec![path("name")?],
+                ..read(
+                    "items",
+                    Identity::Arn(path("arn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
         ),
         (
             "ListObservations",
