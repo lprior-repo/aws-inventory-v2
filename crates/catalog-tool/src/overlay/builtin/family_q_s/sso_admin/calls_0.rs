@@ -86,4 +86,35 @@ pub(super) const CALLS: &[Inventory] = &[
         tags: None,
         queryable: &[],
     },
+    Inventory {
+        operation: "ListAccountAssignments",
+        items: "AccountAssignments",
+        identity: ResourceIdentity::Correlated(
+            "PermissionSetArn",
+            &["PrincipalId", "PrincipalType"],
+        ),
+        token: Some(("NextToken", "NextToken")),
+        scope: Scope::Region,
+        input: &[
+            Input::Account("AccountId"),
+            Input::Parent("InstanceArn", "ListInstances", "InstanceArn"),
+            Input::Parent("PermissionSetArn", "ListPermissionSets", "$"),
+        ],
+        tags: None,
+        queryable: &[],
+    },
+    Inventory {
+        operation: "ListApplicationAuthenticationMethods",
+        items: "AuthenticationMethods",
+        identity: ResourceIdentity::Correlated("ApplicationArn", &["AuthenticationMethodType"]),
+        token: Some(("NextToken", "NextToken")),
+        scope: Scope::Region,
+        input: &[Input::Parent(
+            "ApplicationArn",
+            "ListApplications",
+            "ApplicationArn",
+        )],
+        tags: None,
+        queryable: &[],
+    },
 ];

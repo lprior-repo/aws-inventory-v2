@@ -105,4 +105,20 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         kind: "AWS::ApiOnly::ResilienceHubV2InputSource",
         reason: "Distinct API-managed ResilienceHubV2InputSource identified by serviceArn plus inputSourceId in resiliencehubv2 ListInputSources inputSourceSummaries. It is not the containing service or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
     },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::SSOAccountAssignment",
+        reason: "Distinct API-managed SSOAccountAssignment resource identified by PermissionSetArn,PrincipalId,PrincipalType within the InstanceArn and account listed by sso-admin ListAccountAssignments AccountAssignments. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::SSOApplicationAuthenticationMethod",
+        reason: "Distinct API-managed SSOApplicationAuthenticationMethod resource identified by ApplicationArn,AuthenticationMethodType in sso-admin ListApplicationAuthenticationMethods AuthenticationMethods. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::SSMAssociationVersion",
+        reason: "Distinct API-managed SSMAssociationVersion resource identified by AssociationId,AssociationVersion in ssm ListAssociationVersions AssociationVersions. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::Route53CidrLocation",
+        reason: "Distinct API-managed Route53CidrLocation resource identified by CollectionId,LocationName in route-53 ListCidrLocations CidrLocations. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
 ];

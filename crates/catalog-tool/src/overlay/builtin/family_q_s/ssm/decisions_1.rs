@@ -142,12 +142,6 @@ pub(super) const DECISIONS: &[(&str, Decision)] = &[
         ),
     ),
     (
-        "ListAssociationVersions",
-        Decision::Deferred(
-            "AssociationVersionInfo.AssociationVersion is optional in the model, so (AssociationId, AssociationVersion) is not total per item; the item carries no required identity member.",
-        ),
-    ),
-    (
         "ListCommandInvocations",
         Decision::Denied(DenyReason::Content),
     ),

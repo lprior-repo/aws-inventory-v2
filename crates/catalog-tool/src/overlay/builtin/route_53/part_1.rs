@@ -1,8 +1,8 @@
 use super::super::{empty, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
-    Binding, BindingTransform, FixedValue, Identity, ItemSelector, NameError, OperationOverlay,
-    OverlayClass, Paginator, Scope, TokenPair,
+    Binding, BindingTransform, FixedValue, Identity, IdentityField, ItemSelector, NameError,
+    OperationOverlay, OverlayClass, Paginator, Scope, TokenPair,
 };
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -45,8 +45,16 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         ..empty()
     }),
 ("ListCidrLocations", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("LocationSummary.LocationName is optional in the model, so the parent-scoped identity (CollectionId, LocationName) is not total for every returned location.".to_owned()),
+        class: Some(OverlayClass::Expand),
+        scope: Some(Scope::Account),
+        items: Some(ItemSelector::parse("CidrLocations")?),
+        quota_group: Some("route53".to_owned()),
+        identity: Some(Identity::CorrelatedKey(vec![
+            IdentityField::Request(path("CollectionId")?),
+            IdentityField::Selected(path("LocationName")?),
+        ])),
+        bind: [(path("CollectionId")?, Binding::From { operation: name("ListCidrCollections")?, path: path("Id")? })].into_iter().collect(),
+        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
         ..empty()
     }),
 ("ListGeoLocations", OperationOverlay {

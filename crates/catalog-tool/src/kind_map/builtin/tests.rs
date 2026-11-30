@@ -456,11 +456,16 @@ const CENTRAL_ADDED_CFN_KINDS: &[&str] = &[
     "AWS::DMS::Endpoint",
     "AWS::DMS::ReplicationConfig",
     "AWS::DMS::ReplicationTask",
+    "AWS::SSM::MaintenanceWindowTask",
 ];
 const CENTRAL_ADDED_API_KINDS: &[&str] = &[
     "AWS::ApiOnly::SSOProvisionedAccount",
     "AWS::ApiOnly::SSOApplicationAssignment",
     "AWS::ApiOnly::SSOApplicationAccessScope",
+    "AWS::ApiOnly::SSOAccountAssignment",
+    "AWS::ApiOnly::SSOApplicationAuthenticationMethod",
+    "AWS::ApiOnly::SSMAssociationVersion",
+    "AWS::ApiOnly::Route53CidrLocation",
     "AWS::ApiOnly::SageMakerClusterNode",
     "AWS::ApiOnly::SageMakerModelCardVersion",
     "AWS::ApiOnly::SageMakerGlobalInferenceGatewayMember",

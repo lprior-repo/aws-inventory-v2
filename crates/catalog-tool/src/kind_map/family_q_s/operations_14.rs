@@ -211,4 +211,24 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         operation: "ListInputSources",
         kind: "AWS::ApiOnly::ResilienceHubV2InputSource",
     },
+    OperationMapping {
+        service: "sso-admin",
+        operation: "ListAccountAssignments",
+        kind: "AWS::ApiOnly::SSOAccountAssignment",
+    },
+    OperationMapping {
+        service: "sso-admin",
+        operation: "ListApplicationAuthenticationMethods",
+        kind: "AWS::ApiOnly::SSOApplicationAuthenticationMethod",
+    },
+    OperationMapping {
+        service: "ssm",
+        operation: "ListAssociationVersions",
+        kind: "AWS::ApiOnly::SSMAssociationVersion",
+    },
+    OperationMapping {
+        service: "route-53",
+        operation: "ListCidrLocations",
+        kind: "AWS::ApiOnly::Route53CidrLocation",
+    },
 ];

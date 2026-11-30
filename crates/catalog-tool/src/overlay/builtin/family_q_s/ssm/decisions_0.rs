@@ -204,12 +204,6 @@ pub(super) const DECISIONS: &[(&str, Decision)] = &[
         ),
     ),
     (
-        "DescribeMaintenanceWindowTasks",
-        Decision::Deferred(
-            "MaintenanceWindowTask.WindowTaskId is optional in the model, so (WindowId, WindowTaskId) is not total per item; TaskArn is also optional.",
-        ),
-    ),
-    (
         "DescribeMaintenanceWindowsForTarget",
         Decision::Deferred(
             "Required selectors Targets, ResourceType are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members WindowIdentities, NextToken. Pinned purpose: Retrieves information about the maintenance window targets or tasks that a managed node is associated with.",

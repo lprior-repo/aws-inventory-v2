@@ -204,12 +204,6 @@ pub(super) const DECISIONS: &[(&str, Decision)] = &[
         ),
     ),
     (
-        "ListAccountAssignments",
-        Decision::Deferred(
-            "Required InstanceArn, AccountId and PermissionSetArn bind to parents, but AccountAssignment.PrincipalId and PrincipalType are optional and not bound to any callable parent, so an assignment has no total identity per item.",
-        ),
-    ),
-    (
         "ListAccountAssignmentsForPrincipal",
         Decision::Deferred(
             "Required PrincipalId (with PrincipalType) has no callable in-service parent: sso-admin does not list identity-store users or groups, so the principal is not bound to owned inventory.",
@@ -219,12 +213,6 @@ pub(super) const DECISIONS: &[(&str, Decision)] = &[
         "ListApplicationAssignmentsForPrincipal",
         Decision::Deferred(
             "Required PrincipalId (with PrincipalType) has no callable in-service parent: sso-admin does not list identity-store users or groups, so the principal is not bound to owned inventory.",
-        ),
-    ),
-    (
-        "ListApplicationAuthenticationMethods",
-        Decision::Deferred(
-            "AuthenticationMethodItem members AuthenticationMethodType and AuthenticationMethod are both optional in the model, so no total item identity exists.",
         ),
     ),
     (
