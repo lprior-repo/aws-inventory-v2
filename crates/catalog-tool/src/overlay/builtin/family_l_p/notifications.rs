@@ -148,11 +148,11 @@ const RESOURCES: &[Resource] = &[
     },
     Resource {
         operation: "ListManagedNotificationChannelAssociations",
-        items: "managedNotificationChannelAssociations",
-        id: Id::Key(&["arn"]),
+        items: "channelAssociations",
+        id: Id::Key(&["channelIdentifier"]),
         scope: Scope::Region,
         tokens: Some(("nextToken", "nextToken")),
-        query: &["arn"],
+        query: &["channelIdentifier", "channelType"],
         tags: None,
         bindings: &[(
             "managedNotificationConfigurationArn",
