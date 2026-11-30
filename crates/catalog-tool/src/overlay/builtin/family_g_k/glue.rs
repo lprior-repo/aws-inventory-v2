@@ -1,5 +1,5 @@
 use super::policy;
-use crate::overlay::{NameError, ServiceOverlay};
+use crate::overlay::{Identity, IdentityField, MemberPath, NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
@@ -92,17 +92,6 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
         ),
         (
-            "ListTriggers",
-            policy::query(
-                policy::enumerate(
-                    "TriggerNames",
-                    policy::key("$")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["$"],
-            )?,
-        ),
-        (
             "ListDataQualityRulesets",
             policy::query(
                 policy::enumerate(
@@ -157,18 +146,104 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 &["IntegrationArn"],
             )?,
         ),
+        (
+            "ListDataQualityEvaluationConfigs",
+            policy::query(
+                policy::enumerate(
+                    "DataQualityEvaluationConfigs",
+                    evaluation_config_identity()?,
+                    Some(("NextToken", "NextToken")),
+                )?,
+                &[
+                    "Name",
+                    "Level",
+                    "EvaluationRunMode",
+                    "CreatedOn",
+                    "LastModifiedOn",
+                    "RulesetName",
+                    "ManagedRulesetName",
+                    "PauseRuns",
+                ],
+            )?,
+        ),
+        (
+            "ListGlossaries",
+            policy::query(
+                policy::enumerate(
+                    "Items",
+                    policy::key("Id")?,
+                    Some(("NextToken", "NextToken")),
+                )?,
+                &["Id", "Name", "CreatedAt", "UpdatedAt"],
+            )?,
+        ),
+        (
+            "ListGlossaryTerms",
+            policy::query(
+                policy::bind(
+                    policy::enumerate(
+                        "Items",
+                        policy::key("Id")?,
+                        Some(("NextToken", "NextToken")),
+                    )?,
+                    "GlossaryIdentifier",
+                    "ListGlossaries",
+                    "Id",
+                )?,
+                &["Id", "Name", "CreatedAt", "UpdatedAt"],
+            )?,
+        ),
+        (
+            "ListSchemaVersions",
+            policy::query(
+                policy::bind(
+                    policy::enumerate(
+                        "Schemas",
+                        policy::key("SchemaVersionId")?,
+                        Some(("NextToken", "NextToken")),
+                    )?,
+                    "SchemaId.SchemaArn",
+                    "ListSchemas",
+                    "SchemaArn",
+                )?,
+                &[
+                    "SchemaArn",
+                    "SchemaVersionId",
+                    "VersionNumber",
+                    "Status",
+                    "CreatedTime",
+                ],
+            )?,
+        ),
+        (
+            "GetTriggers",
+            policy::query(
+                policy::enumerate(
+                    "Triggers",
+                    policy::key("Name")?,
+                    Some(("NextToken", "NextToken")),
+                )?,
+                &["Name", "Type", "State", "Schedule", "WorkflowName"],
+            )?,
+        ),
     ];
     policy::finish(
         "glue",
         approved,
         DEFERRED,
-        "Approved roots return names, ruleset/usage summaries, encryption configuration and registry/schema metadata. Nested encryption modes and KMS ARN references contain no key material; ruleset text, blueprint source, endpoint/trigger arguments, job tokens, passwords and table/code content remain unapproved. Optional resource/tag filters stay absent.",
+        "Deferrals: ListTriggers returns trigger names only, duplicating the Name identity that GetTriggers already owns for AWS::Glue::Trigger; DescribeEntity requires ConnectionName/EntityName and GetConnections is denied for secret-bearing connection properties; GetJobRuns and GetWorkflowRuns are execution history (their names can bind from ListJobs/ListWorkflows); GetPartitionIndexes requires TableName from deferred content-bearing GetTables; GetResourcePolicies returns policy documents, not independent inventory resources. ListAssetTypes, ListConnectionTypes and ListFormTypes are AWS-managed reference catalogs. ListDataQualityResultsV2 is evaluation-result history; ListMaterializedViewRefreshTaskRuns requires account-specific CatalogId and returns refresh history rather than resources. ListEntities exposes external connector entities; ListIterableForms requires an asset and user-chosen form name with no complete callable binding; ListTableOptimizerRuns requires account-specific CatalogId plus unbound DatabaseName/TableName/Type and returns run history. SearchAssets is a catalog search response, not a stable resource enumeration. Approved triggers, evaluation configs, glossaries, glossary terms, and schema-version metadata exclude free-text arguments and schema content.",
         &[
             (policy::DenyReason::Mutating, MUTATING),
             (policy::DenyReason::Content, CONTENT),
             (policy::DenyReason::Secret, SECRET),
         ],
     )
+}
+fn evaluation_config_identity() -> Result<Identity, NameError> {
+    Ok(Identity::CorrelatedKey(vec![
+        IdentityField::Selected(MemberPath::new("Level")?),
+        IdentityField::Selected(MemberPath::new("Name")?),
+    ]))
 }
 
 const DEFERRED: &[&str] = &[
@@ -241,8 +316,8 @@ const DEFERRED: &[&str] = &[
     "GetPartitions",
     "GetPlan",
     "GetRegistry",
-    "GetResourcePolicies",
     "GetResourcePolicy",
+    "GetResourcePolicies",
     "GetSchema",
     "GetSchemaByDefinition",
     "GetSecurityConfiguration",
@@ -253,7 +328,6 @@ const DEFERRED: &[&str] = &[
     "GetTableOptimizer",
     "GetTags",
     "GetTrigger",
-    "GetTriggers",
     "GetUnfilteredPartitionMetadata",
     "GetUnfilteredPartitionsMetadata",
     "GetUnfilteredTableMetadata",
@@ -267,7 +341,6 @@ const DEFERRED: &[&str] = &[
     "ListConnectionTypes",
     "ListCrawls",
     "ListCustomEntityTypes",
-    "ListDataQualityEvaluationConfigs",
     "ListDataQualityResults",
     "ListDataQualityResultsV2",
     "ListDataQualityRuleRecommendationRuns",
@@ -276,15 +349,13 @@ const DEFERRED: &[&str] = &[
     "ListDataQualityStatistics",
     "ListEntities",
     "ListFormTypes",
-    "ListGlossaries",
-    "ListGlossaryTerms",
     "ListIntegrationResourceProperties",
     "ListIntegrationTableProperties",
     "ListIterableForms",
     "ListMaterializedViewRefreshTaskRuns",
-    "ListSchemaVersions",
     "ListSessions",
     "ListTableOptimizerRuns",
+    "ListTriggers",
     "QuerySchemaVersionMetadata",
     "SearchAssets",
 ];

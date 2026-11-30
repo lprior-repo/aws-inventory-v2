@@ -109,4 +109,20 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         kind: "AWS::ApiOnly::FSxStorageVirtualMachinePeer",
         reason: "FSx storage virtual machine peers are distinct peering resources, not the storage virtual machine itself.",
     },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::EventBridgeV2ResourcePolicy",
+        reason: "An EventBridge V2 event-bus resource policy summary is an account-owned security configuration distinct from its event bus; the pinned CFN registry has no policy resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::EVSVmEntitlement",
+        reason: "An EVS VM entitlement is an account-owned license assignment distinct from its environment and connector; the pinned CFN registry has no entitlement resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::Ec2Ipv6PoolCidrAssociation",
+        reason: "An EC2 IPv6 pool CIDR association is an account-owned address allocation of a CIDR within an IPv6 pool; the pinned CFN registry has no standalone pool-association resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::Ec2CapacityReservationGroupAssociation",
+        reason: "An EC2 capacity reservation group association is an account-owned membership of a capacity reservation in a capacity reservation group; the pinned CFN registry has no standalone group-association resource type.",
+    },
 ];

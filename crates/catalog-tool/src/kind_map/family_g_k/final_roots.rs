@@ -40,6 +40,26 @@ pub(super) const API_ONLY: &[ApiOnlyMapping<'static>] = &[
         kind: "AWS::ApiOnly::Inspector2ConnectorScanConfiguration",
         reason: "Inspector scan durations associated with one AWS Config connector ARN are distinct from the Inspector Connector resource; no pinned CFN type exists.",
     },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::GlobalAcceleratorCustomRoutingPortMapping",
+        reason: "A custom-routing port mapping is account-owned endpoint port configuration distinct from its endpoint group; the pinned CFN registry has no port-mapping resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::GlueDataQualityEvaluationConfig",
+        reason: "A Glue data-quality evaluation configuration is account-owned evaluation setup distinct from its ruleset; the pinned CFN registry has no evaluation-config type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::GlueGlossary",
+        reason: "A Glue business glossary is an account-owned catalog resource without a corresponding pinned CFN type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::GlueGlossaryTerm",
+        reason: "A Glue glossary term is an account-owned child catalog resource distinct from its glossary; the pinned CFN registry has no glossary-term type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::GlueSchemaVersion",
+        reason: "A Glue schema version is a versioned schema-registry resource distinct from the unversioned CFN Schema; the pinned CFN registry has no schema-version type.",
+    },
 ];
 
 pub(super) const OPERATIONS: &[OperationMapping<'static>] = &[
@@ -132,6 +152,36 @@ pub(super) const OPERATIONS: &[OperationMapping<'static>] = &[
         service: "invoicing",
         operation: "ListProcurementPortalPreferences",
         kind: "AWS::Invoicing::ProcurementPortalPreference",
+    },
+    OperationMapping {
+        service: "global-accelerator",
+        operation: "ListCustomRoutingPortMappings",
+        kind: "AWS::ApiOnly::GlobalAcceleratorCustomRoutingPortMapping",
+    },
+    OperationMapping {
+        service: "glue",
+        operation: "GetTriggers",
+        kind: "AWS::Glue::Trigger",
+    },
+    OperationMapping {
+        service: "glue",
+        operation: "ListDataQualityEvaluationConfigs",
+        kind: "AWS::ApiOnly::GlueDataQualityEvaluationConfig",
+    },
+    OperationMapping {
+        service: "glue",
+        operation: "ListGlossaries",
+        kind: "AWS::ApiOnly::GlueGlossary",
+    },
+    OperationMapping {
+        service: "glue",
+        operation: "ListGlossaryTerms",
+        kind: "AWS::ApiOnly::GlueGlossaryTerm",
+    },
+    OperationMapping {
+        service: "glue",
+        operation: "ListSchemaVersions",
+        kind: "AWS::ApiOnly::GlueSchemaVersion",
     },
 ];
 

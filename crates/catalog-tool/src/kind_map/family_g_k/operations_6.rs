@@ -2,6 +2,26 @@ use crate::kind_map::OperationMapping;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
     OperationMapping {
+        service: "greengrassv2",
+        operation: "ListClientDevicesAssociatedWithCoreDevice",
+        kind: "AWS::ApiOnly::GreengrassCoreClientDeviceAssociation",
+    },
+    OperationMapping {
+        service: "guardduty",
+        operation: "ListCustomDetectionRules",
+        kind: "AWS::ApiOnly::GuardDutyCustomDetectionRule",
+    },
+    OperationMapping {
+        service: "guardduty",
+        operation: "ListCustomDetectionRuleAssociations",
+        kind: "AWS::ApiOnly::GuardDutyCustomDetectionRuleAssociation",
+    },
+    OperationMapping {
+        service: "healthlake",
+        operation: "ListDataTransformationJobs",
+        kind: "AWS::ApiOnly::HealthLakeDataTransformationJob",
+    },
+    OperationMapping {
         service: "iam",
         operation: "ListRoles",
         kind: "AWS::IAM::Role",
@@ -10,6 +30,11 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         service: "iam",
         operation: "GetRole",
         kind: "AWS::IAM::Role",
+    },
+    OperationMapping {
+        service: "iam",
+        operation: "GetGroup",
+        kind: "AWS::IAM::Group",
     },
     OperationMapping {
         service: "iot",

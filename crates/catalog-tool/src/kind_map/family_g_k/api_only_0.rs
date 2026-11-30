@@ -42,12 +42,36 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         reason: "Greengrass core-device registration is not an IoT Thing or CFN Deployment; pinned registry has no core-device type.",
     },
     ApiOnlyMapping {
+        kind: "AWS::ApiOnly::GreengrassCoreClientDeviceAssociation",
+        reason: "Greengrass core/client-device association is a managed account relationship identified by the core device and client thing name; the pinned CloudFormation registry has no association resource type.",
+    },
+    ApiOnlyMapping {
         kind: "AWS::ApiOnly::GroundStationSatellite",
         reason: "Registered satellite is not a CFN GroundStation Config; pinned registry has no satellite resource type.",
     },
     ApiOnlyMapping {
+        kind: "AWS::ApiOnly::GuardDutyCustomDetectionRule",
+        reason: "GuardDuty custom detection rule is account-owned configuration with its own ARN; the pinned CloudFormation registry has no custom detection rule resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::HealthLakeDataTransformationJob",
+        reason: "HealthLake data transformation job is an account-owned execution resource identified by JobId; the pinned CloudFormation registry has no transformation job type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::GuardDutyCustomDetectionRuleAssociation",
+        reason: "GuardDuty custom detection rule association is account-owned configuration identified by AssociationId; the pinned CloudFormation registry has no association resource type.",
+    },
+    ApiOnlyMapping {
         kind: "AWS::ApiOnly::IdentityStore",
         reason: "Identity store container has no pinned CFN type; CFN IdentityStore User/Group types represent children, not the store.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::IdentityStoreGroupMembership",
+        reason: "IdentityStore group membership is a first-class relationship resource identified by MembershipArn; the pinned CloudFormation registry has no GroupMembership type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::ImageBuilderImagePackage",
+        reason: "Image Builder package metadata is account-owned image-build inventory identified by image build ARN, package name, and package version; the pinned CloudFormation registry has no package resource type.",
     },
     ApiOnlyMapping {
         kind: "AWS::ApiOnly::IoTManagedIntegrationsCloudConnector",

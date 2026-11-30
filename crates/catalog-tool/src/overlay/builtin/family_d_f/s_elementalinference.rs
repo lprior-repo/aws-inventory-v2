@@ -54,6 +54,18 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 )?,
                 &["version", "description", "sha256", "lastModifiedAt"],
             )?,
+            queried(
+                bound(
+                    inventory(
+                        "ListScheduleActions",
+                        "scheduleActions",
+                        correlated(&["id"], &["actionName"])?,
+                        token("nextToken", "nextToken")?,
+                    )?,
+                    &[("id", "ListFeeds", "id")],
+                )?,
+                &["actionName", "status"],
+            )?,
         ],
         &[super::s_elementalinference_decisions_0::ENTRIES],
         &[("GetDictionary", DenyReason::Content)],

@@ -73,11 +73,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "DescribeJobLogItems",
-        "Requires jobID; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves a detailed Job log with pagination.",
-    ),
-    (
-        "DescribeRecoverySnapshots",
-        "Requires sourceServerID; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists all Recovery Snapshots for a single Source Server.",
+        "Requires jobID, which can be bound from DescribeJobs, but returns detailed job-log content rather than owned resource metadata. Pinned operation: Retrieves a detailed Job log with pagination.",
     ),
     (
         "DisconnectRecoveryInstance",
@@ -125,10 +121,10 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "ListExtensibleSourceServers",
-        "Requires stagingAccountID; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns a list of source servers on a staging account that are extensible, which means that: a.",
+        "Requires stagingAccountID, but ListStagingAccounts returns external staging-account references rather than account-owned resources, so it is not an authorized inventory parent. Pinned operation: Returns a list of source servers on a staging account that are extensible.",
     ),
     (
         "ListLaunchActions",
-        "Requires resourceId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists resource launch actions.",
+        "Requires resourceId, which is not emitted by any callable DRS parent; the existing source-server and recovery-instance parents expose different identifiers. Pinned operation: Lists resource launch actions.",
     ),
 ];

@@ -111,4 +111,24 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         operation: "DescribeStorageVirtualMachinePeers",
         kind: "AWS::ApiOnly::FSxStorageVirtualMachinePeer",
     },
+    OperationMapping {
+        service: "ec2",
+        operation: "GetAssociatedIpv6PoolCidrs",
+        kind: "AWS::ApiOnly::Ec2Ipv6PoolCidrAssociation",
+    },
+    OperationMapping {
+        service: "ec2",
+        operation: "GetGroupsForCapacityReservation",
+        kind: "AWS::ApiOnly::Ec2CapacityReservationGroupAssociation",
+    },
+    OperationMapping {
+        service: "ec2",
+        operation: "GetTransitGatewayAttachmentPropagations",
+        kind: "AWS::EC2::TransitGatewayRouteTablePropagation",
+    },
+    OperationMapping {
+        service: "ec2",
+        operation: "GetTransitGatewayRouteTableAssociations",
+        kind: "AWS::EC2::TransitGatewayRouteTableAssociation",
+    },
 ];
