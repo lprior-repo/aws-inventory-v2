@@ -60,7 +60,12 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         ..empty()
     }),
 ("ListEksAnywhereSubscriptions", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Secret)),
+        class: Some(OverlayClass::Enumerate),
+        scope: Some(Scope::Region),
+        items: Some(ItemSelector::parse("subscriptions")?),
+        identity: Some(Identity::Arn(path("arn")?)),
+        exclude_response_members: vec![path("subscriptions.licenses.token")?],
+        paginator: Some(Paginator::Token(TokenPair { input: path("nextToken")?, output: path("nextToken")?, optional: false })),
         ..empty()
     }),
 ("ListFargateProfiles", OperationOverlay {

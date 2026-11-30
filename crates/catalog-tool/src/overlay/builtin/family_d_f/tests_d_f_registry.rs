@@ -18,7 +18,7 @@ fn public_registry_dispositions_cover_every_pinned_d_f_service_and_operation() -
         ("deadline", 127),
         ("detective", 29),
         ("device-farm", 77),
-        ("devops-agent", 63),
+        ("devops-agent", 64),
         ("devops-guru", 31),
         ("direct-connect", 73),
         ("directory-service-data", 17),

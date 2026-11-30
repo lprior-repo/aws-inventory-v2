@@ -88,7 +88,19 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         (
             "ListDistributions",
             OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Secret)),
+                class: Some(OverlayClass::Enumerate),
+                scope: Some(Scope::Account),
+                items: Some(ItemSelector::parse("DistributionList.Items")?),
+                identity: Some(Identity::Arn(path("ARN")?)),
+                exclude_response_members: vec![
+                    path("DistributionList.Items.Origins.Items.CustomHeaders.Items.HeaderValue")?,
+                    path("DistributionList.Items.Comment")?,
+                ],
+                paginator: Some(Paginator::Token(TokenPair {
+                    input: path("Marker")?,
+                    output: path("DistributionList.NextMarker")?,
+                    optional: false,
+                })),
                 ..empty()
             },
         ),

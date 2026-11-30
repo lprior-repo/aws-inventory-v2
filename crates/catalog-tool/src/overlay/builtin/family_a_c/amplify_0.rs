@@ -87,7 +87,34 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "Returns the website access logs for a specific time range using a presigned URL.",
             ),
         ),
-        ("GetApp", denied(DenyReason::Secret)),
+        (
+            "GetApp",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("appId")?,
+                    Binding::From {
+                        operation: name("ListApps")?,
+                        path: path("appId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                queryable: vec![path("appId")?],
+                exclude_response_members: vec![
+                    path("app.basicAuthCredentials")?,
+                    path("app.buildSpec")?,
+                    path("app.autoBranchCreationConfig.basicAuthCredentials")?,
+                    path("app.autoBranchCreationConfig.buildSpec")?,
+                ],
+                ..read(
+                    "app",
+                    Identity::Arn(path("appArn")?),
+                    Scope::Region,
+                    Paginator::None,
+                )?
+            },
+        ),
         (
             "GetArtifactUrl",
             deferred_missing_binding(
@@ -124,7 +151,23 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "Returns the webhook information that corresponds to a specified webhook ID.",
             ),
         ),
-        ("ListApps", denied(DenyReason::Secret)),
+        (
+            "ListApps",
+            OperationOverlay {
+                exclude_response_members: vec![
+                    path("apps.basicAuthCredentials")?,
+                    path("apps.buildSpec")?,
+                    path("apps.autoBranchCreationConfig.basicAuthCredentials")?,
+                    path("apps.autoBranchCreationConfig.buildSpec")?,
+                ],
+                ..read(
+                    "apps",
+                    Identity::Arn(path("appArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
         (
             "ListArtifacts",
             deferred_missing_binding(

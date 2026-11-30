@@ -1,4 +1,6 @@
-use super::support::{arn, bound, inventory, key, queried, reviewed, scoped, tagged, token};
+use super::support::{
+    arn, bound, excluded, inventory, key, queried, reviewed, scoped, tagged, token,
+};
 use crate::overlay::{NameError, Scope, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
@@ -156,14 +158,35 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ),
                 &["directConnectGatewayId", "virtualInterfaceId"],
             )?,
+            queried(
+                excluded(
+                    inventory(
+                        "DescribeVirtualInterfaces",
+                        "virtualInterfaces",
+                        key(&["virtualInterfaceId"])?,
+                        token("nextToken", "nextToken")?,
+                    )?,
+                    &[
+                        "virtualInterfaces.authKey",
+                        "virtualInterfaces.bgpPeers.authKey",
+                    ],
+                )?,
+                &[
+                    "virtualInterfaceId",
+                    "connectionId",
+                    "virtualInterfaceName",
+                    "virtualInterfaceState",
+                    "virtualInterfaceType",
+                    "vlan",
+                    "location",
+                    "directConnectGatewayId",
+                ],
+            )?,
         ],
         &[
             super::s_direct_connect_decisions_0::ENTRIES,
             super::s_direct_connect_decisions_1::ENTRIES,
         ],
-        &[(
-            "DescribeVirtualInterfaces",
-            crate::classes::DenyReason::Secret,
-        )],
+        &[],
     )
 }
