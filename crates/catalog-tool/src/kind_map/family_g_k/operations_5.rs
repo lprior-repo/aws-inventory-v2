@@ -1,104 +1,61 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "ivs-realtime",
-        operation: "ListEncoderConfigurations",
-        kind: "AWS::IVS::EncoderConfiguration",
-    },
-    OperationMapping {
-        service: "ivs-realtime",
-        operation: "ListStorageConfigurations",
-        kind: "AWS::IVS::StorageConfiguration",
-    },
-    OperationMapping {
-        service: "ivschat",
-        operation: "ListRooms",
-        kind: "AWS::IVSChat::Room",
-    },
-    OperationMapping {
-        service: "ivschat",
-        operation: "ListLoggingConfigurations",
-        kind: "AWS::IVSChat::LoggingConfiguration",
-    },
-    OperationMapping {
-        service: "kafka",
-        operation: "ListClustersV2",
-        kind: "AWS::MSK::Cluster",
-    },
-    OperationMapping {
-        service: "kafka",
-        operation: "ListConfigurations",
-        kind: "AWS::MSK::Configuration",
-    },
-    OperationMapping {
-        service: "kafka",
-        operation: "ListReplicators",
-        kind: "AWS::MSK::Replicator",
-    },
-    OperationMapping {
-        service: "kafka",
-        operation: "ListVpcConnections",
-        kind: "AWS::MSK::VpcConnection",
-    },
-    OperationMapping {
-        service: "kafkaconnect",
-        operation: "ListConnectors",
-        kind: "AWS::KafkaConnect::Connector",
-    },
-    OperationMapping {
-        service: "kafkaconnect",
-        operation: "ListCustomPlugins",
-        kind: "AWS::KafkaConnect::CustomPlugin",
-    },
-    OperationMapping {
-        service: "kafkaconnect",
-        operation: "ListWorkerConfigurations",
-        kind: "AWS::KafkaConnect::WorkerConfiguration",
-    },
-    OperationMapping {
-        service: "kafkaconnect",
-        operation: "DescribeCustomPlugin",
-        kind: "AWS::KafkaConnect::CustomPlugin",
-    },
-    OperationMapping {
-        service: "kendra",
-        operation: "ListIndices",
-        kind: "AWS::Kendra::Index",
-    },
-    OperationMapping {
-        service: "kendra-ranking",
-        operation: "ListRescoreExecutionPlans",
-        kind: "AWS::KendraRanking::ExecutionPlan",
-    },
-    OperationMapping {
-        service: "keyspaces",
-        operation: "ListKeyspaces",
-        kind: "AWS::Cassandra::Keyspace",
-    },
-    OperationMapping {
-        service: "keyspaces",
-        operation: "ListTables",
-        kind: "AWS::Cassandra::Table",
-    },
-    OperationMapping {
-        service: "keyspaces",
-        operation: "GetTable",
-        kind: "AWS::Cassandra::Table",
-    },
-    OperationMapping {
-        service: "keyspacesstreams",
-        operation: "ListStreams",
-        kind: "AWS::ApiOnly::KeyspacesStream",
-    },
-    OperationMapping {
-        service: "kinesis",
-        operation: "ListStreams",
-        kind: "AWS::Kinesis::Stream",
-    },
-    OperationMapping {
-        service: "kinesis",
-        operation: "ListChannels",
-        kind: "AWS::Kinesis::Channel",
-    },
+    operation(
+        "ivs-realtime",
+        "ListEncoderConfigurations",
+        "AWS::IVS::EncoderConfiguration",
+    ),
+    operation(
+        "ivs-realtime",
+        "ListStorageConfigurations",
+        "AWS::IVS::StorageConfiguration",
+    ),
+    operation("ivschat", "ListRooms", "AWS::IVSChat::Room"),
+    operation(
+        "ivschat",
+        "ListLoggingConfigurations",
+        "AWS::IVSChat::LoggingConfiguration",
+    ),
+    operation("kafka", "ListClustersV2", "AWS::MSK::Cluster"),
+    operation("kafka", "ListConfigurations", "AWS::MSK::Configuration"),
+    operation("kafka", "ListReplicators", "AWS::MSK::Replicator"),
+    operation("kafka", "ListVpcConnections", "AWS::MSK::VpcConnection"),
+    operation(
+        "kafkaconnect",
+        "ListConnectors",
+        "AWS::KafkaConnect::Connector",
+    ),
+    operation(
+        "kafkaconnect",
+        "ListCustomPlugins",
+        "AWS::KafkaConnect::CustomPlugin",
+    ),
+    operation(
+        "kafkaconnect",
+        "ListWorkerConfigurations",
+        "AWS::KafkaConnect::WorkerConfiguration",
+    ),
+    operation(
+        "kafkaconnect",
+        "DescribeCustomPlugin",
+        "AWS::KafkaConnect::CustomPlugin",
+    ),
+    operation("kendra", "ListIndices", "AWS::Kendra::Index"),
+    operation(
+        "kendra-ranking",
+        "ListRescoreExecutionPlans",
+        "AWS::KendraRanking::ExecutionPlan",
+    ),
+    operation("keyspaces", "ListKeyspaces", "AWS::Cassandra::Keyspace"),
+    operation("keyspaces", "ListTables", "AWS::Cassandra::Table"),
+    operation("keyspaces", "GetTable", "AWS::Cassandra::Table"),
+    operation(
+        "keyspacesstreams",
+        "ListStreams",
+        "AWS::ApiOnly::KeyspacesStream",
+    ),
+    operation("kinesis", "ListStreams", "AWS::Kinesis::Stream"),
+    operation("kinesis", "ListChannels", "AWS::Kinesis::Channel"),
 ];

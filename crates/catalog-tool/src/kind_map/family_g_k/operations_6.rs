@@ -1,54 +1,31 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "iam",
-        operation: "ListRoles",
-        kind: "AWS::IAM::Role",
-    },
-    OperationMapping {
-        service: "iam",
-        operation: "GetRole",
-        kind: "AWS::IAM::Role",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "ListSecurityProfiles",
-        kind: "AWS::IoT::SecurityProfile",
-    },
-    OperationMapping {
-        service: "iottwinmaker",
-        operation: "ListEntities",
-        kind: "AWS::IoTTwinMaker::Entity",
-    },
-    OperationMapping {
-        service: "kinesis",
-        operation: "ListStreamConsumers",
-        kind: "AWS::Kinesis::StreamConsumer",
-    },
-    OperationMapping {
-        service: "kinesis",
-        operation: "DescribeStreamSummary",
-        kind: "AWS::Kinesis::Stream",
-    },
-    OperationMapping {
-        service: "kinesis-analytics-v2",
-        operation: "ListApplications",
-        kind: "AWS::KinesisAnalyticsV2::Application",
-    },
-    OperationMapping {
-        service: "kinesis-analytics-v2",
-        operation: "ListSnapshots",
-        kind: "AWS::KinesisAnalyticsV2::Snapshot",
-    },
-    OperationMapping {
-        service: "kinesis-video",
-        operation: "ListStreams",
-        kind: "AWS::KinesisVideo::Stream",
-    },
-    OperationMapping {
-        service: "kinesis-video",
-        operation: "ListSignalingChannels",
-        kind: "AWS::KinesisVideo::SignalingChannel",
-    },
+    operation("iam", "ListRoles", "AWS::IAM::Role"),
+    operation("iam", "GetRole", "AWS::IAM::Role"),
+    operation("iot", "ListSecurityProfiles", "AWS::IoT::SecurityProfile"),
+    operation("iottwinmaker", "ListEntities", "AWS::IoTTwinMaker::Entity"),
+    operation(
+        "kinesis",
+        "ListStreamConsumers",
+        "AWS::Kinesis::StreamConsumer",
+    ),
+    operation("kinesis", "DescribeStreamSummary", "AWS::Kinesis::Stream"),
+    operation(
+        "kinesis-analytics-v2",
+        "ListApplications",
+        "AWS::KinesisAnalyticsV2::Application",
+    ),
+    operation(
+        "kinesis-analytics-v2",
+        "ListSnapshots",
+        "AWS::KinesisAnalyticsV2::Snapshot",
+    ),
+    operation("kinesis-video", "ListStreams", "AWS::KinesisVideo::Stream"),
+    operation(
+        "kinesis-video",
+        "ListSignalingChannels",
+        "AWS::KinesisVideo::SignalingChannel",
+    ),
 ];

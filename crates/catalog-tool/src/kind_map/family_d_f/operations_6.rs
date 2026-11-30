@@ -1,139 +1,116 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "eventbridgev2",
-        operation: "ListEventBuses",
-        kind: "AWS::ApiOnly::EventBridgeV2EventBus",
-    },
-    OperationMapping {
-        service: "eventbridgev2",
-        operation: "DescribeEventBus",
-        kind: "AWS::ApiOnly::EventBridgeV2EventBus",
-    },
-    OperationMapping {
-        service: "eventbridgev2",
-        operation: "ListEventSources",
-        kind: "AWS::ApiOnly::EventBridgeV2EventSource",
-    },
-    OperationMapping {
-        service: "eventbridgev2",
-        operation: "DescribeEventSource",
-        kind: "AWS::ApiOnly::EventBridgeV2EventSource",
-    },
-    OperationMapping {
-        service: "eventbridgev2",
-        operation: "ListSubscribers",
-        kind: "AWS::ApiOnly::EventBridgeV2Subscriber",
-    },
-    OperationMapping {
-        service: "eventbridgev2",
-        operation: "DescribeSubscriber",
-        kind: "AWS::ApiOnly::EventBridgeV2Subscriber",
-    },
-    OperationMapping {
-        service: "evs",
-        operation: "ListEnvironments",
-        kind: "AWS::EVS::Environment",
-    },
-    OperationMapping {
-        service: "fis",
-        operation: "ListExperimentTemplates",
-        kind: "AWS::FIS::ExperimentTemplate",
-    },
-    OperationMapping {
-        service: "fis",
-        operation: "ListExperiments",
-        kind: "AWS::ApiOnly::FISExperiment",
-    },
-    OperationMapping {
-        service: "fms",
-        operation: "ListPolicies",
-        kind: "AWS::FMS::Policy",
-    },
-    OperationMapping {
-        service: "fms",
-        operation: "ListResourceSets",
-        kind: "AWS::FMS::ResourceSet",
-    },
-    OperationMapping {
-        service: "forecast",
-        operation: "ListDatasetGroups",
-        kind: "AWS::Forecast::DatasetGroup",
-    },
-    OperationMapping {
-        service: "forecast",
-        operation: "ListDatasetImportJobs",
-        kind: "AWS::ApiOnly::ForecastDatasetImportJob",
-    },
-    OperationMapping {
-        service: "forecast",
-        operation: "ListDatasets",
-        kind: "AWS::Forecast::Dataset",
-    },
-    OperationMapping {
-        service: "forecast",
-        operation: "ListExplainabilities",
-        kind: "AWS::ApiOnly::ForecastExplainability",
-    },
-    OperationMapping {
-        service: "forecast",
-        operation: "ListExplainabilityExports",
-        kind: "AWS::ApiOnly::ForecastExplainabilityExport",
-    },
-    OperationMapping {
-        service: "forecast",
-        operation: "ListForecastExportJobs",
-        kind: "AWS::ApiOnly::ForecastForecastExportJob",
-    },
-    OperationMapping {
-        service: "forecast",
-        operation: "ListForecasts",
-        kind: "AWS::ApiOnly::ForecastForecast",
-    },
-    OperationMapping {
-        service: "forecast",
-        operation: "ListMonitors",
-        kind: "AWS::ApiOnly::ForecastMonitor",
-    },
-    OperationMapping {
-        service: "forecast",
-        operation: "ListPredictorBacktestExportJobs",
-        kind: "AWS::ApiOnly::ForecastPredictorBacktestExportJob",
-    },
-    OperationMapping {
-        service: "forecast",
-        operation: "ListPredictors",
-        kind: "AWS::ApiOnly::ForecastPredictor",
-    },
-    OperationMapping {
-        service: "forecast",
-        operation: "ListWhatIfAnalyses",
-        kind: "AWS::ApiOnly::ForecastWhatIfAnalysis",
-    },
-    OperationMapping {
-        service: "forecast",
-        operation: "ListWhatIfForecastExports",
-        kind: "AWS::ApiOnly::ForecastWhatIfForecastExport",
-    },
-    OperationMapping {
-        service: "eventbridge",
-        operation: "DescribeEventBus",
-        kind: "AWS::ApiOnly::EventBridgeEventBus",
-    },
-    OperationMapping {
-        service: "eventbridge",
-        operation: "DescribeEventSource",
-        kind: "AWS::ApiOnly::EventBridgeEventSource",
-    },
-    OperationMapping {
-        service: "eventbridge",
-        operation: "DescribeRule",
-        kind: "AWS::ApiOnly::EventBridgeEventRule",
-    },
-    OperationMapping {
-        service: "eventbridge",
-        operation: "DescribeEndpoint",
-        kind: "AWS::ApiOnly::EventBridgeEndpoint",
-    },
+    operation(
+        "eventbridgev2",
+        "ListEventBuses",
+        "AWS::ApiOnly::EventBridgeV2EventBus",
+    ),
+    operation(
+        "eventbridgev2",
+        "DescribeEventBus",
+        "AWS::ApiOnly::EventBridgeV2EventBus",
+    ),
+    operation(
+        "eventbridgev2",
+        "ListEventSources",
+        "AWS::ApiOnly::EventBridgeV2EventSource",
+    ),
+    operation(
+        "eventbridgev2",
+        "DescribeEventSource",
+        "AWS::ApiOnly::EventBridgeV2EventSource",
+    ),
+    operation(
+        "eventbridgev2",
+        "ListSubscribers",
+        "AWS::ApiOnly::EventBridgeV2Subscriber",
+    ),
+    operation(
+        "eventbridgev2",
+        "DescribeSubscriber",
+        "AWS::ApiOnly::EventBridgeV2Subscriber",
+    ),
+    operation("evs", "ListEnvironments", "AWS::EVS::Environment"),
+    operation(
+        "fis",
+        "ListExperimentTemplates",
+        "AWS::FIS::ExperimentTemplate",
+    ),
+    operation("fis", "ListExperiments", "AWS::ApiOnly::FISExperiment"),
+    operation("fms", "ListPolicies", "AWS::FMS::Policy"),
+    operation("fms", "ListResourceSets", "AWS::FMS::ResourceSet"),
+    operation(
+        "forecast",
+        "ListDatasetGroups",
+        "AWS::Forecast::DatasetGroup",
+    ),
+    operation(
+        "forecast",
+        "ListDatasetImportJobs",
+        "AWS::ApiOnly::ForecastDatasetImportJob",
+    ),
+    operation("forecast", "ListDatasets", "AWS::Forecast::Dataset"),
+    operation(
+        "forecast",
+        "ListExplainabilities",
+        "AWS::ApiOnly::ForecastExplainability",
+    ),
+    operation(
+        "forecast",
+        "ListExplainabilityExports",
+        "AWS::ApiOnly::ForecastExplainabilityExport",
+    ),
+    operation(
+        "forecast",
+        "ListForecastExportJobs",
+        "AWS::ApiOnly::ForecastForecastExportJob",
+    ),
+    operation(
+        "forecast",
+        "ListForecasts",
+        "AWS::ApiOnly::ForecastForecast",
+    ),
+    operation("forecast", "ListMonitors", "AWS::ApiOnly::ForecastMonitor"),
+    operation(
+        "forecast",
+        "ListPredictorBacktestExportJobs",
+        "AWS::ApiOnly::ForecastPredictorBacktestExportJob",
+    ),
+    operation(
+        "forecast",
+        "ListPredictors",
+        "AWS::ApiOnly::ForecastPredictor",
+    ),
+    operation(
+        "forecast",
+        "ListWhatIfAnalyses",
+        "AWS::ApiOnly::ForecastWhatIfAnalysis",
+    ),
+    operation(
+        "forecast",
+        "ListWhatIfForecastExports",
+        "AWS::ApiOnly::ForecastWhatIfForecastExport",
+    ),
+    operation(
+        "eventbridge",
+        "DescribeEventBus",
+        "AWS::ApiOnly::EventBridgeEventBus",
+    ),
+    operation(
+        "eventbridge",
+        "DescribeEventSource",
+        "AWS::ApiOnly::EventBridgeEventSource",
+    ),
+    operation(
+        "eventbridge",
+        "DescribeRule",
+        "AWS::ApiOnly::EventBridgeEventRule",
+    ),
+    operation(
+        "eventbridge",
+        "DescribeEndpoint",
+        "AWS::ApiOnly::EventBridgeEndpoint",
+    ),
 ];

@@ -1,104 +1,81 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "waf-regional",
-        operation: "ListGeoMatchSets",
-        kind: "AWS::WAFRegional::GeoMatchSet",
-    },
-    OperationMapping {
-        service: "waf-regional",
-        operation: "ListIPSets",
-        kind: "AWS::WAFRegional::IPSet",
-    },
-    OperationMapping {
-        service: "waf-regional",
-        operation: "ListRateBasedRules",
-        kind: "AWS::WAFRegional::RateBasedRule",
-    },
-    OperationMapping {
-        service: "waf-regional",
-        operation: "ListRegexMatchSets",
-        kind: "AWS::ApiOnly::WAFRegionalRegexMatchSet",
-    },
-    OperationMapping {
-        service: "waf-regional",
-        operation: "ListRegexPatternSets",
-        kind: "AWS::WAFRegional::RegexPatternSet",
-    },
-    OperationMapping {
-        service: "waf-regional",
-        operation: "ListRuleGroups",
-        kind: "AWS::ApiOnly::WAFRegionalRuleGroup",
-    },
-    OperationMapping {
-        service: "waf-regional",
-        operation: "ListRules",
-        kind: "AWS::WAFRegional::Rule",
-    },
-    OperationMapping {
-        service: "waf-regional",
-        operation: "ListSizeConstraintSets",
-        kind: "AWS::WAFRegional::SizeConstraintSet",
-    },
-    OperationMapping {
-        service: "waf-regional",
-        operation: "ListSqlInjectionMatchSets",
-        kind: "AWS::WAFRegional::SqlInjectionMatchSet",
-    },
-    OperationMapping {
-        service: "waf-regional",
-        operation: "ListWebACLs",
-        kind: "AWS::WAFRegional::WebACL",
-    },
-    OperationMapping {
-        service: "waf-regional",
-        operation: "ListXssMatchSets",
-        kind: "AWS::WAFRegional::XssMatchSet",
-    },
-    OperationMapping {
-        service: "wellarchitected",
-        operation: "ListProfiles",
-        kind: "AWS::WellArchitected::Profile",
-    },
-    OperationMapping {
-        service: "wellarchitected",
-        operation: "ListReviewTemplates",
-        kind: "AWS::WellArchitected::ReviewTemplate",
-    },
-    OperationMapping {
-        service: "wellarchitected",
-        operation: "ListWorkloads",
-        kind: "AWS::WellArchitected::Workload",
-    },
-    OperationMapping {
-        service: "wickr",
-        operation: "ListNetworks",
-        kind: "AWS::Wickr::Network",
-    },
-    OperationMapping {
-        service: "wisdom",
-        operation: "ListAssistants",
-        kind: "AWS::Wisdom::Assistant",
-    },
-    OperationMapping {
-        service: "wisdom",
-        operation: "ListKnowledgeBases",
-        kind: "AWS::Wisdom::KnowledgeBase",
-    },
-    OperationMapping {
-        service: "workmail",
-        operation: "ListOrganizations",
-        kind: "AWS::ApiOnly::WorkMailOrganization",
-    },
-    OperationMapping {
-        service: "workspaces-instances",
-        operation: "ListWorkspaceInstances",
-        kind: "AWS::WorkspacesInstances::WorkspaceInstance",
-    },
-    OperationMapping {
-        service: "workspaces-thin-client",
-        operation: "ListDevices",
-        kind: "AWS::ApiOnly::WorkSpacesThinClientDevice",
-    },
+    operation(
+        "waf-regional",
+        "ListGeoMatchSets",
+        "AWS::WAFRegional::GeoMatchSet",
+    ),
+    operation("waf-regional", "ListIPSets", "AWS::WAFRegional::IPSet"),
+    operation(
+        "waf-regional",
+        "ListRateBasedRules",
+        "AWS::WAFRegional::RateBasedRule",
+    ),
+    operation(
+        "waf-regional",
+        "ListRegexMatchSets",
+        "AWS::ApiOnly::WAFRegionalRegexMatchSet",
+    ),
+    operation(
+        "waf-regional",
+        "ListRegexPatternSets",
+        "AWS::WAFRegional::RegexPatternSet",
+    ),
+    operation(
+        "waf-regional",
+        "ListRuleGroups",
+        "AWS::ApiOnly::WAFRegionalRuleGroup",
+    ),
+    operation("waf-regional", "ListRules", "AWS::WAFRegional::Rule"),
+    operation(
+        "waf-regional",
+        "ListSizeConstraintSets",
+        "AWS::WAFRegional::SizeConstraintSet",
+    ),
+    operation(
+        "waf-regional",
+        "ListSqlInjectionMatchSets",
+        "AWS::WAFRegional::SqlInjectionMatchSet",
+    ),
+    operation("waf-regional", "ListWebACLs", "AWS::WAFRegional::WebACL"),
+    operation(
+        "waf-regional",
+        "ListXssMatchSets",
+        "AWS::WAFRegional::XssMatchSet",
+    ),
+    operation(
+        "wellarchitected",
+        "ListProfiles",
+        "AWS::WellArchitected::Profile",
+    ),
+    operation(
+        "wellarchitected",
+        "ListReviewTemplates",
+        "AWS::WellArchitected::ReviewTemplate",
+    ),
+    operation(
+        "wellarchitected",
+        "ListWorkloads",
+        "AWS::WellArchitected::Workload",
+    ),
+    operation("wickr", "ListNetworks", "AWS::Wickr::Network"),
+    operation("wisdom", "ListAssistants", "AWS::Wisdom::Assistant"),
+    operation("wisdom", "ListKnowledgeBases", "AWS::Wisdom::KnowledgeBase"),
+    operation(
+        "workmail",
+        "ListOrganizations",
+        "AWS::ApiOnly::WorkMailOrganization",
+    ),
+    operation(
+        "workspaces-instances",
+        "ListWorkspaceInstances",
+        "AWS::WorkspacesInstances::WorkspaceInstance",
+    ),
+    operation(
+        "workspaces-thin-client",
+        "ListDevices",
+        "AWS::ApiOnly::WorkSpacesThinClientDevice",
+    ),
 ];

@@ -1,104 +1,57 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "datazone",
-        operation: "ListDomains",
-        kind: "AWS::DataZone::Domain",
-    },
-    OperationMapping {
-        service: "datazone",
-        operation: "ListProjects",
-        kind: "AWS::DataZone::Project",
-    },
-    OperationMapping {
-        service: "datazone",
-        operation: "ListEnvironments",
-        kind: "AWS::DataZone::Environment",
-    },
-    OperationMapping {
-        service: "datazone",
-        operation: "ListEnvironmentProfiles",
-        kind: "AWS::DataZone::EnvironmentProfile",
-    },
-    OperationMapping {
-        service: "datazone",
-        operation: "ListDataSources",
-        kind: "AWS::DataZone::DataSource",
-    },
-    OperationMapping {
-        service: "dax",
-        operation: "DescribeClusters",
-        kind: "AWS::DAX::Cluster",
-    },
-    OperationMapping {
-        service: "dax",
-        operation: "DescribeParameterGroups",
-        kind: "AWS::DAX::ParameterGroup",
-    },
-    OperationMapping {
-        service: "dax",
-        operation: "DescribeSubnetGroups",
-        kind: "AWS::DAX::SubnetGroup",
-    },
-    OperationMapping {
-        service: "deadline",
-        operation: "ListFarms",
-        kind: "AWS::Deadline::Farm",
-    },
-    OperationMapping {
-        service: "deadline",
-        operation: "ListLicenseEndpoints",
-        kind: "AWS::Deadline::LicenseEndpoint",
-    },
-    OperationMapping {
-        service: "deadline",
-        operation: "ListMonitors",
-        kind: "AWS::Deadline::Monitor",
-    },
-    OperationMapping {
-        service: "deadline",
-        operation: "ListFleets",
-        kind: "AWS::Deadline::Fleet",
-    },
-    OperationMapping {
-        service: "deadline",
-        operation: "ListQueues",
-        kind: "AWS::Deadline::Queue",
-    },
-    OperationMapping {
-        service: "detective",
-        operation: "ListGraphs",
-        kind: "AWS::Detective::Graph",
-    },
-    OperationMapping {
-        service: "device-farm",
-        operation: "ListDeviceInstances",
-        kind: "AWS::ApiOnly::DeviceFarmDeviceInstance",
-    },
-    OperationMapping {
-        service: "device-farm",
-        operation: "ListInstanceProfiles",
-        kind: "AWS::ApiOnly::DeviceFarmInstanceProfile",
-    },
-    OperationMapping {
-        service: "device-farm",
-        operation: "ListTestGridProjects",
-        kind: "AWS::ApiOnly::DeviceFarmTestGridProject",
-    },
-    OperationMapping {
-        service: "device-farm",
-        operation: "ListVPCEConfigurations",
-        kind: "AWS::ApiOnly::DeviceFarmVPCEConfiguration",
-    },
-    OperationMapping {
-        service: "devops-agent",
-        operation: "ListAgentSpaces",
-        kind: "AWS::ApiOnly::DevOpsAgentAgentSpace",
-    },
-    OperationMapping {
-        service: "devops-agent",
-        operation: "ListPrivateConnections",
-        kind: "AWS::ApiOnly::DevOpsAgentPrivateConnection",
-    },
+    operation("datazone", "ListDomains", "AWS::DataZone::Domain"),
+    operation("datazone", "ListProjects", "AWS::DataZone::Project"),
+    operation("datazone", "ListEnvironments", "AWS::DataZone::Environment"),
+    operation(
+        "datazone",
+        "ListEnvironmentProfiles",
+        "AWS::DataZone::EnvironmentProfile",
+    ),
+    operation("datazone", "ListDataSources", "AWS::DataZone::DataSource"),
+    operation("dax", "DescribeClusters", "AWS::DAX::Cluster"),
+    operation("dax", "DescribeParameterGroups", "AWS::DAX::ParameterGroup"),
+    operation("dax", "DescribeSubnetGroups", "AWS::DAX::SubnetGroup"),
+    operation("deadline", "ListFarms", "AWS::Deadline::Farm"),
+    operation(
+        "deadline",
+        "ListLicenseEndpoints",
+        "AWS::Deadline::LicenseEndpoint",
+    ),
+    operation("deadline", "ListMonitors", "AWS::Deadline::Monitor"),
+    operation("deadline", "ListFleets", "AWS::Deadline::Fleet"),
+    operation("deadline", "ListQueues", "AWS::Deadline::Queue"),
+    operation("detective", "ListGraphs", "AWS::Detective::Graph"),
+    operation(
+        "device-farm",
+        "ListDeviceInstances",
+        "AWS::ApiOnly::DeviceFarmDeviceInstance",
+    ),
+    operation(
+        "device-farm",
+        "ListInstanceProfiles",
+        "AWS::ApiOnly::DeviceFarmInstanceProfile",
+    ),
+    operation(
+        "device-farm",
+        "ListTestGridProjects",
+        "AWS::ApiOnly::DeviceFarmTestGridProject",
+    ),
+    operation(
+        "device-farm",
+        "ListVPCEConfigurations",
+        "AWS::ApiOnly::DeviceFarmVPCEConfiguration",
+    ),
+    operation(
+        "devops-agent",
+        "ListAgentSpaces",
+        "AWS::ApiOnly::DevOpsAgentAgentSpace",
+    ),
+    operation(
+        "devops-agent",
+        "ListPrivateConnections",
+        "AWS::ApiOnly::DevOpsAgentPrivateConnection",
+    ),
 ];

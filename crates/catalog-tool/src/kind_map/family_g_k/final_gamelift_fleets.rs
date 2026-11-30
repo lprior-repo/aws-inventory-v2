@@ -1,3 +1,4 @@
+use crate::kind_map::source::operation;
 use crate::kind_map::{CfnMapping, OperationMapping};
 
 pub(super) const CFN: &[CfnMapping<'static>] = &[
@@ -8,24 +9,24 @@ pub(super) const CFN: &[CfnMapping<'static>] = &[
 ];
 
 pub(super) const OPERATIONS: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "gamelift",
-        operation: "ListContainerFleets",
-        kind: "AWS::GameLift::ContainerFleet",
-    },
-    OperationMapping {
-        service: "gamelift",
-        operation: "ListContainerGroupDefinitions",
-        kind: "AWS::GameLift::ContainerGroupDefinition",
-    },
-    OperationMapping {
-        service: "gamelift",
-        operation: "DescribeMatchmakingConfigurations",
-        kind: "AWS::GameLift::MatchmakingConfiguration",
-    },
-    OperationMapping {
-        service: "gamelift",
-        operation: "DescribeMatchmakingRuleSets",
-        kind: "AWS::GameLift::MatchmakingRuleSet",
-    },
+    operation(
+        "gamelift",
+        "ListContainerFleets",
+        "AWS::GameLift::ContainerFleet",
+    ),
+    operation(
+        "gamelift",
+        "ListContainerGroupDefinitions",
+        "AWS::GameLift::ContainerGroupDefinition",
+    ),
+    operation(
+        "gamelift",
+        "DescribeMatchmakingConfigurations",
+        "AWS::GameLift::MatchmakingConfiguration",
+    ),
+    operation(
+        "gamelift",
+        "DescribeMatchmakingRuleSets",
+        "AWS::GameLift::MatchmakingRuleSet",
+    ),
 ];

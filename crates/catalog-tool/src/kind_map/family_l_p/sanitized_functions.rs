@@ -1,23 +1,16 @@
-use crate::kind_map::{CfnMapping, MappingSource, OperationMapping};
+use crate::kind_map::source::operation;
+use crate::kind_map::{CfnMapping, MappingSource};
 
 pub(super) const SOURCE: MappingSource<'static> = MappingSource {
     cfn: &[CfnMapping::canonical("AWS::Lambda::Alias")],
     operations: &[
-        OperationMapping {
-            service: "lambda",
-            operation: "ListFunctions",
-            kind: "AWS::Lambda::Function",
-        },
-        OperationMapping {
-            service: "lambda",
-            operation: "GetFunctionConfiguration",
-            kind: "AWS::Lambda::Function",
-        },
-        OperationMapping {
-            service: "lambda",
-            operation: "ListAliases",
-            kind: "AWS::Lambda::Alias",
-        },
+        operation("lambda", "ListFunctions", "AWS::Lambda::Function"),
+        operation(
+            "lambda",
+            "GetFunctionConfiguration",
+            "AWS::Lambda::Function",
+        ),
+        operation("lambda", "ListAliases", "AWS::Lambda::Alias"),
     ],
     ..super::super::EMPTY
 };

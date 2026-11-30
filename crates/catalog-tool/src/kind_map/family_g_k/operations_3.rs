@@ -1,119 +1,92 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "iot",
-        operation: "ListPolicies",
-        kind: "AWS::IoT::Policy",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "ListBillingGroups",
-        kind: "AWS::IoT::BillingGroup",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "ListRoleAliases",
-        kind: "AWS::IoT::RoleAlias",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "ListDomainConfigurations",
-        kind: "AWS::IoT::DomainConfiguration",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "ListCustomMetrics",
-        kind: "AWS::IoT::CustomMetric",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "DescribeCustomMetric",
-        kind: "AWS::IoT::CustomMetric",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "ListDimensions",
-        kind: "AWS::IoT::Dimension",
-    },
-    OperationMapping {
-        service: "iot-managed-integrations",
-        operation: "ListManagedThings",
-        kind: "AWS::ApiOnly::IoTManagedIntegrationsManagedThing",
-    },
-    OperationMapping {
-        service: "iot-managed-integrations",
-        operation: "ListCredentialLockers",
-        kind: "AWS::ApiOnly::IoTManagedIntegrationsCredentialLocker",
-    },
-    OperationMapping {
-        service: "iot-managed-integrations",
-        operation: "ListCloudConnectors",
-        kind: "AWS::ApiOnly::IoTManagedIntegrationsCloudConnector",
-    },
-    OperationMapping {
-        service: "iot-managed-integrations",
-        operation: "ListConnectorDestinations",
-        kind: "AWS::ApiOnly::IoTManagedIntegrationsConnectorDestination",
-    },
-    OperationMapping {
-        service: "iot-managed-integrations",
-        operation: "ListProvisioningProfiles",
-        kind: "AWS::ApiOnly::IoTManagedIntegrationsProvisioningProfile",
-    },
-    OperationMapping {
-        service: "iot-wireless",
-        operation: "ListWirelessDevices",
-        kind: "AWS::IoTWireless::WirelessDevice",
-    },
-    OperationMapping {
-        service: "iot-wireless",
-        operation: "ListWirelessGateways",
-        kind: "AWS::IoTWireless::WirelessGateway",
-    },
-    OperationMapping {
-        service: "iot-wireless",
-        operation: "ListDeviceProfiles",
-        kind: "AWS::IoTWireless::DeviceProfile",
-    },
-    OperationMapping {
-        service: "iot-wireless",
-        operation: "ListServiceProfiles",
-        kind: "AWS::IoTWireless::ServiceProfile",
-    },
-    OperationMapping {
-        service: "iot-wireless",
-        operation: "ListDestinations",
-        kind: "AWS::IoTWireless::Destination",
-    },
-    OperationMapping {
-        service: "iot-wireless",
-        operation: "ListMulticastGroups",
-        kind: "AWS::IoTWireless::MulticastGroup",
-    },
-    OperationMapping {
-        service: "iot-wireless",
-        operation: "ListFuotaTasks",
-        kind: "AWS::IoTWireless::FuotaTask",
-    },
-    OperationMapping {
-        service: "iotdeviceadvisor",
-        operation: "ListSuiteDefinitions",
-        kind: "AWS::IoTCoreDeviceAdvisor::SuiteDefinition",
-    },
-    OperationMapping {
-        service: "iotfleetwise",
-        operation: "ListFleets",
-        kind: "AWS::IoTFleetWise::Fleet",
-    },
-    OperationMapping {
-        service: "iotfleetwise",
-        operation: "ListSignalCatalogs",
-        kind: "AWS::IoTFleetWise::SignalCatalog",
-    },
-    OperationMapping {
-        service: "iotfleetwise",
-        operation: "ListModelManifests",
-        kind: "AWS::IoTFleetWise::ModelManifest",
-    },
+    operation("iot", "ListPolicies", "AWS::IoT::Policy"),
+    operation("iot", "ListBillingGroups", "AWS::IoT::BillingGroup"),
+    operation("iot", "ListRoleAliases", "AWS::IoT::RoleAlias"),
+    operation(
+        "iot",
+        "ListDomainConfigurations",
+        "AWS::IoT::DomainConfiguration",
+    ),
+    operation("iot", "ListCustomMetrics", "AWS::IoT::CustomMetric"),
+    operation("iot", "DescribeCustomMetric", "AWS::IoT::CustomMetric"),
+    operation("iot", "ListDimensions", "AWS::IoT::Dimension"),
+    operation(
+        "iot-managed-integrations",
+        "ListManagedThings",
+        "AWS::ApiOnly::IoTManagedIntegrationsManagedThing",
+    ),
+    operation(
+        "iot-managed-integrations",
+        "ListCredentialLockers",
+        "AWS::ApiOnly::IoTManagedIntegrationsCredentialLocker",
+    ),
+    operation(
+        "iot-managed-integrations",
+        "ListCloudConnectors",
+        "AWS::ApiOnly::IoTManagedIntegrationsCloudConnector",
+    ),
+    operation(
+        "iot-managed-integrations",
+        "ListConnectorDestinations",
+        "AWS::ApiOnly::IoTManagedIntegrationsConnectorDestination",
+    ),
+    operation(
+        "iot-managed-integrations",
+        "ListProvisioningProfiles",
+        "AWS::ApiOnly::IoTManagedIntegrationsProvisioningProfile",
+    ),
+    operation(
+        "iot-wireless",
+        "ListWirelessDevices",
+        "AWS::IoTWireless::WirelessDevice",
+    ),
+    operation(
+        "iot-wireless",
+        "ListWirelessGateways",
+        "AWS::IoTWireless::WirelessGateway",
+    ),
+    operation(
+        "iot-wireless",
+        "ListDeviceProfiles",
+        "AWS::IoTWireless::DeviceProfile",
+    ),
+    operation(
+        "iot-wireless",
+        "ListServiceProfiles",
+        "AWS::IoTWireless::ServiceProfile",
+    ),
+    operation(
+        "iot-wireless",
+        "ListDestinations",
+        "AWS::IoTWireless::Destination",
+    ),
+    operation(
+        "iot-wireless",
+        "ListMulticastGroups",
+        "AWS::IoTWireless::MulticastGroup",
+    ),
+    operation(
+        "iot-wireless",
+        "ListFuotaTasks",
+        "AWS::IoTWireless::FuotaTask",
+    ),
+    operation(
+        "iotdeviceadvisor",
+        "ListSuiteDefinitions",
+        "AWS::IoTCoreDeviceAdvisor::SuiteDefinition",
+    ),
+    operation("iotfleetwise", "ListFleets", "AWS::IoTFleetWise::Fleet"),
+    operation(
+        "iotfleetwise",
+        "ListSignalCatalogs",
+        "AWS::IoTFleetWise::SignalCatalog",
+    ),
+    operation(
+        "iotfleetwise",
+        "ListModelManifests",
+        "AWS::IoTFleetWise::ModelManifest",
+    ),
 ];
