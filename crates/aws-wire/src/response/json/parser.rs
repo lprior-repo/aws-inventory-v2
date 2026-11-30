@@ -14,11 +14,12 @@ use inventory_core::{
 };
 use jiter::{Jiter, Peek};
 pub(super) use payload::{decode_payload, payload_member};
+use std::borrow::Cow;
 
 #[derive(Clone)]
-pub(super) enum Key {
+pub(super) enum Key<'a> {
     Field(FieldId, Option<TimestampFormat>, bool),
-    Name(String, Option<TimestampFormat>),
+    Name(Cow<'a, str>, Option<TimestampFormat>),
     List(Option<TimestampFormat>),
     Ignore,
 }
@@ -56,14 +57,14 @@ struct Array {
     position: Position,
 }
 
-struct Value {
+struct Value<'a> {
     target: Option<Target>,
-    key: Key,
+    key: Key<'a>,
     depth: usize,
 }
 
-enum Task {
-    Value(Value),
+enum Task<'a> {
+    Value(Value<'a>),
     Object(Object),
     Array(Array),
 }
@@ -72,7 +73,7 @@ struct Engine<'a, 'b> {
     parser: Jiter<'a>,
     context: ResponseContext<'a>,
     builder: &'b mut RecordBuilder,
-    tasks: Vec<Task>,
+    tasks: Vec<Task<'a>>,
     nodes: usize,
 }
 
@@ -105,7 +106,7 @@ impl<'a, 'b> Engine<'a, 'b> {
         }
     }
 
-    fn run(&mut self, root: Task) -> Result<(), DecodeError> {
+    fn run(&mut self, root: Task<'a>) -> Result<(), DecodeError> {
         self.push(root)?;
         while let Some(task) = self.tasks.pop() {
             self.step(task)?;
@@ -113,13 +114,13 @@ impl<'a, 'b> Engine<'a, 'b> {
         self.parser.finish().map_err(syntax)
     }
 
-    fn push(&mut self, task: Task) -> Result<(), DecodeError> {
+    fn push(&mut self, task: Task<'a>) -> Result<(), DecodeError> {
         self.tasks.try_reserve(1)?;
         self.tasks.push(task);
         Ok(())
     }
 
-    fn step(&mut self, task: Task) -> Result<(), DecodeError> {
+    fn step(&mut self, task: Task<'a>) -> Result<(), DecodeError> {
         match task {
             Task::Object(object) => self.object(object),
             Task::Array(array) => self.array(array),
@@ -127,7 +128,7 @@ impl<'a, 'b> Engine<'a, 'b> {
         }
     }
 
-    fn value(&mut self, value: Value) -> Result<(), DecodeError> {
+    fn value(&mut self, value: Value<'a>) -> Result<(), DecodeError> {
         nodes_add(&mut self.nodes, self.context)?;
         match self.parser.peek().map_err(syntax)? {
             Peek::Object => self.open_object(value),

@@ -27,6 +27,13 @@ struct Sample {
     protocol: Protocol,
     body: Vec<u8>,
 }
+struct JsonOperation<'a> {
+    service: inventory_core::catalog::Service<'a>,
+    operation: inventory_core::catalog::Operation<'a>,
+    operation_name: &'a str,
+    catalog_bytes: &'a [u8],
+    service_name: &'a str,
+}
 
 const SUITES: [Suite; 7] = [
     Suite {
@@ -140,7 +147,8 @@ fn pick_samples(suite: &Suite, mut candidates: Vec<Sample>) -> Result<Vec<Sample
         .into());
     }
     let count = candidates.len();
-    Ok([0, count / 2, count - 1]
+    let last = count.checked_sub(1).ok_or("sample count")?;
+    Ok([0, count / 2, last]
         .into_iter()
         .filter_map(|index| candidates.get(index))
         .map(|sample| Sample {
@@ -172,8 +180,10 @@ fn collect_cbor_operation(
     shape: &Value,
     candidates: &mut Vec<Sample>,
 ) -> Result<(), Box<dyn Error>> {
-    let cases = shape["traits"]["smithy.test#httpResponseTests"]
-        .as_array()
+    let cases = shape
+        .get("traits")
+        .and_then(|traits| traits.get("smithy.test#httpResponseTests"))
+        .and_then(Value::as_array)
         .into_iter()
         .flatten();
     if !cases
@@ -302,22 +312,20 @@ fn collect_operation_samples(
     collect_json_responses(
         suite,
         cases,
-        service,
-        operation,
-        operation_name,
-        catalog_bytes,
-        service_name,
+        JsonOperation {
+            service,
+            operation,
+            operation_name,
+            catalog_bytes,
+            service_name,
+        },
         candidates,
     )
 }
 fn collect_json_responses(
     suite: &Suite,
     cases: Option<&[Value]>,
-    service: inventory_core::catalog::Service<'_>,
-    operation: inventory_core::catalog::Operation<'_>,
-    operation_name: &str,
-    catalog_bytes: &[u8],
-    service_name: &str,
+    operation: JsonOperation<'_>,
     candidates: &mut Vec<Sample>,
 ) -> Result<(), Box<dyn Error>> {
     for case in cases.into_iter().flatten() {
@@ -336,8 +344,8 @@ fn collect_json_responses(
         }
         let headers = HeaderMap::new();
         let context = ResponseContext {
-            service,
-            operation,
+            service: operation.service,
+            operation: operation.operation,
             protocol: suite.protocol,
             body,
             headers: &headers,
@@ -346,9 +354,9 @@ fn collect_json_responses(
         };
         if response::decode(context).is_ok() {
             candidates.push(Sample {
-                catalog_bytes: catalog_bytes.to_vec(),
-                service_name: service_name.to_owned(),
-                operation_name: operation_name.to_owned(),
+                catalog_bytes: operation.catalog_bytes.to_vec(),
+                service_name: operation.service_name.to_owned(),
+                operation_name: operation.operation_name.to_owned(),
                 protocol: suite.protocol,
                 body: body.to_vec(),
             });
@@ -359,16 +367,18 @@ fn collect_json_responses(
 
 fn bench_decode(criterion: &mut Criterion) {
     for suite in &SUITES {
-        bench_suite(criterion, suite);
+        if let Err(error) = bench_suite(criterion, suite) {
+            eprintln!("skipping {}: {error}", suite.name);
+        }
     }
 }
 
-fn bench_suite(criterion: &mut Criterion, suite: &Suite) {
+fn bench_suite(criterion: &mut Criterion, suite: &Suite) -> Result<(), Box<dyn Error>> {
     let samples = match samples(suite) {
         Ok(samples) => samples,
         Err(error) => {
             eprintln!("skipping {}: {error}", suite.name);
-            return;
+            return Ok(());
         }
     };
     let mut group = criterion.benchmark_group("response-decode");
@@ -399,29 +409,27 @@ fn bench_suite(criterion: &mut Criterion, suite: &Suite) {
             continue;
         };
         let headers = HeaderMap::new();
-        group.throughput(Throughput::Bytes(
-            sample.body.len().try_into().map_or(u64::MAX, |bytes| bytes),
-        ));
+        let context = ResponseContext {
+            service,
+            operation,
+            protocol: sample.protocol,
+            body: &sample.body,
+            headers: &headers,
+            status: StatusCode::OK,
+            limits: DecodeLimits::default(),
+        };
+        group.throughput(Throughput::Bytes(u64::try_from(sample.body.len())?));
         group.bench_with_input(
-            BenchmarkId::new(suite.name, size),
+            BenchmarkId::new(suite.name, format!("{size}-{}B", sample.body.len())),
             &sample,
-            |bencher, sample| {
-                bencher.iter(|| {
-                    let context = ResponseContext {
-                        service,
-                        operation,
-                        protocol: sample.protocol,
-                        body: std::hint::black_box(&sample.body),
-                        headers: &headers,
-                        status: StatusCode::OK,
-                        limits: DecodeLimits::default(),
-                    };
-                    std::hint::black_box(response::decode(context))
-                });
+            |bencher, _sample| {
+                bencher
+                    .iter(|| std::hint::black_box(response::decode(std::hint::black_box(context))));
             },
         );
     }
     group.finish();
+    Ok(())
 }
 
 criterion_group!(benches, bench_decode);
