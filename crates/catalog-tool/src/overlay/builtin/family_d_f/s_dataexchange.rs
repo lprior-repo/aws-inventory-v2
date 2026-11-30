@@ -1,9 +1,11 @@
-use super::support::{arn, bound, fixed_value, inventory, queried, reviewed, token};
+use super::support::{
+    arn, bound, fixed_value, inventory, queried, reviewed_with_model_deferrals, token,
+};
 use crate::classes::DenyReason;
 use crate::overlay::{FixedValue, NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed(
+    reviewed_with_model_deferrals(
         "dataexchange",
         vec![
             queried(
@@ -66,10 +68,45 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 &["Arn", "DataSetId", "Id"],
             )?,
         ],
-        &[super::s_dataexchange_decisions_0::ENTRIES],
+        &[],
         &[
             ("ListJobs", DenyReason::Secret),
             ("ListRevisionAssets", DenyReason::Secret),
         ],
+        MODEL_DEFERRALS,
     )
 }
+
+// Explicit deferrals; use the pinned model only to render their diagnostics.
+pub(super) const MODEL_DEFERRALS: &[&str] = &[
+    "AcceptDataGrant",
+    "CancelJob",
+    "CreateDataGrant",
+    "CreateDataSet",
+    "CreateEventAction",
+    "CreateJob",
+    "CreateRevision",
+    "DeleteAsset",
+    "DeleteDataGrant",
+    "DeleteDataSet",
+    "DeleteEventAction",
+    "DeleteRevision",
+    "GetAsset",
+    "GetDataGrant",
+    "GetDataSet",
+    "GetEventAction",
+    "GetJob",
+    "GetReceivedDataGrant",
+    "GetRevision",
+    "ListTagsForResource",
+    "RevokeRevision",
+    "SendApiAsset",
+    "SendDataSetNotification",
+    "StartJob",
+    "TagResource",
+    "UntagResource",
+    "UpdateAsset",
+    "UpdateDataSet",
+    "UpdateEventAction",
+    "UpdateRevision",
+];
