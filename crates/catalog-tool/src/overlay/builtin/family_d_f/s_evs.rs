@@ -1,8 +1,10 @@
-use super::support::{arn, bound, correlated, inventory, queried, reviewed, token};
+use super::support::{
+    arn, bound, correlated, inventory, queried, reviewed_with_model_deferrals, token,
+};
 use crate::overlay::{Identity, IdentityField, MemberPath, NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed(
+    reviewed_with_model_deferrals(
         "evs",
         vec![
             queried(
@@ -73,5 +75,28 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         ],
         &[super::s_evs_decisions_0::ENTRIES],
         &[],
+        MODEL_DEFERRALS,
     )
 }
+
+// Explicit deferrals; use the pinned model only to render their diagnostics.
+pub(super) const MODEL_DEFERRALS: &[&str] = &[
+    "AssociateEipToVlan",
+    "CreateEntitlement",
+    "CreateEnvironment",
+    "CreateEnvironmentConnector",
+    "CreateEnvironmentHost",
+    "DeleteEntitlement",
+    "DeleteEnvironment",
+    "DeleteEnvironmentConnector",
+    "DeleteEnvironmentHost",
+    "DisassociateEipFromVlan",
+    "GetDepotUrl",
+    "GetEnvironment",
+    "ListTagsForResource",
+    "ListVmEntitlements",
+    "PutAccountSettings",
+    "TagResource",
+    "UntagResource",
+    "UpdateEnvironmentConnector",
+];

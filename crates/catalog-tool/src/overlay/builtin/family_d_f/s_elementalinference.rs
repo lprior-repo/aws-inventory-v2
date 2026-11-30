@@ -1,9 +1,9 @@
-use super::support::{arn, inventory, queried, reviewed, token};
+use super::support::{arn, inventory, queried, reviewed_with_model_deferrals, token};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed(
+    reviewed_with_model_deferrals(
         "elementalinference",
         vec![
             queried(
@@ -25,7 +25,33 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 &["arn", "id", "name", "status"],
             )?,
         ],
-        &[super::s_elementalinference_decisions_0::ENTRIES],
+        &[],
         &[("GetDictionary", DenyReason::Content)],
+        MODEL_DEFERRALS,
     )
 }
+
+// Explicit deferrals; use the pinned model only to render their diagnostics.
+pub(super) const MODEL_DEFERRALS: &[&str] = &[
+    "AssociateFeed",
+    "CreateDictionary",
+    "CreateFeed",
+    "CreateScheduleAction",
+    "DeleteDictionary",
+    "DeleteFeed",
+    "DeleteFeedPolicy",
+    "DeleteScheduleAction",
+    "DisassociateFeed",
+    "ExportDictionaryEntries",
+    "GetFeed",
+    "GetFeedPolicy",
+    "GetFixture",
+    "ListScheduleActions",
+    "ListTagsForResource",
+    "PutFeedPolicy",
+    "SearchFixtures",
+    "TagResource",
+    "UntagResource",
+    "UpdateDictionary",
+    "UpdateFeed",
+];

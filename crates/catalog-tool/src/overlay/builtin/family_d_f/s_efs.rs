@@ -1,8 +1,10 @@
-use super::support::{arn, bound, inventory, key, queried, reviewed, tagged, token};
+use super::support::{
+    arn, bound, inventory, key, queried, reviewed_with_model_deferrals, tagged, token,
+};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed(
+    reviewed_with_model_deferrals(
         "efs",
         vec![
             queried(
@@ -86,5 +88,35 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         ],
         &[super::s_efs_decisions_0::ENTRIES],
         &[],
+        MODEL_DEFERRALS,
     )
 }
+
+// Explicit deferrals; use the pinned model only to render their diagnostics.
+pub(super) const MODEL_DEFERRALS: &[&str] = &[
+    "CreateAccessPoint",
+    "CreateFileSystem",
+    "CreateMountTarget",
+    "CreateReplicationConfiguration",
+    "CreateTags",
+    "DeleteAccessPoint",
+    "DeleteFileSystem",
+    "DeleteFileSystemPolicy",
+    "DeleteMountTarget",
+    "DeleteReplicationConfiguration",
+    "DeleteTags",
+    "DescribeBackupPolicy",
+    "DescribeFileSystemPolicy",
+    "DescribeLifecycleConfiguration",
+    "DescribeTags",
+    "ListTagsForResource",
+    "ModifyMountTargetSecurityGroups",
+    "PutAccountPreferences",
+    "PutBackupPolicy",
+    "PutFileSystemPolicy",
+    "PutLifecycleConfiguration",
+    "TagResource",
+    "UntagResource",
+    "UpdateFileSystem",
+    "UpdateFileSystemProtection",
+];

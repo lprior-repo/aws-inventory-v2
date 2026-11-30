@@ -1,4 +1,6 @@
-use super::support::{arn, excluded, inventory, key, queried, reviewed, scoped, tagged, token};
+use super::support::{
+    arn, excluded, inventory, key, queried, reviewed_with_model_deferrals, scoped, tagged, token,
+};
 use crate::overlay::{
     ContextSource, FixedValue, MemberPath, NameError, RowOperand, RowPredicate, RowValueType,
     Scope, ServiceOverlay,
@@ -68,7 +70,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         },
         values: vec!["docdb".to_owned()],
     });
-    reviewed(
+    reviewed_with_model_deferrals(
         "docdb",
         vec![
             queried(
@@ -149,10 +151,54 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
         ],
-        &[
-            super::s_docdb_decisions_0::ENTRIES,
-            super::s_docdb_decisions_1::ENTRIES,
-        ],
+        &[super::s_docdb_decisions_0::ENTRIES],
         &[],
+        MODEL_DEFERRALS,
     )
 }
+
+// Explicit deferrals; use the pinned model only to render their diagnostics.
+pub(super) const MODEL_DEFERRALS: &[&str] = &[
+    "AddSourceIdentifierToSubscription",
+    "AddTagsToResource",
+    "ApplyPendingMaintenanceAction",
+    "CopyDBClusterParameterGroup",
+    "CopyDBClusterSnapshot",
+    "CreateDBCluster",
+    "CreateDBClusterParameterGroup",
+    "CreateDBClusterSnapshot",
+    "CreateDBInstance",
+    "CreateDBSubnetGroup",
+    "CreateEventSubscription",
+    "CreateGlobalCluster",
+    "DeleteDBCluster",
+    "DeleteDBClusterParameterGroup",
+    "DeleteDBClusterSnapshot",
+    "DeleteDBInstance",
+    "DeleteDBSubnetGroup",
+    "DeleteEventSubscription",
+    "DeleteGlobalCluster",
+    "DescribeDBClusterParameters",
+    "DescribeDBClusterSnapshotAttributes",
+    "DescribeEngineDefaultClusterParameters",
+    "DescribeOrderableDBInstanceOptions",
+    "FailoverGlobalCluster",
+    "ListTagsForResource",
+    "ModifyDBCluster",
+    "ModifyDBClusterParameterGroup",
+    "ModifyDBClusterSnapshotAttribute",
+    "ModifyDBInstance",
+    "ModifyDBSubnetGroup",
+    "ModifyEventSubscription",
+    "ModifyGlobalCluster",
+    "RebootDBInstance",
+    "RemoveFromGlobalCluster",
+    "RemoveSourceIdentifierFromSubscription",
+    "RemoveTagsFromResource",
+    "ResetDBClusterParameterGroup",
+    "RestoreDBClusterFromSnapshot",
+    "RestoreDBClusterToPointInTime",
+    "StartDBCluster",
+    "StopDBCluster",
+    "SwitchoverGlobalCluster",
+];
