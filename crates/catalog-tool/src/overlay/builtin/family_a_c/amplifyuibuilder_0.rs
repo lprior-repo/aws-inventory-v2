@@ -1,5 +1,4 @@
 use super::support::*;
-use crate::overlay::IdentityField;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
@@ -114,75 +113,17 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListComponents",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [
-                    (
-                        path("appId")?,
-                        Binding::FromService {
-                            service: "amplify".to_owned(),
-                            operation: name("ListApps")?,
-                            path: path("appId")?,
-                        },
-                    ),
-                    (
-                        path("environmentName")?,
-                        Binding::FromService {
-                            service: "amplify".to_owned(),
-                            operation: name("ListBranches")?,
-                            path: path("branchName")?,
-                        },
-                    ),
-                ]
-                .into_iter()
-                .collect(),
-                ..read(
-                    "entities",
-                    Identity::CorrelatedKey(vec![
-                        IdentityField::Request(path("appId")?),
-                        IdentityField::Request(path("environmentName")?),
-                        IdentityField::Selected(path("id")?),
-                    ]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
+            deferred_missing_binding(
+                &["appId", "environmentName"],
+                "Requires appId from amplify:ListApps and environmentName from amplify:ListBranches; both parents are in the separate amplify service, with no callable same-service parent for Amplify UI Builder.",
+            ),
         ),
         (
             "ListForms",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [
-                    (
-                        path("appId")?,
-                        Binding::FromService {
-                            service: "amplify".to_owned(),
-                            operation: name("ListApps")?,
-                            path: path("appId")?,
-                        },
-                    ),
-                    (
-                        path("environmentName")?,
-                        Binding::FromService {
-                            service: "amplify".to_owned(),
-                            operation: name("ListBranches")?,
-                            path: path("branchName")?,
-                        },
-                    ),
-                ]
-                .into_iter()
-                .collect(),
-                ..read(
-                    "entities",
-                    Identity::CorrelatedKey(vec![
-                        IdentityField::Request(path("appId")?),
-                        IdentityField::Request(path("environmentName")?),
-                        IdentityField::Selected(path("id")?),
-                    ]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
+            deferred_missing_binding(
+                &["appId", "environmentName"],
+                "Requires appId from amplify:ListApps and environmentName from amplify:ListBranches; both parents are in the separate amplify service, with no callable same-service parent for Amplify UI Builder.",
+            ),
         ),
         (
             "ListTagsForResource",
@@ -193,39 +134,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListThemes",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [
-                    (
-                        path("appId")?,
-                        Binding::FromService {
-                            service: "amplify".to_owned(),
-                            operation: name("ListApps")?,
-                            path: path("appId")?,
-                        },
-                    ),
-                    (
-                        path("environmentName")?,
-                        Binding::FromService {
-                            service: "amplify".to_owned(),
-                            operation: name("ListBranches")?,
-                            path: path("branchName")?,
-                        },
-                    ),
-                ]
-                .into_iter()
-                .collect(),
-                ..read(
-                    "entities",
-                    Identity::CorrelatedKey(vec![
-                        IdentityField::Request(path("appId")?),
-                        IdentityField::Request(path("environmentName")?),
-                        IdentityField::Selected(path("id")?),
-                    ]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
+            deferred_missing_binding(
+                &["appId", "environmentName"],
+                "Requires appId from amplify:ListApps and environmentName from amplify:ListBranches; both parents are in the separate amplify service, with no callable same-service parent for Amplify UI Builder.",
+            ),
         ),
         (
             "PutMetadataFlag",
