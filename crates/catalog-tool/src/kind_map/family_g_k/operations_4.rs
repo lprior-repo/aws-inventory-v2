@@ -101,4 +101,19 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         operation: "ListStages",
         kind: "AWS::IVS::Stage",
     },
+    OperationMapping {
+        service: "iotsitewise",
+        operation: "ListAssetModelCompositeModels",
+        kind: "AWS::ApiOnly::IoTSiteWiseAssetModelCompositeModel",
+    },
+    OperationMapping {
+        service: "iotsitewise",
+        operation: "ListAssetModelProperties",
+        kind: "AWS::ApiOnly::IoTSiteWiseAssetModelProperty",
+    },
+    OperationMapping {
+        service: "iotsitewise",
+        operation: "ListAssetProperties",
+        kind: "AWS::ApiOnly::IoTSiteWiseAssetProperty",
+    },
 ];

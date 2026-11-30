@@ -264,6 +264,29 @@ const NEW_SAFE_METADATA_OPERATIONS: &[(&str, &str, &str)] = &[
         "GetArchiveRule",
         "AWS::AccessAnalyzer::ArchiveRule",
     ),
+    ("iot", "DescribeAuthorizer", "AWS::IoT::Authorizer"),
+    ("iot", "DescribeBillingGroup", "AWS::IoT::BillingGroup"),
+    ("iot", "DescribeDefaultAuthorizer", "AWS::IoT::Authorizer"),
+    ("iot", "DescribeDimension", "AWS::IoT::Dimension"),
+    (
+        "iot",
+        "DescribeDomainConfiguration",
+        "AWS::IoT::DomainConfiguration",
+    ),
+    ("iot", "DescribeFleetMetric", "AWS::IoT::FleetMetric"),
+    (
+        "iot",
+        "DescribeMitigationAction",
+        "AWS::IoT::MitigationAction",
+    ),
+    ("iot", "DescribeRoleAlias", "AWS::IoT::RoleAlias"),
+    ("iot", "DescribeScheduledAudit", "AWS::IoT::ScheduledAudit"),
+    (
+        "iot",
+        "DescribeSecurityProfile",
+        "AWS::IoT::SecurityProfile",
+    ),
+    ("iot", "DescribeThingGroup", "AWS::IoT::ThingGroup"),
     ("iot", "ListCustomMetrics", "AWS::IoT::CustomMetric"),
     ("iot", "DescribeCustomMetric", "AWS::IoT::CustomMetric"),
     ("iot", "ListDimensions", "AWS::IoT::Dimension"),
@@ -504,6 +527,13 @@ const CENTRAL_ADDED_API_KINDS: &[&str] = &[
     "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayRouteTable",
     "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayRouteTableAssociation",
     "AWS::ApiOnly::Ec2VirtualEdgeNetworkRouteServerPeer",
+    "AWS::ApiOnly::LambdaFunctionEventInvokeConfig",
+    "AWS::ApiOnly::LambdaProvisionedConcurrencyConfig",
+    "AWS::ApiOnly::IoTSiteWiseAssetModelCompositeModel",
+    "AWS::ApiOnly::IoTSiteWiseAssetModelProperty",
+    "AWS::ApiOnly::IoTSiteWiseAssetProperty",
+    "AWS::ApiOnly::MSKClusterOperation",
+    "AWS::ApiOnly::IoTPolicyAttachment",
 ];
 mod compilation;
 mod operations;

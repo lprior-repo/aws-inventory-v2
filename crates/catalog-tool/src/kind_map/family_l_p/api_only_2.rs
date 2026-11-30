@@ -49,4 +49,12 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         kind: "AWS::ApiOnly::UserSubscriptionLicenseServerEndpoint",
         reason: "UserSubscriptionLicenseServerEndpoint is a native metadata resource absent from the pinned 1881 CloudFormation schemas; preserve its own stable identity rather than aliasing an unrelated CFN resource.",
     },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::LambdaFunctionEventInvokeConfig",
+        reason: "Lambda asynchronous event-invoke behavior is a function-qualifier-scoped configuration record, distinct from the Lambda function and absent as a standalone pinned CloudFormation resource.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::LambdaProvisionedConcurrencyConfig",
+        reason: "Lambda provisioned concurrency is a function-qualifier-scoped capacity configuration record, distinct from the Lambda function and absent as a standalone pinned CloudFormation resource.",
+    },
 ];
