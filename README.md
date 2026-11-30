@@ -37,8 +37,7 @@ the pinned commit.
 ## Check
 
 ```bash
-cargo check --workspace --all-targets --all-features
-cargo test --workspace
+cargo check --locked --workspace --all-targets --all-features
 ```
 
 For tests that require a disposable PostgreSQL 18+ server, put `initdb` and
@@ -48,8 +47,32 @@ the cluster when the command exits.
 
 ```bash
 cargo run --locked -p inventory-harness --bin inventory-harness -- postgres fixture -- \
+  cargo test --locked --workspace
+cargo run --locked -p inventory-harness --bin inventory-harness -- postgres fixture -- \
   cargo test --locked --features fleet --test fleet_e2e -- --ignored --test-threads=1
 ```
+
+### Optional Moon tasks
+
+Install [Moon 2.6.6](https://github.com/moonrepo/moon/releases/tag/v2.6.6)
+(or run `proto install moon` with proto already installed). With rustup's Cargo on `PATH`, Moon uses the existing Rust 1.100.0
+`rust-toolchain.toml` pin and does not install another Rust toolchain. Cargo remains usable without Moon.
+
+After the Git LFS and model submodule setup above, use the same commands
+locally or in CI:
+
+```bash
+moon run aws-inventory:catalog-bootstrap  # Before the first check, or when catalog inputs change
+moon run aws-inventory:check
+moon run aws-inventory:test                # Workspace tests with disposable PostgreSQL
+moon run aws-inventory:test-fleet-e2e      # Ignored fleet integration cases with disposable PostgreSQL
+```
+
+Both test tasks require PostgreSQL 18+ binaries on `PATH` and a non-root
+user. They use the loopback fixture rather than a live database or AWS
+account. Moon result caching is disabled for all four tasks: generated
+catalogs, fixture credentials, test logs, and build artifacts aren't
+published to a Moon cache. Cargo can still reuse its normal local artifacts.
 
 ## Run
 
