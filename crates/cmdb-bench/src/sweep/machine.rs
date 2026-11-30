@@ -55,13 +55,16 @@ fn revision(workspace: &Path) -> (String, String) {
             .filter(|output| output.status.success())
             .and_then(|output| String::from_utf8(output.stdout).ok())
     };
-    let commit = git(&["rev-parse", "HEAD"])
-        .filter(|text| !text.trim().is_empty())
-        .map_or_else(|| "unavailable".into(), |text| text.trim().to_owned());
-    let state = git(&["status", "--porcelain"]).map_or("unavailable", |text| {
-        if text.is_empty() { "clean" } else { "dirty" }
-    });
-    (commit, state.into())
+    let Some(commit) =
+        git(&["rev-parse", "--verify", "HEAD^{commit}"]).filter(|text| !text.trim().is_empty())
+    else {
+        return ("unavailable".into(), "unavailable".into());
+    };
+    let state =
+        git(&["status", "--porcelain", "--untracked-files=normal"]).map_or("unavailable", |text| {
+            if text.is_empty() { "clean" } else { "dirty" }
+        });
+    (commit.trim().to_owned(), state.into())
 }
 #[cfg(test)]
 mod tests {
@@ -73,20 +76,63 @@ mod tests {
         );
     }
     #[test]
-    fn failed_git_command_is_unavailable_and_dirty_tree_is_recorded()
+    fn worktree_without_a_commit_cannot_report_clean() -> Result<(), Box<dyn std::error::Error>> {
+        let work = tempfile::tempdir()?;
+        assert_eq!(
+            super::revision(work.path()),
+            ("unavailable".into(), "unavailable".into())
+        );
+        git(work.path(), &["init"])?;
+        assert_eq!(
+            super::revision(work.path()),
+            ("unavailable".into(), "unavailable".into())
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn untracked_changes_are_reported_despite_git_configuration()
     -> Result<(), Box<dyn std::error::Error>> {
         let work = tempfile::tempdir()?;
-        let headers = super::headers(work.path());
-        assert!(headers.contains(&("commit".into(), "unavailable".into())));
-        let initialized = std::process::Command::new("git")
-            .arg("-C")
-            .arg(work.path())
-            .arg("init")
-            .output()?;
-        assert!(initialized.status.success());
-        std::fs::write(work.path().join("dirty"), "untracked")?;
-        let headers = super::headers(work.path());
-        assert!(headers.contains(&("commit_state".into(), "dirty".into())));
+        git(work.path(), &["init"])?;
+        git(
+            work.path(),
+            &[
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "-c",
+                "commit.gpgSign=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+                "commit",
+                "--allow-empty",
+                "-m",
+                "fixture",
+            ],
+        )?;
+        git(work.path(), &["config", "status.showUntrackedFiles", "no"])?;
+        let (commit, state) = super::revision(work.path());
+        assert_ne!(commit, "unavailable");
+        assert_eq!(state, "clean");
+        std::fs::write(work.path().join("source.rs"), "untracked")?;
+        assert_eq!(super::revision(work.path()), (commit, "dirty".into()));
         Ok(())
+    }
+
+    fn git(path: &std::path::Path, args: &[&str]) -> std::io::Result<()> {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(path)
+            .args(args)
+            .output()?;
+        if output.status.success() {
+            Ok(())
+        } else {
+            Err(std::io::Error::other(
+                String::from_utf8_lossy(&output.stderr).into_owned(),
+            ))
+        }
     }
 }
