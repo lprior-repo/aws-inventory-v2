@@ -91,22 +91,6 @@ impl Paths {
         Ok(Lock { _file: file })
     }
 
-    pub async fn reject_published(&self) -> Result<(), ReadError> {
-        match tokio::fs::symlink_metadata(&self.output).await {
-            Ok(_) => Err(ReadError::OutputExists),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(error.into()),
-        }
-    }
-
-    pub async fn reject_checkpoint(&self) -> Result<(), ReadError> {
-        match tokio::fs::symlink_metadata(&self.checkpoint).await {
-            Ok(_) => Err(ReadError::OutputExists),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(error.into()),
-        }
-    }
-
     pub async fn publish(self, lock: Lock) -> Result<(), ReadError> {
         // Once publication begins, neither dropping the caller nor a new
         // export can interrupt the link, durability barrier, and cleanup.
@@ -192,6 +176,14 @@ pub(super) fn lock_file(file: &std::fs::File) -> Result<(), ReadError> {
         Ok(()) => Ok(()),
         Err(std::fs::TryLockError::WouldBlock) => Err(ReadError::OutputExists),
         Err(std::fs::TryLockError::Error(error)) => Err(error.into()),
+    }
+}
+
+pub(super) async fn require_absent(path: &Path) -> Result<(), ReadError> {
+    match tokio::fs::symlink_metadata(path).await {
+        Ok(_) => Err(ReadError::OutputExists),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.into()),
     }
 }
 
