@@ -124,7 +124,7 @@ async fn fail_query(stream: tokio::net::TcpStream) -> TestResult {
     Err("native graph proxy handshake budget exhausted".into())
 }
 
-async fn read_command(
+pub(crate) async fn read_command(
     reader: &mut tokio::io::BufReader<tokio::net::TcpStream>,
 ) -> TestResult<Vec<String>> {
     let mut line = String::new();

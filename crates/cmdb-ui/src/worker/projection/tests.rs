@@ -1,0 +1,77 @@
+use super::*;
+
+fn node(id: &str) -> GraphNode {
+    GraphNode {
+        account: "111111111111".into(),
+        region: "us-east-1".into(),
+        kind: "AWS::EC2::VPC".into(),
+        id: id.into(),
+    }
+}
+
+#[test]
+fn isolated_graph_root_is_preserved_without_fabricated_sql_metadata() -> Result<(), String> {
+    let root = node("isolated");
+    let graph = graph_from_edges(&root, Vec::new())?;
+    let key = graph_node_key(&root)?;
+    assert_eq!(graph.tag_root.as_deref(), Some(key.as_str()));
+    assert_eq!(
+        graph.nodes,
+        vec![Row {
+            account: root.account,
+            region: root.region,
+            kind: root.kind,
+            id: root.id.clone(),
+            name: root.id,
+            key,
+            record_bytes: None,
+            content_hash: None,
+            tags: Vec::new(),
+            tags_truncated: false,
+            tag_observation: None,
+        }]
+    );
+    assert!(graph.edges.is_empty());
+    Ok(())
+}
+
+#[test]
+fn connected_graph_root_is_first_and_unique_for_incoming_and_self_edges() -> Result<(), String> {
+    let root = node("root");
+    let neighbor = node("neighbor");
+    let edges: Vec<_> = [neighbor.clone(), root.clone()]
+        .into_iter()
+        .map(|from| GraphEdge {
+            from,
+            to: root.clone(),
+            relation: "related".into(),
+            provenance: "model".into(),
+        })
+        .collect();
+    let graph = graph_from_edges(&root, edges)?;
+    let root_key = graph_node_key(&root)?;
+    let neighbor_key = graph_node_key(&neighbor)?;
+    assert_eq!(graph.tag_root.as_deref(), Some(root_key.as_str()));
+    assert_eq!(
+        graph.nodes.iter().map(|row| &row.key).collect::<Vec<_>>(),
+        vec![&root_key, &neighbor_key]
+    );
+    assert_eq!(
+        graph.edges,
+        vec![
+            Edge {
+                from: neighbor_key,
+                to: root_key.clone(),
+                label: "related".into(),
+                provenance: "model".into(),
+            },
+            Edge {
+                from: root_key.clone(),
+                to: root_key,
+                label: "related".into(),
+                provenance: "model".into(),
+            },
+        ]
+    );
+    Ok(())
+}

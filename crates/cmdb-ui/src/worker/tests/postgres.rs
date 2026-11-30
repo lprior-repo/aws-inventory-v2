@@ -1,4 +1,5 @@
 mod enrichment;
+mod isolated;
 #[path = "../../../../inventory-read/tests/postgres_support/mod.rs"]
 mod pg;
 

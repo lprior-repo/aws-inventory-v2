@@ -185,12 +185,11 @@ fn neighborhood_event(
     neighborhood: cmdb_view::GraphNeighborhood,
     tags: cmdb_view::TagAffiliations,
 ) -> WorkerEvent {
-    let result = graph_from_edges(neighborhood.edges).and_then(|mut graph| {
-        graph.tag_root = Some(projection::graph_node_key(node)?);
+    let result = graph_from_edges(node, neighborhood.edges).map(|mut graph| {
         graph.truncated = neighborhood.truncated;
         graph.tag_affiliations = tags.affiliations;
         graph.tags_truncated = tags.truncated;
-        Ok(graph)
+        graph
     });
     match result {
         Ok(graph) => WorkerEvent::Graph { graph, error: None },
