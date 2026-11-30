@@ -16,6 +16,7 @@ mod iam;
 mod kms;
 mod lambda;
 mod lowering;
+mod new_model_operations;
 mod organizations;
 mod rds;
 mod route_53;
@@ -32,7 +33,7 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     overlays.extend(family_g_k::overlays()?);
     overlays.extend(family_l_p::overlays()?);
     overlays.extend(family_q_s::overlays()?);
-    overlays.extend(family_t_z::overlays()?);
+    new_model_operations::apply(&mut overlays)?;
     overlays.sort_unstable_by(|left, right| left.service().cmp(right.service()));
     generation_blockers::apply(&mut overlays);
     Ok(overlays)
