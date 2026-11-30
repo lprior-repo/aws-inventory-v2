@@ -159,7 +159,7 @@ pub(super) async fn snapshot(
     for table in tables {
         let columns =
             sqlx::query_scalar::<_, String>(
-                "SELECT column_name FROM information_schema.columns WHERE table_name=$1 ORDER BY ordinal_position"
+                "SELECT attname::text FROM pg_attribute WHERE attrelid = to_regclass($1) AND attnum > 0 AND NOT attisdropped ORDER BY attnum"
             )
             .bind(&table)
             .fetch_all(&reader)
@@ -174,14 +174,14 @@ pub(super) async fn snapshot(
             .iter()
             .map(|column| match (finalize, column.as_str()) {
                 (true, "state") => {
-                    "to_jsonb(CASE WHEN sweep_id=$1 AND state=1 THEN 2 ELSE state END)::text"
+                    "COALESCE(to_jsonb(CASE WHEN sweep_id=$1 AND state=1 THEN 2 ELSE state END)::text, 'null')"
                         .to_owned()
                 }
                 (true, "lease_until") => {
-                    "to_jsonb(CASE WHEN sweep_id=$1 AND state=1 THEN 0 ELSE lease_until END)::text"
+                    "COALESCE(to_jsonb(CASE WHEN sweep_id=$1 AND state=1 THEN 0 ELSE lease_until END)::text, 'null')"
                         .to_owned()
                 }
-                _ => format!("to_jsonb(\"{}\")::text", column),
+                _ => format!("COALESCE(to_jsonb(\"{}\")::text, 'null')", column),
             })
             .collect::<Vec<_>>()
             .join(",");
