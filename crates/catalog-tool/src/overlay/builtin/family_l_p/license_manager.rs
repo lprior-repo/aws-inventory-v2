@@ -5,12 +5,12 @@ use crate::overlay::{
 };
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "AcceptGrant",
             "CreateGrant",
             "CreateGrantVersion",
@@ -40,80 +40,51 @@ const GROUPS: &[Group] = &[
             "UpdateLicenseSpecificationsForResource",
             "UpdateServiceSettings",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["CheckInLicense"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (LicenseConsumptionToken); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["CheckoutBorrowLicense"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (LicenseArn, Entitlements, DigitalSignatureMethod, ClientToken); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["CheckoutLicense"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ProductSKU, CheckoutType, KeyFingerprint, Entitlements, ClientToken); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetAccessToken", "ListTokens"],
-        class: OverlayClass::Deny(DenyReason::Secret),
-        reason: None,
-    },
-    Group {
-        operations: &["GetGrant"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (GrantArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &["CheckInLicense"],
+        "Expansion requires request context (LicenseConsumptionToken); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["CheckoutBorrowLicense"],
+        "Expansion requires request context (LicenseArn, Entitlements, DigitalSignatureMethod, ClientToken); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["CheckoutLicense"],
+        "Expansion requires request context (ProductSKU, CheckoutType, KeyFingerprint, Entitlements, ClientToken); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::deny(&["GetAccessToken", "ListTokens"], DenyReason::Secret),
+    Group::defer(
+        &["GetGrant"],
+        "Expansion requires request context (GrantArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "GetLicenseUsage",
             "ListLicenseVersions",
             "ListReceivedGrantsForOrganization",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (LicenseArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetLicenseAssetRuleset"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (LicenseAssetRulesetArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "Expansion requires request context (LicenseArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetLicenseAssetRuleset"],
+        "Expansion requires request context (LicenseAssetRulesetArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "ListAssociationsForLicenseConfiguration",
             "ListFailuresForLicenseConfigurationOperations",
             "ListUsageForLicenseConfiguration",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (LicenseConfigurationArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetLicenseConversionTask"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (LicenseConversionTaskId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "Expansion requires request context (LicenseConfigurationArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetLicenseConversionTask"],
+        "Expansion requires request context (LicenseConversionTaskId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "GetServiceSettings",
             "ListDistributedGrants",
             "ListLicenseAssetRulesets",
@@ -124,25 +95,16 @@ const GROUPS: &[Group] = &[
             "ListReceivedLicensesForOrganization",
             "ListResourceInventory",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &["ListAssetsForLicenseAssetGroup"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (LicenseAssetGroupArn, AssetType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListLicenseSpecificationsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
+    ),
+    Group::defer(
+        &["ListAssetsForLicenseAssetGroup"],
+        "Expansion requires request context (LicenseAssetGroupArn, AssetType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListLicenseSpecificationsForResource"],
+        "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[

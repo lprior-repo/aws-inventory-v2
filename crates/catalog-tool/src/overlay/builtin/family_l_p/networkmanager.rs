@@ -2,12 +2,12 @@ use super::policy::{Group, Id, Resource, compile};
 use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "AcceptAttachment",
             "AssociateConnectPeer",
             "AssociateCustomerGateway",
@@ -67,31 +67,24 @@ const GROUPS: &[Group] = &[
             "UpdateSite",
             "UpdateVpcAttachment",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &[
             "GetConnectAttachment",
             "GetDirectConnectGatewayAttachment",
             "GetSiteToSiteVpnAttachment",
             "GetTransitGatewayRouteTableAttachment",
             "GetVpcAttachment",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (AttachmentId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetConnectPeer"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ConnectPeerId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "Expansion requires request context (AttachmentId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetConnectPeer"],
+        "Expansion requires request context (ConnectPeerId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "GetConnectPeerAssociations",
             "GetCustomerGatewayAssociations",
             "GetLinkAssociations",
@@ -102,83 +95,53 @@ const GROUPS: &[Group] = &[
             "GetTransitGatewayConnectPeerAssociations",
             "GetTransitGatewayRegistrations",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (GlobalNetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "Expansion requires request context (GlobalNetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "GetCoreNetwork",
             "GetCoreNetworkPolicy",
             "ListAttachmentRoutingPolicyAssociations",
             "ListCoreNetworkPolicyVersions",
             "ListCoreNetworkPrefixListAssociations",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (CoreNetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetCoreNetworkChangeEvents", "GetCoreNetworkChangeSet"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (CoreNetworkId, PolicyVersionId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetNetworkRoutes"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (GlobalNetworkId, RouteTableIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetResourcePolicy", "ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetRouteAnalysis"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (GlobalNetworkId, RouteAnalysisId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetTransitGatewayPeering"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (PeeringId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "Expansion requires request context (CoreNetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetCoreNetworkChangeEvents", "GetCoreNetworkChangeSet"],
+        "Expansion requires request context (CoreNetworkId, PolicyVersionId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetNetworkRoutes"],
+        "Expansion requires request context (GlobalNetworkId, RouteTableIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetResourcePolicy", "ListTagsForResource"],
+        "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetRouteAnalysis"],
+        "Expansion requires request context (GlobalNetworkId, RouteAnalysisId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetTransitGatewayPeering"],
+        "Expansion requires request context (PeeringId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "ListAttachmentNatConfigurations",
             "ListOrganizationServiceAccessStatus",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &["ListCoreNetworkRoutingInformation"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (CoreNetworkId, SegmentName, EdgeLocation); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListCoreNetworks"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The modeled collection includes owned and shared core networks without an account-owner request filter; no owned-only selector is available.",
-        ),
-    },
+        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
+    ),
+    Group::defer(
+        &["ListCoreNetworkRoutingInformation"],
+        "Expansion requires request context (CoreNetworkId, SegmentName, EdgeLocation); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListCoreNetworks"],
+        "The modeled collection includes owned and shared core networks without an account-owner request filter; no owned-only selector is available.",
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[

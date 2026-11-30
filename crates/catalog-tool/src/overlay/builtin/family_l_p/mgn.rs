@@ -2,12 +2,12 @@ use super::policy::{Group, Id, Resource, compile};
 use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "ArchiveApplication",
             "ArchiveWave",
             "AssociateApplications",
@@ -67,18 +67,14 @@ const GROUPS: &[Group] = &[
             "UpdateSourceServerReplicationType",
             "UpdateWave",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["DescribeJobLogItems"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (jobID); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &["DescribeJobLogItems"],
+        "Expansion requires request context (jobID); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "DescribeJobs",
             "ListExports",
             "ListImportFileEnrichments",
@@ -86,56 +82,38 @@ const GROUPS: &[Group] = &[
             "ListManagedAccounts",
             "ListNetworkMigrationDefinitions",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &[
+        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
+    ),
+    Group::defer(
+        &[
             "GetLaunchConfiguration",
             "GetReplicationConfiguration",
             "ListSourceServerActions",
             "MarkAsArchived",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (sourceServerID); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "Expansion requires request context (sourceServerID); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "GetNetworkMigrationDefinition",
             "ListNetworkMigrationExecutions",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (networkMigrationDefinitionID); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetNetworkMigrationMapperSegmentConstruct"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (networkMigrationDefinitionID, networkMigrationExecutionID, segmentID, constructID); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListExportErrors"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (exportID); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListImportErrors"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (importID); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "Expansion requires request context (networkMigrationDefinitionID); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetNetworkMigrationMapperSegmentConstruct"],
+        "Expansion requires request context (networkMigrationDefinitionID, networkMigrationExecutionID, segmentID, constructID); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListExportErrors"],
+        "Expansion requires request context (exportID); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListImportErrors"],
+        "Expansion requires request context (importID); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "ListNetworkMigrationAnalyses",
             "ListNetworkMigrationAnalysisResults",
             "ListNetworkMigrationCodeGenerationSegments",
@@ -146,46 +124,28 @@ const GROUPS: &[Group] = &[
             "ListNetworkMigrationMappingUpdates",
             "ListNetworkMigrationMappings",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (networkMigrationExecutionID, networkMigrationDefinitionID); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListNetworkMigrationMapperSegmentConstructs"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (networkMigrationExecutionID, networkMigrationDefinitionID, segmentID); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTemplateActions"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (launchConfigurationTemplateID); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["UnarchiveApplication"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (applicationID); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["UnarchiveWave"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (waveID); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        "Expansion requires request context (networkMigrationExecutionID, networkMigrationDefinitionID); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListNetworkMigrationMapperSegmentConstructs"],
+        "Expansion requires request context (networkMigrationExecutionID, networkMigrationDefinitionID, segmentID); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListTagsForResource"],
+        "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListTemplateActions"],
+        "Expansion requires request context (launchConfigurationTemplateID); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["UnarchiveApplication"],
+        "Expansion requires request context (applicationID); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["UnarchiveWave"],
+        "Expansion requires request context (waveID); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[

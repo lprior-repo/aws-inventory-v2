@@ -3,12 +3,12 @@ use super::policy::{Group, Id, Resource, compile};
 use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "AcceptMarketplaceRegistration",
             "AssociateIamRoleToResource",
             "AssociateVirtualMachinesToCloudVmCluster",
@@ -60,91 +60,59 @@ const GROUPS: &[Group] = &[
             "UpdateOdbNetwork",
             "UpdateOdbPeeringConnection",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &[
             "GetAutonomousDatabase",
             "ListAutonomousDatabaseBackups",
             "ListAutonomousDatabaseClones",
             "ListAutonomousDatabasePeers",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (autonomousDatabaseId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetAutonomousDatabaseBackup"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (autonomousDatabaseBackupId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetAutonomousDatabaseWalletDetails"],
-        class: OverlayClass::Deny(DenyReason::Secret),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        "Expansion requires request context (autonomousDatabaseId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetAutonomousDatabaseBackup"],
+        "Expansion requires request context (autonomousDatabaseBackupId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::deny(&["GetAutonomousDatabaseWalletDetails"], DenyReason::Secret),
+    Group::defer(
+        &[
             "GetCloudAutonomousVmCluster",
             "ListAutonomousVirtualMachines",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (cloudAutonomousVmClusterId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "Expansion requires request context (cloudAutonomousVmClusterId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "GetCloudExadataInfrastructure",
             "GetCloudExadataInfrastructureUnallocatedResources",
             "ListDbServers",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (cloudExadataInfrastructureId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetCloudVmCluster"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (cloudVmClusterId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetDbNode"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (dbNodeId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetDbServer"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (cloudExadataInfrastructureId, dbServerId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetExadbVmCluster"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (exadbVmClusterId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetExascaleDbStorageVault"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (exascaleDbStorageVaultId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "Expansion requires request context (cloudExadataInfrastructureId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetCloudVmCluster"],
+        "Expansion requires request context (cloudVmClusterId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetDbNode"],
+        "Expansion requires request context (dbNodeId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetDbServer"],
+        "Expansion requires request context (cloudExadataInfrastructureId, dbServerId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetExadbVmCluster"],
+        "Expansion requires request context (exadbVmClusterId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetExascaleDbStorageVault"],
+        "Expansion requires request context (exascaleDbStorageVaultId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "GetOciOnboardingStatus",
             "ListAutonomousDatabaseCharacterSets",
             "ListAutonomousDatabaseVersions",
@@ -153,46 +121,28 @@ const GROUPS: &[Group] = &[
             "ListFlexComponents",
             "ListGiVersions",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &["GetOdbNetwork"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (odbNetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetOdbPeeringConnection"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (odbPeeringConnectionId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListGiMinorVersions"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (giVersion); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListSystemVersions"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (giVersion, shape); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
+    ),
+    Group::defer(
+        &["GetOdbNetwork"],
+        "Expansion requires request context (odbNetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetOdbPeeringConnection"],
+        "Expansion requires request context (odbPeeringConnectionId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListGiMinorVersions"],
+        "Expansion requires request context (giVersion); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListSystemVersions"],
+        "Expansion requires request context (giVersion, shape); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListTagsForResource"],
+        "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[

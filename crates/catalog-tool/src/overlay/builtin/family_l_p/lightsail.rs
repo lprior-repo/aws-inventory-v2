@@ -1,12 +1,12 @@
 use super::policy::{Group, compile};
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "AllocateStaticIp",
             "AttachCertificateToDistribution",
             "AttachDisk",
@@ -101,18 +101,14 @@ const GROUPS: &[Group] = &[
             "UpdateRelationalDatabaseParameters",
             "UpdateSubdomainAssociation",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["CheckSubdomainAvailability"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (subdomainName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &["CheckSubdomainAvailability"],
+        "Expansion requires request context (subdomainName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::deny(
+        &[
             "DownloadDefaultKeyPair",
             "GetBucketAccessKeys",
             "GetContainerServiceDeployments",
@@ -122,11 +118,10 @@ const GROUPS: &[Group] = &[
             "GetRelationalDatabaseMasterUserPassword",
             "GetRelationalDatabases",
         ],
-        class: OverlayClass::Deny(DenyReason::Secret),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Secret,
+    ),
+    Group::defer(
+        &[
             "GetActiveNames",
             "GetBlueprints",
             "GetBucketBundles",
@@ -150,136 +145,84 @@ const GROUPS: &[Group] = &[
             "PeerVpc",
             "UnpeerVpc",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &[
+        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
+    ),
+    Group::defer(
+        &[
             "GetAutoSnapshots",
             "GetOperationsForResource",
             "GetSetupHistory",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (resourceName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetBucketMetricData"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (bucketName, metricName, startTime, endTime, period, statistics, unit); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetContainerImages"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (serviceName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetContainerLog", "GetRelationalDatabaseLogEvents"],
-        class: OverlayClass::Deny(DenyReason::Content),
-        reason: None,
-    },
-    Group {
-        operations: &["GetContainerServiceMetricData"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (serviceName, metricName, startTime, endTime, period, statistics); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetCostEstimate"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (resourceName, startTime, endTime); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetDistributionMetricData"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (distributionName, metricName, startTime, endTime, period, unit, statistics); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetInstancePortStates", "GetInstanceState"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (instanceName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetInstanceMetricData"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (instanceName, metricName, period, startTime, endTime, unit, statistics); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetKeyPair"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (keyPairName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetLoadBalancerTlsCertificates"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (loadBalancerName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetLoadBalancerMetricData"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (loadBalancerName, metricName, period, startTime, endTime, unit, statistics); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetOperation"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (operationId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "Expansion requires request context (resourceName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetBucketMetricData"],
+        "Expansion requires request context (bucketName, metricName, startTime, endTime, period, statistics, unit); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetContainerImages"],
+        "Expansion requires request context (serviceName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::deny(
+        &["GetContainerLog", "GetRelationalDatabaseLogEvents"],
+        DenyReason::Content,
+    ),
+    Group::defer(
+        &["GetContainerServiceMetricData"],
+        "Expansion requires request context (serviceName, metricName, startTime, endTime, period, statistics); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetCostEstimate"],
+        "Expansion requires request context (resourceName, startTime, endTime); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetDistributionMetricData"],
+        "Expansion requires request context (distributionName, metricName, startTime, endTime, period, unit, statistics); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetInstancePortStates", "GetInstanceState"],
+        "Expansion requires request context (instanceName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetInstanceMetricData"],
+        "Expansion requires request context (instanceName, metricName, period, startTime, endTime, unit, statistics); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetKeyPair"],
+        "Expansion requires request context (keyPairName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetLoadBalancerTlsCertificates"],
+        "Expansion requires request context (loadBalancerName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetLoadBalancerMetricData"],
+        "Expansion requires request context (loadBalancerName, metricName, period, startTime, endTime, unit, statistics); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetOperation"],
+        "Expansion requires request context (operationId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "GetRelationalDatabaseEvents",
             "GetRelationalDatabaseLogStreams",
             "GetRelationalDatabaseParameters",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (relationalDatabaseName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetRelationalDatabaseMetricData"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (relationalDatabaseName, metricName, period, startTime, endTime, unit, statistics); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["OpenInstancePublicPorts"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (portInfo, instanceName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["TestAlarm"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (alarmName, state); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        "Expansion requires request context (relationalDatabaseName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetRelationalDatabaseMetricData"],
+        "Expansion requires request context (relationalDatabaseName, metricName, period, startTime, endTime, unit, statistics); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["OpenInstancePublicPorts"],
+        "Expansion requires request context (portInfo, instanceName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["TestAlarm"],
+        "Expansion requires request context (alarmName, state); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
 ];
 
 #[path = "lightsail_resources.rs"]
