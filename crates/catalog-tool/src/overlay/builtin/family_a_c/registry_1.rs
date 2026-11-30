@@ -34,17 +34,15 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .flatten()
                 .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "apigatewayv2",
             [
                 super::apigatewayv2_0::part_0()?,
                 super::apigatewayv2_0::part_1()?,
                 super::apigatewayv2_0::part_2()?,
                 super::apigatewayv2_0::part_3()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::apigatewayv2_0::MODEL_DEFERRALS,
         )?,
         service(
             "app-mesh",
@@ -89,15 +87,5 @@ fn api_gateway() -> Result<ServiceOverlay, NameError> {
         api_gateway::part_3()?,
         api_gateway::part_4()?,
     ];
-    let model_deferrals = api_gateway::MODEL_DEFERRALS
-        .iter()
-        .map(|operation| (*operation, crate::overlay::model_defer::deferred()));
-    service(
-        "api-gateway",
-        reviewed
-            .into_iter()
-            .flatten()
-            .chain(model_deferrals)
-            .collect(),
-    )
+    super::support::model_deferred_service("api-gateway", reviewed, api_gateway::MODEL_DEFERRALS)
 }

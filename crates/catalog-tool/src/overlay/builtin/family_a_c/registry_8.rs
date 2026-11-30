@@ -2,16 +2,14 @@ use super::support::{NameError, ServiceOverlay, service};
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     Ok(vec![
-        service(
+        super::support::model_deferred_service(
             "cloudwatchomni",
             [
                 super::cloudwatchomni_0::part_0()?,
                 super::cloudwatchomni_0::part_1()?,
                 super::cloudwatchomni_0::part_2()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::cloudwatchomni_0::MODEL_DEFERRALS,
         )?,
         service(
             "codeartifact",
