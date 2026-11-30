@@ -96,7 +96,7 @@ impl StubSession {
 async fn stub_sweep(root: &Path, stage: Stage, fail: bool) -> Result<(), HarnessError> {
     let mut command = tokio::process::Command::new("sh");
     let code = if fail { "9" } else { "0" };
-    command.args(["-c", "printf 'resource_writes_scope=invocation resource_writes=0 rows=1 complete=1 partial=0 unsupported=0 failed=0 work_remaining=0 graph_pending=0\\n'; exit \"$1\"", "stub", code]);
+    command.args(["-c", "printf 'resource_writes_scope=invocation resource_writes=0 rows=1 scopes=1 complete=1 partial=0 inaccessible=0 unsupported=0 failed=0 unobserved=0 work_remaining=0 graph_pending=0\\n'; exit \"$1\"", "stub", code]);
     let summary = collector::execute(command, &root.join(format!("{}.log", stage.name()))).await?;
     verify::zero(&summary, "resource_writes")
 }
