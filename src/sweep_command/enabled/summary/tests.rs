@@ -6,21 +6,10 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 fn given_summary_when_metrics_printed_then_summary_and_metrics_have_distinct_lines() -> TestResult {
     let mut output = Vec::new();
     write_summary(&mut output, SweepSummary::default())?;
-    let text = std::str::from_utf8(&output)?;
-    let mut lines = text.lines();
     assert_eq!(
-        lines.next(),
-        Some(
-            "resource_writes_scope=invocation resource_writes=0 rows=0 scopes=0 complete=0 partial=0 inaccessible=0 unsupported=0 failed=0 unobserved=0 graph_pending=0 work_remaining=0"
-        )
+        std::str::from_utf8(&output)?,
+        include_str!("../../../../tests/sweep-summary-default.txt")
     );
-    assert_eq!(
-        lines.next(),
-        Some(
-            "metrics bootstrap_ms=0 seed_ms=0 drain_ms=0 api_attempts=0 api_retries=0 api_throttles=0 connections_opened=0 requests_sent=0 requests_reused=0 http2_requests=0 bytes_read=0 handshake_ns=0 hosts=0 pages=0 decode_ns=0 store_commit_ns=0 store_commits=0 claims=0 progress_dropped=0 child_requests_skipped=0 cpu_user_ms=0 cpu_system_ms=0 peak_rss_kb=0 process_metrics=unavailable"
-        )
-    );
-    assert_eq!(lines.next(), None);
     Ok(())
 }
 

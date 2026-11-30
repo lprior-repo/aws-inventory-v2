@@ -251,7 +251,7 @@ mod tests {
         let commits = times(4)?;
         let decode_ns = times(10_000_000)?;
         let summary = format!(
-            "resource_writes_scope=invocation resource_writes={rows} rows={rows} scopes=1 complete=1 partial=0 inaccessible=0 unsupported=0 failed=0 unobserved=0 graph_pending=0 work_remaining=0 unattributed_resources=0\nmetrics bootstrap_ms=1 seed_ms=1 drain_ms=1 api_attempts={attempts} api_retries={retries} api_throttles={n} connections_opened={connections} requests_sent={attempts} requests_reused={reused} http2_requests=0 bytes_read=1 handshake_ns={handshake_ns} hosts={hosts} pages={commits} decode_ns={decode_ns} store_commit_ns={commit_ns} store_commits={commits} claims=1 progress_dropped=0 child_requests_skipped=0 cpu_user_ms={user} cpu_system_ms={system} peak_rss_kb={rss} process_metrics=available"
+            "resource_writes_scope=invocation resource_writes={rows} rows={rows} scopes=1 complete=1 partial=0 inaccessible=0 unsupported=0 failed=0 unobserved=0 graph_pending=0 work_remaining=0\nmetrics bootstrap_ms=1 seed_ms=1 drain_ms=1 api_attempts={attempts} api_retries={retries} api_throttles={n} connections_opened={connections} requests_sent={attempts} requests_reused={reused} http2_requests=0 bytes_read=1 handshake_ns={handshake_ns} hosts={hosts} pages={commits} decode_ns={decode_ns} store_commit_ns={commit_ns} store_commits={commits} claims=1 progress_dropped=0 child_requests_skipped=0 cpu_user_ms={user} cpu_system_ms={system} peak_rss_kb={rss} process_metrics=available"
         );
         Ok(Sample {
             cold_wall_ms: times(2000)?,
