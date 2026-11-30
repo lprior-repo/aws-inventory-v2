@@ -111,7 +111,11 @@ impl Data {
         }
         self.more_pending = false;
         if let Some(error) = error {
-            self.set_error(Some(error));
+            self.set_error(Some(format!(
+                "could not finish loading ({} of {} loaded) · {error} · Refresh to retry",
+                self.rows.len(),
+                self.total_matching,
+            )));
             return true;
         }
         self.set_error(None);
@@ -290,7 +294,7 @@ impl Data {
     fn graph_summary(&self) -> String {
         if self.graph.nodes.is_empty() {
             return match self.selected {
-                Some(_) => "No graph neighbors were recorded".to_owned(),
+                Some(_) => "No graph data loaded for the selected resource".to_owned(),
                 None => "Select a resource to expand its graph neighbors".to_owned(),
             };
         }
@@ -329,7 +333,7 @@ impl Data {
 
     pub fn summary(&self) -> String {
         format!(
-            "{} accounts · {} resources · {} regions · {} services",
+            "{} accounts · {} inventory records · {} Region/global scopes · {} kind families",
             self.counts.accounts, self.counts.resources, self.counts.regions, self.counts.services
         )
     }

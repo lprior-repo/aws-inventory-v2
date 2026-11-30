@@ -7,7 +7,7 @@ impl App {
     }
 
     pub(super) fn request_more(&mut self, cx: &mut Cx) {
-        if self.shutting_down {
+        if self.shutting_down || self.frame_harness.is_some() {
             return;
         }
         let Some(filter) = self
@@ -26,7 +26,6 @@ impl App {
         {
             table.apply_more(cx, &filter, Vec::new(), 0, Some(error));
         }
-        self.refresh(cx);
     }
 
     pub(super) fn request_filter(&mut self, cx: &mut Cx, filter: Filter) {

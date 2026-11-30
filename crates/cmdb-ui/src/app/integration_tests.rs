@@ -136,6 +136,40 @@ fn shutdown(app: &mut App, cx: &mut Cx) {
 
 #[test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
+fn given_inventory_over_two_pages_when_viewer_opens_then_table_loads_all_rows_without_actions()
+-> TestResult {
+    supervised(|| {
+        let runtime = runtime()?;
+        let fixture = runtime.block_on(Fixture::new())?;
+        let ids = (0..1001)
+            .map(|i| format!("item-{i:04}"))
+            .collect::<Vec<_>>();
+        let rows = ids
+            .iter()
+            .map(|id| (id.as_str(), id.as_str()))
+            .collect::<Vec<_>>();
+        runtime.block_on(fixture.commit("seed", ACCOUNT, REGION, &rows, &[], 1))?;
+        let last = fixtures::digest(&fixtures::node(ACCOUNT, REGION, KIND, "item-1000"))?;
+        let (mut cx, mut app) = app()?;
+        app.worker = Some(fixture.worker(None));
+        wait_for(&mut app, &mut cx, |app, cx| {
+            app.ui.label(cx, ids!(table_status)).text() == "1001 matching · 1001 loaded"
+        })?;
+        assert!(matches!(app.view_mode, ViewMode::Table));
+        assert_eq!(
+            app.table(&mut cx)
+                .borrow::<ResourceTable>()
+                .and_then(|table| table.row_for_id(&last))
+                .map(|row| row.id),
+            Some("item-1000".into())
+        );
+        shutdown(&mut app, &mut cx);
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 fn given_tag_input_actions_when_real_app_filters_then_exact_empty_and_key_only_have_distinct_results()
 -> TestResult {
     supervised(|| {

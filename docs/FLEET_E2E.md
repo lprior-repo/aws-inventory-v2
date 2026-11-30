@@ -97,7 +97,11 @@ Verify `full-001/checksums.sha256` and inspect `full-001/e2e.json` as in the smo
 
 Documented unavailable AWS service/Region pairs are recorded as unobserved and not called. These exclusions do not make an otherwise complete run partial. Unknown pairs remain eligible; network and authorization failures are not availability evidence.
 
-To browse the collected data, run `cargo run -p cmdb-ui -- --database "$INVENTORY_DATABASE_URL"` against a read-only role on the inventory database. The table searches the database, not just its loaded rows. Use **Load more** to continue the current results. Add `--graph-url` and `--graph-name` for an existing FalkorDB projection, then select a row to inspect its recorded relationships.
+To browse the collected data, run `cargo run -p cmdb-ui -- --database "$INVENTORY_DATABASE_URL"` against a read-only role on the inventory database. The viewer opens in **Table** and loads all matching pages automatically; filters search the database, not just the rows already loaded. Use **Refresh** to retry a failed load.
+
+The inventory total counts rows in `inventory.resources`, identified by `(account, region, kind, id)`. It includes API-only records and service defaults returned by AWS, not just assets you deployed. A partial sweep can populate the table; check its scope outcomes before treating the count as complete coverage.
+
+Add `--graph-url` and `--graph-name` for an existing FalkorDB projection. Select a row and open **Graph** to inspect its recorded neighborhood, not the full inventory. Tag affiliations are separate from recorded AWS relationships.
 
 EC2 AMI collection covers images owned by the scanned account, including deprecated and disabled images. An empty AMI result does not imply that public, shared or Marketplace images are unavailable to that account.
 

@@ -15,8 +15,8 @@ use crate::worker::{DataWorker, WorkerConfig, WorkerEvent};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum ViewMode {
-    Table,
     #[default]
+    Table,
     Graph,
 }
 
@@ -179,16 +179,26 @@ impl App {
                 rows,
                 total,
                 error,
-            } => self.apply_worker_snapshot(cx, counts, rows, total, error),
+            } => {
+                self.apply_worker_snapshot(cx, counts, rows, total, error);
+                self.request_more(cx);
+            }
             WorkerEvent::PageMore {
                 filter,
                 rows,
                 total,
                 error,
             } => {
-                if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
-                    table.apply_more(cx, &filter, rows, total, error);
+                let succeeded = error.is_none();
+                let accepted = self
+                    .table(cx)
+                    .borrow_mut::<ResourceTable>()
+                    .is_some_and(|mut table| table.apply_more(cx, &filter, rows, total, error));
+                if accepted && succeeded {
+                    self.request_more(cx);
                 }
+                crate::chrome::sync_chrome(&self.ui, cx);
+                return;
             }
             WorkerEvent::GraphStatus { error } => self.apply_worker_graph_status(cx, error),
             WorkerEvent::Graph { graph, error } => {

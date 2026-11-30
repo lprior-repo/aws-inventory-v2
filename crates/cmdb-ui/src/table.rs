@@ -208,10 +208,6 @@ impl ResourceTable {
         self.data.begin_more()
     }
 
-    pub fn has_more(&self) -> bool {
-        self.data.has_more()
-    }
-
     pub fn apply_more(
         &mut self,
         cx: &mut Cx,
@@ -219,10 +215,12 @@ impl ResourceTable {
         rows: Vec<Row>,
         total_matching: u64,
         error: Option<String>,
-    ) {
-        if self.data.apply_more(filter, rows, total_matching, error) {
+    ) -> bool {
+        let accepted = self.data.apply_more(filter, rows, total_matching, error);
+        if accepted {
             self.view.redraw(cx);
         }
+        accepted
     }
 
     pub fn apply_graph(

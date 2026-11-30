@@ -8,7 +8,6 @@ struct ChromeState {
     status: String,
     visible_len: usize,
     filters_clear: bool,
-    has_more: bool,
     selected: Option<Row>,
     account: Option<String>,
     region: Option<String>,
@@ -31,7 +30,6 @@ fn read_state(ui: &WidgetRef, cx: &mut Cx) -> Option<ChromeState> {
             && filter.kind.is_none()
             && filter.query.is_empty()
             && filter.tag.is_none(),
-        has_more: table.has_more(),
         selected: table.selected_row(),
         account: table.account_filter().map(str::to_owned),
         region: table.region_filter().map(str::to_owned),
@@ -59,8 +57,6 @@ fn write_summary(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
     ui.label(cx, ids!(table_status)).set_text(cx, &state.status);
     ui.label(cx, ids!(all_mark))
         .set_visible(cx, state.filters_clear);
-    ui.widget(cx, ids!(load_more_button))
-        .set_visible(cx, state.has_more);
     [
         ids!(ec2_count),
         ids!(s3_count),
