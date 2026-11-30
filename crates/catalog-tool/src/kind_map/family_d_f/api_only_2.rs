@@ -117,4 +117,12 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         kind: "AWS::ApiOnly::EVSVmEntitlement",
         reason: "An EVS VM entitlement is an account-owned license assignment distinct from its environment and connector; the pinned CFN registry has no entitlement resource type.",
     },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::Ec2Ipv6PoolCidrAssociation",
+        reason: "An EC2 IPv6 pool CIDR association is an account-owned address allocation of a CIDR within an IPv6 pool; the pinned CFN registry has no standalone pool-association resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::Ec2CapacityReservationGroupAssociation",
+        reason: "An EC2 capacity reservation group association is an account-owned membership of a capacity reservation in a capacity reservation group; the pinned CFN registry has no standalone group-association resource type.",
+    },
 ];

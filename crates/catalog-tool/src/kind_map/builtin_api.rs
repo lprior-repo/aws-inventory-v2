@@ -98,10 +98,6 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         reason: "EC2 DescribeCapacityReservationTopology returns identifiable CapacityReservationTopology inventory metadata or configuration with no exact pinned CFN resource type; kept separate from its referenced resources",
     },
     ApiOnlyMapping {
-        kind: "AWS::ApiOnly::Ec2CapacityReservationGroupAssociation",
-        reason: "EC2 GetGroupsForCapacityReservation inventories the group-to-capacity-reservation association, keyed by the owned reservation and GroupArn.",
-    },
-    ApiOnlyMapping {
         kind: "AWS::ApiOnly::Ec2ClassicLinkDnsSupport",
         reason: "EC2 DescribeVpcClassicLinkDnsSupport returns identifiable ClassicLinkDnsSupport inventory metadata or configuration with no exact pinned CFN resource type; kept separate from its referenced resources",
     },
@@ -204,10 +200,6 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
     ApiOnlyMapping {
         kind: "AWS::ApiOnly::Ec2Ipv6Pool",
         reason: "EC2 DescribeIpv6Pools returns identifiable Ipv6Pool inventory metadata or configuration with no exact pinned CFN resource type; kept separate from its referenced resources",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::Ec2Ipv6PoolCidrAssociation",
-        reason: "EC2 GetAssociatedIpv6PoolCidrs inventories pool-owned IPv6 CIDR associations, not standalone CloudFormation resources.",
     },
     ApiOnlyMapping {
         kind: "AWS::ApiOnly::Ec2LocalGateway",
@@ -322,20 +314,12 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         reason: "EC2 DescribeTransitGatewayAttachments mixes VPC, peering, VPN, and other attachment types; pinned CFN TransitGatewayAttachment represents only a VPC attachment, so this generic attachment inventory is distinct",
     },
     ApiOnlyMapping {
-        kind: "AWS::ApiOnly::Ec2TransitGatewayAttachmentPropagation",
-        reason: "EC2 GetTransitGatewayAttachmentPropagations inventories a route-table propagation relationship owned by a transit gateway attachment.",
-    },
-    ApiOnlyMapping {
         kind: "AWS::ApiOnly::Ec2TransitGatewayPrefixListReference",
         reason: "EC2 GetTransitGatewayPrefixListReferences returns identifiable TransitGatewayPrefixListReference inventory metadata or configuration with no exact pinned CFN resource type; kept separate from its referenced resources",
     },
     ApiOnlyMapping {
         kind: "AWS::ApiOnly::Ec2TransitGatewayRouteTableAnnouncement",
         reason: "EC2 DescribeTransitGatewayRouteTableAnnouncements returns identifiable TransitGatewayRouteTableAnnouncement inventory metadata or configuration with no exact pinned CFN resource type; kept separate from its referenced resources",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::Ec2TransitGatewayRouteTableAssociation",
-        reason: "EC2 GetTransitGatewayRouteTableAssociations inventories associations owned by a transit gateway route table, not standalone CloudFormation resources.",
     },
     ApiOnlyMapping {
         kind: "AWS::ApiOnly::Ec2TrunkInterfaceAssociation",

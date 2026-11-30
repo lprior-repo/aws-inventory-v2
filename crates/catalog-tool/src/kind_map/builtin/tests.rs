@@ -439,6 +439,8 @@ const NEW_SAFE_METADATA_OPERATIONS: &[(&str, &str, &str)] = &[
 ];
 mod baseline;
 const CENTRAL_ADDED_CFN_KINDS: &[&str] = &[
+    "AWS::EC2::TransitGatewayRouteTableAssociation",
+    "AWS::EC2::TransitGatewayRouteTablePropagation",
     "AWS::Lambda::Function",
     "AWS::IAM::GroupPolicy",
     "AWS::IAM::Role",
@@ -477,10 +479,6 @@ const CENTRAL_ADDED_API_KINDS: &[&str] = &[
     "AWS::ApiOnly::ELBv2TrustStoreAssociation",
     "AWS::ApiOnly::EMRServerlessJobRunAttempt",
     "AWS::ApiOnly::EVSVmEntitlement",
-    "AWS::ApiOnly::Ec2CapacityReservationGroupAssociation",
-    "AWS::ApiOnly::Ec2Ipv6PoolCidrAssociation",
-    "AWS::ApiOnly::Ec2TransitGatewayAttachmentPropagation",
-    "AWS::ApiOnly::Ec2TransitGatewayRouteTableAssociation",
     "AWS::ApiOnly::ElementalInferenceScheduleAction",
     "AWS::ApiOnly::EndUserMessagingBrandProfileAttribute",
     "AWS::ApiOnly::EndUserMessagingRegistration",
@@ -534,6 +532,8 @@ const CENTRAL_ADDED_API_KINDS: &[&str] = &[
     "AWS::ApiOnly::MigrationStrategyImportFileTask",
     "AWS::ApiOnly::MigrationStrategyServer",
     "AWS::ApiOnly::MediaPackageVodAsset",
+    "AWS::ApiOnly::Ec2CapacityReservationGroupAssociation",
+    "AWS::ApiOnly::Ec2Ipv6PoolCidrAssociation",
     "AWS::ApiOnly::Ec2SecondaryNetworkAcl",
     "AWS::ApiOnly::Ec2SecondaryNetworkAclAssociation",
     "AWS::ApiOnly::Ec2SecondaryNetworkAclEntry",
