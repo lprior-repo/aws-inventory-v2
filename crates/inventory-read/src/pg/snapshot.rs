@@ -76,10 +76,7 @@ impl Snapshot {
         })
     }
 
-    pub async fn detail(
-        &mut self,
-        node: &GraphNode,
-    ) -> Result<Option<StoredResource>, StoreError> {
+    pub async fn detail(&mut self, node: &GraphNode) -> Result<Option<StoredResource>, StoreError> {
         resource_key([&node.account, &node.region, &node.kind, &node.id])?;
         match queries::detail(&mut self.tx, node).await? {
             Some(row) => {

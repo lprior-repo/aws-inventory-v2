@@ -1,8 +1,8 @@
 mod model;
 
 use inventory_core::catalog::{
-    runtime::{compiled_inputs_sha256, RuntimeCatalog},
-    CatalogKey, CATALOG_VERSION,
+    CATALOG_VERSION, CatalogKey,
+    runtime::{RuntimeCatalog, compiled_inputs_sha256},
 };
 use inventory_core::record::{FieldId, Key, Record, Value};
 use inventory_engine::inventory::SchemaRegistry;

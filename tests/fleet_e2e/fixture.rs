@@ -32,7 +32,10 @@ impl Fixture {
             .env_clear()
             .env("AWS_CONFIG_FILE", &self.config)
             .env("AWS_SHARED_CREDENTIALS_FILE", &self.credentials)
-            .env("AWS_LOGIN_CACHE_DIRECTORY", self.root.path().join("login-cache"))
+            .env(
+                "AWS_LOGIN_CACHE_DIRECTORY",
+                self.root.path().join("login-cache"),
+            )
             .env("AWS_EC2_METADATA_DISABLED", "true")
             .env("AWS_SDK_LOAD_CONFIG", "1")
             .env("INVENTORY_DATABASE_URL", database)
@@ -174,7 +177,10 @@ impl Fixture {
             "clientId": "arn:aws:signin:::devtools/same-device",
             "dpopKey": "unused-in-unexpired-test"
         });
-        std::fs::write(cache.join(format!("{key}.json")), serde_json::to_vec(&token)?)?;
+        std::fs::write(
+            cache.join(format!("{key}.json")),
+            serde_json::to_vec(&token)?,
+        )?;
         Ok(())
     }
 

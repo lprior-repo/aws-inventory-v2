@@ -43,10 +43,17 @@ fn classified_error(code: Option<&str>, class: aws_wire::response::errors::Error
     )
 }
 
+fn classified_transport(error: aws_wire::transport::TransportError) -> ApiError {
+    super::transport(error)
+}
+
 fn is_retryable_error(error: &ApiError) -> bool {
     matches!(
         error,
-        ApiError::Throttled(_) | ApiError::Transient(_) | ApiError::RetryAfter { .. }
+        ApiError::Timeout
+            | ApiError::Throttled(_)
+            | ApiError::Transient(_)
+            | ApiError::RetryAfter { .. }
     )
 }
 
@@ -97,16 +104,71 @@ fn given_throttle_codes_or_server_status_when_classified_then_errors_are_retryab
 }
 
 #[test]
+fn given_modeled_retryable_400_or_expired_credentials_when_classified_then_retry_is_allowed() {
+    use aws_wire::response::errors::ErrorClass;
+    [
+        (Some("RetryableFailure"), ErrorClass::Retryable),
+        (Some("ExpiredToken"), ErrorClass::ExpiredToken),
+        (Some("ExpiredSignature"), ErrorClass::ExpiredSignature),
+    ]
+    .into_iter()
+    .for_each(|(code, class)| {
+        assert!(matches!(
+            classified_error(code, class),
+            ApiError::Transient(_)
+        ));
+    });
+}
+
+#[test]
 fn given_transport_reset_when_mapped_then_retry_but_endpoint_failures_stop() {
     let reset = aws_wire::transport::TransportError::Io(Box::new(std::io::Error::from(
         std::io::ErrorKind::ConnectionReset,
     )));
-    assert!(matches!(transport(reset), ApiError::Transient(_)));
-    let nxdomain = aws_wire::transport::TransportError::Connect(Box::new(std::io::Error::new(
-        std::io::ErrorKind::NotFound,
-        "DNS NXDOMAIN",
+    assert!(matches!(
+        classified_transport(reset),
+        ApiError::Transient(_)
+    ));
+    let nxdomain = aws_wire::transport::TransportError::NameResolution;
+    let unavailable = classified_transport(nxdomain);
+    assert!(matches!(unavailable, ApiError::Permanent(_)));
+    assert!(!is_retryable_error(&unavailable));
+}
+
+#[test]
+fn given_timeout_refused_connection_or_tls_handshake_eof_then_retry_is_allowed() {
+    let timeout = aws_wire::transport::TransportError::Timeout;
+    assert!(matches!(classified_transport(timeout), ApiError::Timeout));
+    let read_timeout = aws_wire::transport::TransportError::Io(Box::new(std::io::Error::from(
+        std::io::ErrorKind::TimedOut,
     )));
-    assert!(matches!(transport(nxdomain), ApiError::Permanent(_)));
+    assert!(matches!(
+        classified_transport(read_timeout),
+        ApiError::Timeout
+    ));
+    let refused = aws_wire::transport::TransportError::Connect(Box::new(std::io::Error::from(
+        std::io::ErrorKind::ConnectionRefused,
+    )));
+    assert!(matches!(
+        classified_transport(refused),
+        ApiError::Transient(_)
+    ));
+    let tls_eof = aws_wire::transport::TransportError::Tls(Box::new(std::io::Error::from(
+        std::io::ErrorKind::UnexpectedEof,
+    )));
+    assert!(matches!(
+        classified_transport(tls_eof),
+        ApiError::Transient(_)
+    ));
+}
+
+#[test]
+fn given_invalid_endpoint_when_transport_fails_then_retry_is_not_allowed() {
+    let endpoint = aws_wire::transport::TransportError::InvalidRequest("URI authority");
+    assert!(matches!(
+        classified_transport(endpoint),
+        ApiError::Permanent(_)
+    ));
 }
 
 const FIREHOSE_OMITTED: &str = r#"{"DeliveryStreamNames":["alpha"]}"#;

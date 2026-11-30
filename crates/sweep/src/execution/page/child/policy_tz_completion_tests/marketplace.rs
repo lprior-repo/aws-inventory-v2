@@ -42,7 +42,9 @@ fn respond(wire: &http::Request<bytes::Bytes>, resumed: bool) -> TestResult<Json
     let id = format!("{party}-{}", if resumed { "two" } else { "one" });
     let mut response = json!({"agreementViewSummaries":[{"agreementId":id}]});
     if !resumed {
-        response["nextToken"] = json!(format!("{party}-next"));
+        *response
+            .get_mut("nextToken")
+            .ok_or("response nextToken field missing")? = json!(format!("{party}-next"));
     }
     Ok(response)
 }
@@ -120,7 +122,9 @@ fn assert_input(wire: &http::Request<bytes::Bytes>, resumed: bool) -> TestResult
         {"name":"PartyType","values":[party]}
     ]});
     if resumed {
-        expected["nextToken"] = json!(format!("{party}-next"));
+        *expected
+            .get_mut("nextToken")
+            .ok_or("expected nextToken field missing")? = json!(format!("{party}-next"));
     }
     assert_eq!(actual, expected);
     Ok(party)

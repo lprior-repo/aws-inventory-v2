@@ -168,23 +168,24 @@ pub(super) async fn snapshot(
             !columns.is_empty(),
             "atomicity snapshot table is absent: {table}"
         );
-        let finalize = table == "inventory.work_queue" && matches!(checkpoint, Checkpoint::AfterFailure);
+        let finalize =
+            table == "inventory.work_queue" && matches!(checkpoint, Checkpoint::AfterFailure);
         let projection = columns
             .iter()
             .map(|column| match (finalize, column.as_str()) {
                 (true, "state") => {
-                    "to_jsonb(CASE WHEN sweep_id=$1 AND state=1 THEN 2 ELSE state END)::text".to_owned()
+                    "to_jsonb(CASE WHEN sweep_id=$1 AND state=1 THEN 2 ELSE state END)::text"
+                        .to_owned()
                 }
                 (true, "lease_until") => {
-                    "to_jsonb(CASE WHEN sweep_id=$1 AND state=1 THEN 0 ELSE lease_until END)::text".to_owned()
+                    "to_jsonb(CASE WHEN sweep_id=$1 AND state=1 THEN 0 ELSE lease_until END)::text"
+                        .to_owned()
                 }
                 _ => format!("to_jsonb(\"{}\")::text", column),
             })
             .collect::<Vec<_>>()
             .join(",");
-        let sql = format!(
-            "SELECT {projection} FROM {table} ORDER BY {projection}"
-        );
+        let sql = format!("SELECT {projection} FROM {table} ORDER BY {projection}");
         let query = sqlx::query(sqlx::AssertSqlSafe(sql));
         let query = if finalize {
             query.bind(scenario.sweep.as_str())

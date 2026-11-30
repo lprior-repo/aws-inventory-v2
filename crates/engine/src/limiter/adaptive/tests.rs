@@ -168,7 +168,7 @@ fn given_successes_throttle_and_latency_spikes_when_feedback_arrives_then_concur
     (0..16).for_each(|_| controller.feedback(&success, Duration::from_millis(10)));
     assert_eq!(controller.target(), 17);
 
-    let throttled = Err(ApiError::Throttled("quota".to_owned()));
+    let throttled: Result<(), ApiError> = Err(ApiError::Throttled("quota".to_owned()));
     controller.feedback(&throttled, Duration::from_millis(10));
     assert_eq!(controller.target(), 11);
 

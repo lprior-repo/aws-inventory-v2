@@ -93,12 +93,17 @@ fn loopback_redis(endpoint: &str) -> bool {
         Some((credentials, address))
             if credentials.strip_prefix(':').is_some_and(|password| {
                 password.len() == 64 && password.bytes().all(|byte| byte.is_ascii_hexdigit())
-            }) => address,
+            }) =>
+        {
+            address
+        }
         Some(_) => return false,
         None => authority,
     };
     ["127.0.0.1:", "localhost:"].iter().any(|prefix| {
-        address.strip_prefix(prefix).is_some_and(valid_port_and_suffix)
+        address
+            .strip_prefix(prefix)
+            .is_some_and(valid_port_and_suffix)
     })
 }
 

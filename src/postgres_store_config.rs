@@ -6,7 +6,11 @@ use std::num::NonZeroUsize;
 const MIN_ROWS: &str = "INVENTORY_POSTGRES_COPY_MIN_ROWS";
 const DIRECT: &str = "INVENTORY_POSTGRES_COPY_DIRECT";
 
-pub async fn open_current(url: &DatabaseUrl, config: PgWriteConfig, bytes: &[u8]) -> Result<PgStore> {
+pub async fn open_current(
+    url: &DatabaseUrl,
+    config: PgWriteConfig,
+    bytes: &[u8],
+) -> Result<PgStore> {
     let store = PgStore::open(url, config).await?;
     if let Err(error) = store.validate_catalog(bytes).await {
         store.close().await;

@@ -196,7 +196,9 @@ impl crate::CredentialSource for PanickingCredentials {
     async fn resolve(&self) -> Result<aws_wire::sign::Credentials, crate::CredentialFailure> {
         let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         if call == 2 {
-            panic!("injected credential panic after account and region bootstrap");
+            std::panic::resume_unwind(Box::new(
+                "injected credential panic after account and region bootstrap",
+            ));
         }
         crate::CredentialSource::resolve(&self.inner).await
     }
@@ -420,7 +422,7 @@ async fn cancel_on_page(
 }
 
 async fn digest(store: &PgStore) -> TestResult<[u8; 32]> {
-    let resources = crate::test_store::projection_resources(&store, None, 16).await?;
+    let resources = crate::test_store::projection_resources(store, None, 16).await?;
     assert_eq!(resources.len(), 2);
     let hash = resources.iter().fold(Sha256::new(), |mut hash, resource| {
         hash.update(resource.key.digest().as_bytes());

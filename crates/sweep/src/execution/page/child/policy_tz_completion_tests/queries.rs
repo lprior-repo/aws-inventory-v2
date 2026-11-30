@@ -75,11 +75,12 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         expected: Vec<String>,
     ) -> TestResult {
         let reader = self.reader().await?;
-        let actual: Vec<(String, String, String, String)> =
-            sqlx::query_as("SELECT account,region,kind,id FROM inventory.resources WHERE kind=$1 ORDER BY id")
-                .bind(kind)
-                .fetch_all(&reader)
-                .await?;
+        let actual: Vec<(String, String, String, String)> = sqlx::query_as(
+            "SELECT account,region,kind,id FROM inventory.resources WHERE kind=$1 ORDER BY id",
+        )
+        .bind(kind)
+        .fetch_all(&reader)
+        .await?;
         let mut expected: Vec<_> = expected
             .into_iter()
             .map(|id| {

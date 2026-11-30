@@ -2,9 +2,9 @@ mod terminal;
 
 pub(super) use terminal::advance_empty;
 
+use super::super::work::seed;
 use crate::inventory::work::transitions::encode_scope;
 use crate::inventory::{PageCommit, StoreError};
-use super::super::work::seed;
 use sqlx::{Postgres, Transaction};
 
 const ADVANCE: &str = "WITH inserted AS (INSERT INTO work_tokens(sweep_id,scope_key,digest) SELECT $1,$2,$3 WHERE $3::bytea IS NOT NULL ON CONFLICT DO NOTHING RETURNING 1), decision AS MATERIALIZED(SELECT $3::bytea IS NOT NULL AND NOT EXISTS(SELECT 1 FROM inserted) AS repeated), outcome AS (INSERT INTO scope_outcomes(sweep_id,scope_key,outcome,observed_at) SELECT $1,$2,CASE WHEN repeated THEN 'partial' ELSE 'complete' END,$6 FROM decision WHERE repeated OR $5 ON CONFLICT(sweep_id,scope_key) DO UPDATE SET outcome=EXCLUDED.outcome,observed_at=EXCLUDED.observed_at,detail=NULL), updated AS (UPDATE work_queue SET state=CASE WHEN repeated OR $5 THEN 2 WHEN $8::bigint IS NULL THEN 0 ELSE 1 END,token=CASE WHEN repeated OR $5 THEN NULL ELSE $4::bytea END,lease_until=CASE WHEN repeated OR $5 THEN 0 ELSE COALESCE($8::bigint,0) END FROM decision WHERE sweep_id=$1 AND scope_key=$2 AND generation=$7 RETURNING decision.repeated) SELECT repeated FROM updated";

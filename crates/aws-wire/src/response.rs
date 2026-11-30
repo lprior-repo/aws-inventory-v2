@@ -10,7 +10,7 @@ use crate::request::Protocol;
 use http::{HeaderMap, StatusCode};
 use inventory_core::{
     catalog::{CatalogError, Operation, Service},
-    record::{BuildError, RecordError, MAX_DEPTH, MAX_RECORD_BYTES},
+    record::{BuildError, MAX_DEPTH, MAX_RECORD_BYTES, RecordError},
 };
 use std::collections::TryReserveError;
 

@@ -1,4 +1,3 @@
-
 use crate::error::StoreError;
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey, TagCoverage};
 use inventory_core::record::ContentHash;
@@ -149,8 +148,6 @@ pub struct ScopeOutcomeCounts {
     pub unobserved: u64,
 }
 
-
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScopeFreshnessReport {
     pub now_ms: i64,
@@ -163,9 +160,7 @@ pub fn stored_hash(expected: &[u8]) -> Result<[u8; 32], StoreError> {
     expected.try_into().map_err(|_| StoreError::StoredRow)
 }
 
-pub fn resource_key(
-    [account, region, kind, id]: [&str; 4],
-) -> Result<ResourceKey, StoreError> {
+pub fn resource_key([account, region, kind, id]: [&str; 4]) -> Result<ResourceKey, StoreError> {
     Ok(ResourceKey {
         account: AccountId::parse(account)?,
         region: Region::parse(region)?,
@@ -205,10 +200,7 @@ pub fn edge_cursor(edge: &GraphEdge) -> EdgeCursor {
     EdgeCursor { edge: edge.clone() }
 }
 
-pub fn next_resource_cursor(
-    resources: &[StoredResource],
-    has_more: bool,
-) -> Option<PageCursor> {
+pub fn next_resource_cursor(resources: &[StoredResource], has_more: bool) -> Option<PageCursor> {
     if has_more {
         resources.last().map(cursor_of)
     } else {

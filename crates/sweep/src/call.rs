@@ -329,16 +329,15 @@ fn classify_service(
             Some(duration) => retry_after(message, duration, RetryKind::Throttled),
             None => ApiError::Throttled(message),
         },
-        ErrorClass::Retryable if status.is_server_error() => match error.retry_after {
-            Some(duration) => retry_after(message, duration, RetryKind::Transient),
-            None => ApiError::Transient(message),
-        },
+        ErrorClass::Retryable | ErrorClass::ExpiredToken | ErrorClass::ExpiredSignature => {
+            match error.retry_after {
+                Some(duration) => retry_after(message, duration, RetryKind::Transient),
+                None => ApiError::Transient(message),
+            }
+        }
         ErrorClass::AccessDenied => ApiError::Denied(message),
         ErrorClass::NotSupported => ApiError::UnsupportedType(message),
-        ErrorClass::Retryable
-        | ErrorClass::ExpiredToken
-        | ErrorClass::ExpiredSignature
-        | ErrorClass::Fatal => ApiError::Permanent(message),
+        ErrorClass::Fatal => ApiError::Permanent(message),
     }
 }
 
@@ -406,9 +405,19 @@ fn credential_error(error: CredentialFailure) -> ApiError {
 fn transport(error: aws_wire::transport::TransportError) -> ApiError {
     let message = error.to_string();
     match error {
+        aws_wire::transport::TransportError::NameResolution => ApiError::Permanent(message),
+        aws_wire::transport::TransportError::Timeout => ApiError::Timeout,
         aws_wire::transport::TransportError::Connect(source)
         | aws_wire::transport::TransportError::Io(source)
-            if connection_reset(source.as_ref()) =>
+            if has_transient_socket_error(source.as_ref()) =>
+        {
+            ApiError::Transient(message)
+        }
+        aws_wire::transport::TransportError::Io(source) if has_timeout(source.as_ref()) => {
+            ApiError::Timeout
+        }
+        aws_wire::transport::TransportError::Tls(source)
+            if has_io_kind(source.as_ref(), std::io::ErrorKind::UnexpectedEof) =>
         {
             ApiError::Transient(message)
         }
@@ -416,13 +425,28 @@ fn transport(error: aws_wire::transport::TransportError) -> ApiError {
     }
 }
 
-fn connection_reset(error: &(dyn std::error::Error + 'static)) -> bool {
+fn has_transient_socket_error(error: &(dyn std::error::Error + 'static)) -> bool {
+    [
+        std::io::ErrorKind::ConnectionReset,
+        std::io::ErrorKind::ConnectionRefused,
+        std::io::ErrorKind::ConnectionAborted,
+        std::io::ErrorKind::BrokenPipe,
+    ]
+    .into_iter()
+    .any(|kind| has_io_kind(error, kind))
+}
+
+fn has_timeout(error: &(dyn std::error::Error + 'static)) -> bool {
+    has_io_kind(error, std::io::ErrorKind::TimedOut)
+}
+
+fn has_io_kind(error: &(dyn std::error::Error + 'static), kind: std::io::ErrorKind) -> bool {
     std::iter::successors(Some(error), |source| source.source())
         .take(16)
         .any(|source| {
             source
                 .downcast_ref::<std::io::Error>()
-                .is_some_and(|io_error| io_error.kind() == std::io::ErrorKind::ConnectionReset)
+                .is_some_and(|io_error| io_error.kind() == kind)
         })
 }
 

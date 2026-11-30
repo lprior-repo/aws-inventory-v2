@@ -214,14 +214,7 @@ fn command_parser_rejects_zero_and_extra_arguments() {
 
 #[test]
 fn command_parser_rejects_non_postgres_targets() {
-    assert!(
-        parse_command(
-            ["measure", "benchmark.db"]
-                .map(str::to_owned)
-                .into_iter()
-        )
-        .is_err()
-    );
+    assert!(parse_command(["measure", "benchmark.db"].map(str::to_owned).into_iter()).is_err());
 }
 
 #[test]
