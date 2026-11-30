@@ -2,6 +2,10 @@
 //! and deterministic group-lock waits. Each test uses a disposable database from
 //! `inventory_harness::postgres` and runs only with `INVENTORY_POSTGRES_URL` set.
 
+#[path = "postgres_references/candidates.rs"]
+mod candidates;
+#[path = "postgres_references/guard.rs"]
+mod guard;
 mod postgres_support;
 
 use inventory_core::inventory::{

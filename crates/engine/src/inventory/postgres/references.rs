@@ -1,4 +1,5 @@
 mod authorization;
+mod guard;
 mod matching;
 mod selection;
 mod write;
@@ -14,7 +15,7 @@ pub(super) async fn reconcile(
     changed: &[&ResourceKey],
     pending: &mut outbox::Pending,
 ) -> Result<u64, StoreError> {
-    if changed.is_empty() {
+    if changed.is_empty() || !guard::has_related_rows(tx, changed).await? {
         return Ok(0);
     }
     selection::begin(tx, changed).await?;
