@@ -98,18 +98,9 @@ async fn run_open(
     // Parent has now finalized or failed its active job. Stop and join all
     // separately polled services before releasing ownership or closing pools.
     signals.stop.cancel();
-    let mut task_error = None;
-    while let Some(joined) = tasks.join_next().await {
-        match joined {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => task_error = Some(error),
-            Err(_) => task_error = Some(Error::Task),
-        }
-    }
+    let stopped = monitor::join_all(&mut tasks).await;
     let released = monitor::bounded(control, control.release(&lease)).await;
-    if let Some(error) = task_error {
-        return Err(error);
-    }
+    stopped?;
     released?;
     result
 }
@@ -122,30 +113,21 @@ fn spawn_service_tasks(
     signals: &ServerSignals,
     abort: &CancellationToken,
 ) {
-    let server_abort = abort.clone();
-    let server_signals = signals.clone();
-    tasks.spawn(async move {
-        let abort_guard = server_abort.clone().drop_guard();
-        let drain_guard = server_signals.draining.clone().drop_guard();
-        let result = server.run().await;
-        if result.is_ok() {
-            drop(abort_guard.disarm());
-            drop(drain_guard.disarm());
-        }
-        result
-    });
+    tasks.spawn(monitor::guarded(
+        abort.clone(),
+        signals.draining.clone(),
+        server.run(),
+    ));
     let control = control.clone();
     let lease = lease.clone();
     let signals = signals.clone();
     let abort = abort.clone();
     tasks.spawn(async move {
-        let abort_guard = abort.clone().drop_guard();
-        let drain_guard = signals.draining.clone().drop_guard();
-        let result = monitor::lease(&control, &lease, &signals, &abort).await;
-        if result.is_ok() {
-            drop(abort_guard.disarm());
-            drop(drain_guard.disarm());
-        }
-        result
+        monitor::guarded(
+            abort.clone(),
+            signals.draining.clone(),
+            monitor::lease(&control, &lease, &signals, &abort),
+        )
+        .await
     });
 }
