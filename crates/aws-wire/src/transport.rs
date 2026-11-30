@@ -5,6 +5,7 @@ mod connection;
 mod connector;
 mod counters;
 mod error;
+mod latency;
 mod pools;
 mod resolver;
 mod response;
@@ -29,6 +30,7 @@ use connector::Connector;
 use counters::Counters;
 pub use counters::{HostConnections, Statistics};
 pub use error::TransportError;
+pub use latency::{ApiLatencySummary, LatencySummary, ServiceLatencySummary};
 
 type HttpPool = Pool<Bounded<hyper_rustls::HttpsConnector<Connector>>, Full<Bytes>>;
 
@@ -91,6 +93,24 @@ impl Client {
     #[must_use]
     pub fn statistics(&self) -> Statistics {
         self.counters.snapshot()
+    }
+
+    #[must_use]
+    pub fn successful_api_latency(&self) -> ApiLatencySummary {
+        self.counters.successful_api_latency()
+    }
+
+    pub fn record_successful_api_latency(&self, service: &str, elapsed: std::time::Duration) {
+        self.counters
+            .record_successful_api_latency(service, elapsed);
+    }
+
+    pub fn register_successful_api_latency_services<'a>(
+        &self,
+        services: impl IntoIterator<Item = &'a str>,
+    ) {
+        self.counters
+            .register_successful_api_latency_services(services);
     }
 
     #[must_use]

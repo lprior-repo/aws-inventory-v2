@@ -1,4 +1,4 @@
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 use crate::{CredentialFailure, CredentialSource};
 use aws_wire::{
@@ -39,6 +39,32 @@ pub(super) struct DecodedResponse {
     pub http_version: http::Version,
 }
 
+struct SentResponse {
+    response: Response,
+    sent_at: Instant,
+}
+
+struct TimedValidatedResponse {
+    response: ValidatedResponse,
+    sent_at: Instant,
+}
+
+impl TimedValidatedResponse {
+    fn decode(
+        self,
+        plan: &CallablePlan<'_>,
+        emulator_numeric_timestamps: bool,
+        client: &Client,
+    ) -> Result<DecodedResponse, SweepError> {
+        let accepted_absence = matches!(&self.response, ValidatedResponse::Absent(_));
+        let result = self.response.decode(plan, emulator_numeric_timestamps);
+        if result.is_ok() || accepted_absence {
+            client.record_successful_api_latency(plan.service_name(), self.sent_at.elapsed());
+        }
+        result
+    }
+}
+
 impl<C: CredentialSource> Call<'_, '_, C> {
     pub(super) async fn run(&self) -> Result<DecodedResponse, SweepError> {
         self.run_with_clock(SystemTime::now, || {
@@ -61,8 +87,8 @@ impl<C: CredentialSource> Call<'_, '_, C> {
                 self.send_attempt(request, &now).await
             })
             .await?;
-        let started = std::time::Instant::now();
-        let response = response.decode(self.plan, self.emulator_endpoint_override);
+        let started = Instant::now();
+        let response = response.decode(self.plan, self.emulator_endpoint_override, self.client);
         self.metrics.decoded(started);
         response
     }
@@ -77,9 +103,19 @@ impl<C: CredentialSource> Call<'_, '_, C> {
                 self.send_attempt(request, &SystemTime::now).await
             })
             .await?;
-        let response = match response {
-            ValidatedResponse::Page(response) => response,
-            ValidatedResponse::Absent(reason) => return Err(SweepError::Absent(reason)),
+        let (response, sent_at) = match response {
+            TimedValidatedResponse {
+                response: ValidatedResponse::Page(response),
+                sent_at,
+            } => (response, sent_at),
+            TimedValidatedResponse {
+                response: ValidatedResponse::Absent(reason),
+                sent_at,
+            } => {
+                self.client
+                    .record_successful_api_latency(self.plan.service_name(), sent_at.elapsed());
+                return Err(SweepError::Absent(reason));
+            }
         };
         if response.body.len() > 1_048_576 {
             return Err(SweepError::Operation(
@@ -102,8 +138,11 @@ impl<C: CredentialSource> Call<'_, '_, C> {
             status: response.status,
             limits,
         };
+        let record = aws_wire::response::decode(context)?;
+        self.client
+            .record_successful_api_latency(self.plan.service_name(), sent_at.elapsed());
         Ok(DecodedResponse {
-            record: aws_wire::response::decode(context)?,
+            record,
             headers: response.headers,
             http_version: response.version,
         })
@@ -113,7 +152,7 @@ impl<C: CredentialSource> Call<'_, '_, C> {
         &self,
         request: http::Request<bytes::Bytes>,
         now: &impl Fn() -> SystemTime,
-    ) -> Result<ValidatedResponse, ApiError> {
+    ) -> Result<TimedValidatedResponse, ApiError> {
         let credentials = self.credentials.resolve().await.map_err(credential_error)?;
         let scope = Scope {
             region: Region::new(&self.endpoint.signing_region).map_err(permanent)?,
@@ -124,14 +163,19 @@ impl<C: CredentialSource> Call<'_, '_, C> {
                 .record(self.plan.service_name(), self.plan.operation_name())
                 .map_err(permanent)?;
         }
-        let started = std::time::Instant::now();
-        let response = sign_and_send(self, request, &credentials, &scope, now()).await;
-        let status = response
+        let started = Instant::now();
+        let sent_response = sign_and_send(self, request, &credentials, &scope, now()).await;
+        let status = sent_response
             .as_ref()
             .ok()
-            .map(|response| response.status.as_u16());
-        let result = response.and_then(|response| {
-            validate_status(self.plan, response, self.account, self.scope.as_str())
+            .map(|sent| sent.response.status.as_u16());
+        let result = sent_response.and_then(|sent| {
+            validate_status(self.plan, sent.response, self.account, self.scope.as_str()).map(
+                |response| TimedValidatedResponse {
+                    response,
+                    sent_at: sent.sent_at,
+                },
+            )
         });
         tracing::debug!(
             service = self.plan.service_name(),
@@ -151,14 +195,17 @@ async fn sign_and_send(
     credentials: &aws_wire::sign::Credentials,
     scope: &Scope<'_>,
     now: SystemTime,
-) -> Result<Response, ApiError> {
+) -> Result<SentResponse, ApiError> {
     let (mut parts, body) = request.into_parts();
     let signature = signature(call, &parts, &body, credentials, scope, now)?;
     parts.headers.extend(signature);
-    call.client
+    let sent_at = Instant::now();
+    let response = call
+        .client
         .send(http::Request::from_parts(parts, body))
         .await
-        .map_err(transport)
+        .map_err(transport)?;
+    Ok(SentResponse { response, sent_at })
 }
 
 fn signature(

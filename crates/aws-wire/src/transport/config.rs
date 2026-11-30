@@ -76,6 +76,8 @@ mod tests {
     fn defaults_match_the_sweep_concurrency_ceiling() {
         let config = Config::default();
 
+        assert_eq!(config.request_deadline, Duration::from_secs(30));
+        assert_eq!(config.connect_timeout, Duration::from_secs(10));
         assert_eq!(config.max_connections, 4_096);
         assert_eq!(config.pool_idle_per_host, 64);
         assert_eq!(config.idle_timeout, Duration::from_secs(55));
