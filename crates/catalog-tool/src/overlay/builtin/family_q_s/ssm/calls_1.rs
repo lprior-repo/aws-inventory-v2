@@ -23,16 +23,6 @@ pub(super) const CALLS: &[Inventory] = &[
         queryable: &[],
     },
     Inventory {
-        operation: "ListOpsItemRelatedItems",
-        items: "Summaries",
-        identity: ResourceIdentity::Key(&["OpsItemId", "AssociationId"]),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
-    },
-    Inventory {
         operation: "ListResourceComplianceSummaries",
         items: "ResourceComplianceSummaryItems",
         identity: ResourceIdentity::Key(&["ComplianceType", "ResourceType", "ResourceId"]),
