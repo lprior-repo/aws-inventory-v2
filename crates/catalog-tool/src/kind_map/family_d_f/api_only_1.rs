@@ -70,6 +70,18 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         reason: "Pinned API resource has no equivalent CFN resource or is an unspecialized polymorphic summary; do not invent a CFN kind.",
     },
     ApiOnlyMapping {
+        kind: "AWS::ApiOnly::ElementalInferenceFunction",
+        reason: "Pinned API resource has no equivalent CFN resource or is an unspecialized polymorphic summary; do not invent a CFN kind.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::ElementalInferenceQuestionSet",
+        reason: "Pinned API resource has no equivalent CFN resource or is an unspecialized polymorphic summary; do not invent a CFN kind.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::ElementalInferenceQuestionSetVersion",
+        reason: "Pinned API resource has no equivalent CFN resource or is an unspecialized polymorphic summary; do not invent a CFN kind.",
+    },
+    ApiOnlyMapping {
         kind: "AWS::ApiOnly::EMRContainersSecurityConfiguration",
         reason: "Pinned API resource has no equivalent CFN resource or is an unspecialized polymorphic summary; do not invent a CFN kind.",
     },

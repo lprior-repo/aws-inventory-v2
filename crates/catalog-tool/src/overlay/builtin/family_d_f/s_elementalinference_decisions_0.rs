@@ -52,6 +52,10 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
         "Requires fixtureId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves information about the specified fixture (a sports event, such as a specific basketball game).",
     ),
     (
+        "GetQuestionSet",
+        "Requires id; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves information about the specified question set at one version. By default, GetQuestionSet returns the DRAFT version. To retrieve a published version, specify questionSetVersion.",
+    ),
+    (
         "ListScheduleActions",
         "Requires id; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Displays a list of the schedule actions on a feed, including the status of each action and, for a failed action, information about why it failed.",
     ),

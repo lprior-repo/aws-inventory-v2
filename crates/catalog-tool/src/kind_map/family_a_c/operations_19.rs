@@ -57,6 +57,11 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         kind: "AWS::ApiOnly::ConnectHealthDomain",
     },
     OperationMapping {
+        service: "connecthealth",
+        operation: "ListDatasets",
+        kind: "AWS::ApiOnly::ConnectHealthDataset",
+    },
+    OperationMapping {
         service: "continuum",
         operation: "ListCollectors",
         kind: "AWS::ApiOnly::ContinuumCollector",

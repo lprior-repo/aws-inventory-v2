@@ -7,6 +7,21 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         kind: "AWS::ApiOnly::ElementalInferenceFeed",
     },
     OperationMapping {
+        service: "elementalinference",
+        operation: "ListFunctions",
+        kind: "AWS::ApiOnly::ElementalInferenceFunction",
+    },
+    OperationMapping {
+        service: "elementalinference",
+        operation: "ListQuestionSets",
+        kind: "AWS::ApiOnly::ElementalInferenceQuestionSet",
+    },
+    OperationMapping {
+        service: "elementalinference",
+        operation: "ListQuestionSetVersions",
+        kind: "AWS::ApiOnly::ElementalInferenceQuestionSetVersion",
+    },
+    OperationMapping {
         service: "emr-containers",
         operation: "ListVirtualClusters",
         kind: "AWS::EMRContainers::VirtualCluster",

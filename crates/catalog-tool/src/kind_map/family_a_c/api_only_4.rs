@@ -46,6 +46,18 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         reason: "Cognito Sync identity-pool storage/session counters are usage observations, not the Cognito IdentityPool definition or its dataset contents.",
     },
     ApiOnlyMapping {
+        kind: "AWS::ApiOnly::CognitoCIMDPolicy",
+        reason: "Client ID Metadata Document policy summaries identify app-client trust configuration; no exact pinned CFN resource for CIMD policies.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::CognitoClientMetadataURL",
+        reason: "Client metadata URL entries are per-pool app-client trust references, not a CFN UserPool or UserPoolClient resource.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::CognitoPointInTimeRecovery",
+        reason: "Point-in-time recovery restoration summaries describe a backup-style operation on a user pool, not a standalone CFN resource.",
+    },
+    ApiOnlyMapping {
         kind: "AWS::ApiOnly::ComprehendDataset",
         reason: "Comprehend dataset metadata identifies a registered flywheel dataset, not the classifier/recognizer or underlying documents; no exact pinned dataset type.",
     },

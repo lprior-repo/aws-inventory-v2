@@ -112,6 +112,10 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
         "Requires StudioId, IdentityType; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Fetches mapping details for the specified Amazon EMR Studio and identity (user or group).",
     ),
     (
+        "GetSystemTablesConfiguration",
+        "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns the system tables configuration of your account in the current Region. For each Amazon EMR platform, the response shows which system tables are enabled, how they are encrypted, and the status of each table. You can request a single platform.",
+    ),
+    (
         "ListBootstrapActions",
         "Requires ClusterId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Provides information about the bootstrap actions associated with a cluster.",
     ),
