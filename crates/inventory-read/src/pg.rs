@@ -182,6 +182,18 @@ async fn decode_resources(
         .collect()
 }
 
+const ROW_PAGE_BYTES: usize = 10_485_760;
+
+fn row_payload_bytes(record_bytes: usize, name: Option<&str>, tags: &[ResourceTag]) -> usize {
+    tags.iter().fold(
+        record_bytes.saturating_add(name.map_or(0, str::len)),
+        |sum, tag| {
+            sum.saturating_add(tag.key.len())
+                .saturating_add(tag.value.len())
+        },
+    )
+}
+
 fn decode_rows(
     rows: Vec<PgRow>,
     lengths: &BTreeMap<ResourceKey, usize>,
@@ -195,12 +207,10 @@ fn decode_rows(
             let key = row_key(&row)?;
             let record_bytes = *lengths.get(&key).ok_or(StoreError::StoredRow)?;
             let (tags, tags_truncated, tag_observation) = row_tags(&row)?;
-            let row_bytes = tags.iter().fold(record_bytes, |sum, tag| {
-                sum.saturating_add(tag.key.len())
-                    .saturating_add(tag.value.len())
-            });
+            let name: Option<String> = row.try_get("name")?;
+            let row_bytes = row_payload_bytes(record_bytes, name.as_deref(), &tags);
             let total = bytes.saturating_add(row_bytes);
-            if total > 10_485_760 {
+            if total > ROW_PAGE_BYTES {
                 if result.is_empty() {
                     return Err(StoreError::PageBudget);
                 }
@@ -209,7 +219,7 @@ fn decode_rows(
             let expected: Vec<u8> = row.try_get("content_hash")?;
             result.push(ResourceRow {
                 key,
-                name: row.try_get("name")?,
+                name,
                 content_hash: ContentHash::from_bytes(stored_hash(&expected)?),
                 record_bytes,
                 tags,
