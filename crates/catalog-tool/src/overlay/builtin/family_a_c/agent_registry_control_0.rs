@@ -1,4 +1,5 @@
 use super::support::*;
+use crate::overlay::IdentityField;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
@@ -42,6 +43,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("publisherArn")?],
+                exclude_response_members: vec![path("domainChallenge.recordValue")?],
                 ..read(
                     "$",
                     Identity::Arn(path("publisherArn")?),
@@ -87,7 +89,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 queryable: vec![path("recordArn")?],
                 ..read(
                     "items",
-                    Identity::Arn(path("recordArn")?),
+                    Identity::CorrelatedKey(vec![
+                        IdentityField::Selected(path("recordArn")?),
+                        IdentityField::Selected(path("publisher")?),
+                    ]),
                     Scope::Region,
                     token("nextToken", "nextToken")?,
                 )?
