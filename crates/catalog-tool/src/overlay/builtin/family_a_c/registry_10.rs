@@ -41,22 +41,18 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .flatten()
                 .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "connectcampaigns",
-            [super::connectcampaigns_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::connectcampaigns_0::part_0()?],
+            super::connectcampaigns_0::MODEL_DEFERRALS,
         )?,
-        service(
+        super::support::model_deferred_service(
             "connectcampaignsv2",
             [
                 super::connectcampaignsv2_0::part_0()?,
                 super::connectcampaignsv2_0::part_1()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::connectcampaignsv2_0::MODEL_DEFERRALS,
         )?,
         service(
             "connectcases",
