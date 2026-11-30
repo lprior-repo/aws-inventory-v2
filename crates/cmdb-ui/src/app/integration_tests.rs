@@ -170,6 +170,52 @@ fn given_inventory_over_two_pages_when_viewer_opens_then_table_loads_all_rows_wi
 
 #[test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
+fn given_row_deleted_between_pages_when_viewer_auto_pages_then_it_reaches_the_last_cursor()
+-> TestResult {
+    supervised(|| {
+        let runtime = runtime()?;
+        let fixture = runtime.block_on(Fixture::new())?;
+        let ids: Vec<_> = (0..1001).map(|i| format!("item-{i:04}")).collect();
+        let rows: Vec<_> = ids.iter().map(|id| (id.as_str(), id.as_str())).collect();
+        runtime.block_on(fixture.commit("seed", ACCOUNT, REGION, &rows, &[], 1))?;
+        let (mut cx, mut app) = app()?;
+        let worker = fixture.worker(None);
+        let initial = runtime.block_on(fixtures::await_event(&worker, true))?;
+        assert!(matches!(
+            &initial,
+            WorkerEvent::Snapshot { rows, total: 1001, has_more: true, error: None, .. }
+                if rows.len() == 500
+        ));
+        // Delete from the already-read slice before its continuation is requested.
+        runtime.block_on(async {
+            let writer = sqlx::PgPool::connect(fixture.url()).await?;
+            let deleted = sqlx::query("DELETE FROM inventory.resources WHERE id='item-0000'")
+                .execute(&writer)
+                .await?;
+            assert_eq!(deleted.rows_affected(), 1);
+            writer.close().await;
+            Ok::<_, sqlx::Error>(())
+        })?;
+        app.worker = Some(worker);
+        app.apply_worker_event(&mut cx, initial);
+        wait_for(&mut app, &mut cx, |app, cx| {
+            status(app, cx) == "1001 matching · 1001 loaded"
+        })?;
+        let last = fixtures::digest(&fixtures::node(ACCOUNT, REGION, KIND, "item-1000"))?;
+        assert_eq!(
+            app.table(&mut cx)
+                .borrow::<ResourceTable>()
+                .and_then(|table| table.row_for_id(&last))
+                .map(|row| row.id),
+            Some("item-1000".into())
+        );
+        shutdown(&mut app, &mut cx);
+        runtime.block_on(fixture.finish())
+    })
+}
+
+#[test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 fn given_tag_input_actions_when_real_app_filters_then_exact_empty_and_key_only_have_distinct_results()
 -> TestResult {
     supervised(|| {

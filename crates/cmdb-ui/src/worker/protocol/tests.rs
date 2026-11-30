@@ -35,6 +35,7 @@ fn given_new_page_and_newer_selection_when_draining_then_access_status_uses_grap
                     counts: Counts::default(),
                     rows: vec![],
                     total: 0,
+                    has_more: false,
                     error: None,
                 },
             },
@@ -86,19 +87,25 @@ fn returning_to_the_same_filter_does_not_append_the_old_revision() -> Result<(),
     revisions.refresh()?;
     let current = revisions.refresh()?;
     revisions.expand()?;
-    let page = |revision, total| Output {
+    let page = |revision, has_more| Output {
         revision: Some(revision),
         event: WorkerEvent::PageMore {
             filter: Filter::default(),
             rows: Vec::new(),
-            total,
+            has_more,
             error: None,
         },
     };
-    let events = current_events([page(current, 500), page(old, 900)].into_iter(), &revisions);
+    let events = current_events(
+        [page(current, false), page(old, true)].into_iter(),
+        &revisions,
+    );
     assert!(matches!(
         events.as_slice(),
-        [WorkerEvent::PageMore { total: 500, .. }]
+        [WorkerEvent::PageMore {
+            has_more: false,
+            ..
+        }]
     ));
     Ok(())
 }

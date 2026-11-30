@@ -107,12 +107,13 @@ pub enum WorkerEvent {
         counts: Counts,
         rows: Vec<Row>,
         total: u64,
+        has_more: bool,
         error: Option<String>,
     },
     PageMore {
         filter: Filter,
         rows: Vec<Row>,
-        total: u64,
+        has_more: bool,
         error: Option<String>,
     },
     Graph {

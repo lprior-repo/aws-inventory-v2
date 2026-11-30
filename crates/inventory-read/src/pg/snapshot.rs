@@ -43,18 +43,32 @@ impl Snapshot {
         filter: &ResourceFilter,
         request: PageRequest,
     ) -> Result<ResourceRowPage, StoreError> {
-        validate_page_limit(request.limit)?;
+        let page = self.page_row_slice(filter, request).await?;
         let total_matching = count_filtered(&mut self.tx, filter).await?;
+        Ok(ResourceRowPage {
+            rows: page.rows,
+            next: page.next,
+            total_matching,
+            truncated: page.truncated,
+        })
+    }
+
+    /// Fetches bounded rows without counting the complete matching set.
+    pub async fn page_row_slice(
+        &mut self,
+        filter: &ResourceFilter,
+        request: PageRequest,
+    ) -> Result<ResourceRowSlice, StoreError> {
+        validate_page_limit(request.limit)?;
         let mut rows = fetch_page(&mut self.tx, filter, &request).await?;
         let has_more = rows.len() > request.limit;
         rows.truncate(request.limit);
         let lengths = record_lengths(self, &rows).await?;
         let (rows, truncated) = decode_rows(rows, &lengths)?;
         let tags_truncated = rows.iter().any(|row| row.tags_truncated);
-        Ok(ResourceRowPage {
+        Ok(ResourceRowSlice {
             next: next_row_cursor(&rows, has_more || truncated),
             rows,
-            total_matching,
             truncated: truncated || tags_truncated,
         })
     }
@@ -76,10 +90,7 @@ impl Snapshot {
         })
     }
 
-    pub async fn detail(
-        &mut self,
-        node: &GraphNode,
-    ) -> Result<Option<StoredResource>, StoreError> {
+    pub async fn detail(&mut self, node: &GraphNode) -> Result<Option<StoredResource>, StoreError> {
         resource_key([&node.account, &node.region, &node.kind, &node.id])?;
         match queries::detail(&mut self.tx, node).await? {
             Some(row) => {

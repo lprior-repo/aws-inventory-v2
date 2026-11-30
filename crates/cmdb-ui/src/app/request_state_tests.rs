@@ -15,7 +15,7 @@ fn given_accepted_page_work_when_candidate_filter_is_rejected_then_accepted_filt
     };
     data.set_filter(accepted.clone());
     let current = row("accepted-current");
-    data.replace_page(vec![current.clone()], 1);
+    data.replace_page(vec![current.clone()], 1, false);
     let current_graph = graph(&current);
     data.set_graph(current_graph.clone(), None);
     let candidate = Filter {
@@ -46,6 +46,7 @@ fn given_accepted_page_work_when_candidate_filter_is_rejected_then_accepted_filt
         },
         vec![completed.clone()],
         1,
+        false,
         None,
     );
     assert_eq!(data.filter(), &accepted);
@@ -73,7 +74,14 @@ fn given_a_candidate_filter_when_enqueue_succeeds_then_all_filter_fields_commit_
     ));
     assert_eq!(data.filter(), &candidate);
     let fresh = row("new");
-    apply_snapshot_data(&mut data, Counts::default(), vec![fresh.clone()], 1, None);
+    apply_snapshot_data(
+        &mut data,
+        Counts::default(),
+        vec![fresh.clone()],
+        1,
+        false,
+        None,
+    );
     assert_eq!(data.filter(), &candidate);
     assert_eq!(data.selected_row(), Some(&fresh));
 }
@@ -84,7 +92,7 @@ fn given_accepted_graph_work_when_new_selection_is_rejected_then_original_select
     let mut data = Data::default();
     let current = row("current");
     let candidate = row("candidate");
-    data.replace_page(vec![current.clone(), candidate.clone()], 2);
+    data.replace_page(vec![current.clone(), candidate.clone()], 2, false);
     let current_graph = graph(&current);
     data.set_graph(current_graph.clone(), None);
     assert!(!apply_selection_enqueue_result(
@@ -111,7 +119,7 @@ fn given_an_accepted_expansion_when_selection_commits_then_old_details_and_tag_a
     let mut data = Data::default();
     let old = row("old");
     let candidate = row("new");
-    data.replace_page(vec![old.clone(), candidate.clone()], 2);
+    data.replace_page(vec![old.clone(), candidate.clone()], 2, false);
     data.set_graph(graph(&old), Some("old graph failure".to_owned()));
     assert!(apply_selection_enqueue_result(
         &mut data,

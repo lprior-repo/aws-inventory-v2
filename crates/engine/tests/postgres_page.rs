@@ -2,6 +2,8 @@
 mod pages;
 mod postgres_support;
 
+#[path = "postgres_page/exclusions.rs"]
+mod exclusions;
 #[path = "postgres_page/facet_load.rs"]
 mod facet_load;
 #[path = "postgres_page/facets.rs"]

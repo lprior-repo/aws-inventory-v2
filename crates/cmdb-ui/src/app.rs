@@ -178,22 +178,23 @@ impl App {
                 counts,
                 rows,
                 total,
+                has_more,
                 error,
             } => {
-                self.apply_worker_snapshot(cx, counts, rows, total, error);
+                self.apply_worker_snapshot(cx, counts, rows, total, has_more, error);
                 self.request_more(cx);
             }
             WorkerEvent::PageMore {
                 filter,
                 rows,
-                total,
+                has_more,
                 error,
             } => {
                 let succeeded = error.is_none();
                 let accepted = self
                     .table(cx)
                     .borrow_mut::<ResourceTable>()
-                    .is_some_and(|mut table| table.apply_more(cx, &filter, rows, total, error));
+                    .is_some_and(|mut table| table.apply_more(cx, &filter, rows, has_more, error));
                 if accepted && succeeded {
                     self.request_more(cx);
                 }
@@ -222,11 +223,12 @@ impl App {
         counts: crate::data::Counts,
         rows: Vec<crate::data::Row>,
         total: u64,
+        has_more: bool,
         error: Option<String>,
     ) {
         self.retry_worker = error.is_some();
         if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
-            table.apply_snapshot(cx, counts, rows, total, error.clone());
+            table.apply_snapshot(cx, counts, rows, total, has_more, error.clone());
         }
         match error {
             Some(error) => {

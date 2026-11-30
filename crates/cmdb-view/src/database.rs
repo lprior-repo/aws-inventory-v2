@@ -2,7 +2,7 @@ use crate::ViewError;
 
 use inventory_read::model::{
     DatabaseCounts, EdgePage, EdgePageRequest, GraphNode, LodSummary, PageRequest, ResourceFilter,
-    ResourcePage, ResourceRowPage, ScopeFreshnessReport, StoredResource,
+    ResourcePage, ResourceRowPage, ResourceRowSlice, ScopeFreshnessReport, StoredResource,
 };
 use inventory_read::pg;
 
@@ -114,6 +114,14 @@ impl DatabaseSnapshot {
         request: PageRequest,
     ) -> Result<ResourceRowPage, ViewError> {
         Ok(self.inner.page_rows(filter, request).await?)
+    }
+
+    pub async fn page_row_slice(
+        &mut self,
+        filter: &ResourceFilter,
+        request: PageRequest,
+    ) -> Result<ResourceRowSlice, ViewError> {
+        Ok(self.inner.page_row_slice(filter, request).await?)
     }
 
     pub async fn detail(&mut self, node: &GraphNode) -> Result<Option<StoredResource>, ViewError> {

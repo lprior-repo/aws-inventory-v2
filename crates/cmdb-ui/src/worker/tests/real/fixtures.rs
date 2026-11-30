@@ -451,6 +451,7 @@ pub(crate) async fn snapshot(worker: &DataWorker) -> TestResult<(Counts, Vec<Row
             rows,
             total,
             error: None,
+            ..
         } => Ok((counts, rows, total)),
         other => Err(format!("expected successful real snapshot, got {other:?}").into()),
     }
