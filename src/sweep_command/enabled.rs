@@ -58,7 +58,7 @@ fn exit_code(
     if drain && (state.pending > 0 || state.rebuild_required) {
         return std::process::ExitCode::from(3);
     }
-    if outcomes.incomplete_count() != Some(0) {
+    if !outcomes.is_collection_complete(work_remaining) {
         return std::process::ExitCode::from(2);
     }
     if projection_attempted && (state.pending > 0 || state.rebuild_required) {
@@ -221,6 +221,40 @@ mod tests {
         assert_eq!(
             exit_code(&failed, 0, true, true, &pending),
             ExitCode::from(3)
+        );
+    }
+
+    #[test]
+    fn incomplete_collection_outranks_an_attempted_undrained_projection() {
+        let outcomes = ScopeOutcomes {
+            unsupported: 1,
+            unobserved: 1,
+            ..ScopeOutcomes::default()
+        };
+        let state = ProjectionState {
+            pending: 3,
+            rebuild_required: false,
+        };
+        assert_eq!(
+            exit_code(&outcomes, 0, false, true, &state),
+            ExitCode::from(2)
+        );
+    }
+
+    #[test]
+    fn overflowing_scope_counts_never_produce_a_success_exit() {
+        let outcomes = ScopeOutcomes {
+            partial: u64::MAX,
+            inaccessible: 1,
+            ..ScopeOutcomes::default()
+        };
+        let state = ProjectionState {
+            pending: 0,
+            rebuild_required: false,
+        };
+        assert_eq!(
+            exit_code(&outcomes, 0, false, false, &state),
+            ExitCode::from(2)
         );
     }
 
