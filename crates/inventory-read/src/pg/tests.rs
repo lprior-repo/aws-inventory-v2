@@ -9,6 +9,25 @@ use inventory_harness::postgres::{TestDatabase, admin_url};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
+#[test]
+fn compact_row_budget_includes_name_and_tag_utf8_bytes() {
+    let tags = [ResourceTag {
+        key: "é".into(),
+        value: "雪".into(),
+    }];
+    let record_bytes = ROW_PAGE_BYTES.saturating_sub(8);
+    assert_eq!(row_payload_bytes(record_bytes, Some("雪"), &tags), ROW_PAGE_BYTES);
+    assert_eq!(
+        row_payload_bytes(record_bytes, Some("雪x"), &tags),
+        ROW_PAGE_BYTES.saturating_add(1)
+    );
+    assert_eq!(
+        row_payload_bytes(record_bytes, None, &tags),
+        ROW_PAGE_BYTES.saturating_sub(3)
+    );
+    assert_eq!(row_payload_bytes(usize::MAX, Some("雪"), &tags), usize::MAX);
+}
+
 async fn database() -> TestResult<TestDatabase> {
     let database = TestDatabase::create(&admin_url()?).await?;
     let (registry, _) = catalog::registry(1, None)?;
