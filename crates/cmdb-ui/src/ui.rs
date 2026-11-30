@@ -153,7 +153,7 @@ script_mod! {
                                 align: Align{y: 0.5}
                                 Label{
                                     height: Fit
-                                    text: "Resources"
+                                    text: "Inventory"
                                     draw_text.color: theme.color_text_hl
                                     draw_text.text_style: theme.font_title_s
                                 }
@@ -242,7 +242,8 @@ script_mod! {
                                     }
                                     Label{
                                         width: Fill height: Fit
-                                        text: "Hierarchy = grouping · tag links = affiliation, not AWS dependency"
+                                        max_lines: 2
+                                        text: "Selected resource neighborhood · hierarchy = grouping · tags = affiliation"
                                         draw_text.color: theme.color_text_meta
                                         draw_text.text_style: theme.font_body_s
                                     }

@@ -204,6 +204,25 @@ impl ResourceTable {
         self.view.redraw(cx);
     }
 
+    pub fn begin_more(&mut self) -> Option<crate::data::Filter> {
+        self.data.begin_more()
+    }
+
+    pub fn apply_more(
+        &mut self,
+        cx: &mut Cx,
+        filter: &crate::data::Filter,
+        rows: Vec<Row>,
+        total_matching: u64,
+        error: Option<String>,
+    ) -> bool {
+        let accepted = self.data.apply_more(filter, rows, total_matching, error);
+        if accepted {
+            self.view.redraw(cx);
+        }
+        accepted
+    }
+
     pub fn apply_graph(
         &mut self,
         cx: &mut Cx,

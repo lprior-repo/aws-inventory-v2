@@ -1,15 +1,18 @@
 use super::PgStore;
 use crate::inventory::{
-    StoreError, SweepId, SweepSummary, WorkLease, work::transitions::encode_scope,
+    StoreError, SweepId, SweepSummary, WorkLease, WorkSpec, work::transitions::encode_scope,
 };
 use sqlx::{Row, postgres::PgRow};
 
-const SUMMARY: &str = "SELECT count(*) FILTER(WHERE outcome='complete') AS complete_scopes,count(*) FILTER(WHERE outcome='partial') AS partial_scopes,count(*) FILTER(WHERE outcome='inaccessible') AS inaccessible_scopes,count(*) FILTER(WHERE outcome='unsupported') AS unsupported_scopes,count(*) FILTER(WHERE outcome='failed') AS failed_scopes,count(*) FILTER(WHERE outcome='unobserved') AS unobserved_scopes,(SELECT count(*) FROM (SELECT account,region,kind,id FROM resource_scopes WHERE observed_sweep=$1 GROUP BY account,region,kind,id) r) AS resources_observed,(SELECT count(*) FROM work_queue WHERE sweep_id=$1 AND state IN(0,1)) AS work_pending FROM scope_outcomes WHERE sweep_id=$1";
+// An explicit endpoint exclusion isn't a failed observation. Retain its
+// non-authoritative outcome for coverage inspection, not for run completion.
+const SUMMARY: &str = "SELECT count(*) FILTER(WHERE outcome='complete') AS complete_scopes,count(*) FILTER(WHERE outcome='partial') AS partial_scopes,count(*) FILTER(WHERE outcome='inaccessible') AS inaccessible_scopes,count(*) FILTER(WHERE outcome='unsupported') AS unsupported_scopes,count(*) FILTER(WHERE outcome='failed') AS failed_scopes,count(*) FILTER(WHERE outcome='unobserved' AND detail IS DISTINCT FROM $2) AS unobserved_scopes,(SELECT count(*) FROM (SELECT account,region,kind,id FROM resource_scopes WHERE observed_sweep=$1 GROUP BY account,region,kind,id) r) AS resources_observed,(SELECT count(*) FROM work_queue WHERE sweep_id=$1 AND state IN(0,1)) AS work_pending FROM scope_outcomes WHERE sweep_id=$1";
 
 impl PgStore {
     pub async fn sweep_summary(&self, sweep: &SweepId) -> Result<SweepSummary, StoreError> {
         let row = sqlx::query(SUMMARY)
             .bind(sweep.as_str())
+            .bind(WorkSpec::REGION_UNAVAILABLE_DETAIL)
             .fetch_one(&self.pool)
             .await?;
         Ok(SweepSummary {

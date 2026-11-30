@@ -30,7 +30,10 @@ impl App {
             return;
         };
         match FrameHarness::new(cx, config) {
-            Ok(harness) => self.frame_harness = Some(harness),
+            Ok(harness) => {
+                self.frame_harness = Some(harness);
+                self.set_view_mode(cx, super::ViewMode::Graph);
+            }
             Err(error) => {
                 eprintln!("frame_harness unavailable: {error}");
                 cx.quit();

@@ -23,55 +23,142 @@ async fn enrich_graph(
     snapshot.finish().await.map_err(|error| error.to_string())
 }
 
-pub(super) async fn refresh_page(database: &Database, filter: Filter) -> WorkerEvent {
-    let resource_filter = ResourceFilter {
+fn resource_filter(filter: Filter) -> ResourceFilter {
+    ResourceFilter {
         account: filter.account,
         region: filter.region,
         kind: filter.kind,
         text: (!filter.query.is_empty()).then_some(filter.query),
         tag: filter.tag,
-    };
-    let result = tokio::time::timeout(Duration::from_secs(10), async {
-        let mut snapshot = database
-            .snapshot()
+    }
+}
+
+/// Reads one keyset page; the returned cursor continues the same filter.
+async fn read_page(
+    database: &Database,
+    resource_filter: &ResourceFilter,
+    after: Option<inventory_read::model::PageCursor>,
+    with_counts: bool,
+) -> Result<(Option<inventory_read::model::DatabaseCounts>, ResourcePageRows), String> {
+    let mut snapshot = database
+        .snapshot()
+        .await
+        .map_err(|error| error.to_string())?;
+    let result = async {
+        let page = snapshot
+            .page_rows(
+                resource_filter,
+                PageRequest {
+                    limit: PAGE_LIMIT,
+                    after,
+                },
+            )
             .await
             .map_err(|error| error.to_string())?;
-        let result = async {
-            let page = snapshot
-                .page_rows(
-                    &resource_filter,
-                    PageRequest {
-                        limit: PAGE_LIMIT,
-                        after: None,
-                    },
-                )
-                .await
-                .map_err(|error| error.to_string())?;
-            let counts = snapshot.counts().await.map_err(|error| error.to_string())?;
-            let rows = page
-                .rows
-                .iter()
-                .map(row_from_row)
-                .collect::<Result<Vec<_>, _>>()?;
-            Ok::<_, String>(WorkerEvent::Snapshot {
-                counts: counts.into(),
+        let counts = if with_counts {
+            Some(snapshot.counts().await.map_err(|error| error.to_string())?)
+        } else {
+            None
+        };
+        let rows = page
+            .rows
+            .iter()
+            .map(row_from_row)
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok::<_, String>((
+            counts,
+            ResourcePageRows {
                 rows,
+                next: page.next,
                 total: page.total_matching,
-                error: None,
-            })
-        }
-        .await;
-        // Publishing can block the worker thread; dropping the snapshot only queues a rollback.
-        let finished = snapshot.finish().await;
-        let event = result?;
-        finished.map_err(|error| error.to_string())?;
-        Ok(event)
-    })
+            },
+        ))
+    }
+    .await;
+    // Publishing can block the worker thread; dropping the snapshot only queues a rollback.
+    let finished = snapshot.finish().await;
+    let page = result?;
+    finished.map_err(|error| error.to_string())?;
+    Ok(page)
+}
+
+struct ResourcePageRows {
+    rows: Vec<Row>,
+    next: Option<inventory_read::model::PageCursor>,
+    total: u64,
+}
+
+pub(super) async fn refresh_page(
+    database: &Database,
+    filter: Filter,
+) -> (WorkerEvent, Option<inventory_read::model::PageCursor>) {
+    let resource_filter = resource_filter(filter);
+    let result = tokio::time::timeout(
+        Duration::from_secs(10),
+        read_page(database, &resource_filter, None, true),
+    )
     .await;
     match result {
-        Ok(Ok(event)) => event,
-        Ok(Err(error)) => database_error(error),
-        Err(_) => database_error("inventory query timed out after 10 seconds".to_owned()),
+        Ok(Ok((counts, page))) => {
+            let event = WorkerEvent::Snapshot {
+                counts: counts.map(Counts::from).unwrap_or_default(),
+                rows: page.rows,
+                total: page.total,
+                error: None,
+            };
+            (event, page.next)
+        }
+        Ok(Err(error)) => (database_error(error), None),
+        Err(_) => (
+            database_error("inventory query timed out after 10 seconds".to_owned()),
+            None,
+        ),
+    }
+}
+
+/// Loads the page after the cursor left by the last refresh for `filter`.
+/// Stale requests (other filter or exhausted cursor) are answered with an error
+/// and never advance the cursor.
+pub(super) async fn load_more(state: &mut WorkerState, filter: Filter) -> WorkerEvent {
+    let after = match (&state.page.next, state.page.filter == filter) {
+        (Some(after), true) => after.clone(),
+        _ => {
+            return WorkerEvent::PageMore {
+                filter,
+                rows: Vec::new(),
+                total: 0,
+                error: Some("inventory page changed; no further rows for this filter".to_owned()),
+            };
+        }
+    };
+    let resource_filter = resource_filter(filter.clone());
+    let result = tokio::time::timeout(
+        Duration::from_secs(10),
+        read_page(&state.database, &resource_filter, Some(after), false),
+    )
+    .await;
+    match result {
+        Ok(Ok((_, page))) => {
+            state.page.next = page.next;
+            WorkerEvent::PageMore {
+                filter,
+                rows: page.rows,
+                total: page.total,
+                error: None,
+            }
+        }
+        Ok(Err(error)) => WorkerEvent::PageMore {
+            filter,
+            rows: Vec::new(),
+            total: 0,
+            error: Some(error),
+        },
+        Err(_) => WorkerEvent::PageMore {
+            filter,
+            rows: Vec::new(),
+            total: 0,
+            error: Some("inventory query timed out after 10 seconds".to_owned()),
+        },
     }
 }
 

@@ -5,9 +5,8 @@ HTTP transport, protocol codecs) driven by the pinned official AWS API models,
 a bounded group-commit PostgreSQL writer, a fleet runner across many accounts,
 and a PostgreSQL keyset reader/exporter.
 
-PostgreSQL 18 or newer is required. SQLite files are no longer opened or
-created. Existing files are left untouched; collect into PostgreSQL with
-`sweep` or `fleet run`.
+PostgreSQL 18 or newer is required. Collect into PostgreSQL with `sweep` or
+`fleet run`.
 
 ## Test against one real AWS account
 
@@ -61,8 +60,9 @@ aws-inventory fleet run --plan plan.json
 aws-inventory fleet e2e --plan plan.json --output-dir NEW_DIRECTORY
 ```
 
-`fleet run` accepts optional `--budget` and `--writer-options` JSON files; omitted
-fields use bounded defaults. `fleet e2e` combines collection, writer drain,
+`fleet plan` accepts `--budget`; `fleet run` and `fleet e2e` accept
+`--writer-options`. Both files are optional; omitted fields use bounded
+defaults. `fleet e2e` combines collection, writer drain,
 statistics refresh, account-scoped SQL probes and checksummed record exports.
 Set export budgets directly with flags such as `--export-max-rows`; use
 `--skip-export` to verify SQL readiness without writing record exports.

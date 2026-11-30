@@ -233,7 +233,7 @@ mod tests {
     #[test]
     fn given_non_postgres_target_when_parsed_then_it_is_rejected_without_echo() {
         for target in [
-            "/srv/inventory.sqlite",
+            "/srv/inventory.db",
             "mysql://reader:secret-password@localhost/inventory",
         ] {
             assert_eq!(

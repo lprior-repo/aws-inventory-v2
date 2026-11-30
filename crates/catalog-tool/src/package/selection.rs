@@ -144,17 +144,7 @@ fn excluded_name(name: &OsStr) -> bool {
     Path::new(name).extension().is_some_and(|extension| {
         matches!(
             extension.to_str(),
-            Some(
-                "pyc"
-                    | "deb"
-                    | "so"
-                    | "db"
-                    | "db-wal"
-                    | "db-shm"
-                    | "sqlite"
-                    | "sqlite-wal"
-                    | "sqlite-shm"
-            )
+            Some("pyc" | "deb" | "so" | "db" | "db-wal" | "db-shm")
         )
     })
 }

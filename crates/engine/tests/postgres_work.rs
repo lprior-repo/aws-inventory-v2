@@ -238,3 +238,63 @@ async fn invalid_batch(store: &PgStore, _: &PgPool, _: &DatabaseUrl) -> TestResu
     assert!(store.discover_active_sweep().await?.is_none());
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_work_given_unavailable_regions_when_seeded_then_only_supported_scopes_run()
+-> TestResult {
+    run(unavailable_regions).await
+}
+
+async fn unavailable_regions(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+    let sweep = SweepId::new("regions".to_owned())?;
+    let mut unavailable = work("regions", "ap-northeast-3")?;
+    unavailable.mark_region_unavailable();
+    let supported = work("regions", "us-west-2")?;
+    let mut child = work("regions", "us-west-1")?;
+    child.mark_region_unavailable();
+
+    store.seed_works(&[unavailable, supported.clone()]).await?;
+    let lease = claim(store, "regions", 100).await?;
+    assert_eq!(lease.scope(), supported.scope());
+    store
+        .commit_page(inventory_engine::inventory::PageCommit {
+            lease,
+            observations: Vec::new(),
+            edges: Vec::new(),
+            unresolved: Vec::new(),
+            tags: Vec::new(),
+            next_token: None,
+            continuation_digest: None,
+            children: vec![child],
+            done: true,
+            observed_at_ms: 101,
+        })
+        .await?;
+    assert!(store.claim(&sweep, 102, 20).await?.is_none());
+    let summary = store.sweep_summary(&sweep).await?;
+    assert_eq!(
+        (
+            summary.complete_scopes,
+            summary.unobserved_scopes,
+            summary.work_pending
+        ),
+        (1, 0, 0)
+    );
+
+    let grouped: Vec<(String, Option<String>, i64)> = sqlx::query_as(
+        "SELECT outcome,detail,count(*) FROM inventory.scope_outcomes WHERE sweep_id=$1 GROUP BY outcome,detail ORDER BY outcome",
+    ).bind(sweep.as_str()).fetch_all(pool).await?;
+    assert_eq!(
+        grouped,
+        [
+            ("complete".to_owned(), None, 1),
+            (
+                "unobserved".to_owned(),
+                Some(WorkSpec::REGION_UNAVAILABLE_DETAIL.to_owned()),
+                2
+            ),
+        ]
+    );
+    Ok(())
+}

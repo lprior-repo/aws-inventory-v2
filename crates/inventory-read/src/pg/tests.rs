@@ -140,8 +140,8 @@ async fn postgres_given_mixed_case_schemes_when_opening_then_dispatch_uses_postg
         snapshot.finish().await?;
         assert!(crate::model::is_postgres_url(&format!("{scheme}://{authority}")));
     }
-    assert!(!crate::model::is_postgres_url("inventory.sqlite"));
-    assert!(!crate::model::is_postgres_url("postgres-not-a-url.sqlite"));
+    assert!(!crate::model::is_postgres_url("inventory.db"));
+    assert!(!crate::model::is_postgres_url("postgres-not-a-url.db"));
     assert!(!crate::model::is_postgres_url("mysql://localhost/inventory"));
     database.finish().await?;
     Ok(())

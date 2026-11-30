@@ -6,7 +6,8 @@ pub(in crate::execution) async fn seed_enumerations(
     regions: &[Region],
 ) -> Result<u64, SweepError> {
     let work = enumeration_work(context, sweep, regions)?;
-    let count = u64::try_from(work.len())
+    let scheduled = work.iter().filter(|work| !work.is_region_unavailable()).count();
+    let count = u64::try_from(scheduled)
         .map_err(|_| SweepError::Operation("root scope count exceeds progress range"))?;
     context.store.seed_works(&work).await?;
     Ok(count)
@@ -18,6 +19,7 @@ fn enumeration_work(
     regions: &[Region],
 ) -> Result<Vec<WorkSpec>, SweepError> {
     let mut work = Vec::new();
+    let aws_endpoint = context.bootstrap.config.endpoint.is_none();
     for plan in context
         .bootstrap
         .catalog
@@ -25,6 +27,7 @@ fn enumeration_work(
         .iter()
         .filter(|plan| matches!(plan.purpose(), PlanPurpose::Enumeration))
     {
+        let start = work.len();
         append_plan_work(
             &context.account,
             context.bootstrap.home,
@@ -33,6 +36,11 @@ fn enumeration_work(
             regions,
             &mut work,
         )?;
+        if aws_endpoint {
+            for work in work.iter_mut().skip(start) {
+                super::super::availability::mark(work, plan);
+            }
+        }
     }
     Ok(work)
 }

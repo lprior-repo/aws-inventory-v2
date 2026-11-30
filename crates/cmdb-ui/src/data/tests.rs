@@ -315,3 +315,62 @@ fn given_accepted_graph_when_request_error_is_reported_then_existing_selection_a
             .contains("inventory worker queue is full")
     );
 }
+
+#[test]
+fn given_partial_page_when_next_page_answers_current_filter_then_rows_append_once()
+-> Result<(), &'static str> {
+    let mut data = Data::default();
+    data.replace_page(vec![row("111111111111", "AWS::EC2::VPC", "vpc-a")], 3);
+    assert!(data.has_more());
+    let filter = data.begin_more().ok_or("more rows should be requested")?;
+    assert!(
+        data.begin_more().is_none(),
+        "one next page in flight at a time"
+    );
+    assert!(data.apply_more(
+        &filter,
+        vec![row("222222222222", "AWS::EC2::VPC", "vpc-b")],
+        3,
+        None,
+    ));
+    assert_eq!(data.visible_len(), 2);
+    assert!(data.has_more());
+    assert!(!data.apply_more(&filter, Vec::new(), 3, None));
+    Ok(())
+}
+
+#[test]
+fn given_next_page_fails_then_loaded_rows_remain_and_status_explains_recovery()
+-> Result<(), &'static str> {
+    let mut data = Data::default();
+    data.replace_page(vec![row("111111111111", "AWS::EC2::VPC", "vpc-a")], 2);
+    let filter = data.begin_more().ok_or("more rows should be requested")?;
+    assert!(data.apply_more(&filter, Vec::new(), 0, Some("query timed out".into())));
+    assert_eq!(
+        data.visible_row(0).map(|row| row.id.as_str()),
+        Some("vpc-a")
+    );
+    assert_eq!(
+        data.status_line(),
+        "Database error · could not finish loading (1 of 2 loaded) · query timed out · Refresh to retry"
+    );
+    Ok(())
+}
+
+#[test]
+fn given_next_page_for_replaced_filter_then_it_is_ignored() -> Result<(), &'static str> {
+    let mut data = Data::default();
+    data.replace_page(vec![row("111111111111", "AWS::EC2::VPC", "vpc-a")], 2);
+    let stale = data.begin_more().ok_or("more rows should be requested")?;
+    data.set_account(Some("222222222222"));
+    data.replace_page(vec![row("222222222222", "AWS::EC2::VPC", "vpc-b")], 1);
+    assert!(!data.has_more());
+    assert!(!data.apply_more(
+        &stale,
+        vec![row("111111111111", "AWS::EC2::VPC", "vpc-c")],
+        2,
+        None
+    ));
+    assert_eq!(data.visible_len(), 1);
+    Ok(())
+}

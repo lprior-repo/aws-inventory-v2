@@ -57,6 +57,7 @@ pub struct Data {
     counts: Counts,
     total_matching: u64,
     loading: bool,
+    more_pending: bool,
     error: Option<String>,
     graph_error: Option<String>,
     accounts: Vec<String>,
@@ -74,11 +75,58 @@ impl Data {
         });
         self.rows = rows;
         self.total_matching = total_matching;
+        self.more_pending = false;
         self.selected = previous
             .and_then(|key| self.rows.iter().find(|row| row.key == key).cloned())
             .or_else(|| self.rows.first().cloned());
         self.graph = Graph::default();
         self.graph_error = None;
+    }
+
+    /// True while loaded rows are fewer than the matching total for the current filter.
+    pub fn has_more(&self) -> bool {
+        !self.loading
+            && u64::try_from(self.rows.len()).is_ok_and(|loaded| loaded < self.total_matching)
+    }
+
+    /// Marks a next-page request as in flight; returns the filter it must carry.
+    pub fn begin_more(&mut self) -> Option<Filter> {
+        if !self.has_more() || self.more_pending {
+            return None;
+        }
+        self.more_pending = true;
+        Some(self.filter.clone())
+    }
+
+    /// Appends a next page only when it answers the in-flight request for the current filter.
+    pub fn apply_more(
+        &mut self,
+        filter: &Filter,
+        rows: Vec<Row>,
+        total_matching: u64,
+        error: Option<String>,
+    ) -> bool {
+        if !self.more_pending || self.filter != *filter {
+            return false;
+        }
+        self.more_pending = false;
+        if let Some(error) = error {
+            self.set_error(Some(format!(
+                "could not finish loading ({} of {} loaded) · {error} · Refresh to retry",
+                self.rows.len(),
+                self.total_matching,
+            )));
+            return true;
+        }
+        self.set_error(None);
+        rows.iter().for_each(|row| {
+            add_option(&mut self.accounts, &row.account);
+            add_option(&mut self.regions, &row.region);
+            add_option(&mut self.kinds, &row.kind);
+        });
+        self.rows.extend(rows);
+        self.total_matching = total_matching;
+        true
     }
 
     pub fn set_counts(&mut self, counts: Counts) {
@@ -246,7 +294,7 @@ impl Data {
     fn graph_summary(&self) -> String {
         if self.graph.nodes.is_empty() {
             return match self.selected {
-                Some(_) => "No graph neighbors were recorded".to_owned(),
+                Some(_) => "No graph data loaded for the selected resource".to_owned(),
                 None => "Select a resource to expand its graph neighbors".to_owned(),
             };
         }
@@ -285,7 +333,7 @@ impl Data {
 
     pub fn summary(&self) -> String {
         format!(
-            "{} accounts · {} resources · {} regions · {} services",
+            "{} accounts · {} inventory records · {} Region/global scopes · {} kind families",
             self.counts.accounts, self.counts.resources, self.counts.regions, self.counts.services
         )
     }
@@ -293,6 +341,13 @@ impl Data {
     pub fn status_line(&self) -> String {
         if self.loading {
             return "Loading inventory…".to_owned();
+        }
+        if self.more_pending {
+            return format!(
+                "{} matching · {} loaded · Loading more…",
+                self.total_matching,
+                self.visible_len()
+            );
         }
         if let Some(error) = &self.error {
             return format!("Database error · {error}");

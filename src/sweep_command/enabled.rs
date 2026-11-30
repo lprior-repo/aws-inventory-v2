@@ -225,6 +225,40 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_collection_outranks_an_attempted_undrained_projection() {
+        let outcomes = ScopeOutcomes {
+            unsupported: 1,
+            unobserved: 1,
+            ..ScopeOutcomes::default()
+        };
+        let state = ProjectionState {
+            pending: 3,
+            rebuild_required: false,
+        };
+        assert_eq!(
+            exit_code(&outcomes, 0, false, true, &state),
+            ExitCode::from(2)
+        );
+    }
+
+    #[test]
+    fn overflowing_scope_counts_never_produce_a_success_exit() {
+        let outcomes = ScopeOutcomes {
+            partial: u64::MAX,
+            inaccessible: 1,
+            ..ScopeOutcomes::default()
+        };
+        let state = ProjectionState {
+            pending: 0,
+            rebuild_required: false,
+        };
+        assert_eq!(
+            exit_code(&outcomes, 0, false, false, &state),
+            ExitCode::from(2)
+        );
+    }
+
+    #[test]
     fn given_complete_scopes_when_graph_complete_then_exit_is_success() {
         let outcomes = ScopeOutcomes {
             complete: 7,

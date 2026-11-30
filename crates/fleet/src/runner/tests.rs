@@ -59,3 +59,29 @@ fn overflowing_incomplete_counts_preserve_the_fleet_failure_code() -> TestResult
     assert_eq!(error.code, "scope_count_overflow");
     Ok(())
 }
+
+#[test]
+fn mixed_incomplete_scopes_keep_valid_counts_and_a_partial_outcome() -> TestResult {
+    let summary = AccountSweepSummary {
+        rows: 17,
+        outcomes: ScopeOutcomes {
+            complete: 13,
+            partial: 2,
+            inaccessible: 3,
+            unsupported: 5,
+            failed: 7,
+            unobserved: 11,
+        },
+        work_remaining: 19,
+        ..AccountSweepSummary::default()
+    };
+    let result = report(&target()?, summary, Instant::now())?;
+    assert_eq!(result.outcome, Outcome::Partial);
+    assert!(result.counts_complete);
+    assert_eq!(result.rows, 17);
+    assert_eq!(result.scopes_complete, 13);
+    assert_eq!(result.scopes_incomplete, 28);
+    assert_eq!(result.work_remaining, 19);
+    assert_eq!(result.error_code.as_deref(), Some("incomplete_scopes"));
+    Ok(())
+}

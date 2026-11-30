@@ -78,3 +78,27 @@ fn given_harness_graph_when_draining_then_current_graph_payload_is_preserved() {
         })
     ));
 }
+
+#[test]
+fn returning_to_the_same_filter_does_not_append_the_old_revision() -> Result<(), String> {
+    let revisions = Revisions::default();
+    let old = revisions.refresh()?;
+    revisions.refresh()?;
+    let current = revisions.refresh()?;
+    revisions.expand()?;
+    let page = |revision, total| Output {
+        revision: Some(revision),
+        event: WorkerEvent::PageMore {
+            filter: Filter::default(),
+            rows: Vec::new(),
+            total,
+            error: None,
+        },
+    };
+    let events = current_events([page(current, 500), page(old, 900)].into_iter(), &revisions);
+    assert!(matches!(
+        events.as_slice(),
+        [WorkerEvent::PageMore { total: 500, .. }]
+    ));
+    Ok(())
+}

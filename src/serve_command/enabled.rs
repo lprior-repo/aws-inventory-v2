@@ -383,6 +383,19 @@ mod tests {
     }
 
     #[test]
+    fn overflowing_scope_counts_are_not_a_completed_pass() {
+        let summary = SweepSummary {
+            outcomes: inventory_sweep::ScopeOutcomes {
+                inaccessible: u64::MAX,
+                failed: 1,
+                ..inventory_sweep::ScopeOutcomes::default()
+            },
+            ..SweepSummary::default()
+        };
+        assert_eq!(classify(&Ok(summary), "p"), RunOutcome::Failed);
+    }
+
+    #[test]
     fn given_interruption_and_failure_when_exiting_then_interruption_wins() {
         assert_eq!(
             format!("{:?}", exit_code(1, 3)),
