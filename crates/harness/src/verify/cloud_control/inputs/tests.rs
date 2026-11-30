@@ -2,12 +2,11 @@ use super::*;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-const UNMAPPED_GAPS: [&str; 11] = [
+const UNMAPPED_GAPS: [&str; 10] = [
     "AWS::ControlTower::LandingZone",
     "AWS::DataSync::LocationAzureBlob",
     "AWS::DataSync::LocationS3",
     "AWS::ECS::CapacityProvider",
-    "AWS::ECS::TaskDefinition",
     "AWS::Glue::Table",
     "AWS::IoT::Thing",
     "AWS::MediaPackage::Asset",
@@ -72,7 +71,7 @@ fn given_real_seeds_when_known_input_gaps_are_removed_then_remaining_kinds_are_a
         .ok_or("expected unmapped CFN kind error")?;
     assert_eq!(
         error.to_string(),
-        "Cloud Control seeded kinds have no mapped target: [\"AWS::ControlTower::LandingZone\", \"AWS::DataSync::LocationAzureBlob\", \"AWS::DataSync::LocationS3\", \"AWS::ECS::CapacityProvider\", \"AWS::ECS::TaskDefinition\", \"AWS::Glue::Table\", \"AWS::IoT::Thing\", \"AWS::MediaPackage::Asset\", \"AWS::MediaPackage::Channel\", \"AWS::MediaTailor::PlaybackConfiguration\", \"AWS::Organizations::OrganizationalUnit\"]"
+        "Cloud Control seeded kinds have no mapped target: [\"AWS::ControlTower::LandingZone\", \"AWS::DataSync::LocationAzureBlob\", \"AWS::DataSync::LocationS3\", \"AWS::ECS::CapacityProvider\", \"AWS::Glue::Table\", \"AWS::IoT::Thing\", \"AWS::MediaPackage::Asset\", \"AWS::MediaPackage::Channel\", \"AWS::MediaTailor::PlaybackConfiguration\", \"AWS::Organizations::OrganizationalUnit\"]"
     );
     let HarnessError::CloudControl(CloudControlError::UnmappedKinds { kinds }) = error else {
         return Err("expected typed unmapped CFN kind error".into());

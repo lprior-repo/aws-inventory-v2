@@ -15,16 +15,17 @@ fn coverage() -> Result<Coverage, HarnessError> {
 }
 
 #[test]
-fn given_catalog_deferred_ecs_task_definition_when_classified_then_reviewed_safety_reason_remains_visible()
+fn given_catalog_deferred_ecs_capacity_provider_when_classified_then_reviewed_safety_reason_remains_visible()
 -> TestResult {
     let coverage = coverage()?;
     let reason = coverage
-        .reason("AWS::ECS::TaskDefinition")?
+        .reason("AWS::ECS::CapacityProvider")?
         .ok_or("missing deferral")?;
-    assert!(reason.contains("ecs:ListTaskDefinitions:"));
-    assert!(reason.contains("complete enumeration needs ACTIVE/INACTIVE/DELETE_IN_PROGRESS"));
-    assert!(reason.contains("DescribeTaskDefinition remains content-denied"));
-    assert!(reason.contains("plaintext environment and container command content"));
+    assert!(reason.contains("ecs:DescribeCapacityProviders:"));
+    assert!(reason.contains("unfiltered API mixes customer providers"));
+    assert!(reason.contains("built-in FARGATE/FARGATE_SPOT providers"));
+    assert!(reason.contains("No reviewed owned-provider filter"));
+    assert!(coverage.reason("AWS::ECS::TaskDefinition")?.is_none());
     assert!(coverage.reason("AWS::EC2::VPC")?.is_none());
     assert!(coverage.reason("AWS::Unknown::Resource").is_err());
     Ok(())
@@ -34,7 +35,7 @@ fn given_catalog_deferred_ecs_task_definition_when_classified_then_reviewed_safe
 fn given_deferred_and_callable_oracle_kinds_when_verified_then_only_deferred_kind_is_not_compared()
 -> TestResult {
     let expected = oracle_keys(
-        "resource\tAWS::ECS::TaskDefinition\ta\tr\ttask\nresource\tAWS::EC2::VPC\ta\tr\tseeded\n",
+        "resource\tAWS::ECS::CapacityProvider\ta\tr\tprovider\nresource\tAWS::EC2::VPC\ta\tr\tseeded\n",
     )?;
     let verified = verified_keys(expected, &coverage()?)?;
     assert_eq!(verified.required.len(), 1);
@@ -42,12 +43,12 @@ fn given_deferred_and_callable_oracle_kinds_when_verified_then_only_deferred_kin
     assert!(compare_keys(&verified.required, &Keys::new()).is_err());
     let mut actual = oracle_keys(concat!(
         "resource\tAWS::EC2::VPC\ta\tr\tseeded\n",
-        "resource\tAWS::ECS::TaskDefinition\ta\tr\ttask\n",
-        "resource\tAWS::ECS::TaskDefinition\ta\tr\tunexpected\n",
+        "resource\tAWS::ECS::CapacityProvider\ta\tr\tprovider\n",
+        "resource\tAWS::ECS::CapacityProvider\ta\tr\tunexpected\n",
     ))?;
     let mut counts = super::super::Counts::from([
         ("AWS::EC2::VPC".into(), 1),
-        ("AWS::ECS::TaskDefinition".into(), 2),
+        ("AWS::ECS::CapacityProvider".into(), 2),
     ]);
     super::super::snapshot::relevant(
         &mut actual,
@@ -60,7 +61,7 @@ fn given_deferred_and_callable_oracle_kinds_when_verified_then_only_deferred_kin
         .err()
         .ok_or("unexpected resource of deferred kind passed")?;
     assert!(error.to_string().contains(
-        "AWS::ECS::TaskDefinition expected=0 actual=1 missing=[] unexpected=[a/r/unexpected]"
+        "AWS::ECS::CapacityProvider expected=0 actual=1 missing=[] unexpected=[a/r/unexpected]"
     ));
     Ok(())
 }
