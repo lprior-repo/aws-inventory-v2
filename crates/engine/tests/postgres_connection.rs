@@ -1,7 +1,8 @@
 mod postgres_support;
 
-use inventory_engine::inventory::StoreError;
+use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_engine::inventory::postgres::{DatabaseUrl, PgStore, PgWriteConfig};
+use inventory_engine::inventory::{InventoryStore, StoreError};
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use postgres_support::{TestResult, registry};
 use sqlx::PgPool;
@@ -62,15 +63,35 @@ async fn check_reopen(url: &DatabaseUrl, _: &PgPool) -> TestResult {
     let expected = *registry.digest();
     let store = PgStore::create(url, registry, PgWriteConfig::default()).await?;
     store.validate_catalog(&bytes).await?;
+    check_runtime_identity(&store, &bytes).await?;
     assert!(matches!(
         store.validate_catalog(b"wrong").await,
         Err(StoreError::CatalogMismatch)
     ));
     store.close().await;
     let reopened = PgStore::open(url, PgWriteConfig::default()).await?;
+    check_runtime_identity(&reopened, &bytes).await?;
     assert_eq!(*reopened.registry().digest(), expected);
     assert_eq!(reopened.config().max_connections(), 8);
     reopened.close().await;
+    Ok(())
+}
+
+async fn check_runtime_identity(store: &impl InventoryStore, bytes: &[u8]) -> TestResult {
+    let copied_bytes = bytes.to_vec();
+    let catalog = RuntimeCatalog::from_bytes(&copied_bytes)?;
+    store.validate_runtime_catalog(&catalog).await?;
+    let selected = catalog.select_services(&["example:ListThings0".into()])?;
+    store.validate_runtime_catalog(&selected).await?;
+    let (_, wrong_bytes) = registry(1, Some("different_table"))?;
+    let wrong_catalog = RuntimeCatalog::from_bytes(&wrong_bytes)?;
+    for _ in 0..2 {
+        assert!(matches!(
+            store.validate_runtime_catalog(&wrong_catalog).await,
+            Err(StoreError::CatalogMismatch)
+        ));
+    }
+    store.validate_runtime_catalog(&selected).await?;
     Ok(())
 }
 

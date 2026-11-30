@@ -19,7 +19,8 @@ use crate::{
     inventory::{InventoryError, KindSchema},
     record::RecordError,
 };
-use std::sync::Arc;
+use sha2::{Digest, Sha256};
+use std::sync::{Arc, OnceLock};
 pub use types::{
     ArnOwnerRule, ArnRegionRule, ArnResourceKind, BindingAlternativePlan, BindingPlan,
     BindingSource, BindingTransform, BindingValue, CallablePlan, CatalogSourceProvenance,
@@ -76,6 +77,7 @@ pub enum RuntimeCatalogError {
 
 pub struct RuntimeCatalog<'a> {
     bytes: &'a [u8],
+    source_digest: OnceLock<[u8; 32]>,
     catalog: Catalog<'a>,
     plans: Box<[CallablePlan<'a>]>,
     schemas: Box<[Arc<KindSchema>]>,
@@ -99,6 +101,7 @@ impl<'a> RuntimeCatalog<'a> {
         let index = index::Index::new(&plans, &name_paths, &relations)?;
         Ok(Self {
             bytes,
+            source_digest: OnceLock::new(),
             catalog,
             plans,
             schemas: decoded.schemas.into_boxed_slice(),
@@ -163,5 +166,13 @@ impl<'a> RuntimeCatalog<'a> {
 
     pub fn raw_bytes(&self) -> &'a [u8] {
         self.bytes
+    }
+
+    /// SHA-256 of the immutable source bytes, computed once per runtime catalog.
+    /// Service selection retains this identity because it does not rewrite the
+    /// source catalog or the database schemas derived from those bytes.
+    pub fn source_digest(&self) -> &[u8; 32] {
+        self.source_digest
+            .get_or_init(|| Sha256::digest(self.bytes).into())
     }
 }
