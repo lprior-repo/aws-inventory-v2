@@ -11,9 +11,13 @@ fn given_no_postgres_url_when_run_then_usage_error_names_both_server_options() -
         .output()?;
     assert_eq!(output.status.code(), Some(2));
     let message = String::from_utf8(output.stderr)?;
-    ["INVENTORY_POSTGRES_URL", "postgres up", "native server"]
-        .iter()
-        .for_each(|part| assert!(message.contains(part)));
+    [
+        "INVENTORY_POSTGRES_URL",
+        "postgres up",
+        "PostgreSQL 18+ server",
+    ]
+    .iter()
+    .for_each(|part| assert!(message.contains(part)));
     assert!(std::fs::read_dir(work.path())?.next().is_none());
     Ok(())
 }

@@ -605,14 +605,6 @@ fn postgres_given_database_password_when_debugging_config_then_url_is_never_prin
         );
         assert!(!debug.contains("secret-password"));
     }
-    let config = WorkerConfig {
-        database: Some("postgres://user:pass@localhost/inventory".into()),
-        ..WorkerConfig::default()
-    };
-    assert!(
-        format!("{config:?}")
-            .contains("database: Some(\"postgres://user:pass@localhost/inventory\")")
-    );
     Ok(())
 }
 

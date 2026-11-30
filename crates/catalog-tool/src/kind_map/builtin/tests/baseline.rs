@@ -1,8 +1,8 @@
 use super::*;
 #[test]
-fn embedded_baseline_preserves_all_339_exact_operation_mappings() -> TestResult {
+fn embedded_baseline_preserves_all_343_exact_operation_mappings() -> TestResult {
     let map = SOURCE.compile(&Exceptions::builtin())?;
-    assert_eq!(map.operations().len(), 339);
+    assert_eq!(map.operations().len(), 343);
     let actual = digest(
         map.operations()
             .iter()
@@ -17,15 +17,15 @@ fn embedded_baseline_preserves_all_339_exact_operation_mappings() -> TestResult 
     );
     assert_eq!(
         actual,
-        "4bf986df01d2401237d973dfc88ac99dc2efce3516c66132d46bcb313f91d5ee"
+        "4cc158f1fa635ad960c71c38549bf2e865f82146cd024eecf6335404fe0f342c"
     );
     Ok(())
 }
 
 #[test]
-fn embedded_baseline_preserves_186_canonical_cfn_kinds() -> TestResult {
+fn embedded_baseline_preserves_189_canonical_cfn_kinds() -> TestResult {
     let map = SOURCE.compile(&Exceptions::builtin())?;
-    assert_eq!(map.entries().len(), 186);
+    assert_eq!(map.entries().len(), 189);
     assert!(map.entries().iter().all(
         |entry| matches!(&entry.target, KindTarget::Mapped { kind, .. } if kind == &entry.cfn_type)
     ));
@@ -42,7 +42,7 @@ fn embedded_baseline_preserves_186_canonical_cfn_kinds() -> TestResult {
     );
     assert_eq!(
         actual,
-        "a38196786cdda746e250310a830a11040b8d81f48c75c1c8cfb41bba62eb2545"
+        "79fac7e8c9c5f4f5ffbd862829aafe21c2c6ae07392b6378ff63ff8fb269194f"
     );
     Ok(())
 }

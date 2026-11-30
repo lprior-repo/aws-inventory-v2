@@ -89,6 +89,7 @@ fn given_only_sweep_when_resolved_then_only_profile_loader_sdks_are_present() ->
     assert_eq!(
         names,
         BTreeSet::from([
+            "aws-sdk-signin".to_owned(),
             "aws-sdk-sso".to_owned(),
             "aws-sdk-ssooidc".to_owned(),
             "aws-sdk-sts".to_owned(),
