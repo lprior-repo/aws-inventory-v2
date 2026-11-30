@@ -20,6 +20,20 @@ pub(super) fn token(input: &str, output: &str) -> Result<Paginator, NameError> {
     lowering::token(path, input, output)
 }
 
+pub(super) fn model_deferred_service<const N: usize>(
+    name: &str,
+    reviewed: [Vec<(&str, OperationOverlay)>; N],
+    names: &[&str],
+) -> Result<ServiceOverlay, NameError> {
+    let deferred = names
+        .iter()
+        .map(|operation| (*operation, crate::overlay::model_defer::deferred()));
+    service(
+        name,
+        reviewed.into_iter().flatten().chain(deferred).collect(),
+    )
+}
+
 /// A reviewed operation whose request/identity binding is not yet approved.
 /// The rendered text is the operator-facing defer reason.
 struct MissingBinding<'a> {

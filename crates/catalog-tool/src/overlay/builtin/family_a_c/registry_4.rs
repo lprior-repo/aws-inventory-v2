@@ -78,15 +78,13 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .flatten()
                 .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "bedrock-agentcore",
             [
                 super::bedrock_agentcore_0::part_0()?,
                 super::bedrock_agentcore_0::part_1()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::bedrock_agentcore_0::MODEL_DEFERRALS,
         )?,
     ])
 }

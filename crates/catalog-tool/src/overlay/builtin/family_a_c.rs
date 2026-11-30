@@ -12,7 +12,6 @@ mod amplify_0;
 mod amplifybackend_0;
 mod amplifyuibuilder_0;
 mod api_gateway_0;
-pub(in crate::overlay) use api_gateway_0::MODEL_DEFERRALS as API_GATEWAY_MODEL_DEFERRALS;
 mod apigatewaymanagementapi_0;
 mod apigatewayv2_0;
 mod app_mesh_0;
@@ -162,3 +161,12 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     .flatten()
     .collect())
 }
+
+// These lists classify no new calls; they only opt explicit hand deferrals
+// into rebuilding the diagnostic text from Smithy.
+pub(in crate::overlay) const MODEL_DEFERRALS: &[(&str, &[&str])] = &[
+    ("api-gateway", api_gateway_0::MODEL_DEFERRALS),
+    ("apigatewayv2", apigatewayv2_0::MODEL_DEFERRALS),
+    ("bedrock-agentcore", bedrock_agentcore_0::MODEL_DEFERRALS),
+    ("cloudwatchomni", cloudwatchomni_0::MODEL_DEFERRALS),
+];

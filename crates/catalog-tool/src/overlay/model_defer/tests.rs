@@ -1,21 +1,65 @@
 use super::*;
-use crate::overlay::{Origin, builtin::API_GATEWAY_MODEL_DEFERRALS};
+use crate::overlay::{Origin, builtin::MODEL_DEFERRALS};
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+const PINNED: &[(&str, &str, usize, &str)] = &[
+    (
+        "api-gateway",
+        "2015-07-09",
+        105,
+        "d8806a30b48f08dd54ce696daa2885b3731280766c733981b10ffd8a94143594",
+    ),
+    (
+        "apigatewayv2",
+        "2018-11-29",
+        92,
+        "99f381897b55444a3d1251ac4c4c54f6e9f7a1554c9b130a10a3c01604a5c90d",
+    ),
+    (
+        "bedrock-agentcore",
+        "2024-02-28",
+        63,
+        "38fb5f6d8c43683b2973b7ebbad79c27a2cb08eb81fa18b4481afce7fd6e07c8",
+    ),
+    (
+        "cloudwatchomni",
+        "2025-01-01",
+        51,
+        "9df2caaea6750b625d1d28649e73368d6def4a483dda616f109b0397f303768e",
+    ),
+];
+
 #[test]
-fn api_gateway_retains_every_review_decision_and_exact_pinned_reason()
--> Result<(), Box<dyn std::error::Error>> {
-    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
-        "../../.local/aws-models/models/api-gateway/service/2015-07-09/api-gateway-2015-07-09.json",
-    );
-    let value = crate::model_source::read_value(&source)?;
-    let original = crate::overlay::embedded()?
-        .into_iter()
-        .find(|policy| policy.service() == "api-gateway")
-        .ok_or("API Gateway policy not found")?;
-    let mut policy = original.clone();
-    add_diagnostics(&mut policy, &value, API_GATEWAY_MODEL_DEFERRALS)?;
+fn model_deferrals_keep_every_review_decision_and_exact_pinned_reason() -> TestResult {
+    let policies = crate::overlay::embedded()?;
+    assert_eq!(MODEL_DEFERRALS.len(), PINNED.len());
+    for ((service, names), (expected, version, count, digest)) in MODEL_DEFERRALS.iter().zip(PINNED)
+    {
+        assert_eq!(service, expected);
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
+            "../../.local/aws-models/models/{service}/service/{version}/{service}-{version}.json"
+        ));
+        let value = crate::model_source::read_value(&path)?;
+        let original = policies
+            .iter()
+            .find(|policy| policy.service() == *service)
+            .ok_or_else(|| format!("review policy not found: {service}"))?;
+        let mut policy = original.clone();
+        add_diagnostics(&mut policy, &value, names)?;
+        assert_parity(original, &policy, *count, digest)?;
+    }
+    Ok(())
+}
+
+fn assert_parity(
+    original: &ServiceOverlay,
+    policy: &ServiceOverlay,
+    expected_count: usize,
+    digest: &str,
+) -> TestResult {
     assert_eq!(policy.operations().len(), original.operations().len());
     let mut reasons = Sha256::new();
     let mut count = 0;
@@ -35,14 +79,16 @@ fn api_gateway_retains_every_review_decision_and_exact_pinned_reason()
         }
         assert_eq!(entry, &expected, "review policy changed for {name}");
     }
-    assert_eq!(count, 105);
+    assert_eq!(count, expected_count);
     assert_eq!(
         reasons
             .finalize()
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>(),
-        "d8806a30b48f08dd54ce696daa2885b3731280766c733981b10ffd8a94143594"
+        digest,
+        "legacy diagnostic bytes changed for {}",
+        policy.service()
     );
     Ok(())
 }
