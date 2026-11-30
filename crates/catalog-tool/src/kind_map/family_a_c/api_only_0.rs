@@ -34,6 +34,14 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         reason: "Agent Registry control-plane registry definitions govern discovery and record approval, not AgentCore runtime deployment; no matching pinned registry type.",
     },
     ApiOnlyMapping {
+        kind: "AWS::ApiOnly::AgentRegistryControlPublisher",
+        reason: "Agent Registry publishers are domain-verification resources with no matching pinned CloudFormation type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::AgentRegistryControlPublisherAssociation",
+        reason: "Agent Registry publisher associations are approval-workflow resources with no matching pinned CloudFormation type.",
+    },
+    ApiOnlyMapping {
         kind: "AWS::ApiOnly::ApiGatewayV2PortalProduct",
         reason: "API Gateway portal product publication metadata is distinct from an API, stage, or developer portal; no matching pinned portal-product type.",
     },

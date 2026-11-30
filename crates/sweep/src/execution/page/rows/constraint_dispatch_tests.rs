@@ -87,7 +87,7 @@ fn compile() -> TestResult<Vec<u8>> {
     let base = smithy::build_catalog(
         root.path(),
         &fields,
-        "46135f8468cd5cb60d983b97290c9f6661e359c6",
+        "a1da0bc9d6861a87acff780146319b8a05e48b59",
     )?;
     let kinds = kind_map::embedded(include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),

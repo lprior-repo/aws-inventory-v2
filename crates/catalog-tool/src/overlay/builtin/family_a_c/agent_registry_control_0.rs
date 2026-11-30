@@ -48,6 +48,18 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             },
         ),
         (
+            "ListPublishers",
+            OperationOverlay {
+                queryable: vec![path("publisherArn")?],
+                ..read(
+                    "items",
+                    Identity::Arn(path("publisherArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
+        (
             "ListRegistryRecords",
             deferred_missing_binding(
                 &["registryId"],

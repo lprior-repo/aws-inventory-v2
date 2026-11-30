@@ -1,5 +1,5 @@
 # Fail-closed global and service-scoped denials; case-sensitive, sorted keys, LF only.
-# Model documentation at api-models-aws 46135f8468cd5cb60d983b97290c9f6661e359c6:
+# Model documentation at api-models-aws a1da0bc9d6861a87acff780146319b8a05e48b59:
 # GetAuthorizationToken: ECR/ECR Public credentials and CodeArtifact access tokens.
 # GetCostAndUsage: Cost Explorer cost/usage query, billing-limits documentation;
 # VISION 5.1 explicitly excludes its billed-per-call usage.

@@ -88,7 +88,7 @@ const RESOURCES: &[Resource] = &[
         id: Id::Arn("Arn"),
         scope: Scope::Account,
         tokens: Some(("NextToken", "NextToken")),
-        query: &["Arn", "ProductId", "ProductName"],
+        query: &["Id", "Catalog", "CreatedDate", "LastModifiedDate"],
         tags: None,
         bindings: &[],
         fixed: &[Input::String("Catalog", "AWS")],

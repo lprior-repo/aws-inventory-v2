@@ -70,10 +70,11 @@ const DEFERRED: &[&str] = &[
     "DescribeAccountSettings",
     "DescribeChannel",
     "DescribeLimits",
+    "DescribeQueue",
     "DescribeStream",
     "DescribeStreamConsumer",
-    "GetResourcePolicy",
     "ListShards",
+    "ListQueues",
     "ListTagsForResource",
     "ListTagsForStream",
 ];
