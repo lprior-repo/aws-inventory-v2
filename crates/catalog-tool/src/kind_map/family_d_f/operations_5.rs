@@ -52,11 +52,6 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         kind: "AWS::ElasticLoadBalancingV2::TrustStoreRevocation",
     },
     OperationMapping {
-        service: "elb-proxy",
-        operation: "ListCertificateAssociations",
-        kind: "AWS::ApiOnly::ELBProxyCertificateAssociation",
-    },
-    OperationMapping {
         service: "elementalinference",
         operation: "ListFeeds",
         kind: "AWS::ApiOnly::ElementalInferenceFeed",
@@ -95,11 +90,6 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         service: "emr-serverless",
         operation: "ListApplications",
         kind: "AWS::EMRServerless::Application",
-    },
-    OperationMapping {
-        service: "emr-serverless",
-        operation: "ListJobRunAttempts",
-        kind: "AWS::ApiOnly::EMRServerlessJobRunAttempt",
     },
     OperationMapping {
         service: "emr",

@@ -58,34 +58,16 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 &["SourceFormat", "ProfileId", "Version"],
             )?,
         ),
-        (
-            "ListDataTransformationJobs",
-            policy::query(
-                policy::enumerate(
-                    "Items",
-                    policy::key("JobId")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &[
-                    "JobId",
-                    "JobStatus",
-                    "SubmitTime",
-                    "JobName",
-                    "EndTime",
-                    "SourceFormat",
-                ],
-            )?,
-        ),
     ];
     policy::finish(
         "healthlake",
         approved,
         DEFERRED,
-        "Datastore infrastructure, transformation-profile/version configuration and transformation-job summaries are account-owned inventory; never collect FHIR records or transformation definitions. Both CCDA and CSV roots are required. DescribeDataTransformationJob details remain deferred because their input/output configuration needs sensitive-data review.",
-            &[
-                (policy::DenyReason::Mutating, MUTATING),
-                (policy::DenyReason::Content, CONTENT),
-            ],
+        "Datastore infrastructure and transformation-profile/version configuration are account-owned inventory; never collect FHIR records or transformation definitions. Both CCDA and CSV roots are required. Transformation-job summaries and DescribeDataTransformationJob details remain deferred pending review of execution metadata and input/output configuration.",
+        &[
+            (policy::DenyReason::Mutating, MUTATING),
+            (policy::DenyReason::Content, CONTENT),
+        ],
     )
 }
 
@@ -130,6 +112,7 @@ const DEFERRED: &[&str] = &[
     "ListFHIRExportJobs",
     "ListFHIRImportJobs",
     "ListTagsForResource",
+    "ListDataTransformationJobs",
 ];
 
 const MUTATING: &[&str] = &[
