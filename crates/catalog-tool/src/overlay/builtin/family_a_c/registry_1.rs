@@ -1,4 +1,7 @@
-use super::support::{NameError, ServiceOverlay, service};
+use super::{
+    api_gateway_0 as api_gateway,
+    support::{NameError, ServiceOverlay, service},
+};
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     Ok(vec![
@@ -23,19 +26,7 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .flatten()
                 .collect(),
         )?,
-        service(
-            "api-gateway",
-            [
-                super::api_gateway_0::part_0()?,
-                super::api_gateway_0::part_1()?,
-                super::api_gateway_0::part_2()?,
-                super::api_gateway_0::part_3()?,
-                super::api_gateway_0::part_4()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
-        )?,
+        api_gateway()?,
         service(
             "apigatewaymanagementapi",
             [super::apigatewaymanagementapi_0::part_0()?]
@@ -88,4 +79,25 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .collect(),
         )?,
     ])
+}
+
+fn api_gateway() -> Result<ServiceOverlay, NameError> {
+    let reviewed = [
+        api_gateway::part_0()?,
+        api_gateway::part_1()?,
+        api_gateway::part_2()?,
+        api_gateway::part_3()?,
+        api_gateway::part_4()?,
+    ];
+    let model_deferrals = api_gateway::MODEL_DEFERRALS
+        .iter()
+        .map(|operation| (*operation, crate::overlay::model_defer::deferred()));
+    service(
+        "api-gateway",
+        reviewed
+            .into_iter()
+            .flatten()
+            .chain(model_deferrals)
+            .collect(),
+    )
 }
