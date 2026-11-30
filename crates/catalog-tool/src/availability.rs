@@ -52,9 +52,7 @@ pub fn run(
         BTreeMap::<String, String>::new(),
         |mut prefixes, file| -> Result<_, Error> {
             let service = model_source::service_name(&models, &file)?.to_owned();
-            let Some(prefix) = endpoint_prefix(&file)? else {
-                return Ok(prefixes);
-            };
+            let prefix = endpoint_prefix(&file)?.unwrap_or(service.clone());
             if let Some(first) = prefixes.get(&service) {
                 if first != &prefix {
                     return Err(Error::ConflictingEndpointPrefix {
@@ -129,9 +127,49 @@ fn validate_date(date: &str) -> Result<(), Error> {
 
 fn ssm_service_name(endpoint_prefix: &str) -> &str {
     match endpoint_prefix {
+        // Existing mappings
         "appstream2" => "appstream",
         "elasticfilesystem" => "efs",
         "elasticloadbalancing" => "elb",
+
+        // api. prefix services: strip the prefix
+        "api.detective" => "detective",
+        "api.iotdeviceadvisor" => "iotdeviceadvisor",
+        "api.iotwireless" => "iotwireless",
+        "api.mediatailor" => "mediatailor",
+        "api.tunneling.iot" => "iotsecuretunneling",
+
+        // Hyphenated endpoints that become unhyphenated SSM names
+        "app-integrations" => "appintegrations",
+        "application-cost-profiler" => "applicationcostprofiler",
+        "cloudwatch-omni" => "cloudwatchomni",
+        "codeguru-profiler" => "codeguruprofiler",
+        "memory-db" => "memorydb",
+
+        // Completely different endpoint names
+        "media-pipelines-chime" => "chime-sdk-media-pipelines",
+        "voice-chime" => "chime-sdk-voice",
+        "cases" => "connectcases",
+        "health-agent" => "connecthealth",
+        "profile" => "customer-profiles",
+        "eventsv2" => "eventbridgev2",
+        "ivsrealtime" => "ivs-realtime",
+        "models.lex" => "lex-model-building-service",
+        "models-v2-lex" => "lex-models-v2",
+        "osm" => "opensearchmemory",
+        "controlplane.payment-cryptography" => "payment-cryptography",
+        "sms-voice.pinpoint" => "pinpoint-sms-voice",
+        "scn" => "supplychain",
+        "query.timestream" => "timestream-query",
+        "ingest.timestream" => "timestream-write",
+        "voiceid" => "voice-id",
+        "admin.wickr" => "wickr",
+        "aidevops" => "devops-agent",
+
+        // api.iotmanagedintegrations is special: strip api. but keep hyphens
+        "api.iotmanagedintegrations" => "iot-managed-integrations",
+
+        // Everything else uses the endpoint prefix as-is
         _ => endpoint_prefix,
     }
 }
@@ -260,6 +298,53 @@ mod tests {
         assert_eq!(ssm_service_name("elasticloadbalancing"), "elb");
         assert_eq!(ssm_service_name("appstream2"), "appstream");
         assert_eq!(ssm_service_name("ec2"), "ec2");
+
+        // api. prefix stripping
+        assert_eq!(ssm_service_name("api.detective"), "detective");
+        assert_eq!(ssm_service_name("api.iotdeviceadvisor"), "iotdeviceadvisor");
+        assert_eq!(ssm_service_name("api.iotwireless"), "iotwireless");
+        assert_eq!(ssm_service_name("api.mediatailor"), "mediatailor");
+        assert_eq!(ssm_service_name("api.tunneling.iot"), "iotsecuretunneling");
+
+        // Hyphenated endpoints that become unhyphenated SSM names
+        assert_eq!(ssm_service_name("app-integrations"), "appintegrations");
+        assert_eq!(
+            ssm_service_name("application-cost-profiler"),
+            "applicationcostprofiler"
+        );
+        assert_eq!(ssm_service_name("cloudwatch-omni"), "cloudwatchomni");
+        assert_eq!(ssm_service_name("codeguru-profiler"), "codeguruprofiler");
+        assert_eq!(ssm_service_name("memory-db"), "memorydb");
+
+        // Completely different endpoint names
+        assert_eq!(
+            ssm_service_name("media-pipelines-chime"),
+            "chime-sdk-media-pipelines"
+        );
+        assert_eq!(ssm_service_name("voice-chime"), "chime-sdk-voice");
+        assert_eq!(ssm_service_name("cases"), "connectcases");
+        assert_eq!(ssm_service_name("health-agent"), "connecthealth");
+        assert_eq!(ssm_service_name("profile"), "customer-profiles");
+        assert_eq!(ssm_service_name("eventsv2"), "eventbridgev2");
+        assert_eq!(ssm_service_name("ivsrealtime"), "ivs-realtime");
+        assert_eq!(ssm_service_name("models.lex"), "lex-model-building-service");
+        assert_eq!(ssm_service_name("models-v2-lex"), "lex-models-v2");
+        assert_eq!(ssm_service_name("osm"), "opensearchmemory");
+        assert_eq!(
+            ssm_service_name("controlplane.payment-cryptography"),
+            "payment-cryptography"
+        );
+        assert_eq!(ssm_service_name("sms-voice.pinpoint"), "pinpoint-sms-voice");
+        assert_eq!(ssm_service_name("scn"), "supplychain");
+        assert_eq!(ssm_service_name("query.timestream"), "timestream-query");
+        assert_eq!(ssm_service_name("ingest.timestream"), "timestream-write");
+        assert_eq!(ssm_service_name("voiceid"), "voice-id");
+        assert_eq!(ssm_service_name("admin.wickr"), "wickr");
+        assert_eq!(ssm_service_name("aidevops"), "devops-agent");
+        assert_eq!(
+            ssm_service_name("api.iotmanagedintegrations"),
+            "iot-managed-integrations"
+        );
     }
 
     #[test]
