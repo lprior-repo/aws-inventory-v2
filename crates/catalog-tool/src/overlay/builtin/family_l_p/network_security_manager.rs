@@ -108,6 +108,11 @@ const GROUPS: &[Group] = &[
             "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
         ),
     },
+    Group {
+        operations: &["ListEntityCoverages", "ListProtectedResourceCoverages"],
+        class: OverlayClass::Defer,
+        reason: Some("No ARN member or modeled identifiers provide a reviewed inventory identity."),
+    },
 ];
 
 const RESOURCES: &[Resource] = &[

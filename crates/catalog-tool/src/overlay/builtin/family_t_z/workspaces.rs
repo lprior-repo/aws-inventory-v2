@@ -232,6 +232,152 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             ("UpdateWorkspaceBundle", deny(DenyReason::Mutating)),
             ("UpdateWorkspaceImagePermission", deny(DenyReason::Mutating)),
             ("UpdateWorkspacesPool", deny(DenyReason::Mutating)),
+            ("AssociateAccountModels", deny(DenyReason::Mutating)),
+            ("AssociateAgentEnforcedPolicy", deny(DenyReason::Mutating)),
+            (
+                "AssociateWorkspaceAgenticConnectors",
+                deny(DenyReason::Mutating),
+            ),
+            (
+                "AssociateWorkspaceAgenticContexts",
+                deny(DenyReason::Mutating),
+            ),
+            (
+                "AssociateWorkspaceEnforcedPolicy",
+                deny(DenyReason::Mutating),
+            ),
+            ("AssociateWorkspaceModels", deny(DenyReason::Mutating)),
+            (
+                "BatchGetAgentEnforcedPolicy",
+                defer(
+                    "Requires explicit agent-policy identifiers; no reviewed inventory enumeration supplies the full request binding.",
+                ),
+            ),
+            (
+                "BatchGetAgentRuntime",
+                defer(
+                    "Requires explicit runtime identifiers; no reviewed inventory enumeration supplies the full request binding.",
+                ),
+            ),
+            (
+                "BatchGetAgenticConnector",
+                defer(
+                    "Requires explicit connector identifiers; no reviewed inventory enumeration supplies the full request binding.",
+                ),
+            ),
+            (
+                "BatchGetAgenticContextMetadata",
+                defer(
+                    "Requires explicit context identifiers; no reviewed inventory enumeration supplies the full request binding.",
+                ),
+            ),
+            (
+                "BatchGetAgenticPersonaConfiguration",
+                defer(
+                    "Requires explicit persona configuration identifiers; no reviewed inventory enumeration supplies the full request binding.",
+                ),
+            ),
+            (
+                "BatchGetModel",
+                defer(
+                    "Requires explicit model identifiers; no reviewed inventory enumeration supplies the full request binding.",
+                ),
+            ),
+            (
+                "BatchGetWorkspaceEnforcedPolicy",
+                defer(
+                    "Requires explicit workspace-policy identifiers; no reviewed inventory enumeration supplies the full request binding.",
+                ),
+            ),
+            ("CreateAgentEnforcedPolicy", deny(DenyReason::Mutating)),
+            ("CreateAgenticContext", deny(DenyReason::Mutating)),
+            (
+                "CreateAgenticPersonaConfiguration",
+                deny(DenyReason::Mutating),
+            ),
+            ("CreateWorkspaceEnforcedPolicy", deny(DenyReason::Mutating)),
+            ("DeleteAgentEnforcedPolicy", deny(DenyReason::Mutating)),
+            ("DeleteAgenticContext", deny(DenyReason::Mutating)),
+            (
+                "DeleteAgenticPersonaConfiguration",
+                deny(DenyReason::Mutating),
+            ),
+            ("DeleteWorkspaceEnforcedPolicy", deny(DenyReason::Mutating)),
+            ("DisassociateAccountModels", deny(DenyReason::Mutating)),
+            (
+                "DisassociateWorkspaceAgenticConnectors",
+                deny(DenyReason::Mutating),
+            ),
+            (
+                "DisassociateWorkspaceAgenticContexts",
+                deny(DenyReason::Mutating),
+            ),
+            ("DisassociateWorkspaceModels", deny(DenyReason::Mutating)),
+            (
+                "GetAgenticAccountSetup",
+                defer(
+                    "Requires account setup state, with no reviewed account-scoped resource identity contract.",
+                ),
+            ),
+            (
+                "GetAgenticContext",
+                defer(
+                    "Requires a caller-supplied agentic context identifier not produced by a reviewed inventory root.",
+                ),
+            ),
+            (
+                "GetAgenticWorkspaceConfiguration",
+                defer(
+                    "Requires workspace configuration context not emitted by a reviewed complete workspace binding.",
+                ),
+            ),
+            (
+                "ListAccountModels",
+                defer(
+                    "Account model inventory has no reviewed account identity and model enumeration contract.",
+                ),
+            ),
+            (
+                "ListAgentEnforcedPolicies",
+                defer(
+                    "Requires a reviewed account/workspace parent binding for policy enumeration; none is available.",
+                ),
+            ),
+            (
+                "ListAgenticConnectors",
+                defer(
+                    "Requires a reviewed workspace parent binding for connector enumeration; none is available.",
+                ),
+            ),
+            (
+                "ListAgenticContexts",
+                defer(
+                    "Requires a reviewed workspace parent binding for context enumeration; none is available.",
+                ),
+            ),
+            (
+                "ListAgenticPersonaConfigurations",
+                defer(
+                    "Requires a reviewed workspace parent binding for persona enumeration; none is available.",
+                ),
+            ),
+            (
+                "ListSupportedModels",
+                defer(
+                    "Returns model reference metadata without a workspace resource identity; no inventory policy is approved.",
+                ),
+            ),
+            (
+                "ListWorkspaceEnforcedPolicies",
+                defer(
+                    "Requires a reviewed workspace parent binding for policy enumeration; none is available.",
+                ),
+            ),
+            ("StartAgenticAccountSetup", deny(DenyReason::Mutating)),
+            (
+                "UpdateAgenticConnectorActivationStatus",
+                deny(DenyReason::Mutating),
+            ),
         ],
     )
 }

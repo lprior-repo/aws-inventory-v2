@@ -12,4 +12,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &["GetRequestAuthorizationDetails"];
+const DEFERRED: &[&str] = &[
+    "GetRequestAuthorizationDetails",
+    "GetRequestAuthorizationPolicy",
+];

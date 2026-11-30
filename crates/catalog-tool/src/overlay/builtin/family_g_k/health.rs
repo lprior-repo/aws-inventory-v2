@@ -22,11 +22,23 @@ const DEFERRED: &[&str] = &[
     "DescribeEntityAggregatesForOrganization",
     "DescribeEventAggregates",
     "DescribeHealthServiceStatusForOrganization",
+    "DescribeTagKeys",
+    "DescribeTagKeysForOrganization",
+    "DescribeTags",
+    "DescribeTagsForOrganization",
+    "DescribeTagsOnboardingStatus",
+    "DescribeTagsOnboardingStatusForOrganization",
 ];
 
 const MUTATING: &[&str] = &[
+    "ConfigureTags",
+    "ConfigureTagsForOrganization",
     "DisableHealthServiceAccessForOrganization",
+    "DisableTags",
+    "DisableTagsForOrganization",
     "EnableHealthServiceAccessForOrganization",
+    "EnableTags",
+    "EnableTagsForOrganization",
 ];
 
 const CONTENT: &[&str] = &[

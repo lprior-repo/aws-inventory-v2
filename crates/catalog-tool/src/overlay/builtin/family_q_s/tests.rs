@@ -72,7 +72,7 @@ fn every_pinned_q_s_service_and_operation_has_an_explicit_decision() -> TestResu
             .collect::<BTreeSet<_>>(),
         expected_services
     );
-    assert_eq!(policies.len(), 82);
+    assert_eq!(policies.len(), 84);
     for policy in &policies {
         let mut files = Vec::new();
         model_files(

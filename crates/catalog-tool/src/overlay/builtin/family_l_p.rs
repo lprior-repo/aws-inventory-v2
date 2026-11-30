@@ -65,16 +65,19 @@ mod observabilityadmin;
 mod odb;
 mod omics;
 mod opensearch;
+mod opensearchmemory;
 mod opensearchserverless;
 mod osis;
 mod outposts;
 mod partnercentral_account;
 mod partnercentral_benefits;
 mod partnercentral_channel;
+mod partnercentral_marketing;
 mod partnercentral_revenue_measurement;
 mod partnercentral_selling;
 mod payment_cryptography;
 mod payment_cryptography_data;
+mod payments;
 mod pca_connector_ad;
 mod pca_connector_scep;
 mod pcs;
@@ -166,6 +169,7 @@ const SERVICES: &[Build] = &[
     omics::overlay,
     opensearch::overlay,
     opensearchserverless::overlay,
+    opensearchmemory::overlay,
     osis::overlay,
     outposts::overlay,
     partnercentral_account::overlay,
@@ -173,9 +177,11 @@ const SERVICES: &[Build] = &[
     partnercentral_channel::overlay,
     partnercentral_revenue_measurement::overlay,
     partnercentral_selling::overlay,
+    partnercentral_marketing::overlay,
     payment_cryptography_data::overlay,
     payment_cryptography::overlay,
     pca_connector_ad::overlay,
+    payments::overlay,
     pca_connector_scep::overlay,
     pcs::overlay,
     personalize_events::overlay,

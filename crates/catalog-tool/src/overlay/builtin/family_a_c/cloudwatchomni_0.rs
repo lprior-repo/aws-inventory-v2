@@ -426,6 +426,70 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
 pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
         (
+            "BatchGetOmniSloReport",
+            deferred(
+                "SLO report batches have no reviewed stable identity or safe summary projection.",
+            ),
+        ),
+        (
+            "GetExperiment",
+            deferred(
+                "Requires an experiment identifier that no reviewed inventory operation produces.",
+            ),
+        ),
+        (
+            "GetExperimentRun",
+            deferred(
+                "Requires an experiment-run identifier that no reviewed inventory operation produces.",
+            ),
+        ),
+        (
+            "GetLookup",
+            deferred("Requires a lookup identifier that no reviewed inventory operation produces."),
+        ),
+        (
+            "GetLookupData",
+            deferred("Returns lookup data without a reviewed bounded metadata projection."),
+        ),
+        (
+            "GetOmniSlo",
+            deferred(
+                "Requires a spaceId and SLO identifier without a reviewed producer or stable identity.",
+            ),
+        ),
+        (
+            "ListAnomalies",
+            deferred(
+                "Anomaly observations lack a reviewed stable identity and bounded discovery contract.",
+            ),
+        ),
+        (
+            "ListExperimentRuns",
+            deferred(
+                "Experiment runs lack a reviewed stable identity and safe parent enumeration.",
+            ),
+        ),
+        (
+            "ListExperiments",
+            deferred("Experiment summaries lack a reviewed stable identity and inventory scope."),
+        ),
+        (
+            "ListLookups",
+            deferred("Lookup summaries lack a reviewed stable identity and safe inventory scope."),
+        ),
+        (
+            "ListObservations",
+            deferred(
+                "Observations lack a reviewed stable identity and bounded discovery contract.",
+            ),
+        ),
+        (
+            "ListOmniSlos",
+            deferred(
+                "Requires spaceId; no reviewed space-scoped enumeration or stable SLO identity is available.",
+            ),
+        ),
+        (
             "UpdateIntegration",
             deferred_missing_binding(
                 &["identifier"],

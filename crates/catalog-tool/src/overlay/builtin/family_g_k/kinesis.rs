@@ -73,6 +73,7 @@ const DEFERRED: &[&str] = &[
     "DescribeQueue",
     "DescribeStream",
     "DescribeStreamConsumer",
+    "GetResourcePolicy",
     "ListShards",
     "ListQueues",
     "ListTagsForResource",
@@ -80,11 +81,15 @@ const DEFERRED: &[&str] = &[
 ];
 
 const MUTATING: &[&str] = &[
+    "AcknowledgeDeadLetterQueueRecords",
+    "AcknowledgeQueueRecords",
     "AddTagsToStream",
     "CreateChannel",
+    "CreateQueue",
     "CreateStream",
     "DecreaseStreamRetentionPeriod",
     "DeleteChannel",
+    "DeleteQueue",
     "DeleteResourcePolicy",
     "DeleteStream",
     "DeregisterStreamConsumer",
@@ -97,6 +102,7 @@ const MUTATING: &[&str] = &[
     "PutResourcePolicy",
     "RegisterStreamConsumer",
     "RemoveTagsFromStream",
+    "RestoreDeadLetterQueueRecords",
     "SplitShard",
     "StartStreamEncryption",
     "StopStreamEncryption",
@@ -105,11 +111,19 @@ const MUTATING: &[&str] = &[
     "UntagResource",
     "UpdateAccountSettings",
     "UpdateChannel",
+    "UpdateDeadLetterQueueRecordsVisibility",
     "UpdateMaxRecordSize",
+    "UpdateQueue",
+    "UpdateQueueRecordsVisibility",
     "UpdateShardCount",
     "UpdateStreamMode",
     "UpdateStreamRecordDistributionStrategy",
     "UpdateStreamWarmThroughput",
 ];
 
-const CONTENT: &[&str] = &["GetRecords", "GetShardIterator"];
+const CONTENT: &[&str] = &[
+    "GetRecords",
+    "GetShardIterator",
+    "ReceiveDeadLetterQueueRecords",
+    "ReceiveQueueRecords",
+];

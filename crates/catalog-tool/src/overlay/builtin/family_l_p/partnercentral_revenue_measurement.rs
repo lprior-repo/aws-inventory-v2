@@ -11,6 +11,7 @@ const GROUPS: &[Group] = &[
             "CreateMarketplaceRevenueShare",
             "CreateMarketplaceRevenueShareAllocation",
             "CreateRevenueAttribution",
+            "UpdateMarketplaceRevenueShare",
             "StartRevenueAttributionAllocationsTask",
             "TagResource",
             "UntagResource",
