@@ -7,7 +7,7 @@ use inventory_sweep::{SweepConfig, SweepControl, SweepError, SweepSummary};
 use std::process::ExitCode;
 use tracing::{error, info};
 
-use super::config::ServeConfig;
+use super::config::parse_interval;
 use super::store::open_store;
 use crate::catalog::read_catalog;
 use crate::cli::ServeArgs;
@@ -22,7 +22,7 @@ struct ProfileConfig {
 }
 
 pub(super) async fn run(options: ServeArgs) -> Result<ExitCode> {
-    let interval = ServeConfig::parse_interval(&options.interval)?;
+    let interval = parse_interval(&options.interval)?;
     let sweep_config = sweep_config(&options);
     sweep_config.validate_transport_overrides()?;
     let catalog_bytes = read_catalog(&options.catalog)?;

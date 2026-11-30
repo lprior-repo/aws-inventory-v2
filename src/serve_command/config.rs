@@ -1,50 +1,37 @@
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use std::time::Duration;
 
-pub struct ServeConfig;
+const MAX_INTERVAL_SECONDS: u64 = 15_552_000; // 180 days
 
-impl ServeConfig {
-    pub fn parse_interval(input: &str) -> Result<Duration> {
-        let input = input.trim();
-        let (value, unit) = split_interval(input)?;
-        let numeric = value
-            .parse::<u64>()
-            .with_context(|| format!("interval value '{value}' is not a number"))?;
-        let multiplier = match unit {
-            "s" => 1,
-            "m" => 60,
-            "h" => 3600,
-            "d" => 86400,
-            _ => anyhow::bail!("unknown interval unit '{unit}'"),
-        };
-        let total_seconds = numeric
-            .checked_mul(multiplier)
-            .ok_or_else(|| anyhow::anyhow!("interval exceeds u64 range"))?;
-        if total_seconds == 0 {
-            anyhow::bail!("interval must be at least one second");
-        }
-        Ok(Duration::from_secs(total_seconds))
-    }
-}
-
-fn split_interval(input: &str) -> Result<(&str, &str)> {
-    if input.is_empty() {
-        anyhow::bail!("interval is empty");
-    }
+pub(super) fn parse_interval(input: &str) -> Result<Duration> {
+    let input = input.trim();
+    ensure!(!input.is_empty(), "interval is empty");
     let digits_end = input
-        .chars()
-        .enumerate()
-        .find(|(_, c)| !c.is_ascii_digit())
-        .map(|(i, _)| i)
+        .find(|character: char| !character.is_ascii_digit())
         .unwrap_or(input.len());
-    if digits_end == 0 {
-        anyhow::bail!("interval must start with a number");
-    }
+    ensure!(digits_end != 0, "interval must start with a number");
     let (value, unit) = input.split_at(digits_end);
-    if unit.is_empty() {
-        anyhow::bail!("interval must have a unit");
-    }
-    Ok((value, unit))
+    ensure!(!unit.is_empty(), "interval must have a unit");
+
+    let numeric = value
+        .parse::<u64>()
+        .with_context(|| format!("interval value '{value}' is not a number"))?;
+    let multiplier = match unit {
+        "s" => 1,
+        "m" => 60,
+        "h" => 3_600,
+        "d" => 86_400,
+        _ => anyhow::bail!("unknown interval unit '{unit}'"),
+    };
+    let total_seconds = numeric
+        .checked_mul(multiplier)
+        .context("interval exceeds u64 range")?;
+    ensure!(total_seconds != 0, "interval must be at least one second");
+    ensure!(
+        total_seconds <= MAX_INTERVAL_SECONDS,
+        "interval must be at most 180 days"
+    );
+    Ok(Duration::from_secs(total_seconds))
 }
 
 #[cfg(test)]
@@ -52,48 +39,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parse_interval_seconds() -> Result<()> {
-        let d = ServeConfig::parse_interval("30s")?;
-        assert_eq!(d, Duration::from_secs(30));
+    fn interval_accepts_every_supported_unit_and_both_bounds() -> Result<()> {
+        for (input, seconds) in [
+            (" 1s ", 1),
+            ("5m", 300),
+            ("2h", 7_200),
+            ("1d", 86_400),
+            ("180d", 15_552_000),
+            ("15552000s", 15_552_000),
+        ] {
+            assert_eq!(
+                parse_interval(input)?,
+                Duration::from_secs(seconds),
+                "{input}"
+            );
+        }
         Ok(())
     }
 
     #[test]
-    fn parse_interval_minutes() -> Result<()> {
-        let d = ServeConfig::parse_interval("5m")?;
-        assert_eq!(d, Duration::from_secs(300));
-        Ok(())
-    }
-
-    #[test]
-    fn parse_interval_hours() -> Result<()> {
-        let d = ServeConfig::parse_interval("2h")?;
-        assert_eq!(d, Duration::from_secs(7200));
-        Ok(())
-    }
-
-    #[test]
-    fn parse_interval_days() -> Result<()> {
-        let d = ServeConfig::parse_interval("1d")?;
-        assert_eq!(d, Duration::from_secs(86400));
-        Ok(())
-    }
-
-    #[test]
-    fn parse_interval_zero_rejected() {
-        let result = ServeConfig::parse_interval("0m");
-        assert!(result.is_err(), "expected error for zero interval");
-    }
-
-    #[test]
-    fn parse_interval_unknown_unit_rejected() {
-        let result = ServeConfig::parse_interval("5w");
-        assert!(result.is_err(), "expected error for unknown unit 'w'");
-    }
-
-    #[test]
-    fn parse_interval_no_unit_rejected() {
-        let result = ServeConfig::parse_interval("5");
-        assert!(result.is_err(), "expected error for missing unit");
+    fn invalid_intervals_return_specific_diagnostics() {
+        for (input, message) in [
+            (" ", "interval is empty"),
+            ("é", "interval must start with a number"),
+            ("5", "interval must have a unit"),
+            ("5é", "unknown interval unit 'é'"),
+            ("5w", "unknown interval unit 'w'"),
+            ("0m", "interval must be at least one second"),
+            ("181d", "interval must be at most 180 days"),
+            ("15552001s", "interval must be at most 180 days"),
+            ("18446744073709551615d", "interval exceeds u64 range"),
+        ] {
+            assert_eq!(
+                parse_interval(input)
+                    .err()
+                    .map(|error| error.to_string())
+                    .as_deref(),
+                Some(message),
+                "{input}"
+            );
+        }
     }
 }
