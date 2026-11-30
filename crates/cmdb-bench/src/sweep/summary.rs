@@ -104,7 +104,7 @@ pub(crate) fn parse(output: &str) -> Result<SweepLines, String> {
     })
 }
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     pub(crate) fn valid() -> String {
         let fields = |keys: &[&str]| {
