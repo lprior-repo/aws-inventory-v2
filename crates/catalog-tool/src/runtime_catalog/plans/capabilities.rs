@@ -1,5 +1,5 @@
 use super::super::{RuntimeCatalogCompileError, encode, model_path};
-use crate::overlay::{ItemSelector, OperationOverlay, ResourceProjection};
+use crate::overlay::{OperationOverlay, ResourceProjection};
 use inventory_core::{
     catalog::{Operation, Service, Target},
     inventory::Kind,
@@ -11,7 +11,8 @@ pub(super) fn compile(
     operation: Operation<'_>,
     overlay: &OperationOverlay,
 ) -> Result<Vec<(u32, Value)>, RuntimeCatalogCompileError> {
-    let item = selected_item(service, operation, overlay.items.as_ref())?;
+    let item =
+        super::super::selection::target(service, operation.output()?, overlay.items.as_ref())?;
     let projection = overlay
         .projection
         .as_ref()
@@ -109,13 +110,6 @@ fn compile_projection(
     )
 }
 
-fn selected_item(
-    service: Service<'_>,
-    operation: Operation<'_>,
-    selector: Option<&ItemSelector>,
-) -> Result<Target, RuntimeCatalogCompileError> {
-    super::super::selection::target(service, operation.output()?, selector)
-}
 fn path_value(fields: Vec<FieldId>) -> Value {
     Value::List(
         fields
