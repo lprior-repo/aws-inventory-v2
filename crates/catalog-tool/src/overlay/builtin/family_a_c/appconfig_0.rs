@@ -382,15 +382,20 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListExtensions",
-            deferred(
-                "The modeled collection mixes custom and AWS-authored extensions and offers no account-owner request filter.",
-            ),
+            OperationOverlay {
+                queryable: vec![path("Arn")?, path("Name")?],
+                ..read(
+                    "Items",
+                    Identity::Arn(path("Arn")?),
+                    Scope::Region,
+                    token("NextToken", "NextToken")?,
+                )?
+            },
         ),
         (
             "ListHostedConfigurationVersions",
-            deferred_missing_binding(
-                &["ApplicationId", "ConfigurationProfileId"],
-                "Lists configurations stored in the AppConfig hosted configuration store by version.",
+            deferred(
+                "Returns historical hosted-configuration version summaries without content bodies; version history is not current configuration-resource inventory.",
             ),
         ),
         (

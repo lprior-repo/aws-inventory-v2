@@ -2,6 +2,7 @@ use super::*;
 use crate::kind_map::{
     KindTarget, ReviewedRelation, ReviewedRelationSource, ReviewedRelationTarget, ReviewedValuePath,
 };
+use crate::names::Exceptions;
 use sha2::{Digest, Sha256};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -23,7 +24,7 @@ fn target_fields(row: &ReviewedRelation) -> Option<&str> {
 
 fn scalar_relation_row(row: &ReviewedRelation) -> Result<String, Box<dyn std::error::Error>> {
     Ok(format!(
-        "{}\t{}\t{}\t{}\t{}\t{}\n",
+        "{}\t{}\t{}\t{}\t{}\n",
         source_fields(row).ok_or("legacy relation lost its modeled source")?,
         row.target_kinds.primary(),
         target_fields(row).ok_or("legacy relation lost its modeled target")?,
@@ -464,6 +465,166 @@ const NEW_SAFE_METADATA_OPERATIONS: &[(&str, &str, &str)] = &[
         "ListVodAssets",
         "AWS::ApiOnly::MediaPackageVodAsset",
     ),
+    ("appsync", "ListDataSources", "AWS::AppSync::DataSource"),
+    (
+        "appsync",
+        "ListFunctions",
+        "AWS::AppSync::FunctionConfiguration",
+    ),
+    ("appsync", "ListResolvers", "AWS::AppSync::Resolver"),
+    ("appsync", "ListTypes", "AWS::AppSync::Type"),
+    ("amplify", "ListApps", "AWS::Amplify::App"),
+    ("amplify", "ListBranches", "AWS::Amplify::Branch"),
+    ("amplify", "ListDomainAssociations", "AWS::Amplify::Domain"),
+    (
+        "amplifyuibuilder",
+        "ListComponents",
+        "AWS::AmplifyUIBuilder::Component",
+    ),
+    (
+        "amplifyuibuilder",
+        "ListForms",
+        "AWS::AmplifyUIBuilder::Form",
+    ),
+    (
+        "amplifyuibuilder",
+        "ListThemes",
+        "AWS::AmplifyUIBuilder::Theme",
+    ),
+    (
+        "apigatewayv2",
+        "ListRoutingRules",
+        "AWS::ApiGatewayV2::RoutingRule",
+    ),
+    ("acm-pca", "ListPermissions", "AWS::ACMPCA::Permission"),
+    (
+        "cloudfront",
+        "ListConnectionFunctions",
+        "AWS::CloudFront::ConnectionFunction",
+    ),
+    ("athena", "ListDatabases", "AWS::ApiOnly::AthenaDatabase"),
+    ("apigateway", "GetModels", "AWS::ApiGateway::Model"),
+    (
+        "bedrock-agent",
+        "ListAgentActionGroups",
+        "AWS::ApiOnly::BedrockAgentActionGroup",
+    ),
+    (
+        "bedrock-agent",
+        "ListAgentCollaborators",
+        "AWS::ApiOnly::BedrockAgentCollaborator",
+    ),
+    (
+        "bedrock-agent",
+        "ListAgentKnowledgeBases",
+        "AWS::ApiOnly::BedrockAgentKnowledgeBaseAssociation",
+    ),
+    (
+        "bedrock-agent",
+        "ListFlowAliases",
+        "AWS::Bedrock::FlowAlias",
+    ),
+    (
+        "bedrock-agentcore-control",
+        "ListAgentRuntimeEndpoints",
+        "AWS::ApiOnly::BedrockAgentCoreRuntimeEndpoint",
+    ),
+    (
+        "bedrock-agentcore-control",
+        "ListGatewayRateLimits",
+        "AWS::ApiOnly::BedrockAgentCoreGatewayRateLimit",
+    ),
+    (
+        "bedrock-agentcore-control",
+        "ListGatewayTargets",
+        "AWS::ApiOnly::BedrockAgentCoreGatewayTarget",
+    ),
+    (
+        "bedrock-agentcore-control",
+        "ListHarnessEndpoints",
+        "AWS::ApiOnly::BedrockAgentCoreHarnessEndpoint",
+    ),
+    (
+        "bedrock-agentcore-control",
+        "ListPaymentConnectors",
+        "AWS::ApiOnly::BedrockAgentCorePaymentConnector",
+    ),
+    (
+        "bedrock-agentcore-control",
+        "ListPolicySummaries",
+        "AWS::ApiOnly::BedrockAgentCorePolicy",
+    ),
+    (
+        "apigatewayv2",
+        "ListProductPages",
+        "AWS::ApiOnly::ApiGatewayPortalProductPage",
+    ),
+    (
+        "apigatewayv2",
+        "ListProductRestEndpointPages",
+        "AWS::ApiOnly::ApiGatewayPortalProductRestEndpointPage",
+    ),
+    (
+        "cloudformation",
+        "ListStackResources",
+        "AWS::ApiOnly::CloudFormationStackResource",
+    ),
+    (
+        "bedrock-agent",
+        "ListVpcConfigurations",
+        "AWS::ApiOnly::BedrockAgentVpcConfiguration",
+    ),
+    (
+        "appmonetization",
+        "ListApps",
+        "AWS::ApiOnly::AppMonetizationApp",
+    ),
+    (
+        "appmonetization",
+        "ListOneTimePrices",
+        "AWS::ApiOnly::AppMonetizationOneTimePrice",
+    ),
+    (
+        "appmonetization",
+        "ListPlans",
+        "AWS::ApiOnly::AppMonetizationPlan",
+    ),
+    (
+        "application-signals",
+        "ListGroupingAttributeDefinitions",
+        "AWS::ApiOnly::ApplicationSignalsGroupingAttributeDefinition",
+    ),
+    (
+        "auto-scaling",
+        "DescribeAutoScalingInstances",
+        "AWS::EC2::Instance",
+    ),
+    (
+        "auto-scaling",
+        "DescribeNotificationConfigurations",
+        "AWS::ApiOnly::AutoScalingNotificationConfiguration",
+    ),
+    ("auto-scaling", "DescribeWarmPool", "AWS::EC2::Instance"),
+    (
+        "bedrock",
+        "ListPromptRouters",
+        "AWS::Bedrock::IntelligentPromptRouter",
+    ),
+    (
+        "braket",
+        "SearchSpendingLimits",
+        "AWS::Braket::SpendingLimit",
+    ),
+    (
+        "cloudextensions",
+        "ListProfiles",
+        "AWS::ApiOnly::CloudExtensionsProfile",
+    ),
+    (
+        "cloudextensions",
+        "ListProfileEntries",
+        "AWS::ApiOnly::CloudExtensionsProfileEntry",
+    ),
 ];
 mod baseline;
 const CENTRAL_ADDED_CFN_KINDS: &[&str] = &[
@@ -490,8 +651,31 @@ const CENTRAL_ADDED_CFN_KINDS: &[&str] = &[
     "AWS::DMS::Endpoint",
     "AWS::DMS::ReplicationConfig",
     "AWS::DMS::ReplicationTask",
+    "AWS::ACMPCA::Permission",
+    "AWS::Amplify::App",
+    "AWS::Amplify::Branch",
+    "AWS::Amplify::Domain",
+    "AWS::AmplifyUIBuilder::Component",
+    "AWS::AmplifyUIBuilder::Form",
+    "AWS::AmplifyUIBuilder::Theme",
+    "AWS::AppSync::DataSource",
+    "AWS::AppSync::FunctionConfiguration",
+    "AWS::AppSync::Resolver",
+    "AWS::ApiGatewayV2::RoutingRule",
+    "AWS::CloudFront::ConnectionFunction",
+    "AWS::ApiGateway::Model",
+    "AWS::AppSync::Type",
+    "AWS::Bedrock::FlowAlias",
+    "AWS::Braket::SpendingLimit",
 ];
 const CENTRAL_ADDED_API_KINDS: &[&str] = &[
+    "AWS::ApiOnly::AutoScalingNotificationConfiguration",
+    "AWS::ApiOnly::AppMonetizationApp",
+    "AWS::ApiOnly::AppMonetizationOneTimePrice",
+    "AWS::ApiOnly::AppMonetizationPlan",
+    "AWS::ApiOnly::ApplicationSignalsGroupingAttributeDefinition",
+    "AWS::ApiOnly::CloudExtensionsProfile",
+    "AWS::ApiOnly::CloudExtensionsProfileEntry",
     "AWS::ApiOnly::OrganizationsDelegatedService",
     "AWS::ApiOnly::IAMAccountAlias",
     "AWS::ApiOnly::IAMServiceSpecificCredential",
@@ -538,6 +722,20 @@ const CENTRAL_ADDED_API_KINDS: &[&str] = &[
     "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayRouteTable",
     "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayRouteTableAssociation",
     "AWS::ApiOnly::Ec2VirtualEdgeNetworkRouteServerPeer",
+    "AWS::ApiOnly::AthenaDatabase",
+    "AWS::ApiOnly::BedrockAgentActionGroup",
+    "AWS::ApiOnly::BedrockAgentCollaborator",
+    "AWS::ApiOnly::BedrockAgentKnowledgeBaseAssociation",
+    "AWS::ApiOnly::BedrockAgentCoreRuntimeEndpoint",
+    "AWS::ApiOnly::BedrockAgentCoreGatewayRateLimit",
+    "AWS::ApiOnly::BedrockAgentCoreGatewayTarget",
+    "AWS::ApiOnly::BedrockAgentCoreHarnessEndpoint",
+    "AWS::ApiOnly::BedrockAgentCorePaymentConnector",
+    "AWS::ApiOnly::BedrockAgentCorePolicy",
+    "AWS::ApiOnly::CloudFormationStackResource",
+    "AWS::ApiOnly::BedrockAgentVpcConfiguration",
+    "AWS::ApiOnly::ApiGatewayPortalProductPage",
+    "AWS::ApiOnly::ApiGatewayPortalProductRestEndpointPage",
 ];
 mod compilation;
 mod operations;

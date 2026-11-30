@@ -1,4 +1,5 @@
 use super::support::*;
+use crate::overlay::IdentityField;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
@@ -720,29 +721,42 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListAgentRuntimeEndpoints",
-            deferred_missing_binding(
-                &["agentRuntimeId"],
-                "Lists all endpoints for a specific Amazon Secure Agent.",
-            ),
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("agentRuntimeId")?,
+                    Binding::From {
+                        operation: name("ListAgentRuntimes")?,
+                        path: path("agentRuntimeId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                queryable: vec![path("agentRuntimeEndpointArn")?],
+                ..read(
+                    "runtimeEndpoints",
+                    Identity::Arn(path("agentRuntimeEndpointArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
         ),
         (
             "ListAgentRuntimeVersions",
-            deferred_missing_binding(
-                &["agentRuntimeId"],
-                "Lists all versions of a specific Amazon Secure Agent.",
+            deferred(
+                "Lists immutable runtime version history rather than current runtime endpoint inventory.",
             ),
         ),
         (
             "ListAgentRuntimeVersionsByCapacityProvider",
-            deferred_missing_binding(
-                &["capacityProviderId"],
-                "Lists the agent runtime versions that are associated with a capacity provider. Use this operation to identify the runtimes you must disassociate before you can delete the capacity provider. Results are paginated; use the…",
+            deferred(
+                "Lists agent runtime version history for a capacity provider, not current runtime resource inventory.",
             ),
         ),
         (
             "ListAgentRuntimes",
             OperationOverlay {
-                queryable: vec![path("agentRuntimeArn")?],
+                queryable: vec![path("agentRuntimeArn")?, path("agentRuntimeId")?],
                 ..read(
                     "agentRuntimes",
                     Identity::Arn(path("agentRuntimeArn")?),
@@ -824,9 +838,8 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListConfigurationBundleVersions",
-            deferred_missing_binding(
-                &["bundleId"],
-                "Lists all versions of a configuration bundle, with optional filtering by branch name or creation source.",
+            deferred(
+                "Lists immutable configuration bundle versions rather than current bundle resource inventory.",
             ),
         ),
         (
@@ -855,16 +868,14 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListDatasetExamples",
-            deferred_missing_binding(
-                &["datasetId"],
-                "Returns paginated examples from the dataset. The server embeds the resolved version in the pagination token. Once pagination begins, all subsequent pages are pinned to that version regardless of concurrent mutations.",
+            deferred(
+                "Returns user-provided dataset example content rather than control-plane resource metadata.",
             ),
         ),
         (
             "ListDatasetVersions",
-            deferred_missing_binding(
-                &["datasetId"],
-                "Lists all published versions of a dataset, sorted by version number descending (newest first). Does not include the DRAFT working copy.",
+            deferred(
+                "Lists immutable published dataset versions rather than current dataset resource inventory.",
             ),
         ),
         (
@@ -887,210 +898,60 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListGatewayRateLimits",
-            deferred_missing_binding(
-                &["gatewayIdentifier"],
-                "Lists all rate limits for a gateway. Results are paginated. Use the nextToken parameter to retrieve additional results.",
-            ),
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("gatewayIdentifier")?,
+                    Binding::From {
+                        operation: name("ListGateways")?,
+                        path: path("gatewayId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                queryable: vec![path("rateLimitId")?],
+                ..read(
+                    "rateLimits",
+                    Identity::CorrelatedKey(vec![
+                        IdentityField::Request(path("gatewayIdentifier")?),
+                        IdentityField::Selected(path("rateLimitId")?),
+                    ]),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
         ),
         (
             "ListGatewayRules",
-            deferred_missing_binding(&["gatewayIdentifier"], "Lists all rules for a gateway."),
+            deferred(
+                "The gateway rule collection includes system-managed entries and has no request filter to exclude them from customer-owned rule inventory.",
+            ),
         ),
         (
             "ListGatewayTargets",
-            deferred_missing_binding(
-                &["gatewayIdentifier"],
-                "Lists all targets for a specific gateway.",
-            ),
-        ),
-    ])
-}
-
-pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "ListGateways",
             OperationOverlay {
-                queryable: vec![path("gatewayId")?],
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("gatewayIdentifier")?,
+                    Binding::From {
+                        operation: name("ListGateways")?,
+                        path: path("gatewayId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                exclude_response_members: vec![path("items.authorizationData")?],
+                queryable: vec![path("targetId")?],
                 ..read(
                     "items",
-                    Identity::Key(vec![path("gatewayId")?]),
+                    Identity::CorrelatedKey(vec![
+                        IdentityField::Request(path("gatewayIdentifier")?),
+                        IdentityField::Selected(path("targetId")?),
+                    ]),
                     Scope::Region,
                     token("nextToken", "nextToken")?,
                 )?
             },
-        ),
-        (
-            "ListHarnessEndpoints",
-            deferred_missing_binding(
-                &["harnessId"],
-                "Operation to list the endpoints of a harness.",
-            ),
-        ),
-        (
-            "ListHarnessVersions",
-            deferred_missing_binding(
-                &["harnessId"],
-                "Operation to list the versions of a Harness.",
-            ),
-        ),
-        (
-            "ListHarnesses",
-            OperationOverlay {
-                queryable: vec![path("arn")?],
-                ..read(
-                    "harnesses",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListMemories",
-            OperationOverlay {
-                queryable: vec![path("arn")?],
-                ..read(
-                    "memories",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListOauth2CredentialProviders",
-            OperationOverlay {
-                queryable: vec![path("credentialProviderArn")?],
-                ..read(
-                    "credentialProviders",
-                    Identity::Arn(path("credentialProviderArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListOnlineEvaluationConfigs",
-            OperationOverlay {
-                queryable: vec![path("onlineEvaluationConfigArn")?],
-                ..read(
-                    "onlineEvaluationConfigs",
-                    Identity::Arn(path("onlineEvaluationConfigArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListPaymentConnectors",
-            deferred_missing_binding(
-                &["paymentManagerId"],
-                "Lists all payment connectors for a specified payment manager.",
-            ),
-        ),
-        (
-            "ListPaymentCredentialProviders",
-            OperationOverlay {
-                queryable: vec![path("credentialProviderArn")?],
-                ..read(
-                    "credentialProviders",
-                    Identity::Arn(path("credentialProviderArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListPaymentManagers",
-            OperationOverlay {
-                queryable: vec![path("paymentManagerArn")?],
-                ..read(
-                    "paymentManagers",
-                    Identity::Arn(path("paymentManagerArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListPolicies",
-            deferred_missing_binding(
-                &["policyEngineId"],
-                "Retrieves a list of policies within the AgentCore Policy engine. This operation supports pagination and filtering to help administrators manage and discover policies across policy engines. Results can be filtered by policy engine…",
-            ),
-        ),
-        (
-            "ListPolicyEngineSummaries",
-            OperationOverlay {
-                queryable: vec![path("policyEngineArn")?],
-                ..read(
-                    "policyEngines",
-                    Identity::Arn(path("policyEngineArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListPolicyEngines",
-            deferred(
-                "ListPolicyEngineSummaries already enumerates these policy-engine resources under the same ARN identity; this list would duplicate the existing inventory collection.",
-            ),
-        ),
-        (
-            "ListPolicyGenerationAssets",
-            deferred_missing_binding(
-                &["policyGenerationId", "policyEngineId"],
-                "Retrieves a list of generated policy assets from a policy generation request within the AgentCore Policy system. This operation returns the actual Dogwood policies and related artifacts produced by the AI-powered policy…",
-            ),
-        ),
-        (
-            "ListPolicyGenerationSummaries",
-            deferred_missing_binding(
-                &["policyEngineId"],
-                "Retrieves a paginated list of metadata-only policy generation summaries within a policy engine without decrypting customer content. This lightweight read operation returns resource identifiers, status, timestamps, and findings…",
-            ),
-        ),
-        (
-            "ListPolicyGenerations",
-            deferred_missing_binding(
-                &["policyEngineId"],
-                "Retrieves a list of policy generation requests within the AgentCore Policy system. This operation supports pagination and filtering to help track and manage AI-powered policy generation operations.",
-            ),
-        ),
-        (
-            "ListPolicySummaries",
-            deferred_missing_binding(
-                &["policyEngineId"],
-                "Retrieves a paginated list of metadata-only policy summaries within a policy engine without decrypting customer content. This lightweight read operation returns resource identifiers, status, and timestamps for each policy, but…",
-            ),
-        ),
-        (
-            "ListRegistries",
-            OperationOverlay {
-                queryable: vec![path("registryArn")?],
-                ..read(
-                    "registries",
-                    Identity::Arn(path("registryArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListRegistryRecords",
-            deferred_missing_binding(
-                &["registryId"],
-                "Lists registry records within a registry. You can optionally filter results using the name , status , and descriptorType parameters. When multiple filters are specified, they are combined using AND logic.",
-            ),
-        ),
-        (
-            "ListTagsForResource",
-            deferred_missing_binding(
-                &["resourceArn"],
-                "Lists the tags associated with the specified resource. This feature is currently available only for AgentCore Runtime, Browser, Browser Profile, Code Interpreter tool, and Gateway.",
-            ),
         ),
     ])
 }

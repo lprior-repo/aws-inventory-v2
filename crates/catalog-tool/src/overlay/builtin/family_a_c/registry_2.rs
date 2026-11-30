@@ -58,6 +58,13 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .collect(),
         )?,
         service(
+            "appmonetization",
+            [super::appmonetization_0::part_0()?]
+                .into_iter()
+                .flatten()
+                .collect(),
+        )?,
+        service(
             "apprunner",
             [
                 super::apprunner_0::part_0()?,

@@ -1,4 +1,5 @@
 use super::support::*;
+use crate::overlay::IdentityField;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
@@ -53,23 +54,20 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ExportComponents",
-            deferred_missing_binding(
-                &["appId", "environmentName"],
-                "Exports component configurations to code that is ready to integrate into an Amplify app.",
+            deferred(
+                "Exported component code duplicates entities enumerated by ListComponents and is not a separate resource collection.",
             ),
         ),
         (
             "ExportForms",
-            deferred_missing_binding(
-                &["appId", "environmentName"],
-                "Exports form configurations to code that is ready to integrate into an Amplify app.",
+            deferred(
+                "Exported form code duplicates entities enumerated by ListForms and is not a separate resource collection.",
             ),
         ),
         (
             "ExportThemes",
-            deferred_missing_binding(
-                &["appId", "environmentName"],
-                "Exports theme configurations to code that is ready to integrate into an Amplify app.",
+            deferred(
+                "Exported theme code duplicates entities enumerated by ListThemes and is not a separate resource collection.",
             ),
         ),
         (
@@ -116,17 +114,75 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListComponents",
-            deferred_missing_binding(
-                &["appId", "environmentName"],
-                "Retrieves a list of components for a specified Amplify app and backend environment.",
-            ),
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [
+                    (
+                        path("appId")?,
+                        Binding::FromService {
+                            service: "amplify".to_owned(),
+                            operation: name("ListApps")?,
+                            path: path("appId")?,
+                        },
+                    ),
+                    (
+                        path("environmentName")?,
+                        Binding::FromService {
+                            service: "amplify".to_owned(),
+                            operation: name("ListBranches")?,
+                            path: path("branchName")?,
+                        },
+                    ),
+                ]
+                .into_iter()
+                .collect(),
+                ..read(
+                    "entities",
+                    Identity::CorrelatedKey(vec![
+                        IdentityField::Request(path("appId")?),
+                        IdentityField::Request(path("environmentName")?),
+                        IdentityField::Selected(path("id")?),
+                    ]),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
         ),
         (
             "ListForms",
-            deferred_missing_binding(
-                &["appId", "environmentName"],
-                "Retrieves a list of forms for a specified Amplify app and backend environment.",
-            ),
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [
+                    (
+                        path("appId")?,
+                        Binding::FromService {
+                            service: "amplify".to_owned(),
+                            operation: name("ListApps")?,
+                            path: path("appId")?,
+                        },
+                    ),
+                    (
+                        path("environmentName")?,
+                        Binding::FromService {
+                            service: "amplify".to_owned(),
+                            operation: name("ListBranches")?,
+                            path: path("branchName")?,
+                        },
+                    ),
+                ]
+                .into_iter()
+                .collect(),
+                ..read(
+                    "entities",
+                    Identity::CorrelatedKey(vec![
+                        IdentityField::Request(path("appId")?),
+                        IdentityField::Request(path("environmentName")?),
+                        IdentityField::Selected(path("id")?),
+                    ]),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
         ),
         (
             "ListTagsForResource",
@@ -137,10 +193,39 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListThemes",
-            deferred_missing_binding(
-                &["appId", "environmentName"],
-                "Retrieves a list of themes for a specified Amplify app and backend environment.",
-            ),
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [
+                    (
+                        path("appId")?,
+                        Binding::FromService {
+                            service: "amplify".to_owned(),
+                            operation: name("ListApps")?,
+                            path: path("appId")?,
+                        },
+                    ),
+                    (
+                        path("environmentName")?,
+                        Binding::FromService {
+                            service: "amplify".to_owned(),
+                            operation: name("ListBranches")?,
+                            path: path("branchName")?,
+                        },
+                    ),
+                ]
+                .into_iter()
+                .collect(),
+                ..read(
+                    "entities",
+                    Identity::CorrelatedKey(vec![
+                        IdentityField::Request(path("appId")?),
+                        IdentityField::Request(path("environmentName")?),
+                        IdentityField::Selected(path("id")?),
+                    ]),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
         ),
         (
             "PutMetadataFlag",

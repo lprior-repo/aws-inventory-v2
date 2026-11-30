@@ -343,9 +343,8 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "GetBasePathMappings",
-            deferred_missing_binding(
-                &["domainName"],
-                "Represents a collection of BasePathMapping resources.",
+            deferred(
+                "GetDomainNames includes PRIVATE endpoint domains, but GetBasePathMappings is supported only for public custom domains and this binding cannot filter by endpoint type.",
             ),
         ),
         (
@@ -523,10 +522,29 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "GetModels",
-            deferred_missing_binding(
-                &["restApiId"],
-                "Describes existing Models defined for a RestApi resource.",
-            ),
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("restApiId")?,
+                    Binding::From {
+                        operation: name("GetRestApis")?,
+                        path: path("id")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                exclude_response_members: vec![path("items.schema")?],
+                queryable: vec![path("name")?],
+                ..read(
+                    "items",
+                    Identity::CorrelatedKey(vec![
+                        IdentityField::Request(path("restApiId")?),
+                        IdentityField::Selected(path("name")?),
+                    ]),
+                    Scope::Region,
+                    token("position", "position")?,
+                )?
+            },
         ),
         (
             "GetRequestValidator",
@@ -706,13 +724,7 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "Gets a usage plan key of a given key identifier.",
             ),
         ),
-        (
-            "GetUsagePlanKeys",
-            deferred_missing_binding(
-                &["usagePlanId"],
-                "Gets all the usage plan keys representing the API keys added to a specified usage plan.",
-            ),
-        ),
+        ("GetUsagePlanKeys", denied(DenyReason::Secret)),
         (
             "GetUsagePlans",
             OperationOverlay {

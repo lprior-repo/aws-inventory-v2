@@ -503,7 +503,7 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListPortalProducts",
             OperationOverlay {
                 tags: Some(path("Tags")?),
-                queryable: vec![path("PortalProductArn")?],
+                queryable: vec![path("PortalProductArn")?, path("PortalProductId")?],
                 ..read(
                     "Items",
                     Identity::Arn(path("PortalProductArn")?),
@@ -527,21 +527,73 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListProductPages",
-            deferred_missing_binding(
-                &["PortalProductId"],
-                "Lists the product pages for a portal product.",
-            ),
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("PortalProductId")?,
+                    Binding::From {
+                        operation: name("ListPortalProducts")?,
+                        path: path("PortalProductId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                queryable: vec![path("ProductPageId")?],
+                ..read(
+                    "Items",
+                    Identity::Arn(path("ProductPageArn")?),
+                    Scope::Region,
+                    token("NextToken", "NextToken")?,
+                )?
+            },
         ),
         (
             "ListProductRestEndpointPages",
-            deferred_missing_binding(
-                &["PortalProductId"],
-                "Lists the product REST endpoint pages of a portal product.",
-            ),
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("PortalProductId")?,
+                    Binding::From {
+                        operation: name("ListPortalProducts")?,
+                        path: path("PortalProductId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                exclude_response_members: vec![
+                    path("Items.Endpoint")?,
+                    path("Items.StatusException")?,
+                ],
+                queryable: vec![path("ProductRestEndpointPageId")?],
+                ..read(
+                    "Items",
+                    Identity::Arn(path("ProductRestEndpointPageArn")?),
+                    Scope::Region,
+                    token("NextToken", "NextToken")?,
+                )?
+            },
         ),
         (
             "ListRoutingRules",
-            deferred_missing_binding(&["DomainName"], "Lists routing rules."),
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("DomainName")?,
+                    Binding::From {
+                        operation: name("GetDomainNames")?,
+                        path: path("DomainName")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                queryable: vec![path("RoutingRuleArn")?, path("RoutingRuleId")?],
+                ..read(
+                    "RoutingRules",
+                    Identity::Arn(path("RoutingRuleArn")?),
+                    Scope::Region,
+                    token("NextToken", "NextToken")?,
+                )?
+            },
         ),
         (
             "PreviewPortal",

@@ -21,6 +21,13 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .collect(),
         )?,
         service(
+            "cloudextensions",
+            [super::cloudextensions_0::part_0()?]
+                .into_iter()
+                .flatten()
+                .collect(),
+        )?,
+        service(
             "cloudhsm",
             [super::cloudhsm_0::part_0()?, super::cloudhsm_0::part_1()?]
                 .into_iter()

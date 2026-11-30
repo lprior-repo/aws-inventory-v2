@@ -12,6 +12,11 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         kind: "AWS::ApiOnly::BCMPricingCalculatorWorkloadEstimate",
     },
     OperationMapping {
+        service: "bedrock",
+        operation: "ListPromptRouters",
+        kind: "AWS::Bedrock::IntelligentPromptRouter",
+    },
+    OperationMapping {
         service: "bedrock-agent",
         operation: "GetKnowledgeBase",
         kind: "AWS::Bedrock::KnowledgeBase",

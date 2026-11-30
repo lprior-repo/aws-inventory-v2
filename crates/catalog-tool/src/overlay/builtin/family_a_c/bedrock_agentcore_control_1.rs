@@ -1,4 +1,5 @@
 use super::support::*;
+use crate::overlay::IdentityField;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
@@ -271,6 +272,238 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         (
             "UpdateWorkloadIdentity",
             deferred_missing_binding(&["name"], "Updates an existing workload identity."),
+        ),
+    ])
+}
+pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
+    Ok(vec![
+        (
+            "ListGateways",
+            OperationOverlay {
+                queryable: vec![path("gatewayId")?],
+                ..read(
+                    "items",
+                    Identity::Key(vec![path("gatewayId")?]),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
+        (
+            "ListHarnessEndpoints",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("harnessId")?,
+                    Binding::From {
+                        operation: name("ListHarnesses")?,
+                        path: path("harnessId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                exclude_response_members: vec![path("endpoints.failureReason")?],
+                queryable: vec![path("arn")?],
+                ..read(
+                    "endpoints",
+                    Identity::Arn(path("arn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
+        (
+            "ListHarnessVersions",
+            deferred(
+                "Lists immutable harness version history rather than current harness endpoint inventory.",
+            ),
+        ),
+        (
+            "ListHarnesses",
+            OperationOverlay {
+                queryable: vec![path("arn")?, path("harnessId")?],
+                ..read(
+                    "harnesses",
+                    Identity::Arn(path("arn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
+        (
+            "ListMemories",
+            OperationOverlay {
+                queryable: vec![path("arn")?],
+                ..read(
+                    "memories",
+                    Identity::Arn(path("arn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
+        (
+            "ListOauth2CredentialProviders",
+            OperationOverlay {
+                queryable: vec![path("credentialProviderArn")?],
+                ..read(
+                    "credentialProviders",
+                    Identity::Arn(path("credentialProviderArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
+        (
+            "ListOnlineEvaluationConfigs",
+            OperationOverlay {
+                queryable: vec![path("onlineEvaluationConfigArn")?],
+                ..read(
+                    "onlineEvaluationConfigs",
+                    Identity::Arn(path("onlineEvaluationConfigArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
+        (
+            "ListPaymentConnectors",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("paymentManagerId")?,
+                    Binding::From {
+                        operation: name("ListPaymentManagers")?,
+                        path: path("paymentManagerId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                queryable: vec![path("paymentConnectorId")?],
+                ..read(
+                    "paymentConnectors",
+                    Identity::CorrelatedKey(vec![
+                        IdentityField::Request(path("paymentManagerId")?),
+                        IdentityField::Selected(path("paymentConnectorId")?),
+                    ]),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
+        (
+            "ListPaymentCredentialProviders",
+            OperationOverlay {
+                queryable: vec![path("credentialProviderArn")?],
+                ..read(
+                    "credentialProviders",
+                    Identity::Arn(path("credentialProviderArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
+        (
+            "ListPaymentManagers",
+            OperationOverlay {
+                queryable: vec![path("paymentManagerArn")?, path("paymentManagerId")?],
+                ..read(
+                    "paymentManagers",
+                    Identity::Arn(path("paymentManagerArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
+        (
+            "ListPolicies",
+            deferred(
+                "Returns customer policy definitions and policy content; ListPolicySummaries provides inventory metadata without the policy body.",
+            ),
+        ),
+        (
+            "ListPolicyEngineSummaries",
+            OperationOverlay {
+                queryable: vec![path("policyEngineArn")?, path("policyEngineId")?],
+                ..read(
+                    "policyEngines",
+                    Identity::Arn(path("policyEngineArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
+        (
+            "ListPolicyEngines",
+            deferred(
+                "ListPolicyEngineSummaries already enumerates these policy-engine resources under the same ARN identity; this list would duplicate the existing inventory collection.",
+            ),
+        ),
+        (
+            "ListPolicyGenerationAssets",
+            deferred(
+                "Returns generated policy assets and policy text rather than control-plane resource metadata.",
+            ),
+        ),
+        (
+            "ListPolicyGenerationSummaries",
+            deferred(
+                "Lists policy-generation run summaries with execution status and findings, not persistent policy resources.",
+            ),
+        ),
+        (
+            "ListPolicyGenerations",
+            deferred(
+                "Lists policy-generation request and execution records rather than persistent policy resources.",
+            ),
+        ),
+        (
+            "ListPolicySummaries",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("policyEngineId")?,
+                    Binding::From {
+                        operation: name("ListPolicyEngineSummaries")?,
+                        path: path("policyEngineId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                queryable: vec![path("policyArn")?],
+                ..read(
+                    "policies",
+                    Identity::Arn(path("policyArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
+        (
+            "ListRegistries",
+            OperationOverlay {
+                queryable: vec![path("registryArn")?],
+                ..read(
+                    "registries",
+                    Identity::Arn(path("registryArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
+        (
+            "ListRegistryRecords",
+            deferred_missing_binding(
+                &["registryId"],
+                "Lists registry records within a registry. You can optionally filter results using the name , status , and descriptorType parameters. When multiple filters are specified, they are combined using AND logic.",
+            ),
+        ),
+        (
+            "ListTagsForResource",
+            deferred_missing_binding(
+                &["resourceArn"],
+                "Lists the tags associated with the specified resource. This feature is currently available only for AgentCore Runtime, Browser, Browser Profile, Code Interpreter tool, and Gateway.",
+            ),
         ),
     ])
 }

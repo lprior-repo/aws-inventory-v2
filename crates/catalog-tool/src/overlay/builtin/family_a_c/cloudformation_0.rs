@@ -238,9 +238,12 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "DescribeStacks",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is Stacks; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns the description for the specified stack; if no stack name was specified, then it returns the description for all the stacks created. For more information about a stack's event history, see Understand CloudFormation stack…",
-            ),
+            read(
+                "Stacks",
+                Identity::Key(vec![path("StackId")?]),
+                Scope::Region,
+                token("NextToken", "NextToken")?,
+            )?,
         ),
         (
             "DescribeType",

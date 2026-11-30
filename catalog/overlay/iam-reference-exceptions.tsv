@@ -1,7 +1,17 @@
 # service	operation	signing name	reason
+amplify	ListApps	amplify	unconfirmed: absent from the service authorization reference at 2026-11-29
+amplify	ListBranches	amplify	unconfirmed: absent from the service authorization reference at 2026-11-29
+amplify	ListDomainAssociations	amplify	unconfirmed: absent from the service authorization reference at 2026-11-29
+amplifyuibuilder	ListComponents	amplifyuibuilder	unconfirmed: absent from the service authorization reference at 2026-11-29
+amplifyuibuilder	ListForms	amplifyuibuilder	unconfirmed: absent from the service authorization reference at 2026-11-29
+amplifyuibuilder	ListThemes	amplifyuibuilder	unconfirmed: absent from the service authorization reference at 2026-11-29
+api-gateway	GetModels	apigateway	unconfirmed: absent from the service authorization reference at 2026-11-29
 applicationcostprofiler	GetReportDefinition	application-cost-profiler	unconfirmed: absent from the service authorization reference at 2026-11-29
 applicationcostprofiler	ListReportDefinitions	application-cost-profiler	unconfirmed: absent from the service authorization reference at 2026-11-29
 appmonetization	ListApps	appmonetization	unconfirmed: absent from the service authorization reference at 2026-11-29
+appmonetization	ListOneTimePrices	appmonetization	unconfirmed: absent from the service authorization reference at 2026-11-29
+appmonetization	ListPlans	appmonetization	unconfirmed: absent from the service authorization reference at 2026-11-29
+braket	SearchSpendingLimits	braket	unconfirmed: absent from the service authorization reference at 2026-11-29
 cloudextensions	ListExtensions	cloudextensions	unconfirmed: absent from the service authorization reference at 2026-11-29
 cloudextensions	ListProfiles	cloudextensions	unconfirmed: absent from the service authorization reference at 2026-11-29
 cloudhsm	DescribeHapg	cloudhsm	unconfirmed: absent from the service authorization reference at 2026-11-29

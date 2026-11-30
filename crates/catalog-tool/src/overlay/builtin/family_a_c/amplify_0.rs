@@ -124,7 +124,26 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "Returns the webhook information that corresponds to a specified webhook ID.",
             ),
         ),
-        ("ListApps", denied(DenyReason::Secret)),
+        (
+            "ListApps",
+            OperationOverlay {
+                tags: Some(path("tags")?),
+                exclude_response_members: vec![
+                    path("apps.environmentVariables")?,
+                    path("apps.autoBranchCreationConfig.environmentVariables")?,
+                    path("apps.basicAuthCredentials")?,
+                    path("apps.autoBranchCreationConfig.basicAuthCredentials")?,
+                    path("apps.customHeaders")?,
+                ],
+                queryable: vec![path("appArn")?, path("appId")?],
+                ..read(
+                    "apps",
+                    Identity::Arn(path("appArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
         (
             "ListArtifacts",
             deferred_missing_binding(
@@ -139,13 +158,54 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "Lists the backend environments for an Amplify app. This API is available only to Amplify Gen 1 applications where the backend is created using Amplify Studio or the Amplify command line interface (CLI). This API isn’t available…",
             ),
         ),
-        ("ListBranches", denied(DenyReason::Secret)),
+        (
+            "ListBranches",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("appId")?,
+                    Binding::From {
+                        operation: name("ListApps")?,
+                        path: path("appId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                tags: Some(path("tags")?),
+                exclude_response_members: vec![
+                    path("branches.environmentVariables")?,
+                    path("branches.basicAuthCredentials")?,
+                ],
+                queryable: vec![path("branchArn")?, path("branchName")?],
+                ..read(
+                    "branches",
+                    Identity::Arn(path("branchArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
         (
             "ListDomainAssociations",
-            deferred_missing_binding(
-                &["appId"],
-                "Returns the domain associations for an Amplify app.",
-            ),
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("appId")?,
+                    Binding::From {
+                        operation: name("ListApps")?,
+                        path: path("appId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                queryable: vec![path("domainAssociationArn")?, path("domainName")?],
+                ..read(
+                    "domainAssociations",
+                    Identity::Arn(path("domainAssociationArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
         ),
         (
             "ListJobs",
@@ -161,10 +221,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "Returns a list of tags for a specified Amazon Resource Name (ARN).",
             ),
         ),
-        (
-            "ListWebhooks",
-            deferred_missing_binding(&["appId"], "Returns a list of webhooks for an Amplify app."),
-        ),
+        ("ListWebhooks", denied(DenyReason::Secret)),
         (
             "StartDeployment",
             deferred_missing_binding(
