@@ -10,7 +10,7 @@ use crate::{execution::routing, record::policy_dfgk_tests::fixture as decoder};
 use catalog_tool as fixture_catalog;
 use fixture::{TestResult, compile};
 use inventory_core::catalog::runtime::{RuntimeCatalog, RuntimeProtocol};
-use inventory_engine::inventory::{PgStore, PageCommit, SchemaRegistry, WorkLease};
+use inventory_engine::inventory::{PageCommit, PgStore, SchemaRegistry, WorkLease};
 use inventory_harness::postgres::TestDatabase;
 use serde_json::{Value as Json, json};
 use std::collections::BTreeSet;

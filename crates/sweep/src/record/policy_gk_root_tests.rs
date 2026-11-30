@@ -4,6 +4,7 @@ mod fixture;
 mod scenarios;
 use crate::execution::page::cursor;
 
+use crate::test_store;
 use crate::{
     execution::{
         page::{child, consumer_index::ConsumerIndex},
@@ -17,8 +18,9 @@ use inventory_core::{
     inventory::{AccountId, DiscoveryContext, OperationId, Region, RegionId, ScopeKey, ServiceId},
     record::Record,
 };
-use crate::test_store;
-use inventory_engine::inventory::{InventoryStore, PageCommit, PgStore, SchemaRegistry, SweepId, WorkSpec};
+use inventory_engine::inventory::{
+    InventoryStore, PageCommit, PgStore, SchemaRegistry, SweepId, WorkSpec,
+};
 use inventory_harness::postgres::TestDatabase;
 use serde_json::{Value as Json, json};
 use std::collections::BTreeSet;

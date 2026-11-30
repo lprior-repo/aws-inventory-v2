@@ -214,9 +214,10 @@ impl<'a, 'c> Scenario<'a, 'c> {
 
     pub(super) async fn saved(&self) -> TestResult<Vec<(String, String, String)>> {
         let reader = crate::test_store::reader(&self.database).await?;
-        let rows = sqlx::query_as("SELECT kind,id,region FROM inventory.resources ORDER BY kind,id")
-            .fetch_all(&reader)
-            .await?;
+        let rows =
+            sqlx::query_as("SELECT kind,id,region FROM inventory.resources ORDER BY kind,id")
+                .fetch_all(&reader)
+                .await?;
         Ok(rows)
     }
 

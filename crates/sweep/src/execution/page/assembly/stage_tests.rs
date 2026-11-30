@@ -5,7 +5,9 @@ use crate::{
     input, request,
 };
 use inventory_core::{inventory::Region, record::Record};
-use inventory_engine::inventory::{DatabaseUrl, InventoryStore, PageCommit, PgWriteConfig, SchemaRegistry, SweepId, WorkSpec};
+use inventory_engine::inventory::{
+    DatabaseUrl, InventoryStore, PageCommit, PgWriteConfig, SchemaRegistry, SweepId, WorkSpec,
+};
 use inventory_harness::postgres::admin_url;
 use serde_json::{Value as Json, json};
 use std::collections::BTreeSet;

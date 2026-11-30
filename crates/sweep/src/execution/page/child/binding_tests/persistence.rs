@@ -4,7 +4,7 @@ use crate::execution::{
     draining,
     page::{PageRequest, assembly, cursor, preparation},
 };
-use inventory_engine::inventory::{PgStore, PageCommit, SchemaRegistry, WorkLease};
+use inventory_engine::inventory::{PageCommit, PgStore, SchemaRegistry, WorkLease};
 use inventory_harness::postgres::TestDatabase;
 pub(super) use projection::{Edge, Resource, assert_state, key, unbranched_source};
 use std::{collections::BTreeSet, path::Path};
@@ -177,9 +177,10 @@ async fn run(
 
 async fn saved(database: &TestDatabase) -> TestResult<Vec<(String, String, Vec<u8>)>> {
     let reader = crate::test_store::reader(database).await?;
-    let rows = sqlx::query_as("SELECT kind,id,record FROM inventory.resource_facets ORDER BY kind,id")
-        .fetch_all(&reader)
-        .await?;
+    let rows =
+        sqlx::query_as("SELECT kind,id,record FROM inventory.resource_facets ORDER BY kind,id")
+            .fetch_all(&reader)
+            .await?;
     Ok(rows)
 }
 

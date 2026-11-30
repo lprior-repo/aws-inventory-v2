@@ -60,8 +60,8 @@ fn continues(
     Ok(next.is_some())
 }
 #[test]
-fn given_xray_tag_pages_when_cursor_is_null_then_collection_ends_without_accepting_null_tags(
-) -> TestResult {
+fn given_xray_tag_pages_when_cursor_is_null_then_collection_ends_without_accepting_null_tags()
+-> TestResult {
     let compiled = fixture::compile(
         "xray",
         "2016-04-12",
@@ -79,13 +79,15 @@ fn given_xray_tag_pages_when_cursor_is_null_then_collection_ends_without_accepti
         "ListTagsForResource",
         r#"{"Tags":[{"Key":"Owner","Value":"ops"}],"NextToken":"page-2"}"#,
     )?);
-    assert!(continues(
-        &compiled,
-        "xray",
-        "ListTagsForResource",
-        r#"{"Tags":[{"Key":"Owner","Value":null}],"NextToken":null}"#,
-    )
-    .is_err());
+    assert!(
+        continues(
+            &compiled,
+            "xray",
+            "ListTagsForResource",
+            r#"{"Tags":[{"Key":"Owner","Value":null}],"NextToken":null}"#,
+        )
+        .is_err()
+    );
     Ok(())
 }
 
@@ -239,8 +241,8 @@ fn given_s3_path_mode_when_selecting_payload_header_then_checksum_is_included() 
     );
 }
 #[test]
-fn given_standard_path_s3_list_buckets_when_signed_then_empty_hash_is_outgoing_and_signed(
-) -> TestResult {
+fn given_standard_path_s3_list_buckets_when_signed_then_empty_hash_is_outgoing_and_signed()
+-> TestResult {
     let credentials = aws_wire::sign::Credentials::new("AKIDEXAMPLE", "fixture-secret", None)?;
     let scope = Scope {
         region: Region::new("us-east-1")?,

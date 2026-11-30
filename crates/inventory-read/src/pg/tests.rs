@@ -16,7 +16,10 @@ fn compact_row_budget_includes_name_and_tag_utf8_bytes() {
         value: "雪".into(),
     }];
     let record_bytes = ROW_PAGE_BYTES.saturating_sub(8);
-    assert_eq!(row_payload_bytes(record_bytes, Some("雪"), &tags), ROW_PAGE_BYTES);
+    assert_eq!(
+        row_payload_bytes(record_bytes, Some("雪"), &tags),
+        ROW_PAGE_BYTES
+    );
     assert_eq!(
         row_payload_bytes(record_bytes, Some("雪x"), &tags),
         ROW_PAGE_BYTES.saturating_add(1)
@@ -157,11 +160,15 @@ async fn postgres_given_mixed_case_schemes_when_opening_then_dispatch_uses_postg
         let mut snapshot = reader.snapshot().await?;
         assert_eq!(snapshot.counts().await?, DatabaseCounts::default());
         snapshot.finish().await?;
-        assert!(crate::model::is_postgres_url(&format!("{scheme}://{authority}")));
+        assert!(crate::model::is_postgres_url(&format!(
+            "{scheme}://{authority}"
+        )));
     }
     assert!(!crate::model::is_postgres_url("inventory.db"));
     assert!(!crate::model::is_postgres_url("postgres-not-a-url.db"));
-    assert!(!crate::model::is_postgres_url("mysql://localhost/inventory"));
+    assert!(!crate::model::is_postgres_url(
+        "mysql://localhost/inventory"
+    ));
     database.finish().await?;
     Ok(())
 }
