@@ -1,4 +1,4 @@
-use super::support::{inventory, key, queried, reviewed, token};
+use super::support::{excluded, inventory, key, queried, reviewed, token};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, Paginator, ServiceOverlay};
 
@@ -31,14 +31,39 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                     "status",
                 ],
             )?,
+            queried(
+                excluded(
+                    inventory(
+                        "ListServices",
+                        "services",
+                        key(&["serviceId"])?,
+                        token("nextToken", "nextToken")?,
+                    )?,
+                    &[
+                        "services.additionalServiceDetails.mcpserverdatadog.description",
+                        "services.additionalServiceDetails.mcpserver.description",
+                        "services.additionalServiceDetails.mcpserversplunk.description",
+                        "services.additionalServiceDetails.mcpservernewrelic.description",
+                        "services.additionalServiceDetails.mcpserversigv4.description",
+                        "services.additionalServiceDetails.mcpserversigv4.customHeaders",
+                        "services.additionalServiceDetails.remoteagent.description",
+                        "services.additionalServiceDetails.remoteagentsigv4.description",
+                    ],
+                )?,
+                &[
+                    "serviceId",
+                    "name",
+                    "serviceType",
+                    "privateConnectionName",
+                    "createdAt",
+                    "updatedAt",
+                ],
+            )?,
         ],
         &[
             super::s_devops_agent_decisions_0::ENTRIES,
             super::s_devops_agent_decisions_1::ENTRIES,
         ],
-        &[
-            ("GetChat", DenyReason::Content),
-            ("ListServices", DenyReason::Secret),
-        ],
+        &[("GetChat", DenyReason::Content)],
     )
 }

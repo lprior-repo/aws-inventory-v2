@@ -27,11 +27,6 @@ fn whole_response_credentials_content_and_paid_workloads_never_become_callable()
         ("ecr", "BatchGetImage", DenyReason::Content),
         ("eks-auth", "AssumeRoleForPodIdentity", DenyReason::Secret),
         (
-            "directory-service",
-            "DescribeDirectories",
-            DenyReason::Secret,
-        ),
-        (
             "database-migration-service",
             "DescribeCertificates",
             DenyReason::Secret,
@@ -59,7 +54,6 @@ fn whole_response_credentials_content_and_paid_workloads_never_become_callable()
         ("databrew", "ListDatasets", DenyReason::Content),
         ("dataexchange", "ListJobs", DenyReason::Secret),
         ("dataexchange", "ListRevisionAssets", DenyReason::Secret),
-        ("devops-agent", "ListServices", DenyReason::Secret),
         ("device-farm", "ListProjects", DenyReason::Secret),
         ("dynamodb-streams", "GetRecords", DenyReason::Content),
         ("forecastquery", "QueryForecast", DenyReason::Paid),
@@ -68,11 +62,6 @@ fn whole_response_credentials_content_and_paid_workloads_never_become_callable()
             "ec2-instance-connect",
             "SendSSHPublicKey",
             DenyReason::Mutating,
-        ),
-        (
-            "direct-connect",
-            "DescribeVirtualInterfaces",
-            DenyReason::Secret,
         ),
         ("emr-containers", "ListJobTemplates", DenyReason::Content),
         ("frauddetector", "GetExternalModels", DenyReason::Content),

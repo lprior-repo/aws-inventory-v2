@@ -65,7 +65,14 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         ..empty()
     }),
 ("DescribeEksAnywhereSubscription", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Secret)),
+        class: Some(OverlayClass::Expand),
+        scope: Some(Scope::Region),
+        items: Some(ItemSelector::parse("subscription")?),
+        identity: Some(Identity::Arn(path("arn")?)),
+        bind: [(path("id")?, Binding::From { operation: name("ListEksAnywhereSubscriptions")?, path: path("id")? })].into_iter().collect(),
+        queryable: vec![path("id")?],
+        exclude_response_members: vec![path("subscription.licenses.token")?],
+        paginator: Some(Paginator::None),
         ..empty()
     }),
 ("DescribeFargateProfile", OperationOverlay {

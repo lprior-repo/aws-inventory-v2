@@ -30,9 +30,17 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         ..empty()
     }),
 ("DescribeBundleTasks", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Secret)),
-        ..empty()
-    }),
+    class: Some(OverlayClass::Enumerate),
+    scope: Some(Scope::Region),
+    items: Some(ItemSelector::parse("BundleTasks")?),
+    identity: Some(Identity::Key(vec![path("BundleId")?])),
+    exclude_response_members: vec![
+        path("BundleTasks.Storage.S3.UploadPolicy")?,
+        path("BundleTasks.Storage.S3.UploadPolicySignature")?,
+    ],
+    paginator: Some(Paginator::None),
+    ..empty()
+}),
 ("DescribeByoipCidrs", OperationOverlay {
         class: Some(OverlayClass::Enumerate),
         scope: Some(Scope::Region),
