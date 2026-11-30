@@ -67,7 +67,7 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .flatten()
                 .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "backup",
             [
                 super::backup_0::part_0()?,
@@ -75,10 +75,8 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 super::backup_0::part_2()?,
                 super::backup_0::part_3()?,
                 super::backup_0::part_4()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::backup_0::MODEL_DEFERRALS,
         )?,
         super::support::model_deferred_service(
             "backup-gateway",

@@ -174,6 +174,60 @@ const PINNED: &[(&str, &str, usize, &str)] = &[
         100,
         "dba3d421ded72def480135756103ceed1a2c27a182b2b571a195c62a4f17a0f5",
     ),
+    (
+        "cleanrooms",
+        "2022-02-17",
+        88,
+        "fb170573b27c23431e75c7749470c8640ae5366060b1b3912d4832bc62013b33",
+    ),
+    (
+        "codecommit",
+        "2015-04-13",
+        73,
+        "4ebae0ddbc84e51521f7a70fe5aa2bdb9956c268b964152456ab16082916ae33",
+    ),
+    (
+        "backup",
+        "2018-11-15",
+        74,
+        "aa1e8ca99f2813fd3966bbdb8a040ffac4b998116aa68d7022c3463ea1ae0283",
+    ),
+    (
+        "chime-sdk-voice",
+        "2022-08-03",
+        74,
+        "df9d1d6653c818720066b17deb4a32afac03ff966e2c4d158cc1aab0457d4f94",
+    ),
+    (
+        "cloudwatch-logs",
+        "2014-03-28",
+        72,
+        "ddf81631a292308c6486b44693c04c93cd3cf7827fa60c3ec3e090ce424aa94c",
+    ),
+    (
+        "bedrock",
+        "2023-04-20",
+        66,
+        "616a8c7b1d1c91e1cff0cf201585d64d40cbf9b74f0e66307f60e873d5223d0e",
+    ),
+    (
+        "bedrock-agent",
+        "2023-06-05",
+        69,
+        "2af5f59d24841d106f2e74a605f4217d1af35386dbe975d4384a8300c7947316",
+    ),
+    (
+        "config-service",
+        "2014-11-12",
+        68,
+        "6f17db170a3d03bdb2ea9af1d1f8f9e131b62eb3017693b57990167df3fe3fc9",
+    ),
+    (
+        "appstream",
+        "2016-12-01",
+        70,
+        "ba1d7df483d1726142fb7d7089887248560b6280fdf5f2262ab3f63f87998fad",
+    ),
 ];
 
 #[test]

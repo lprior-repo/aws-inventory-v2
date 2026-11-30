@@ -39,16 +39,14 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .flatten()
                 .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "codecommit",
             [
                 super::codecommit_0::part_0()?,
                 super::codecommit_0::part_1()?,
                 super::codecommit_0::part_2()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::codecommit_0::MODEL_DEFERRALS,
         )?,
         super::support::model_deferred_service(
             "codeconnections",

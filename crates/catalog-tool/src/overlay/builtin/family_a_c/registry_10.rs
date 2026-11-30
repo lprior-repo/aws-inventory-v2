@@ -2,17 +2,15 @@ use super::support::{NameError, ServiceOverlay, service};
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     Ok(vec![
-        service(
+        super::support::model_deferred_service(
             "config-service",
             [
                 super::config_service_0::part_0()?,
                 super::config_service_0::part_1()?,
                 super::config_service_0::part_2()?,
                 super::config_service_0::part_3()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::config_service_0::MODEL_DEFERRALS,
         )?,
         super::support::model_deferred_service(
             "connect",
