@@ -53,8 +53,12 @@ struct Object {
 
 struct Array {
     target: Option<Target>,
+    child: Option<Target>,
     depth: usize,
     position: Position,
+    // The outer option distinguishes an unresolved format from no member format.
+    format: Option<Option<TimestampFormat>>,
+    preserves_null: Option<bool>,
 }
 
 struct Value<'a> {
