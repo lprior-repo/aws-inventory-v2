@@ -5,17 +5,13 @@ use crate::overlay::{
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        (
+        policy::regional_query(
             "ListGroups",
-            policy::query(
-                policy::enumerate(
-                    "Groups",
-                    policy::arn("Arn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["Arn"],
-            )?,
-        ),
+            "Groups",
+            policy::arn("Arn")?,
+            Some(("NextToken", "NextToken")),
+            &["Arn"],
+        )?,
         (
             "ListCoreDefinitions",
             policy::query(
@@ -143,17 +139,13 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             versions("SubscriptionDefinitionId", "ListSubscriptionDefinitions")?,
         ),
         ("ListGroupVersions", versions("GroupId", "ListGroups")?),
-        (
+        policy::regional_query(
             "ListBulkDeployments",
-            policy::query(
-                policy::enumerate(
-                    "BulkDeployments",
-                    policy::arn("BulkDeploymentArn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["BulkDeploymentArn"],
-            )?,
-        ),
+            "BulkDeployments",
+            policy::arn("BulkDeploymentArn")?,
+            Some(("NextToken", "NextToken")),
+            &["BulkDeploymentArn"],
+        )?,
     ];
     policy::finish(
         "greengrass",

@@ -3,28 +3,20 @@ use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        (
+        policy::regional_query(
             "ListApplications",
-            policy::query(
-                policy::enumerate(
-                    "Items",
-                    policy::arn("Arn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["Arn"],
-            )?,
-        ),
-        (
+            "Items",
+            policy::arn("Arn")?,
+            Some(("NextToken", "NextToken")),
+            &["Arn"],
+        )?,
+        policy::regional_query(
             "ListStreamGroups",
-            policy::query(
-                policy::enumerate(
-                    "Items",
-                    policy::arn("Arn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["Arn"],
-            )?,
-        ),
+            "Items",
+            policy::arn("Arn")?,
+            Some(("NextToken", "NextToken")),
+            &["Arn"],
+        )?,
     ];
     policy::finish(
         "gameliftstreams",

@@ -29,39 +29,27 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     });
     let approved = vec![
         ("ListClustersV2", clusters),
-        (
+        policy::regional_query(
             "ListConfigurations",
-            policy::query(
-                policy::enumerate(
-                    "Configurations",
-                    policy::arn("Arn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["Arn"],
-            )?,
-        ),
-        (
+            "Configurations",
+            policy::arn("Arn")?,
+            Some(("NextToken", "NextToken")),
+            &["Arn"],
+        )?,
+        policy::regional_query(
             "ListReplicators",
-            policy::query(
-                policy::enumerate(
-                    "Replicators",
-                    policy::arn("ReplicatorArn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["ReplicatorArn"],
-            )?,
-        ),
-        (
+            "Replicators",
+            policy::arn("ReplicatorArn")?,
+            Some(("NextToken", "NextToken")),
+            &["ReplicatorArn"],
+        )?,
+        policy::regional_query(
             "ListVpcConnections",
-            policy::query(
-                policy::enumerate(
-                    "VpcConnections",
-                    policy::arn("VpcConnectionArn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["VpcConnectionArn", "TargetClusterArn"],
-            )?,
-        ),
+            "VpcConnections",
+            policy::arn("VpcConnectionArn")?,
+            Some(("NextToken", "NextToken")),
+            &["VpcConnectionArn", "TargetClusterArn"],
+        )?,
         (
             "ListClientVpcConnections",
             policy::query(

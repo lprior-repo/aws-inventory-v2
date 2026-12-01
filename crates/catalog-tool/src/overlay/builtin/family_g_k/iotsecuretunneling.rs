@@ -2,17 +2,13 @@ use super::policy;
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let approved = vec![(
+    let approved = vec![policy::regional_query(
         "ListTunnels",
-        policy::query(
-            policy::enumerate(
-                "tunnelSummaries",
-                policy::arn("tunnelArn")?,
-                Some(("nextToken", "nextToken")),
-            )?,
-            &["tunnelArn"],
-        )?,
-    )];
+        "tunnelSummaries",
+        policy::arn("tunnelArn")?,
+        Some(("nextToken", "nextToken")),
+        &["tunnelArn"],
+    )?];
     policy::finish(
         "iotsecuretunneling",
         approved,
