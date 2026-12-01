@@ -1,5 +1,6 @@
 mod boundary;
 mod cycle;
+mod deadline;
 mod live_plan;
 mod paged;
 mod peer;
