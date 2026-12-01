@@ -1,4 +1,6 @@
+mod health_checks;
 mod hosted_zones;
+mod query_logging;
 
 use super::{cursor, request_fields};
 use crate::{consumer_fixture, input, request};
@@ -163,4 +165,36 @@ fn given_ec2_page_caps_when_requests_are_prepared_then_caps_and_next_tokens_reac
     Ok(())
 }
 
-mod health_checks;
+fn harvest_route53(
+    plan: &CallablePlan<'_>,
+    cap: Option<u32>,
+    total: usize,
+    simulate: impl Fn(&str, usize) -> TestResult<String>,
+) -> TestResult<(Vec<inventory_core::record::Record>, usize)> {
+    let base = input::root_bindings(plan, None, None)?;
+    let mut cursor = cursor::Cursor::default();
+    let mut rows = Vec::new();
+    for calls in 1..=total {
+        let fields = request_fields(&cursor, plan, cap)?;
+        let wire = request::encode(plan, "https://example.test", &base, &fields)?;
+        let query = wire.uri().query().ok_or("missing Route 53 fixture query")?;
+        let body = simulate(query, rows.len())?;
+        let headers = http::HeaderMap::new();
+        let page = aws_wire::response::decode(aws_wire::response::ResponseContext {
+            service: plan.service(),
+            operation: plan.operation(),
+            protocol: aws_wire::request::Protocol::RestXml,
+            body: body.as_bytes(),
+            headers: &headers,
+            status: http::StatusCode::OK,
+            limits: aws_wire::response::DecodeLimits::default()
+                .excluding_members(plan.excluded_members()),
+        })?;
+        rows.extend(crate::record::item_records(&page, plan.items())?);
+        let Some(next) = cursor.next(plan.pagination(), &page, &headers, 200)? else {
+            return Ok((rows, calls));
+        };
+        cursor = cursor::Cursor::decode(Some(next.cursor.as_bytes()))?;
+    }
+    Err("Route 53 pagination exceeded fixture request bound".into())
+}

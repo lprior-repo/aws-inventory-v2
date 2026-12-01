@@ -12,8 +12,8 @@ fn larger_route53_health_check_pages_keep_rich_rows_and_resume_markers() -> Test
     let plan = catalog
         .lookup("route-53", "ListHealthChecks")
         .ok_or("missing health check plan")?;
-    let (baseline, baseline_calls) = harvest(plan, Some(5))?;
-    let (optimized, optimized_calls) = harvest(plan, None)?;
+    let (baseline, baseline_calls) = harvest_route53(plan, Some(5), CHECKS, response)?;
+    let (optimized, optimized_calls) = harvest_route53(plan, None, CHECKS, response)?;
     assert_eq!(optimized.len(), CHECKS);
     assert_eq!(optimized, baseline);
     assert_preserved_children(&optimized, &compiled.fields)?;
@@ -41,35 +41,6 @@ fn assert_preserved_children(
         assert_eq!(values.count()?, 256);
     }
     Ok(())
-}
-
-fn harvest(plan: &CallablePlan<'_>, cap: Option<u32>) -> TestResult<(Vec<Record>, usize)> {
-    let base = input::root_bindings(plan, None, None)?;
-    let mut cursor = cursor::Cursor::default();
-    let mut rows = Vec::new();
-    for calls in 1..=CHECKS {
-        let fields = request_fields(&cursor, plan, cap)?;
-        let wire = request::encode(plan, "https://example.test", &base, &fields)?;
-        let query = wire.uri().query().ok_or("missing health check query")?;
-        let body = response(query, rows.len())?;
-        let headers = http::HeaderMap::new();
-        let page = aws_wire::response::decode(aws_wire::response::ResponseContext {
-            service: plan.service(),
-            operation: plan.operation(),
-            protocol: aws_wire::request::Protocol::RestXml,
-            body: body.as_bytes(),
-            headers: &headers,
-            status: http::StatusCode::OK,
-            limits: aws_wire::response::DecodeLimits::default()
-                .excluding_members(plan.excluded_members()),
-        })?;
-        rows.extend(crate::record::item_records(&page, plan.items())?);
-        let Some(next) = cursor.next(plan.pagination(), &page, &headers, 200)? else {
-            return Ok((rows, calls));
-        };
-        cursor = cursor::Cursor::decode(Some(next.cursor.as_bytes()))?;
-    }
-    Err("health check pagination exceeded fixture request bound".into())
 }
 
 fn response(query: &str, start: usize) -> TestResult<String> {

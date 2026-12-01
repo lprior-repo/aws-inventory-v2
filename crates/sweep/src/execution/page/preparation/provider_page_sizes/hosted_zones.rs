@@ -1,5 +1,4 @@
 use super::*;
-use inventory_core::record::Record;
 use std::fmt::Write;
 
 const ZONES: usize = 101;
@@ -12,43 +11,12 @@ fn route_53_maximizes_hosted_zone_pages_without_changing_rows_or_cursors() -> Te
     let plan = catalog
         .lookup("route-53", "ListHostedZones")
         .ok_or("missing hosted-zone plan")?;
-    let (large, large_calls) = harvest(plan, None)?;
-    let (small, small_calls) = harvest(plan, Some(5))?;
+    let (large, large_calls) = harvest_route53(plan, None, ZONES, simulate)?;
+    let (small, small_calls) = harvest_route53(plan, Some(5), ZONES, simulate)?;
     assert_eq!(large.len(), ZONES);
     assert_eq!(large, small);
     assert_eq!((small_calls, large_calls), (21, 2));
     Ok(())
-}
-
-fn harvest(plan: &CallablePlan<'_>, cap: Option<u32>) -> TestResult<(Vec<Record>, usize)> {
-    let base = input::root_bindings(plan, None, None)?;
-    let mut cursor = cursor::Cursor::default();
-    let mut rows = Vec::new();
-    for count in 1..=ZONES {
-        let fields = request_fields(&cursor, plan, cap)?;
-        let wire = request::encode(plan, "https://example.test", &base, &fields)?;
-        let body = simulate(
-            wire.uri().query().ok_or("missing hosted-zone query")?,
-            rows.len(),
-        )?;
-        let response = aws_wire::response::decode(aws_wire::response::ResponseContext {
-            service: plan.service(),
-            operation: plan.operation(),
-            protocol: aws_wire::request::Protocol::RestXml,
-            body: body.as_bytes(),
-            headers: &http::HeaderMap::new(),
-            status: http::StatusCode::OK,
-            limits: aws_wire::response::DecodeLimits::default()
-                .excluding_members(plan.excluded_members()),
-        })?;
-        rows.extend(crate::record::item_records(&response, plan.items())?);
-        let Some(next) = cursor.next(plan.pagination(), &response, &http::HeaderMap::new(), 200)?
-        else {
-            return Ok((rows, count));
-        };
-        cursor = cursor::Cursor::decode(Some(next.cursor.as_bytes()))?;
-    }
-    Err("hosted-zone fixture exceeded request bound".into())
 }
 
 fn simulate(query: &str, start: usize) -> TestResult<String> {
