@@ -119,6 +119,11 @@ async fn native_statement_deadline_releases_a_blocked_read() -> TestResult {
 #[ignore = "requires INVENTORY_POSTGRES_URL; run through tooling/with-postgres.sh"]
 async fn native_detail_budget_is_checked_before_large_tags_are_loaded() -> TestResult {
     let fixture = support::Fixture::new().await?;
+    // Bypass the value index only in this private database to inject malformed
+    // persisted data and exercise the reader's budget check.
+    sqlx::query("DROP INDEX IF EXISTS inventory.tags_key_value")
+        .execute(&fixture.pool)
+        .await?;
     sqlx::query("INSERT INTO inventory.tags SELECT account,region,kind,id,'large',$1 FROM inventory.resources WHERE region='global'")
         .bind("x".repeat(1_048_576)).execute(&fixture.pool).await?;
     let reader = reader(&fixture).await?;
