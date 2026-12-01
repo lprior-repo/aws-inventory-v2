@@ -325,33 +325,7 @@ fn projected_path(
 }
 
 fn consumes(binding: &BindingSource, source: &CallablePlan<'_>) -> bool {
-    let binding = match binding {
-        BindingSource::Transformed { source, .. } => source.as_ref(),
-        binding => binding,
-    };
-    match binding {
-        BindingSource::Operation {
-            service, operation, ..
-        }
-        | BindingSource::OperationArn {
-            service, operation, ..
-        }
-        | BindingSource::OperationUrl {
-            service, operation, ..
-        }
-        | BindingSource::Context {
-            service, operation, ..
-        }
-        | BindingSource::ContextFromBranch {
-            service, operation, ..
-        } => {
-            service.as_ref() == source.service_name()
-                && operation.as_ref() == source.operation_name()
-        }
-        BindingSource::Alternatives(alternatives) => alternatives.iter().any(|alternative| {
-            alternative.service.as_ref() == source.service_name()
-                && alternative.operation.as_ref() == source.operation_name()
-        }),
-        _ => false,
-    }
+    super::producers(binding).any(|(service, operation)| {
+        service == source.service_name() && operation == source.operation_name()
+    })
 }
