@@ -11,26 +11,22 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             ],
             super::cloudwatchomni_0::MODEL_DEFERRALS,
         )?,
-        service(
+        super::support::model_deferred_service(
             "codeartifact",
             [
                 super::codeartifact_0::part_0()?,
                 super::codeartifact_0::part_1()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::codeartifact_0::MODEL_DEFERRALS,
         )?,
-        service(
+        super::support::model_deferred_service(
             "codebuild",
             [
                 super::codebuild_0::part_0()?,
                 super::codebuild_0::part_1()?,
                 super::codebuild_0::part_2()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::codebuild_0::MODEL_DEFERRALS,
         )?,
         service(
             "codecatalyst",
@@ -56,15 +52,13 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             ],
             super::codeconnections_0::MODEL_DEFERRALS,
         )?,
-        service(
+        super::support::model_deferred_service(
             "codedeploy",
             [
                 super::codedeploy_0::part_0()?,
                 super::codedeploy_0::part_1()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::codedeploy_0::MODEL_DEFERRALS,
         )?,
         service(
             "codeguru-reviewer",

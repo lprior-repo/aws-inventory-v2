@@ -33,22 +33,18 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .flatten()
                 .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "billing",
-            [super::billing_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::billing_0::part_0()?],
+            super::billing_0::MODEL_DEFERRALS,
         )?,
-        service(
+        super::support::model_deferred_service(
             "billingconductor",
             [
                 super::billingconductor_0::part_0()?,
                 super::billingconductor_0::part_1()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::billingconductor_0::MODEL_DEFERRALS,
         )?,
         super::support::model_deferred_service(
             "braket",

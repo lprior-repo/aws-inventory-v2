@@ -50,15 +50,13 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             ],
             super::connectcampaignsv2_0::MODEL_DEFERRALS,
         )?,
-        service(
+        super::support::model_deferred_service(
             "connectcases",
             [
                 super::connectcases_0::part_0()?,
                 super::connectcases_0::part_1()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::connectcases_0::MODEL_DEFERRALS,
         )?,
         service(
             "connecthealth",
