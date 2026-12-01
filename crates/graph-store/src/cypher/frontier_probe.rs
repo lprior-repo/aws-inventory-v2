@@ -199,10 +199,15 @@ impl Case {
 
     fn check(&self, value: &redis::Value) -> TestResult {
         let edges = response::edges(value, self.limit)?;
-        assert_eq!(
-            edges, self.expected,
-            "query changed existence or admitted edge order"
-        );
+        // A one-row witness is unordered, so only its existence is stable.
+        let stable = if self.limit == 1 {
+            edges.is_empty() == self.expected.is_empty()
+        } else {
+            edges == self.expected
+        };
+        if !stable {
+            return Err("query changed existence or admitted edge order".into());
+        }
         Ok(())
     }
 
