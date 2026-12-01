@@ -1,7 +1,6 @@
 use crate::kind_map::source::operation;
 use crate::kind_map::{
-    CfnMapping, MappingSource, OperationMapping, RelationMapping, RelationPath, RelationSource,
-    RelationTarget,
+    CfnMapping, MappingSource, RelationMapping, RelationPath, RelationSource, RelationTarget,
 };
 
 pub(super) const SOURCE: MappingSource<'static> = MappingSource {
