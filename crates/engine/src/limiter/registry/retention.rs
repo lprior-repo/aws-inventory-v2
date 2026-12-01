@@ -9,8 +9,6 @@ impl Registry {
     }
 
     pub(in crate::limiter) fn restart_job(&mut self) -> Result<(), ApiError> {
-        // Borrowed execution futures keep their executor alive. No public API
-        // exposes buckets, so a returned registry must own every bucket alone.
         for bucket in self.buckets.values() {
             if Arc::strong_count(bucket) != 1 || bucket.state.is_poisoned() {
                 return Err(ApiError::Permanent(
@@ -23,6 +21,7 @@ impl Registry {
                 .ok_or_else(|| ApiError::Permanent("retained quota bucket is borrowed".into()))?
                 .restart_job()?;
         }
+        self.retired.clear();
         Ok(())
     }
 
@@ -38,7 +37,6 @@ impl Registry {
             return;
         };
         if let Some(retained) = &mut self.retained {
-            // Every permit comes from this registry's immutable shared budget.
             retained.merge(permit);
         } else {
             self.retained = Some(permit);
@@ -46,7 +44,43 @@ impl Registry {
     }
 
     pub(super) fn release_key(&mut self) -> Result<(), ApiError> {
-        self.release_keys(1)
+        let permit = self
+            .retained
+            .as_mut()
+            .and_then(|retained| retained.split(1));
+        if self.budget.is_some() && permit.is_none() {
+            return Err(ApiError::Permanent(
+                "retained quota accounting underflow".into(),
+            ));
+        }
+        drop(permit);
+        Ok(())
+    }
+
+    pub(in crate::limiter) fn expire_quiescent(
+        &mut self,
+        now: Instant,
+        learned_expired: bool,
+    ) -> Result<(), ApiError> {
+        if !learned_expired {
+            return Ok(());
+        }
+        let keys = self
+            .buckets
+            .iter()
+            .filter_map(|(key, bucket)| bucket.idle(now).map(|_| key.clone()))
+            .collect::<Vec<_>>();
+        keys.iter()
+            .try_fold(Evicted::default(), |evicted, key| self.remove(evicted, key))?;
+        let learned = self.learned.len();
+        self.learned.clear();
+        if learned != 0 {
+            self.release_keys(learned)?;
+            self.buckets.shrink_to_fit();
+            self.learned.shrink_to_fit();
+        }
+        self.retired.clear();
+        Ok(())
     }
 
     fn release_keys(&mut self, count: usize) -> Result<(), ApiError> {
@@ -63,34 +97,6 @@ impl Registry {
             ));
         }
         drop(permit);
-        Ok(())
-    }
-
-    pub(in crate::limiter) fn expire_quiescent(
-        &mut self,
-        now: Instant,
-        learned_expired: bool,
-        default: ValidatedLimits,
-        policies: &BTreeMap<String, ValidatedLimits>,
-    ) -> Result<(), ApiError> {
-        let before = self.buckets.len().saturating_add(self.learned.len());
-        self.buckets.retain(|key, bucket| {
-            let initial = policies.get(key).copied().unwrap_or(default).rate;
-            !bucket.can_expire(initial, now, learned_expired)
-        });
-        self.learned.retain(|key, rate| {
-            let initial = policies.get(key).copied().unwrap_or(default).rate;
-            !learned_expired && rate.protects_learning(initial)
-        });
-        let after = self.buckets.len().saturating_add(self.learned.len());
-        let removed = before.saturating_sub(after);
-        if removed != 0 {
-            self.release_keys(removed)?;
-            // Release sparse tables too: an entry bound must not leave one
-            // account's former peak allocation attached to every idle account.
-            self.buckets.shrink_to_fit();
-            self.learned.shrink_to_fit();
-        }
         Ok(())
     }
 }

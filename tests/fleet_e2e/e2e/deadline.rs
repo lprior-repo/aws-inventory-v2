@@ -91,9 +91,8 @@ fn parallel_budget(session: &mut Session, timeout_seconds: u32) -> Result<()> {
     session.fixture.configure_probe(
         1,
         &json!({
-            "execution_workers":8,"active_accounts":2,"calls_per_account":8,
-            "account_execution_workers":4,"account_timeout_seconds":timeout_seconds,
-            "initial_rps":100,"max_rps_milli":100000
+            "execution_workers":8,"active_accounts":2,
+            "account_execution_workers":4,"account_timeout_seconds":timeout_seconds
         }),
         None,
         &json!({}),

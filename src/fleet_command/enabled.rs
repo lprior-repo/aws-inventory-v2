@@ -19,6 +19,7 @@ pub(super) async fn run(options: FleetRunArgs) -> Result<ExitCode> {
     let result = with_signal(&cancel, execute(options, &cancel, &mut timings)).await?;
     let code = collection_code(&result.report, cancel.is_cancelled());
     write_json(&result.report)?;
+    write_aws_throttling(&result.report.aws_limits)?;
     Ok(code)
 }
 
@@ -45,7 +46,7 @@ async fn execute(
     timings: &mut CollectionTimings,
 ) -> Result<Collected> {
     let started = std::time::Instant::now();
-    let plan = read_plan(&options.input.plan)?;
+    let plan = read_plan(&options.input.plan, &Host::probe())?;
     let shard = Shard::new(options.input.shard_index, options.input.shard_count)?;
     let bytes = read_catalog(&options.input.catalog)?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?.select_services(plan.services())?;
@@ -302,6 +303,42 @@ async fn projection_snapshot(
             }
         }
     }
+}
+
+fn write_aws_throttling(limits: &[inventory_sweep::BucketLimit]) -> Result<()> {
+    let mut output = std::io::stderr().lock();
+    writeln!(output, "AWS throttling observed")?;
+    writeln!(
+        output,
+        "bucket | requests | throttles | peak in-flight | in-flight at first throttle | adaptive target"
+    )?;
+    let mut never_throttled = 0_u64;
+    for limit in limits {
+        if limit.throttles == 0 {
+            never_throttled = never_throttled.saturating_add(1);
+            continue;
+        }
+        writeln!(
+            output,
+            "{} | {} | {} | {} | {} | {}",
+            limit.bucket,
+            limit.requests,
+            limit.throttles,
+            limit.peak_in_flight,
+            limit
+                .in_flight_at_first_throttle
+                .map_or_else(|| "unknown".to_owned(), |value| value.to_string()),
+            limit
+                .concurrency_target
+                .map_or_else(|| "unlimited".to_owned(), |value| value.to_string())
+        )?;
+    }
+    writeln!(output, "Never-throttled buckets: {never_throttled}")?;
+    writeln!(
+        output,
+        "Observed thresholds; AWS does not publish most read-API rate quotas."
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]

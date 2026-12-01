@@ -383,7 +383,7 @@ impl Fixture {
             .arg(&peer.endpoint)
             .arg("--ca-bundle")
             .arg(&peer.ca)
-            .args(["--max-pages", "20", "--concurrency", "1"])
+            .args(["--max-pages", "20"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

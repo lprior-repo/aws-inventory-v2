@@ -41,35 +41,42 @@ fn given_hard_limit_unlimited_when_parsing_then_soft_value() {
 }
 
 #[test]
-fn given_small_concurrency_when_bounded_then_concurrency() {
-    assert_eq!(connection_bound(16, Some(SoftLimit::Files(1024))), 16);
+fn local_port_range_counts_inclusive_endpoints() {
+    assert_eq!(parse_local_port_range("32768 60999"), Some(28_232));
 }
 
 #[test]
-fn given_large_concurrency_when_bounded_then_cap() {
-    assert_eq!(connection_bound(1024, Some(SoftLimit::Files(1024))), 768);
+fn malformed_local_port_range_is_rejected() {
+    assert_eq!(parse_local_port_range("60999 32768"), None);
+    assert_eq!(parse_local_port_range("1 2 extra"), None);
+    assert_eq!(parse_local_port_range("low high"), None);
+    assert_eq!(parse_local_port_range("0 1"), None);
+    assert_eq!(parse_local_port_range("1 65536"), None);
 }
 
 #[test]
-fn given_tight_limit_when_bounded_then_one() {
-    assert_eq!(connection_bound(64, Some(SoftLimit::Files(256))), 1);
-    assert_eq!(connection_bound(64, Some(SoftLimit::Files(100))), 1);
+fn machine_bound_uses_the_smaller_open_file_or_port_limit() {
+    assert_eq!(
+        machine_bound(Some(SoftLimit::Files(1_024)), Some(28_232)),
+        768
+    );
+    assert_eq!(
+        machine_bound(Some(SoftLimit::Unlimited), Some(28_232)),
+        28_232
+    );
+    assert_eq!(machine_bound(Some(SoftLimit::Unlimited), Some(100)), 100);
 }
 
 #[test]
-fn given_unlimited_limit_when_bounded_then_concurrency() {
-    assert_eq!(connection_bound(4096, Some(SoftLimit::Unlimited)), 4096);
+fn unreadable_limits_use_their_documented_fallbacks() {
+    assert_eq!(machine_bound(None, Some(50_000)), 256);
+    assert_eq!(machine_bound(Some(SoftLimit::Unlimited), None), 28_232);
 }
 
 #[test]
-fn given_missing_limit_when_bounded_then_fallback() {
-    assert_eq!(connection_bound(4096, None), 256);
-    assert_eq!(connection_bound(16, None), 16);
-}
-
-#[test]
-fn given_zero_concurrency_when_bounded_then_one() {
-    assert_eq!(connection_bound(0, Some(SoftLimit::Unlimited)), 1);
+fn tight_descriptor_limits_keep_one_connection() {
+    assert_eq!(machine_bound(Some(SoftLimit::Files(256)), Some(28_232)), 1);
+    assert_eq!(machine_bound(Some(SoftLimit::Files(100)), Some(28_232)), 1);
 }
 
 #[test]

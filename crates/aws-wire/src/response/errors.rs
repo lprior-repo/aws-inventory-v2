@@ -268,7 +268,8 @@ fn class_from_code(code: Option<&str>) -> Option<ErrorClass> {
 
 const MAX_RETRY_AFTER_SECONDS: u64 = 300;
 
-fn parse_retry_after_header(headers: &http::HeaderMap) -> Option<std::time::Duration> {
+/// Parses a delta-seconds `Retry-After` header, clamped to 300 seconds.
+pub fn parse_retry_after_header(headers: &http::HeaderMap) -> Option<std::time::Duration> {
     let text = headers
         .get(http::header::RETRY_AFTER)?
         .to_str()

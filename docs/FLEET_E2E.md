@@ -29,7 +29,7 @@ mkdir -p .local/runs
 work="$(mktemp -d "$PWD/.local/runs/live.XXXXXXXX")"
 bin=./target/release/aws-inventory
 printf '["%s"]\n' "$TARGET_ACCOUNT_ID" > "$work/accounts.json"
-printf '{"max_rps_milli":10000}\n' > "$work/budget.json"
+printf '{}\n' > "$work/budget.json"
 ```
 
 ### PostgreSQL on this machine

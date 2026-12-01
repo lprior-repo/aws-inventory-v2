@@ -72,6 +72,11 @@ pub trait InventoryStore: Send + Sync {
         observed_at_ms: i64,
         detail: Option<&str>,
     ) -> impl Future<Output = Result<ChangeStats, StoreError>> + Send;
+    fn renew_lease(
+        &self,
+        lease: &WorkLease,
+        lease_ms: i64,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send;
     fn release_lease(
         &self,
         lease: WorkLease,

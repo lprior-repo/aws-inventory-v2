@@ -58,7 +58,7 @@ impl Config {
             ));
         }
         if !(1..=64 * 1024 * 1024).contains(&self.response_body_limit)
-            || !(1..=4_096).contains(&self.max_connections)
+            || !(1..=tokio::sync::Semaphore::MAX_PERMITS).contains(&self.max_connections)
             || !(1..=self.max_connections).contains(&self.pool_idle_per_host)
         {
             return Err(TransportError::InvalidRequest(
@@ -73,7 +73,7 @@ mod tests {
     use super::{Config, Duration};
 
     #[test]
-    fn defaults_match_the_sweep_concurrency_ceiling() {
+    fn defaults_are_valid() {
         let config = Config::default();
 
         assert_eq!(config.request_deadline, Duration::from_secs(30));
@@ -85,9 +85,19 @@ mod tests {
     }
 
     #[test]
-    fn connection_budget_cannot_exceed_the_sweep_ceiling() {
+    fn host_sized_connection_budgets_above_the_default_are_accepted() {
         let config = Config {
-            max_connections: 4_097,
+            max_connections: 28_231,
+            ..Config::default()
+        };
+
+        assert!(config.validate().is_ok());
+    }
+
+    #[test]
+    fn connection_budget_cannot_exceed_the_connector_semaphore() {
+        let config = Config {
+            max_connections: tokio::sync::Semaphore::MAX_PERMITS.saturating_add(1),
             ..Config::default()
         };
 

@@ -189,7 +189,7 @@ impl Fixture {
             .arg(&peer.endpoint)
             .arg("--ca-bundle")
             .arg(&peer.ca)
-            .args(["--concurrency", "2", "--account-execution-workers", "2"])
+            .args(["--account-execution-workers", "2"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

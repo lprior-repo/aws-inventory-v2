@@ -35,7 +35,16 @@ pub(super) async fn drain_work(
 ) -> Result<SweepSummary, SweepError> {
     let executor = context.bootstrap.executor;
     let slice_exhausted = std::sync::atomic::AtomicBool::new(false);
-    let mut summary = if context.bootstrap.config.account_execution_workers == 1 {
+    let machine_bound = super::descriptors::machine_bound(
+        super::descriptors::soft_open_files(),
+        super::descriptors::local_port_range(),
+    );
+    let workers = context
+        .bootstrap
+        .config
+        .account_execution_workers
+        .min(machine_bound);
+    let mut summary = if workers == 1 {
         let owned = admission::Owned::default();
         run_worker(
             context,
@@ -45,13 +54,21 @@ pub(super) async fn drain_work(
             Worker {
                 ledger: &owned,
                 all: std::slice::from_ref(&owned),
-                concurrency: context.bootstrap.config.concurrency,
+                concurrency: machine_bound,
                 activity: None,
             },
         )
         .await?
     } else {
-        parallel::run(context, sweep, budget, &slice_exhausted).await?
+        parallel::run(
+            context,
+            sweep,
+            budget,
+            &slice_exhausted,
+            machine_bound,
+            workers,
+        )
+        .await?
     };
     if executor.is_cancelled() {
         return Err(inventory_engine::limiter::ApiError::Cancelled.into());
@@ -93,7 +110,10 @@ async fn run_worker(
                     lease,
                     || may_claim(executor, budget, slice_exhausted),
                     |lease, keep| async move {
-                        let result = page::process(context, lease, keep).await;
+                        let lease_for_renewal = lease.clone();
+                        let result =
+                            process_page_with_renewal(context, lease, lease_for_renewal, keep)
+                                .await;
                         if let Some(activity) = activity
                             && result.as_ref().is_ok_and(|page| page.work_available)
                         {
@@ -120,6 +140,45 @@ async fn run_worker(
         },
     )
     .await
+}
+async fn process_page_with_renewal(
+    context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
+    lease: inventory_engine::inventory::WorkLease,
+    renewal_lease: inventory_engine::inventory::WorkLease,
+    keep: bool,
+) -> Result<page::Paged, SweepError> {
+    let delay_ms = u64::try_from(context.lease_ms / 3)
+        .map_err(|_| SweepError::Operation("invalid lease heartbeat interval"))?
+        .max(1);
+    let interval = Duration::from_millis(delay_ms);
+    let first_tick = tokio::time::Instant::now()
+        .checked_add(interval)
+        .ok_or(SweepError::Operation("lease heartbeat deadline overflow"))?;
+    let mut ticker = tokio::time::interval_at(first_tick, interval);
+    let process = page::process(context, lease, keep);
+    tokio::pin!(process);
+    let renew = async {
+        loop {
+            ticker.tick().await;
+            match context
+                .store
+                .renew_lease(&renewal_lease, context.lease_ms)
+                .await
+            {
+                Ok(()) => {}
+                Err(error) => return Err(error),
+            }
+        }
+    };
+    tokio::pin!(renew);
+    tokio::select! {
+        biased;
+        result = &mut process => result,
+        renewed = &mut renew => match renewed {
+            Err(error) => Err(SweepError::Store(error)),
+            Ok(()) => Err(SweepError::Operation("lease heartbeat stopped unexpectedly")),
+        },
+    }
 }
 
 fn may_claim(

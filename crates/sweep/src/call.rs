@@ -381,7 +381,7 @@ fn validate_status(
     };
     match aws_wire::response::errors::decode(context) {
         Ok(error) => absence::classify(plan, error, context, account, region),
-        Err(error) => Err(status_fallback(response.status, &error)),
+        Err(error) => Err(status_fallback(response.status, &response.headers, &error)),
     }
 }
 
@@ -396,15 +396,12 @@ fn classify_service(
     } else {
         format!("HTTP {status}")
     };
-    let class = if status == http::StatusCode::TOO_MANY_REQUESTS
-        || is_throttle_code(error.code.as_deref())
-    {
+    let code = error.code.as_deref();
+    let class = if is_throttle_status(status) || is_throttle_code(code) {
         ErrorClass::Throttle
-    } else if status == http::StatusCode::SERVICE_UNAVAILABLE {
-        ErrorClass::Retryable
-    } else if let Some(class) = deterministic_error_class(error.code.as_deref()) {
+    } else if let Some(class) = deterministic_error_class(code) {
         class
-    } else if error.code.is_none() && status.is_server_error() {
+    } else if is_transient_status(status) || is_transient_code(code) {
         ErrorClass::Retryable
     } else {
         error.class
@@ -439,22 +436,57 @@ fn deterministic_error_class(code: Option<&str>) -> Option<aws_wire::response::e
         | "UnknownOperationError"
         | "UnknownService"
         | "UnknownEndpoint" => Some(ErrorClass::NotSupported),
-        "OptInRequired" | "ValidationException" => Some(ErrorClass::Fatal),
+        "OptInRequired" | "ValidationException" | "AmbiguousService" => Some(ErrorClass::Fatal),
         _ => None,
     }
 }
 
+/// AWS SDK standard retry table. Throttles retry without consuming an attempt; transient
+/// failures consume one. Status and code checks share these tables.
+const THROTTLE_STATUS: u16 = 429;
+const THROTTLE_CODES: &[&str] = &[
+    "Throttling",
+    "ThrottlingException",
+    "ThrottledException",
+    "RequestThrottledException",
+    "TooManyRequests",
+    "TooManyRequestsException",
+    "ProvisionedThroughputExceededException",
+    "TransactionInProgressException",
+    "RequestLimitExceeded",
+    "BandwidthLimitExceeded",
+    "LimitExceededException",
+    "RequestThrottled",
+    "SlowDown",
+    "PriorRequestNotComplete",
+    "EC2ThrottledException",
+];
+const TRANSIENT_STATUSES: &[u16] = &[500, 502, 503, 504];
+const TRANSIENT_CODES: &[&str] = &[
+    "RequestTimeout",
+    "RequestTimeoutException",
+    "InternalError",
+    "InternalFailure",
+    "InternalServerError",
+    "ServiceUnavailable",
+    "ServiceUnavailableException",
+    "Unavailable",
+];
+
+fn is_throttle_status(status: http::StatusCode) -> bool {
+    status.as_u16() == THROTTLE_STATUS
+}
+
 fn is_throttle_code(code: Option<&str>) -> bool {
-    matches!(
-        error_code_name(code),
-        Some(
-            "Throttling"
-                | "ThrottlingException"
-                | "TooManyRequests"
-                | "TooManyRequestsException"
-                | "RequestLimitExceeded"
-        )
-    )
+    error_code_name(code).is_some_and(|name| THROTTLE_CODES.contains(&name))
+}
+
+fn is_transient_status(status: http::StatusCode) -> bool {
+    TRANSIENT_STATUSES.contains(&status.as_u16())
+}
+
+fn is_transient_code(code: Option<&str>) -> bool {
+    error_code_name(code).is_some_and(|name| TRANSIENT_CODES.contains(&name))
 }
 
 fn error_code_name(code: Option<&str>) -> Option<&str> {
@@ -469,13 +501,26 @@ fn retry_after(message: String, duration: std::time::Duration, kind: RetryKind) 
     }
 }
 
-fn status_fallback(status: http::StatusCode, error: &aws_wire::response::DecodeError) -> ApiError {
+fn status_fallback(
+    status: http::StatusCode,
+    headers: &http::HeaderMap,
+    error: &aws_wire::response::DecodeError,
+) -> ApiError {
     let message = format!("HTTP {status}: {error}");
-    match status.as_u16() {
-        429 => ApiError::Throttled(message),
-        401 | 403 => ApiError::Denied(message),
-        500..=599 => ApiError::Transient(message),
-        _ => ApiError::Permanent(message),
+    let retry = aws_wire::response::errors::parse_retry_after_header(headers);
+    let kind = if is_throttle_status(status) {
+        RetryKind::Throttled
+    } else if is_transient_status(status) {
+        RetryKind::Transient
+    } else if matches!(status.as_u16(), 401 | 403) {
+        return ApiError::Denied(message);
+    } else {
+        return ApiError::Permanent(message);
+    };
+    match (retry, kind) {
+        (Some(duration), kind) => retry_after(message, duration, kind),
+        (None, RetryKind::Throttled) => ApiError::Throttled(message),
+        (None, _) => ApiError::Transient(message),
     }
 }
 

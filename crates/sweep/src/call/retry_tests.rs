@@ -34,7 +34,6 @@ impl RetryFixture {
             executor: ApiExecutor::new(ExecutorConfig {
                 max_attempts: 2,
                 max_backoff_ms: 1,
-                requests_per_second: 1000,
                 ..Default::default()
             })?,
             credentials: TestCredentials::new("us-east-1"),

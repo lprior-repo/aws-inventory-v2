@@ -4,7 +4,7 @@ use std::time::Duration;
 
 #[test]
 fn invalid_connection_caps_are_rejected_before_pool_construction() {
-    for max_connections in [0, 4_097] {
+    for max_connections in [0, tokio::sync::Semaphore::MAX_PERMITS.saturating_add(1)] {
         invalid(Config {
             max_connections,
             ..config()

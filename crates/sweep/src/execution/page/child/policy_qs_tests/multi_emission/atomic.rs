@@ -22,7 +22,6 @@ impl Driver {
             config: SweepConfig {
                 region: Some(home.as_str().to_owned()),
                 max_pages: 10,
-                concurrency: 1,
                 account_execution_workers: 1,
                 resume: false,
                 endpoint: None,
@@ -30,10 +29,6 @@ impl Driver {
                 idle_timeout: None,
                 pool_idle_per_host: None,
                 slice_timeout_secs: None,
-                max_rps: None,
-                max_rps_milli: None,
-                initial_rps: None,
-                per_bucket_concurrency: None,
                 max_page_size: None,
             },
         })

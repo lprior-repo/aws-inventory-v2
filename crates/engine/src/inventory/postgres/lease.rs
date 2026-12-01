@@ -187,12 +187,12 @@ pub(super) async fn validate(
     lease: &WorkLease,
     now: i64,
 ) -> Result<(), StoreError> {
-    let valid: Option<bool> = sqlx::query_scalar("SELECT state IN(1,2) AND generation=$3 AND authority_generation=generation AND lease_until>$4 AND lease_until=$5 FROM work_queue WHERE sweep_id=$1 AND scope_key=$2 FOR UPDATE")
+    let valid: Option<bool> = sqlx::query_scalar("SELECT state IN(1,2) AND generation=$3 AND authority_generation=generation AND lease_until>$4 AND token IS NOT DISTINCT FROM $5 FROM work_queue WHERE sweep_id=$1 AND scope_key=$2 FOR UPDATE")
         .bind(lease.sweep().as_str())
         .bind(encode_scope(lease.scope())?)
         .bind(lease.generation())
         .bind(now)
-        .bind(lease.lease_until_ms)
+        .bind(lease.token())
         .fetch_optional(&mut **tx)
         .await?;
     if valid != Some(true) {

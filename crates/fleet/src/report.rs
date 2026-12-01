@@ -1,4 +1,6 @@
-use inventory_fleet_core::{AccountReport, Budget, BudgetSpec, FleetPlan, FleetTotals, Shard};
+use inventory_fleet_core::{
+    AccountReport, Budget, BudgetSpec, FleetPlan, FleetTotals, PageMemory, Shard,
+};
 use serde::Serialize;
 
 #[derive(Debug, Serialize)]
@@ -16,6 +18,8 @@ pub struct FleetReport {
     pub global_projection: Option<ProjectionReport>,
     pub writer: Option<inventory_writer::WriterStats>,
     pub quota: Option<QuotaReport>,
+    #[serde(skip)]
+    pub aws_limits: Vec<inventory_sweep::BucketLimit>,
 }
 
 impl FleetReport {
@@ -33,7 +37,7 @@ impl FleetReport {
             plan_fingerprint: plan.fingerprint_hex(),
             shard,
             selected_accounts: selected,
-            admission: AdmissionReport::new(plan.budget(), selected),
+            admission: AdmissionReport::new(plan.budget()),
             elapsed_ms: elapsed(started),
             complete: totals.is_complete(selected),
             totals,
@@ -42,6 +46,7 @@ impl FleetReport {
             global_projection: None,
             writer: None,
             quota: None,
+            aws_limits: Vec::new(),
         }
     }
 }
@@ -50,33 +55,19 @@ impl FleetReport {
 #[derive(Clone, Debug, Serialize)]
 pub struct AdmissionReport {
     pub configured: BudgetSpec,
-    pub effective_global_calls: u16,
-    pub effective_per_bucket_concurrency: u16,
+    /// Resolved page memory and whether it was configured or probed (and how).
+    pub page_memory: PageMemory,
+    pub effective_page_slots: u64,
     pub effective_account_execution_workers: usize,
-    /// None selects the separate below-one-RPS period policy.
-    pub initial_adaptive_rps: Option<u32>,
 }
 
 impl AdmissionReport {
-    pub(crate) fn new(budget: &Budget, selected_accounts: usize) -> Self {
-        let spec = budget.spec();
-        let initial_adaptive_rps = match spec.max_rps_milli {
-            Some(rate) if rate < 1_000 => None,
-            ceiling => Some(
-                spec.initial_rps
-                    .unwrap_or(10)
-                    .min(ceiling.unwrap_or(100_000_000).saturating_div(1_000)),
-            ),
-        };
+    pub(crate) fn new(budget: &Budget) -> Self {
         Self {
-            configured: spec.clone(),
-            effective_global_calls: budget.effective_global_calls(),
-            effective_per_bucket_concurrency: spec
-                .per_bucket_concurrency
-                .unwrap_or_else(|| spec.calls_per_account.min(8)),
-            effective_account_execution_workers: budget
-                .effective_account_execution_workers(selected_accounts),
-            initial_adaptive_rps,
+            configured: budget.spec().clone(),
+            page_memory: budget.page_memory(),
+            effective_page_slots: budget.effective_page_slots(),
+            effective_account_execution_workers: budget.effective_account_execution_workers(),
         }
     }
 }
@@ -212,60 +203,50 @@ pub(crate) fn elapsed(started: std::time::Instant) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use inventory_fleet_core::{
+        FALLBACK_PAGE_MEMORY, Host, HostMemory, MemoryReadings, MemorySource, Parallelism,
+    };
+
+    fn unprobed_host() -> Host {
+        Host {
+            memory: HostMemory::from_readings(MemoryReadings::default()),
+            parallelism: Parallelism::Unavailable,
+        }
+    }
 
     #[test]
-    fn reported_default_start_respects_lower_whole_rate_ceilings()
+    fn admission_report_resolves_unconfigured_memory_and_workers_from_the_host()
     -> Result<(), Box<dyn std::error::Error>> {
-        for (ceiling, expected) in [(None, 10), (Some(3_000), 3), (Some(50_000), 10)] {
-            let budget = Budget::new(BudgetSpec {
-                max_rps_milli: ceiling,
-                ..BudgetSpec::default()
-            })?;
-            let report = AdmissionReport::new(&budget, 1);
-            assert_eq!(report.initial_adaptive_rps, Some(expected));
-            assert_eq!(report.effective_per_bucket_concurrency, 8);
-            assert_eq!(report.effective_account_execution_workers, 1);
-        }
+        let budget = Budget::new(BudgetSpec::default(), &unprobed_host())?;
+        let report = AdmissionReport::new(&budget);
+        assert_eq!(report.configured, BudgetSpec::default());
+        assert_eq!(
+            report.page_memory,
+            PageMemory::Host(HostMemory {
+                bytes: FALLBACK_PAGE_MEMORY,
+                source: MemorySource::Fallback,
+            })
+        );
+        // 16 GiB / (8 MiB response * 4 working factor + 64 KiB).
+        assert_eq!(report.effective_page_slots, 511);
+        assert_eq!(report.effective_account_execution_workers, 1);
         Ok(())
     }
 
     #[test]
-    fn fractional_period_policies_do_not_report_an_adaptive_start()
-    -> Result<(), Box<dyn std::error::Error>> {
-        for rate in [4, 500, 999] {
-            let budget = Budget::new(BudgetSpec {
-                max_rps_milli: Some(rate),
-                calls_per_account: 2,
+    fn configured_budget_overrides_the_host() -> Result<(), Box<dyn std::error::Error>> {
+        let budget = Budget::new(
+            BudgetSpec {
+                account_execution_workers: Some(8),
+                page_memory_bytes: Some(67_239_936),
                 ..BudgetSpec::default()
-            })?;
-            let report = AdmissionReport::new(&budget, 1);
-            assert_eq!(report.initial_adaptive_rps, None);
-            assert_eq!(report.configured.max_rps_milli, Some(rate));
-            assert_eq!(report.effective_per_bucket_concurrency, 2);
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn reports_independent_global_bucket_and_worker_limits()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let budget = Budget::new(BudgetSpec {
-            execution_workers: 8,
-            account_execution_workers: Some(8),
-            active_accounts: 4,
-            calls_per_account: 128,
-            per_bucket_concurrency: Some(64),
-            global_calls: 4,
-            initial_rps: Some(50),
-            max_rps_milli: Some(100_000),
-            ..BudgetSpec::default()
-        })?;
-        let report = AdmissionReport::new(&budget, 4);
-        assert_eq!(report.configured, *budget.spec());
-        assert_eq!(report.effective_global_calls, 4);
-        assert_eq!(report.effective_per_bucket_concurrency, 64);
-        assert_eq!(report.effective_account_execution_workers, 2);
-        assert_eq!(report.initial_adaptive_rps, Some(50));
+            },
+            &unprobed_host(),
+        )?;
+        let report = AdmissionReport::new(&budget);
+        assert_eq!(report.page_memory, PageMemory::Configured(67_239_936));
+        assert_eq!(report.effective_page_slots, 2);
+        assert_eq!(report.effective_account_execution_workers, 8);
         Ok(())
     }
 
@@ -302,7 +283,7 @@ mod tests {
     }
 
     fn report_with_telemetry() -> Result<FleetReport, Box<dyn std::error::Error>> {
-        let budget = Budget::new(BudgetSpec::default())?;
+        let budget = Budget::new(BudgetSpec::default(), &unprobed_host())?;
         let transport = TransportReport::from((
             aws_wire::transport::Statistics {
                 handshake_p99_ns: 41,
@@ -329,7 +310,7 @@ mod tests {
             plan_fingerprint: String::new(),
             shard: Shard::default(),
             selected_accounts: 1,
-            admission: AdmissionReport::new(&budget, 1),
+            admission: AdmissionReport::new(&budget),
             elapsed_ms: 0,
             complete: true,
             totals: FleetTotals::default(),
@@ -338,6 +319,7 @@ mod tests {
             global_projection: None,
             writer: None,
             quota: None,
+            aws_limits: Vec::new(),
         })
     }
 

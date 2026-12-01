@@ -25,7 +25,7 @@ impl Resources {
     ) -> Result<Self, SweepError> {
         config.validate()?;
         let client = Client::new(transport_config(config, descriptors::soft_open_files())?)?;
-        Self::build(config, credentials, client, false, None)
+        Self::build(credentials, client, false, None)
     }
 
     pub(super) fn with_client(
@@ -34,7 +34,7 @@ impl Resources {
         client: Client,
     ) -> Result<Self, SweepError> {
         config.validate()?;
-        Self::build(config, credentials, client, true, None)
+        Self::build(credentials, client, true, None)
     }
 
     pub(super) fn with_client_executor(
@@ -44,30 +44,20 @@ impl Resources {
         executor: ApiExecutor,
     ) -> Result<Self, SweepError> {
         config.validate()?;
-        Self::build(config, credentials, client, true, Some(executor))
+        Self::build(credentials, client, true, Some(executor))
     }
 
     fn build(
-        config: &SweepConfig,
         credentials: &impl CredentialSource,
         client: Client,
         shared_transport: bool,
         executor: Option<ApiExecutor>,
     ) -> Result<Self, SweepError> {
-        let settings = executor_config(config.concurrency, config.per_bucket_concurrency)?;
+        let settings = executor_config();
         let lease_ms = lease_budget(settings)?;
         let executor = match executor {
             Some(executor) => executor,
-            None => ApiExecutor::with_default_policy(
-                settings,
-                rate::policy(
-                    config.max_rps,
-                    config.max_rps_milli,
-                    config.initial_rps,
-                    settings.per_bucket_concurrency,
-                ),
-                std::collections::BTreeMap::new(),
-            )?,
+            None => ApiExecutor::new(settings)?,
         };
         let home = RegionId::parse(credentials.region())
             .map_err(|_| SweepError::InvalidConfig("profile region is invalid"))?;

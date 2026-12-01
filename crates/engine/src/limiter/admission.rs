@@ -10,25 +10,11 @@ impl ApiExecutor {
     }
 
     #[tracing::instrument(skip_all)]
-    pub(super) async fn acquire<'a>(
-        &self,
-        semaphore: &'a Semaphore,
-        bucket: &Bucket,
-    ) -> Result<SemaphorePermit<'a>, ApiError> {
-        tokio::select! {
-            biased;
-            () = self.cancellation.cancelled() => Err(ApiError::Cancelled),
-            () = bucket.rejected.cancelled() => Err(bucket.rejection_error()),
-            permit = semaphore.acquire() => permit.map_err(|_| ApiError::Cancelled),
-        }
-    }
-
-    #[tracing::instrument(skip_all)]
     pub(super) async fn acquire_local<'a>(
         &self,
         bucket: &'a Bucket,
     ) -> Result<ConcurrencyPermit<'a>, ApiError> {
-        for _ in 0..MAX_ADMISSION_ROUNDS {
+        loop {
             let notified = bucket.concurrency.changed.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
@@ -42,9 +28,6 @@ impl ApiExecutor {
                 () = &mut notified => {}
             }
         }
-        Err(ApiError::Exhausted(
-            "adaptive concurrency wait ceiling reached".into(),
-        ))
     }
 
     #[tracing::instrument(skip_all)]
@@ -69,44 +52,31 @@ impl ApiExecutor {
         &'a self,
         bucket: &'a Bucket,
     ) -> Result<AttemptPermit<'a>, ApiError> {
-        let local = self.acquire_local(bucket).await?;
-        let sequence = self.acquire(&bucket.dispatch, bucket).await?;
-
-        for _ in 0..MAX_ADMISSION_ROUNDS {
+        loop {
             self.wait_until(bucket.due_at()?, bucket).await?;
-            let global = self.acquire(&self.global, bucket).await?;
-            let now = Instant::now();
+            let local = self.acquire_local(bucket).await?;
             self.ensure_running()?;
-            if !bucket.try_start(now)? {
-                drop(global);
-                continue;
+            match bucket.start(Instant::now()) {
+                Ok(()) => return Ok(AttemptPermit::new(local, &self.counters)),
+                Err(ApiError::Exhausted(_)) => drop(local),
+                Err(error) => return Err(error),
             }
-            drop(sequence);
-            return Ok(AttemptPermit::new(global, local, &self.counters));
         }
-        Err(ApiError::Exhausted(
-            "admission recheck ceiling reached".into(),
-        ))
     }
 }
+
 pub(super) struct AttemptPermit<'a> {
-    pub(super) _global: SemaphorePermit<'a>,
     pub(super) _local: ConcurrencyPermit<'a>,
-    pub(super) counters: &'a Counters,
+    counters: &'a Counters,
 }
 
 impl<'a> AttemptPermit<'a> {
-    pub(super) fn new(
-        global: SemaphorePermit<'a>,
-        local: ConcurrencyPermit<'a>,
-        counters: &'a Counters,
-    ) -> Self {
+    pub(super) fn new(local: ConcurrencyPermit<'a>, counters: &'a Counters) -> Self {
         let current = increment(&counters.in_flight);
         counters
             .peak_in_flight
             .fetch_max(current, Ordering::Relaxed);
         Self {
-            _global: global,
             _local: local,
             counters,
         }

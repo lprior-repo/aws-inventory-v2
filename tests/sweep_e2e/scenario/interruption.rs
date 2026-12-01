@@ -117,8 +117,7 @@ async fn stop_at_checkpoint(
         url: &endpoint_url,
         ca_bundle: proxy.ca_bundle(),
     };
-    let mut arguments = sweep_args_for(environment, database, 100, false, Some(endpoint))?;
-    set_concurrency(&mut arguments, 1)?;
+    let arguments = sweep_args_for(environment, database, 100, false, Some(endpoint))?;
     let process = spawn_cli(environment, &arguments).await?;
     let active = observe_checkpoint(proxy, database).await;
     match stop {

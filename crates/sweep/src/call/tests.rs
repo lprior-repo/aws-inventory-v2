@@ -7,16 +7,37 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 #[test]
 fn denied_http_status_is_not_retried() {
     let error = aws_wire::response::DecodeError::Invalid("service error CBOR is not a map");
+    let none = http::HeaderMap::new();
     assert!(matches!(
-        status_fallback(http::StatusCode::FORBIDDEN, &error),
+        status_fallback(http::StatusCode::FORBIDDEN, &none, &error),
         ApiError::Denied(message)
             if message == "HTTP 403 Forbidden: invalid response: service error CBOR is not a map"
     ));
     assert!(matches!(
-        status_fallback(http::StatusCode::TOO_MANY_REQUESTS, &error),
+        status_fallback(http::StatusCode::TOO_MANY_REQUESTS, &none, &error),
         ApiError::Throttled(message)
             if message == "HTTP 429 Too Many Requests: invalid response: service error CBOR is not a map"
     ));
+}
+
+#[test]
+fn undecodable_429_and_503_keep_the_retry_after_header() {
+    let error = aws_wire::response::DecodeError::Invalid("service error CBOR is not a map");
+    let mut headers = http::HeaderMap::new();
+    headers.insert(
+        http::header::RETRY_AFTER,
+        http::HeaderValue::from_static("7"),
+    );
+    let delay = inventory_engine::limiter::RetryAfter::Delay(std::time::Duration::from_secs(7));
+    for (status, expected) in [
+        (http::StatusCode::TOO_MANY_REQUESTS, RetryKind::Throttled),
+        (http::StatusCode::SERVICE_UNAVAILABLE, RetryKind::Transient),
+    ] {
+        assert!(matches!(
+            status_fallback(status, &headers, &error),
+            ApiError::RetryAfter { kind, retry_after, .. } if kind == expected && retry_after == delay
+        ));
+    }
 }
 
 #[test]
@@ -77,29 +98,118 @@ fn given_deterministic_aws_errors_when_model_marks_retryable_then_classifier_sto
     });
 }
 
-#[test]
-fn given_throttle_codes_or_server_status_when_classified_then_errors_are_retryable() {
-    use aws_wire::response::errors::ErrorClass;
-    [
-        "ThrottlingException",
-        "TooManyRequestsException",
-        "RequestLimitExceeded",
-    ]
-    .into_iter()
-    .for_each(|code| {
-        assert!(matches!(
-            classified_error(Some(code), ErrorClass::Fatal),
-            ApiError::Throttled(_)
-        ));
-    });
+/// Classifies with the aws-wire class forced to `Fatal`, so only the sweep table can yield a
+/// retry class.
+fn retry_kind(status: http::StatusCode, code: Option<&str>) -> Option<RetryKind> {
     let error = aws_wire::response::errors::ServiceError {
-        class: ErrorClass::Fatal,
-        code: None,
+        class: aws_wire::response::errors::ErrorClass::Fatal,
+        code: code.map(str::to_owned),
         retry_after: None,
     };
+    match classify_service(error, status) {
+        ApiError::Throttled(_) => Some(RetryKind::Throttled),
+        ApiError::Transient(_) => Some(RetryKind::Transient),
+        _ => None,
+    }
+}
+
+#[test]
+fn aws_sdk_retry_table_classifies_every_listed_code_and_status() {
+    use http::StatusCode;
+    const SPEC_THROTTLE_CODES: [&str; 14] = [
+        "Throttling",
+        "ThrottlingException",
+        "ThrottledException",
+        "RequestThrottledException",
+        "TooManyRequestsException",
+        "ProvisionedThroughputExceededException",
+        "TransactionInProgressException",
+        "RequestLimitExceeded",
+        "BandwidthLimitExceeded",
+        "LimitExceededException",
+        "RequestThrottled",
+        "SlowDown",
+        "PriorRequestNotComplete",
+        "EC2ThrottledException",
+    ];
+    const SPEC_TRANSIENT_CODES: [&str; 8] = [
+        "RequestTimeout",
+        "RequestTimeoutException",
+        "InternalError",
+        "InternalFailure",
+        "InternalServerError",
+        "ServiceUnavailable",
+        "ServiceUnavailableException",
+        "Unavailable",
+    ];
+    for code in SPEC_THROTTLE_CODES {
+        for spelled in [code.to_owned(), format!("com.amazon#{code}")] {
+            assert_eq!(
+                retry_kind(StatusCode::BAD_REQUEST, Some(&spelled)),
+                Some(RetryKind::Throttled),
+                "throttle code {spelled}"
+            );
+        }
+    }
+    for code in SPEC_TRANSIENT_CODES {
+        for spelled in [code.to_owned(), format!("com.amazon#{code}")] {
+            assert_eq!(
+                retry_kind(StatusCode::BAD_REQUEST, Some(&spelled)),
+                Some(RetryKind::Transient),
+                "transient code {spelled}"
+            );
+        }
+    }
+    for (status, expected) in [
+        (StatusCode::TOO_MANY_REQUESTS, RetryKind::Throttled),
+        (StatusCode::INTERNAL_SERVER_ERROR, RetryKind::Transient),
+        (StatusCode::BAD_GATEWAY, RetryKind::Transient),
+        (StatusCode::SERVICE_UNAVAILABLE, RetryKind::Transient),
+        (StatusCode::GATEWAY_TIMEOUT, RetryKind::Transient),
+    ] {
+        assert_eq!(retry_kind(status, None), Some(expected), "status {status}");
+    }
+    assert_eq!(
+        retry_kind(StatusCode::SERVICE_UNAVAILABLE, Some("ThrottlingException")),
+        Some(RetryKind::Throttled),
+        "throttle code takes precedence over a transient status"
+    );
+    assert_eq!(
+        retry_kind(StatusCode::INTERNAL_SERVER_ERROR, Some("AmbiguousService")),
+        None,
+        "deterministic code is not made retryable by a 5xx status"
+    );
+}
+
+#[test]
+fn retry_after_header_is_honoured_for_throttle_and_transient_classes() {
+    use inventory_engine::limiter::RetryAfter;
+    let delay = std::time::Duration::from_secs(7);
+    let throttled = classify_service(
+        aws_wire::response::errors::ServiceError {
+            class: aws_wire::response::errors::ErrorClass::Fatal,
+            code: Some("ThrottlingException".to_owned()),
+            retry_after: Some(delay),
+        },
+        http::StatusCode::BAD_REQUEST,
+    );
     assert!(matches!(
-        classify_service(error, http::StatusCode::INTERNAL_SERVER_ERROR),
-        ApiError::Transient(_)
+        throttled,
+        ApiError::RetryAfter { kind: RetryKind::Throttled, retry_after: RetryAfter::Delay(d), .. }
+            if d == delay
+    ));
+    let transient = classify_service(
+        aws_wire::response::errors::ServiceError {
+            class: aws_wire::response::errors::ErrorClass::Fatal,
+            code: None,
+            retry_after: Some(delay),
+        },
+        http::StatusCode::SERVICE_UNAVAILABLE,
+    );
+    assert!(matches!(
+        transient,
+        ApiError::RetryAfter { kind: RetryKind::Transient, retry_after: RetryAfter::Delay(d), .. }
+            if d == delay
     ));
 }
 

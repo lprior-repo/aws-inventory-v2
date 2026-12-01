@@ -32,6 +32,15 @@ impl ApiExecutor {
         self.counters.snapshot()
     }
 
+    /// Returns observations for every bucket used by this executor, including
+    /// buckets that were evicted from the live registry.
+    #[must_use]
+    pub fn bucket_limits(&self) -> Vec<BucketLimit> {
+        self.registry
+            .lock()
+            .map_or_else(|_| Vec::new(), |registry| registry.observations())
+    }
+
     #[tracing::instrument(skip(self, operation), fields(quota_bucket = bucket))]
     pub async fn execute<T, F, Fut>(&self, bucket: &str, operation: F) -> Result<T, ApiError>
     where
@@ -55,35 +64,36 @@ impl ApiExecutor {
         Fut: Future<Output = Result<T, ApiError>>,
     {
         self.ensure_running()?;
-        let _pending = self.pending.try_acquire().map_err(|_| {
-            ApiError::Exhausted("executor pending-operation capacity reached".into())
-        })?;
         let bucket = self.bucket(key)?;
-
         let nonce = self.nonce.fetch_add(1, Ordering::Relaxed);
-        let mut timeout_attempts = 0_u32;
-        for attempt in 0..MAX_ATTEMPTS {
-            if attempt >= self.config.max_attempts {
-                break;
-            }
-            let result = self.attempt(&bucket, attempt, &mut operation).await;
+        let mut attempts = 0_u32;
+        let mut throttles = 0_u32;
+        let mut timeouts = 0_u32;
+        loop {
+            let result = self
+                .attempt(&bucket, attempts.saturating_add(throttles), &mut operation)
+                .await;
             match result {
                 Ok(value) => return Ok(value),
+                Err(error) if retry_kind(&error) == Some(RetryKind::Throttled) => {
+                    throttles = throttles.saturating_add(1);
+                    self.backoff(&bucket, nonce, throttles.saturating_sub(1))
+                        .await?;
+                }
                 Err(error) if retryable(&error) => {
+                    attempts = attempts.saturating_add(1);
                     if retry_kind(&error) == Some(RetryKind::Timeout) {
-                        timeout_attempts = timeout_attempts.saturating_add(1);
+                        timeouts = timeouts.saturating_add(1);
                     }
-                    if attempt.saturating_add(1) >= self.config.max_attempts
-                        || timeout_attempts >= 2
-                    {
+                    if attempts >= self.config.max_attempts || timeouts >= 2 {
                         return Err(exhausted(error));
                     }
-                    self.backoff(&bucket, nonce, attempt).await?;
+                    self.backoff(&bucket, nonce, attempts.saturating_sub(1))
+                        .await?;
                 }
                 Err(error) => return Err(error),
             }
         }
-        Err(ApiError::Exhausted("static attempt ceiling reached".into()))
     }
 }
 pub(super) struct RequestRecord<'a> {

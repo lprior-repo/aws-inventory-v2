@@ -47,6 +47,7 @@ pub use execution::{
     AccountQuotaState, AccountSweepSummary, ResumeMode, SharedSweep, SharedSweepConfig,
     SweepTarget, resolve_account, run,
 };
+pub use inventory_engine::limiter::BucketLimit;
 pub use metrics::SweepMetrics;
 pub use probe::{
     ChildProbeOutcome, ChildProbeSamples, ProbeAnswer, ProbeChildren, ProbePage, ProbeScope,
@@ -57,7 +58,6 @@ pub use probe::{
 pub struct SweepConfig {
     pub region: Option<String>,
     pub max_pages: u32,
-    pub concurrency: usize,
     /// Bounded parallel collectors sharing account quotas, page slots and progress.
     pub account_execution_workers: usize,
     pub resume: bool,
@@ -66,12 +66,6 @@ pub struct SweepConfig {
     pub idle_timeout: Option<std::time::Duration>,
     pub pool_idle_per_host: Option<usize>,
     pub slice_timeout_secs: Option<u64>,
-    pub max_rps: Option<u32>,
-    pub max_rps_milli: Option<u32>,
-    /// Initial whole requests/s per quota bucket; defaults to min(10, max_rps).
-    pub initial_rps: Option<u32>,
-    /// In-flight calls per quota bucket; defaults to the account concurrency ceiling.
-    pub per_bucket_concurrency: Option<usize>,
     pub max_page_size: Option<u32>,
 }
 
@@ -85,7 +79,7 @@ pub struct ScopeOutcomes {
     pub unobserved: u64,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SweepSummary {
     pub resource_writes: u64,
     pub rows: u64,
@@ -94,6 +88,8 @@ pub struct SweepSummary {
     pub graph_pending: u64,
     pub work_remaining: u64,
     pub metrics: SweepMetrics,
+    /// Observed throttling thresholds; an AWS 429 does not reveal the quota.
+    pub aws_limits: Vec<inventory_engine::limiter::BucketLimit>,
 }
 
 impl ScopeOutcomes {

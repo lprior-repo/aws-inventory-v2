@@ -95,6 +95,9 @@ impl InventoryStore for PgFleetStore<'_> {
             .await
     }
 
+    async fn renew_lease(&self, lease: &WorkLease, lease_ms: i64) -> Result<(), StoreError> {
+        self.store.renew_lease(lease, lease_ms).await
+    }
     async fn release_lease(&self, lease: WorkLease) -> Result<(), StoreError> {
         self.store.release_lease(lease).await
     }

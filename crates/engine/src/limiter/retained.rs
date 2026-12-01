@@ -1,5 +1,4 @@
-//! Quota admission survives a job, but cancellation and result counters do not.
-//! An executor exclusively borrows its account registry and returns it on drop.
+//! Bucket cooldowns and learned concurrency targets survive a job.
 use super::*;
 use std::sync::Weak;
 use tokio::sync::OwnedSemaphorePermit;
@@ -10,8 +9,6 @@ const LEARNED_IDLE: Duration = Duration::from_secs(300);
 
 mod pressure;
 
-/// Aggregate bound on retained bucket/learned-rate keys across all accounts.
-/// Exhaustion refuses a new key; it never discards an outstanding cooldown.
 #[derive(Clone, Debug)]
 pub struct QuotaBudget {
     inner: Arc<Budget>,
@@ -19,8 +16,8 @@ pub struct QuotaBudget {
 
 #[derive(Debug)]
 struct Budget {
-    slots: Arc<Semaphore>,
     capacity: usize,
+    slots: Arc<Semaphore>,
     accounts: Mutex<Accounts>,
 }
 
@@ -34,13 +31,13 @@ impl QuotaBudget {
     pub fn new(capacity: usize) -> Result<Self, ApiError> {
         if !(1..=MAX_RETAINED_QUOTA_ENTRIES).contains(&capacity) {
             return Err(ApiError::InvalidConfig(
-                "retained quota entries must be 1..=16777216".into(),
+                "retained quota capacity must be in 1..=16777216".into(),
             ));
         }
         Ok(Self {
             inner: Arc::new(Budget {
-                slots: Arc::new(Semaphore::new(capacity)),
                 capacity,
+                slots: Arc::new(Semaphore::new(capacity)),
                 accounts: Mutex::new(Accounts::default()),
             }),
         })
@@ -57,16 +54,12 @@ impl QuotaBudget {
     }
 
     pub(super) fn reserve(&self) -> Result<OwnedSemaphorePermit, ApiError> {
-        Arc::clone(&self.inner.slots)
-            .try_acquire_owned()
-            .or_else(|_| self.inner.reserve_after_expiry())
-            .map_err(|_| ApiError::Exhausted("aggregate retained quota capacity reached".into()))
+        self.inner
+            .reserve_after_expiry()
+            .map_err(|_| ApiError::Exhausted("retained quota capacity reached".into()))
     }
 }
 
-/// Immutable policies and reusable pacing for one independently scheduled
-/// account. Only one executor may borrow this state at a time. Drop the job's
-/// executor after draining its borrowed operations, including cancelled ones.
 #[derive(Clone, Debug)]
 pub struct ExecutorQuotaState {
     state: Arc<State>,
@@ -75,8 +68,6 @@ pub struct ExecutorQuotaState {
 #[derive(Debug)]
 pub(super) struct State {
     config: ExecutorConfig,
-    default_limits: ValidatedLimits,
-    policies: Arc<BTreeMap<String, ValidatedLimits>>,
     slot: Mutex<Slot>,
 }
 
@@ -88,19 +79,10 @@ struct Slot {
 }
 
 impl ExecutorQuotaState {
-    pub fn new(
-        config: ExecutorConfig,
-        default_policy: BucketPolicy,
-        policies: BTreeMap<String, BucketPolicy>,
-        budget: QuotaBudget,
-    ) -> Result<Self, ApiError> {
+    pub fn new(config: ExecutorConfig, budget: QuotaBudget) -> Result<Self, ApiError> {
         let config = config.validate()?;
-        let default_limits = default_policy.validate(config.global_concurrency)?;
-        let policies = Arc::new(validate_policies(config, policies)?);
         let state = Arc::new(State {
             config,
-            default_limits,
-            policies,
             slot: Mutex::new(Slot {
                 registry: Some(Registry::with_budget(budget.clone())),
                 failed: false,
@@ -111,14 +93,10 @@ impl ExecutorQuotaState {
         Ok(Self { state })
     }
 
-    /// Fresh counters, cancellation and retry rejection; retained admission
-    /// deadlines and learned rates. Concurrent borrowing fails explicitly.
     pub fn begin_job(&self) -> Result<ApiExecutor, ApiError> {
         let registry = self.state.take()?;
         Ok(ApiExecutor::from_validated(
             self.state.config,
-            self.state.default_limits,
-            Arc::clone(&self.state.policies),
             registry,
             RandomState::new().hash_one("inventory-api-jitter"),
             Some(Arc::clone(&self.state)),

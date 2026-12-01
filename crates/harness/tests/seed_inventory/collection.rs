@@ -75,7 +75,8 @@ fn collector(native: &NativeRuntime, database_url: &str) -> TestResult<Command> 
         .arg(native.emulator().endpoint())
         .arg("--ca-bundle")
         .arg(native.emulator().ca_bundle())
-        .args(["--max-pages", "10000", "--concurrency", "4"]);
+        .arg("--max-pages")
+        .arg("10000");
     Ok(command)
 }
 

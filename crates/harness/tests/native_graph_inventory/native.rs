@@ -302,7 +302,8 @@ impl<'a> FixtureCollector<'a> {
             .arg(endpoint)
             .arg("--ca-bundle")
             .arg(ca)
-            .args(["--max-pages", "10000", "--concurrency", "4"])
+            .arg("--max-pages")
+            .arg("10000")
             .args(
                 self.scopes
                     .selectors()
