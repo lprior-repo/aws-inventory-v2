@@ -9,14 +9,14 @@ const PINNED: &[(&str, &str, usize, &str)] = &[
     (
         "api-gateway",
         "2015-07-09",
-        105,
-        "625507db66959fb16c88fa559201bacc2f3778284529f8bc36def6be3fa177ef",
+        102,
+        "1b03a287b3674c58db34fe2bbc02a0c02d5190e444e0b352a0869284396aefca",
     ),
     (
         "apigatewayv2",
         "2018-11-29",
-        92,
-        "99f381897b55444a3d1251ac4c4c54f6e9f7a1554c9b130a10a3c01604a5c90d",
+        89,
+        "26cbac4cb674af7a8fa8f10cad436e38a7078796ab61830b308eb9bd99b5983f",
     ),
     (
         "bedrock-agentcore",
@@ -33,8 +33,8 @@ const PINNED: &[(&str, &str, usize, &str)] = &[
     (
         "amplify",
         "2017-07-25",
-        33,
-        "a0d5652001206fbd01da351e00aed63b097b3a999865f306a666d957fe518d77",
+        31,
+        "aa0a272c1ef999d4f5f04e879599c902c46b436b557c0fedf11a15c61b15c1bf",
     ),
     (
         "amplifybackend",
@@ -45,8 +45,8 @@ const PINNED: &[(&str, &str, usize, &str)] = &[
     (
         "amplifyuibuilder",
         "2021-08-11",
-        28,
-        "80648f1b9733a497978899313ccf78fae5bb09566f1159dc68f8a336e4ecaf3e",
+        25,
+        "5aa63c2b066d6867e9b054345dbba032226c4551e8d6d07112d5eb6daf35dd98",
     ),
     (
         "bcm-pricing-calculator",
@@ -159,8 +159,8 @@ const PINNED: &[(&str, &str, usize, &str)] = &[
     (
         "bedrock-agentcore-control",
         "2023-06-05",
-        138,
-        "908ce8283908657924d351ccdbddb48676c18cfc66e705c7e338baf60cabeedc",
+        120,
+        "1134a56401897badaad6bf58be08d3fe81d78651731204cb8108d60f0d15b85e",
     ),
     (
         "customer-profiles",
@@ -173,6 +173,18 @@ const PINNED: &[(&str, &str, usize, &str)] = &[
         "2016-04-18",
         100,
         "dba3d421ded72def480135756103ceed1a2c27a182b2b571a195c62a4f17a0f5",
+    ),
+    (
+        "appmonetization",
+        "2022-07-26",
+        45,
+        "5b021c2f376bdec767ed7b41f1c7568d27f49904e7ae79caf9cc6174e62cacef",
+    ),
+    (
+        "cloudextensions",
+        "2026-11-29",
+        13,
+        "e4a24987c36ffc12190825b995b6d92b512d5788bea7a34c4ef8b2aa52e7890e",
     ),
 ];
 

@@ -99,11 +99,13 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )]
                 .into_iter()
                 .collect(),
+                tags: Some(path("tags")?),
                 exclude_response_members: vec![
                     path("branches.basicAuthCredentials")?,
                     path("branches.buildSpec")?,
                     path("branches.environmentVariables")?,
                 ],
+                queryable: vec![path("branchArn")?, path("branchName")?],
                 ..read(
                     "branches",
                     Identity::Arn(path("branchArn")?),
@@ -112,6 +114,29 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
+        (
+            "ListDomainAssociations",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("appId")?,
+                    Binding::From {
+                        operation: name("ListApps")?,
+                        path: path("appId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                queryable: vec![path("domainAssociationArn")?, path("domainName")?],
+                ..read(
+                    "domainAssociations",
+                    Identity::Arn(path("domainAssociationArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
+        ("ListWebhooks", denied(DenyReason::Secret)),
     ])
 }
 
@@ -137,10 +162,8 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "GetWebhook",
     "ListArtifacts",
     "ListBackendEnvironments",
-    "ListDomainAssociations",
     "ListJobs",
     "ListTagsForResource",
-    "ListWebhooks",
     "StartDeployment",
     "StartJob",
     "StopJob",

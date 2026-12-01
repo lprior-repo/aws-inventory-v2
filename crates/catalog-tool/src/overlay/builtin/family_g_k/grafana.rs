@@ -8,10 +8,10 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         approved,
         DEFERRED,
         "ListPermissions and ListWorkspaceServiceAccounts require WorkspaceId, but ListWorkspaces is denied because workspace responses may contain grafanaToken. ListWorkspaceServiceAccountTokens requires both WorkspaceId and ServiceAccountId, has no callable parent chain, and exposes token metadata. ListVersions is an AWS-managed Grafana software-version catalog, not account-owned inventory.",
-            &[
-                (policy::DenyReason::Mutating, MUTATING),
-                (policy::DenyReason::Secret, SECRET),
-            ],
+        &[
+            (policy::DenyReason::Mutating, MUTATING),
+            (policy::DenyReason::Secret, SECRET),
+        ],
     )
 }
 

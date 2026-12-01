@@ -9,7 +9,7 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 super::bedrock_agentcore_control_0::part_1()?,
                 super::bedrock_agentcore_control_0::part_2()?,
                 super::bedrock_agentcore_control_0::part_3()?,
-                super::bedrock_agentcore_control_0::part_4()?,
+                super::bedrock_agentcore_control_1::part_4()?,
                 super::bedrock_agentcore_control_1::part_0()?,
             ],
             super::bedrock_agentcore_control_0::MODEL_DEFERRALS,

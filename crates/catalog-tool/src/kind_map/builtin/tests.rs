@@ -24,8 +24,7 @@ fn target_fields(row: &ReviewedRelation) -> Option<&str> {
 
 fn scalar_relation_row(row: &ReviewedRelation) -> Result<String, Box<dyn std::error::Error>> {
     Ok(format!(
-        "{}\t{}\t{}\t{}\t{}\t{}\n",
-        row.source_kind,
+        "{}\t{}\t{}\t{}\t{}\n",
         source_fields(row).ok_or("legacy relation lost its modeled source")?,
         row.target_kinds.primary(),
         target_fields(row).ok_or("legacy relation lost its modeled target")?,
@@ -44,6 +43,36 @@ fn digest(rows: impl Iterator<Item = String>) -> String {
 }
 
 const NEW_SAFE_METADATA_OPERATIONS: &[(&str, &str, &str)] = &[
+    (
+        "bedrock",
+        "ListPromptRouters",
+        "AWS::Bedrock::IntelligentPromptRouter",
+    ),
+    (
+        "bedrock-agentcore-control",
+        "ListApiKeyCredentialProviders",
+        "AWS::BedrockAgentCore::ApiKeyCredentialProvider",
+    ),
+    (
+        "bedrock-agentcore-control",
+        "ListOauth2CredentialProviders",
+        "AWS::BedrockAgentCore::OAuth2CredentialProvider",
+    ),
+    (
+        "bedrock-agentcore-control",
+        "ListPaymentCredentialProviders",
+        "AWS::BedrockAgentCore::PaymentCredentialProvider",
+    ),
+    (
+        "bedrock-agentcore-control",
+        "ListOnlineEvaluationConfigs",
+        "AWS::BedrockAgentCore::OnlineEvaluationConfig",
+    ),
+    (
+        "bedrock-agentcore-control",
+        "ListPaymentManagers",
+        "AWS::BedrockAgentCore::PaymentManager",
+    ),
     (
         "kafkaconnect",
         "ListConnectors",
@@ -466,6 +495,166 @@ const NEW_SAFE_METADATA_OPERATIONS: &[(&str, &str, &str)] = &[
         "ListVodAssets",
         "AWS::ApiOnly::MediaPackageVodAsset",
     ),
+    ("appsync", "ListDataSources", "AWS::AppSync::DataSource"),
+    (
+        "appsync",
+        "ListFunctions",
+        "AWS::AppSync::FunctionConfiguration",
+    ),
+    ("appsync", "ListResolvers", "AWS::AppSync::Resolver"),
+    ("appsync", "ListTypes", "AWS::AppSync::Type"),
+    ("amplify", "ListApps", "AWS::Amplify::App"),
+    ("amplify", "ListBranches", "AWS::Amplify::Branch"),
+    ("amplify", "ListDomainAssociations", "AWS::Amplify::Domain"),
+    (
+        "amplifyuibuilder",
+        "ListComponents",
+        "AWS::AmplifyUIBuilder::Component",
+    ),
+    (
+        "amplifyuibuilder",
+        "ListForms",
+        "AWS::AmplifyUIBuilder::Form",
+    ),
+    (
+        "amplifyuibuilder",
+        "ListThemes",
+        "AWS::AmplifyUIBuilder::Theme",
+    ),
+    (
+        "apigatewayv2",
+        "ListRoutingRules",
+        "AWS::ApiGatewayV2::RoutingRule",
+    ),
+    ("acm-pca", "ListPermissions", "AWS::ACMPCA::Permission"),
+    (
+        "cloudfront",
+        "ListConnectionFunctions",
+        "AWS::CloudFront::ConnectionFunction",
+    ),
+    ("athena", "ListDatabases", "AWS::ApiOnly::AthenaDatabase"),
+    ("apigateway", "GetModels", "AWS::ApiGateway::Model"),
+    (
+        "bedrock-agent",
+        "ListAgentActionGroups",
+        "AWS::ApiOnly::BedrockAgentActionGroup",
+    ),
+    (
+        "bedrock-agent",
+        "ListAgentCollaborators",
+        "AWS::ApiOnly::BedrockAgentCollaborator",
+    ),
+    (
+        "bedrock-agent",
+        "ListAgentKnowledgeBases",
+        "AWS::ApiOnly::BedrockAgentKnowledgeBaseAssociation",
+    ),
+    (
+        "bedrock-agent",
+        "ListFlowAliases",
+        "AWS::Bedrock::FlowAlias",
+    ),
+    (
+        "bedrock-agentcore-control",
+        "ListAgentRuntimeEndpoints",
+        "AWS::ApiOnly::BedrockAgentCoreRuntimeEndpoint",
+    ),
+    (
+        "bedrock-agentcore-control",
+        "ListGatewayRateLimits",
+        "AWS::ApiOnly::BedrockAgentCoreGatewayRateLimit",
+    ),
+    (
+        "bedrock-agentcore-control",
+        "ListGatewayTargets",
+        "AWS::ApiOnly::BedrockAgentCoreGatewayTarget",
+    ),
+    (
+        "bedrock-agentcore-control",
+        "ListHarnessEndpoints",
+        "AWS::ApiOnly::BedrockAgentCoreHarnessEndpoint",
+    ),
+    (
+        "bedrock-agentcore-control",
+        "ListPaymentConnectors",
+        "AWS::ApiOnly::BedrockAgentCorePaymentConnector",
+    ),
+    (
+        "bedrock-agentcore-control",
+        "ListPolicySummaries",
+        "AWS::ApiOnly::BedrockAgentCorePolicy",
+    ),
+    (
+        "apigatewayv2",
+        "ListProductPages",
+        "AWS::ApiOnly::ApiGatewayPortalProductPage",
+    ),
+    (
+        "apigatewayv2",
+        "ListProductRestEndpointPages",
+        "AWS::ApiOnly::ApiGatewayPortalProductRestEndpointPage",
+    ),
+    (
+        "cloudformation",
+        "ListStackResources",
+        "AWS::ApiOnly::CloudFormationStackResource",
+    ),
+    (
+        "bedrock-agent",
+        "ListVpcConfigurations",
+        "AWS::ApiOnly::BedrockAgentVpcConfiguration",
+    ),
+    (
+        "appmonetization",
+        "ListApps",
+        "AWS::ApiOnly::AppMonetizationApp",
+    ),
+    (
+        "appmonetization",
+        "ListOneTimePrices",
+        "AWS::ApiOnly::AppMonetizationOneTimePrice",
+    ),
+    (
+        "appmonetization",
+        "ListPlans",
+        "AWS::ApiOnly::AppMonetizationPlan",
+    ),
+    (
+        "application-signals",
+        "ListGroupingAttributeDefinitions",
+        "AWS::ApiOnly::ApplicationSignalsGroupingAttributeDefinition",
+    ),
+    (
+        "auto-scaling",
+        "DescribeAutoScalingInstances",
+        "AWS::EC2::Instance",
+    ),
+    (
+        "auto-scaling",
+        "DescribeNotificationConfigurations",
+        "AWS::ApiOnly::AutoScalingNotificationConfiguration",
+    ),
+    ("auto-scaling", "DescribeWarmPool", "AWS::EC2::Instance"),
+    (
+        "bedrock",
+        "ListPromptRouters",
+        "AWS::Bedrock::IntelligentPromptRouter",
+    ),
+    (
+        "braket",
+        "SearchSpendingLimits",
+        "AWS::Braket::SpendingLimit",
+    ),
+    (
+        "cloudextensions",
+        "ListProfiles",
+        "AWS::ApiOnly::CloudExtensionsProfile",
+    ),
+    (
+        "cloudextensions",
+        "ListProfileEntries",
+        "AWS::ApiOnly::CloudExtensionsProfileEntry",
+    ),
 ];
 mod baseline;
 const CENTRAL_ADDED_CFN_KINDS: &[&str] = &[
@@ -476,6 +665,12 @@ const CENTRAL_ADDED_CFN_KINDS: &[&str] = &[
     "AWS::IAM::Role",
     "AWS::IAM::RolePolicy",
     "AWS::IAM::UserPolicy",
+    "AWS::Bedrock::IntelligentPromptRouter",
+    "AWS::BedrockAgentCore::ApiKeyCredentialProvider",
+    "AWS::BedrockAgentCore::OAuth2CredentialProvider",
+    "AWS::BedrockAgentCore::OnlineEvaluationConfig",
+    "AWS::BedrockAgentCore::PaymentManager",
+    "AWS::BedrockAgentCore::PaymentCredentialProvider",
     "AWS::S3Express::DirectoryBucket",
     "AWS::RDS::DBSnapshot",
     "AWS::Route53::KeySigningKey",
@@ -492,6 +687,22 @@ const CENTRAL_ADDED_CFN_KINDS: &[&str] = &[
     "AWS::CloudFront::Distribution",
     "AWS::ElasticLoadBalancingV2::ListenerCertificate",
     "AWS::ElasticLoadBalancingV2::TrustStoreRevocation",
+    "AWS::ACMPCA::Permission",
+    "AWS::Amplify::App",
+    "AWS::Amplify::Branch",
+    "AWS::Amplify::Domain",
+    "AWS::AmplifyUIBuilder::Component",
+    "AWS::AmplifyUIBuilder::Form",
+    "AWS::AmplifyUIBuilder::Theme",
+    "AWS::AppSync::DataSource",
+    "AWS::AppSync::FunctionConfiguration",
+    "AWS::AppSync::Resolver",
+    "AWS::ApiGatewayV2::RoutingRule",
+    "AWS::CloudFront::ConnectionFunction",
+    "AWS::ApiGateway::Model",
+    "AWS::AppSync::Type",
+    "AWS::Bedrock::FlowAlias",
+    "AWS::Braket::SpendingLimit",
 ];
 const CENTRAL_ADDED_API_KINDS: &[&str] = &[
     "AWS::ApiOnly::RdsDBClusterParameter",
@@ -606,6 +817,27 @@ const CENTRAL_ADDED_API_KINDS: &[&str] = &[
     "AWS::ApiOnly::IoTPolicyAttachment",
     "AWS::ApiOnly::ManagedNotificationChannelAssociation",
     "AWS::ApiOnly::OmicsConfiguration",
+    "AWS::ApiOnly::AutoScalingNotificationConfiguration",
+    "AWS::ApiOnly::AppMonetizationApp",
+    "AWS::ApiOnly::AppMonetizationOneTimePrice",
+    "AWS::ApiOnly::AppMonetizationPlan",
+    "AWS::ApiOnly::ApplicationSignalsGroupingAttributeDefinition",
+    "AWS::ApiOnly::CloudExtensionsProfile",
+    "AWS::ApiOnly::CloudExtensionsProfileEntry",
+    "AWS::ApiOnly::AthenaDatabase",
+    "AWS::ApiOnly::BedrockAgentActionGroup",
+    "AWS::ApiOnly::BedrockAgentCollaborator",
+    "AWS::ApiOnly::BedrockAgentKnowledgeBaseAssociation",
+    "AWS::ApiOnly::BedrockAgentCoreRuntimeEndpoint",
+    "AWS::ApiOnly::BedrockAgentCoreGatewayRateLimit",
+    "AWS::ApiOnly::BedrockAgentCoreGatewayTarget",
+    "AWS::ApiOnly::BedrockAgentCoreHarnessEndpoint",
+    "AWS::ApiOnly::BedrockAgentCorePaymentConnector",
+    "AWS::ApiOnly::BedrockAgentCorePolicy",
+    "AWS::ApiOnly::CloudFormationStackResource",
+    "AWS::ApiOnly::BedrockAgentVpcConfiguration",
+    "AWS::ApiOnly::ApiGatewayPortalProductPage",
+    "AWS::ApiOnly::ApiGatewayPortalProductRestEndpointPage",
 ];
 mod compilation;
 mod operations;

@@ -84,10 +84,10 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         approved,
         DEFERRED,
         "Custom detection rules and their account-owned associations are callable inventory. DescribeMalwareScans and ListMalwareScans return scan history; ListCoverage reports heterogeneous-resource coverage, not owned resources. ListCustomDetectionRuleOrgConfigurations is organization-level configuration, not an account resource. ListFindings and ListInvestigations are security content; ListInvitations, ListMembers and ListOrganizationAdminAccounts are account relationships. Threat/IP/entity set ownership must not be inferred from a member detector.",
-            &[
-                (policy::DenyReason::Mutating, MUTATING),
-                (policy::DenyReason::Content, CONTENT),
-            ],
+        &[
+            (policy::DenyReason::Mutating, MUTATING),
+            (policy::DenyReason::Content, CONTENT),
+        ],
     )
 }
 

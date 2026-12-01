@@ -1,5 +1,5 @@
-use catalog_tool::classes::{classify, Class, DenyList, DenyReason, OperationFacts};
 use DenyReason::{Content, Mutating, Paid, ReferenceData, Secret};
+use catalog_tool::classes::{Class, DenyList, DenyReason, OperationFacts, classify};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 const VERIFIED: &[(&str, &str, DenyReason)] = &[

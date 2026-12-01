@@ -309,13 +309,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetType",
             deferred_missing_binding(&["apiId", "typeName", "format"], "Retrieves a Type object."),
         ),
-        (
-            "ListApiKeys",
-            deferred_missing_binding(
-                &["apiId"],
-                "Lists the API keys for a given API. API keys are deleted automatically 60 days after they expire. However, they may still be included in the response until they have actually been deleted. You can safely call DeleteApiKey to…",
-            ),
-        ),
+        ("ListApiKeys", denied(DenyReason::Secret)),
         (
             "ListApis",
             OperationOverlay {
@@ -354,7 +348,24 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListDataSources",
-            deferred_missing_binding(&["apiId"], "Lists the data sources for a given API."),
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("apiId")?,
+                    Binding::From {
+                        operation: name("ListGraphqlApis")?,
+                        path: path("apiId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                ..read(
+                    "dataSources",
+                    Identity::Arn(path("dataSourceArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
         ),
     ])
 }
@@ -376,7 +387,29 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListFunctions",
-            deferred_missing_binding(&["apiId"], "List multiple functions."),
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("apiId")?,
+                    Binding::From {
+                        operation: name("ListGraphqlApis")?,
+                        path: path("apiId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                exclude_response_members: vec![
+                    path("functions.code")?,
+                    path("functions.requestMappingTemplate")?,
+                    path("functions.responseMappingTemplate")?,
+                ],
+                ..read(
+                    "functions",
+                    Identity::Arn(path("functionArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
         ),
         (
             "ListGraphqlApis",
@@ -399,21 +432,50 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListResolvers",
-            deferred_missing_binding(
-                &["apiId", "typeName"],
-                "Lists the resolvers for a given API and type.",
-            ),
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [
+                    (
+                        path("apiId")?,
+                        Binding::From {
+                            operation: name("ListGraphqlApis")?,
+                            path: path("apiId")?,
+                        },
+                    ),
+                    (
+                        path("typeName")?,
+                        Binding::From {
+                            operation: name("ListTypes")?,
+                            path: path("name")?,
+                        },
+                    ),
+                ]
+                .into_iter()
+                .collect(),
+                exclude_response_members: vec![
+                    path("resolvers.code")?,
+                    path("resolvers.requestMappingTemplate")?,
+                    path("resolvers.responseMappingTemplate")?,
+                ],
+                ..read(
+                    "resolvers",
+                    Identity::Arn(path("resolverArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
         ),
         (
             "ListResolversByFunction",
-            deferred_missing_binding(
-                &["apiId", "functionId"],
-                "List the resolvers that are associated with a specific function.",
+            deferred(
+                "ListResolvers already enumerates every resolver for each API type; this function-filtered subset adds no resource coverage.",
             ),
         ),
         (
             "ListSourceApiAssociations",
-            deferred_missing_binding(&["apiId"], "Lists the SourceApiAssociationSummary data."),
+            deferred(
+                "ListGraphqlApis includes non-MERGED APIs, but SourceApiAssociations are valid only for merged APIs and the list plan cannot filter by API type.",
+            ),
         ),
         (
             "ListTagsForResource",
@@ -421,13 +483,32 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListTypes",
-            deferred_missing_binding(&["apiId", "format"], "Lists the types for a given API."),
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("apiId")?,
+                    Binding::From {
+                        operation: name("ListGraphqlApis")?,
+                        path: path("apiId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                fixed: [(path("format")?, FixedValue::String("SDL".to_owned()))]
+                    .into_iter()
+                    .collect(),
+                ..read(
+                    "types",
+                    Identity::Arn(path("arn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
         ),
         (
             "ListTypesByAssociation",
-            deferred_missing_binding(
-                &["mergedApiIdentifier", "associationId", "format"],
-                "Lists Type objects by the source API association ID.",
+            deferred(
+                "Requires an association from ListSourceApiAssociations, whose merged-API-only scope cannot be safely selected from the mixed ListGraphqlApis collection.",
             ),
         ),
         (

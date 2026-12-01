@@ -1,4 +1,4 @@
-use super::policy::{compile, Group, Id, Resource};
+use super::policy::{Group, Id, Resource, compile};
 use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,

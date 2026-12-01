@@ -100,10 +100,10 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         approved,
         DEFERRED,
         "Private component containers, their versions, metadata-only descriptions, core-device registrations, client-device associations and deployment summaries are approved. ListEffectiveDeployments is per-device runtime state rather than a unique deployment resource; ListInstalledComponents reports installed component state, including components not owned by this account. Recipes and artifact URLs are denied; configuration payload expansion is not approved.",
-            &[
-                (policy::DenyReason::Mutating, MUTATING),
-                (policy::DenyReason::Content, CONTENT),
-            ],
+        &[
+            (policy::DenyReason::Mutating, MUTATING),
+            (policy::DenyReason::Content, CONTENT),
+        ],
     )
 }
 
