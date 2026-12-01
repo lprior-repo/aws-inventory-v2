@@ -3,12 +3,15 @@
 //!   bench verify <addr> <outdir>
 //!   bench run <fast|sdk> <views|resources> <items> <concurrency> <requests> <addr> [runtime-threads]
 //!   bench cpu <fast|sdk> <views|resources> <items> <iterations>
+//!   bench uring <views|resources> <items> <concurrency> <requests> <addr>   (fast path on io_uring)
 //!   bench sigv4
 
 mod rows;
 
 use aws_sdk_resourceexplorer2::Client;
-use aws_sdk_resourceexplorer2::config::{BehaviorVersion, Credentials, Region, StalledStreamProtectionConfig, retry::RetryConfig};
+use aws_sdk_resourceexplorer2::config::{
+    BehaviorVersion, Credentials, Region, StalledStreamProtectionConfig, retry::RetryConfig,
+};
 use fastpath::copy::CopyBuf;
 use fastpath::http::Conn;
 use fastpath::resource_explorer_2::{list_resources, list_views};
@@ -56,15 +59,26 @@ struct Endpoint {
 impl Endpoint {
     fn parse(s: &str) -> Endpoint {
         match s.strip_prefix("https://") {
-            Some(rest) => Endpoint { addr: rest.parse().expect("https://ip:port"), tls: true },
-            None => Endpoint { addr: s.parse().expect("ip:port"), tls: false },
+            Some(rest) => Endpoint {
+                addr: rest.parse().expect("https://ip:port"),
+                tls: true,
+            },
+            None => Endpoint {
+                addr: s.parse().expect("ip:port"),
+                tls: false,
+            },
         }
     }
     fn url(&self) -> String {
-        format!("{}://{}", if self.tls { "https" } else { "http" }, self.addr)
+        format!(
+            "{}://{}",
+            if self.tls { "https" } else { "http" },
+            self.addr
+        )
     }
     fn cert_pem() -> Vec<u8> {
-        std::fs::read(std::env::var("MOCK_CERT").unwrap_or_else(|_| "/tmp/mock-cert.pem".into())).expect("read MOCK_CERT")
+        std::fs::read(std::env::var("MOCK_CERT").unwrap_or_else(|_| "/tmp/mock-cert.pem".into()))
+            .expect("read MOCK_CERT")
     }
     fn tls_config() -> Arc<rustls::ClientConfig> {
         let mut roots = rustls::RootCertStore::empty();
@@ -78,7 +92,9 @@ impl Endpoint {
         match cfg {
             Some(cfg) => {
                 let name = rustls::pki_types::ServerName::IpAddress(self.addr.ip().into());
-                Conn::connect_tls(self.addr, name, cfg.clone()).await.expect("tls connect")
+                Conn::connect_tls(self.addr, name, cfg.clone())
+                    .await
+                    .expect("tls connect")
             }
             None => Conn::connect(self.addr).await.expect("connect"),
         }
@@ -87,8 +103,17 @@ impl Endpoint {
         let http = self.tls.then(|| {
             use aws_smithy_http_client::tls;
             aws_smithy_http_client::Builder::new()
-                .tls_provider(tls::Provider::Rustls(tls::rustls_provider::CryptoMode::AwsLc))
-                .tls_context(tls::TlsContext::builder().with_trust_store(tls::TrustStore::empty().with_pem_certificate(Self::cert_pem())).build().expect("tls ctx"))
+                .tls_provider(tls::Provider::Rustls(
+                    tls::rustls_provider::CryptoMode::AwsLc,
+                ))
+                .tls_context(
+                    tls::TlsContext::builder()
+                        .with_trust_store(
+                            tls::TrustStore::empty().with_pem_certificate(Self::cert_pem()),
+                        )
+                        .build()
+                        .expect("tls ctx"),
+                )
                 .build_https()
         });
         sdk_client(Some(self.url()), http)
@@ -96,7 +121,10 @@ impl Endpoint {
 }
 
 fn now_unix() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
 }
 
 // ---------------------------------------------------------------- fast path
@@ -114,7 +142,11 @@ struct Fast {
 
 impl Fast {
     fn new(conn: Option<Conn>, host: String, flush: bool) -> Self {
-        let creds = sigv4::Credentials { access_key_id: AKID.into(), secret_access_key: SECRET.into(), session_token: None };
+        let creds = sigv4::Credentials {
+            access_key_id: AKID.into(),
+            secret_access_key: SECRET.into(),
+            session_token: None,
+        };
         Self {
             conn,
             signer: Signer::new(creds, REGION, fastpath::resource_explorer_2::SIGNING_NAME),
@@ -133,15 +165,36 @@ impl Fast {
         let token = (!self.token.is_empty()).then_some(self.token.as_slice());
         let meta = match op {
             Op::Views => {
-                list_views::encode_body(&list_views::Input { max_results: Some(items), next_token: token }, &mut self.body);
+                list_views::encode_body(
+                    &list_views::Input {
+                        max_results: Some(items),
+                        next_token: token,
+                    },
+                    &mut self.body,
+                );
                 &list_views::META
             }
             Op::Resources => {
-                list_resources::encode_body(&list_resources::Input { max_results: Some(items), next_token: token, ..Default::default() }, &mut self.body);
+                list_resources::encode_body(
+                    &list_resources::Input {
+                        max_results: Some(items),
+                        next_token: token,
+                        ..Default::default()
+                    },
+                    &mut self.body,
+                );
                 &list_resources::META
             }
         };
-        fastpath::write_request(wbuf, meta, &self.host, &self.date, &self.body, None, &mut self.signer);
+        fastpath::write_request(
+            wbuf,
+            meta,
+            &self.host,
+            &self.date,
+            &self.body,
+            None,
+            &mut self.signer,
+        );
     }
 
     #[inline]
@@ -172,7 +225,10 @@ impl Fast {
 
 // ---------------------------------------------------------------- SDK path
 
-fn sdk_client(endpoint: Option<String>, http: Option<aws_smithy_runtime_api::client::http::SharedHttpClient>) -> Client {
+fn sdk_client(
+    endpoint: Option<String>,
+    http: Option<aws_smithy_runtime_api::client::http::SharedHttpClient>,
+) -> Client {
     let mut b = aws_sdk_resourceexplorer2::Config::builder()
         .behavior_version(BehaviorVersion::latest())
         .region(Region::new(REGION))
@@ -198,19 +254,39 @@ struct Sdk {
 
 impl Sdk {
     fn new(client: Client, flush: bool) -> Self {
-        Self { client, token: None, copy: CopyBuf::with_capacity(FLUSH_BYTES + (2 << 20)), scratch: Vec::with_capacity(4096), flush }
+        Self {
+            client,
+            token: None,
+            copy: CopyBuf::with_capacity(FLUSH_BYTES + (2 << 20)),
+            scratch: Vec::with_capacity(4096),
+            flush,
+        }
     }
 
     async fn step(&mut self, op: Op, items: i64) -> u32 {
         let before = self.copy.rows;
         match op {
             Op::Views => {
-                let out = self.client.list_views().max_results(items as i32).set_next_token(self.token.take()).send().await.expect("sdk ListViews");
+                let out = self
+                    .client
+                    .list_views()
+                    .max_results(items as i32)
+                    .set_next_token(self.token.take())
+                    .send()
+                    .await
+                    .expect("sdk ListViews");
                 rows::views(&mut self.copy, out.views());
                 self.token = out.next_token;
             }
             Op::Resources => {
-                let out = self.client.list_resources().max_results(items as i32).set_next_token(self.token.take()).send().await.expect("sdk ListResources");
+                let out = self
+                    .client
+                    .list_resources()
+                    .max_results(items as i32)
+                    .set_next_token(self.token.take())
+                    .send()
+                    .await
+                    .expect("sdk ListResources");
                 rows::resources(&mut self.copy, out.resources(), &mut self.scratch);
                 self.token = out.next_token;
             }
@@ -249,7 +325,9 @@ fn cpu_time() -> (Duration, Duration) {
     let mut ru: libc::rusage = unsafe { std::mem::zeroed() };
     // SAFETY: getrusage writes into the provided struct.
     unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut ru) };
-    let tv = |t: libc::timeval| Duration::from_secs(t.tv_sec as u64) + Duration::from_micros(t.tv_usec as u64);
+    let tv = |t: libc::timeval| {
+        Duration::from_secs(t.tv_sec as u64) + Duration::from_micros(t.tv_usec as u64)
+    };
     (tv(ru.ru_utime), tv(ru.ru_stime))
 }
 
@@ -270,7 +348,14 @@ async fn run(client: &str, op: Op, items: i64, concurrency: usize, requests: u64
     let left = Arc::new(AtomicU64::new(requests));
     let mut tasks = Vec::with_capacity(concurrency);
     for _ in 0..concurrency {
-        let (barrier, warm_left, left, sdk, tls, ep) = (barrier.clone(), warm_left.clone(), left.clone(), sdk.clone(), tls.clone(), ep.clone());
+        let (barrier, warm_left, left, sdk, tls, ep) = (
+            barrier.clone(),
+            warm_left.clone(),
+            left.clone(),
+            sdk.clone(),
+            tls.clone(),
+            ep.clone(),
+        );
         let host = ep.addr.to_string();
         let is_fast = client == "fast";
         tasks.push(tokio::spawn(async move {
@@ -279,13 +364,19 @@ async fn run(client: &str, op: Op, items: i64, concurrency: usize, requests: u64
             } else {
                 Worker::Sdk(Sdk::new(sdk.expect("sdk client"), true))
             };
-            while warm_left.try_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_sub(1)).is_ok() {
+            while warm_left
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_sub(1))
+                .is_ok()
+            {
                 w.step(op, items).await;
             }
             barrier.wait().await;
             let mut lat = Vec::with_capacity((requests as usize / concurrency) + 64);
             let mut rows = 0u64;
-            while left.try_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_sub(1)).is_ok() {
+            while left
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_sub(1))
+                .is_ok()
+            {
                 let t = Instant::now();
                 rows += u64::from(w.step(op, items).await);
                 lat.push(t.elapsed().as_nanos() as u64);
@@ -326,15 +417,120 @@ async fn run(client: &str, op: Op, items: i64, concurrency: usize, requests: u64
     );
 }
 
+/// io_uring driver: one thread, `concurrency` connections, batched submission.
+struct UringBench {
+    op: Op,
+    items: i64,
+    workers: Vec<Fast>,
+    warm: u64,
+    issued: u64,
+    total: u64,
+    completed: u64,
+    started: Vec<Instant>,
+    lat: Vec<u64>,
+    rows: u64,
+    t0: Option<(Instant, (Duration, Duration), u64)>,
+}
+
+impl fastpath::uring::Handler for UringBench {
+    fn request(&mut self, conn: usize, wbuf: &mut Vec<u8>) -> bool {
+        if self.issued == self.total {
+            return false;
+        }
+        self.issued += 1;
+        self.workers[conn].prepare(self.op, self.items, wbuf);
+        self.started[conn] = Instant::now();
+        true
+    }
+    fn response(&mut self, conn: usize, status: u16, body: &[u8]) {
+        assert_eq!(status, 200);
+        let w = &mut self.workers[conn];
+        let p = Fast::decode(self.op, body, &mut w.copy, &mut w.token);
+        if !p.has_token {
+            w.token.clear();
+        }
+        if w.copy.buf.len() > FLUSH_BYTES {
+            w.copy.reset();
+        }
+        self.completed += 1;
+        if self.completed > self.warm {
+            self.rows += u64::from(p.rows);
+            self.lat
+                .push(self.started[conn].elapsed().as_nanos() as u64);
+        } else if self.completed == self.warm {
+            self.t0 = Some((Instant::now(), cpu_time(), 0));
+        }
+    }
+}
+
+fn run_uring(op: Op, items: i64, concurrency: usize, requests: u64, ep: Endpoint) {
+    let warm = (requests / 4).max(concurrency as u64 * 8);
+    let mut h = UringBench {
+        op,
+        items,
+        workers: (0..concurrency)
+            .map(|_| Fast::new(None, ep.addr.to_string(), true))
+            .collect(),
+        warm,
+        issued: 0,
+        total: warm + requests,
+        completed: 0,
+        started: vec![Instant::now(); concurrency],
+        lat: Vec::with_capacity(requests as usize),
+        rows: 0,
+        t0: None,
+    };
+    let tls = ep.tls.then(|| {
+        (
+            Endpoint::tls_config(),
+            rustls::pki_types::ServerName::IpAddress(ep.addr.ip().into()),
+        )
+    });
+    let stats = fastpath::uring::run(ep.addr, concurrency, tls, &mut h, || {}).expect("uring run");
+    let (u1, s1) = cpu_time();
+    let (t0, (u0, s0), _) = h.t0.expect("warmup finished");
+    let wall = t0.elapsed();
+    let mut lat = std::mem::take(&mut h.lat);
+    lat.sort_unstable();
+    let n = lat.len() as f64;
+    let cpu_us = ((u1 - u0) + (s1 - s0)).as_secs_f64() * 1e6;
+    println!(
+        "{{\"io\":\"uring\",\"tls\":{},\"client\":\"fast\",\"op\":\"{}\",\"items\":{items},\"concurrency\":{concurrency},\"requests\":{},\"rows\":{},\"wall_s\":{:.4},\"req_per_s\":{:.0},\"cpu_us_per_req\":{:.2},\"user_us_per_req\":{:.2},\"sys_us_per_req\":{:.2},\"enters_per_req\":{:.3},\"p50_us\":{:.1},\"p95_us\":{:.1},\"p99_us\":{:.1}}}",
+        ep.tls,
+        op.name(),
+        lat.len(),
+        h.rows,
+        wall.as_secs_f64(),
+        n / wall.as_secs_f64(),
+        cpu_us / n,
+        (u1 - u0).as_secs_f64() * 1e6 / n,
+        (s1 - s0).as_secs_f64() * 1e6 / n,
+        stats.enters as f64 / stats.requests as f64,
+        pct(&lat, 0.50),
+        pct(&lat, 0.95),
+        pct(&lat, 0.99),
+    );
+}
+
 /// In-process client CPU with no network: everything the client does per
 /// request (encode, sign, frame, decode, rows) against a canned response.
 async fn cpu(client: &str, op: Op, items: i64, iters: u64) {
-    let bodies: Vec<Vec<u8>> = (0..fixtures::PAGES).map(|p| fixtures::body(op.name(), items as usize, p).unwrap().into_bytes()).collect();
+    let bodies: Vec<Vec<u8>> = (0..fixtures::PAGES)
+        .map(|p| {
+            fixtures::body(op.name(), items as usize, p)
+                .unwrap()
+                .into_bytes()
+        })
+        .collect();
     let (u0, s0) = cpu_time();
     let t0 = Instant::now();
     let mut rows = 0u64;
     if client == "fast" {
-        let mut w = Fast::new(None, "resource-explorer-2.us-east-1.amazonaws.com".into(), true);
+        let mut w = Fast::new(
+            None,
+            "resource-explorer-2.us-east-1.amazonaws.com".into(),
+            true,
+        );
         let mut wbuf = Vec::with_capacity(4096);
         let mut page = 0usize;
         for _ in 0..iters {
@@ -351,17 +547,26 @@ async fn cpu(client: &str, op: Op, items: i64, iters: u64) {
             }
         }
     } else {
-        let bodies: Arc<Vec<bytes_body::Body>> = Arc::new(bodies.into_iter().map(bytes_body::Body::new).collect());
-        let http = aws_smithy_http_client::test_util::infallible_client_fn(move |req: http::Request<aws_smithy_types::body::SdkBody>| {
-            let body = req.body().bytes().unwrap_or_default();
-            let page = fixtures::page_of(find_token(body));
-            http::Response::builder()
-                .status(200)
-                .header("content-type", "application/json")
-                .body(bodies[page].sdk())
-                .unwrap()
-        });
-        let mut w = Sdk::new(sdk_client(Some("https://resource-explorer-2.us-east-1.amazonaws.com".into()), Some(http)), true);
+        let bodies: Arc<Vec<bytes_body::Body>> =
+            Arc::new(bodies.into_iter().map(bytes_body::Body::new).collect());
+        let http = aws_smithy_http_client::test_util::infallible_client_fn(
+            move |req: http::Request<aws_smithy_types::body::SdkBody>| {
+                let body = req.body().bytes().unwrap_or_default();
+                let page = fixtures::page_of(find_token(body));
+                http::Response::builder()
+                    .status(200)
+                    .header("content-type", "application/json")
+                    .body(bodies[page].sdk())
+                    .unwrap()
+            },
+        );
+        let mut w = Sdk::new(
+            sdk_client(
+                Some("https://resource-explorer-2.us-east-1.amazonaws.com".into()),
+                Some(http),
+            ),
+            true,
+        );
         for _ in 0..iters {
             rows += u64::from(w.step(op, items).await);
         }
@@ -404,16 +609,32 @@ fn find_token(body: &[u8]) -> Option<&[u8]> {
 async fn verify(ep: Endpoint, outdir: &str) {
     let tls = ep.tls.then(Endpoint::tls_config);
     std::fs::create_dir_all(outdir).unwrap();
-    let expected_cols = ["arn", "owning_account_id", "region", "resource_type", "service", "cfn_resource_type", "last_reported_at", "properties"];
+    let expected_cols = [
+        "arn",
+        "owning_account_id",
+        "region",
+        "resource_type",
+        "service",
+        "cfn_resource_type",
+        "last_reported_at",
+        "properties",
+    ];
     let cols: Vec<&str> = list_resources::COLUMNS.iter().map(|c| c.0).collect();
-    assert_eq!(cols, expected_cols, "SDK adapter column order must match generated COLUMNS");
+    assert_eq!(
+        cols, expected_cols,
+        "SDK adapter column order must match generated COLUMNS"
+    );
     let mut ddl = String::new();
     for op in [Op::Views, Op::Resources] {
         for items in [1i64, 16, 100, 1000] {
             let mut outputs = Vec::new();
             for client in ["fast", "sdk"] {
                 let mut w = if client == "fast" {
-                    Worker::Fast(Fast::new(Some(ep.connect(tls.as_ref()).await), ep.addr.to_string(), false))
+                    Worker::Fast(Fast::new(
+                        Some(ep.connect(tls.as_ref()).await),
+                        ep.addr.to_string(),
+                        false,
+                    ))
                 } else {
                     Worker::Sdk(Sdk::new(ep.sdk(), false))
                 };
@@ -429,7 +650,11 @@ async fn verify(ep: Endpoint, outdir: &str) {
                         break;
                     }
                 }
-                assert_eq!(pages, fixtures::PAGES, "{client} followed every continuation token");
+                assert_eq!(
+                    pages,
+                    fixtures::PAGES,
+                    "{client} followed every continuation token"
+                );
                 let table = format!("{}_{}_{}", op.name().to_lowercase(), items, client);
                 std::fs::write(format!("{outdir}/{table}.pgcopy"), w.copy().finished()).unwrap();
                 let create = match op {
@@ -473,18 +698,49 @@ fn sigv4_check() {
     let req = SignableRequest::new(
         "POST",
         "http://127.0.0.1:18080/ListResources",
-        [("content-type", "application/json"), ("host", "127.0.0.1:18080")].into_iter(),
+        [
+            ("content-type", "application/json"),
+            ("host", "127.0.0.1:18080"),
+        ]
+        .into_iter(),
         SignableBody::Bytes(body),
     )
     .unwrap();
     let (instructions, _) = sign(req, &params).unwrap().into_parts();
-    let theirs = instructions.headers().find(|(k, _)| k.eq_ignore_ascii_case("authorization")).map(|(_, v)| v.to_owned()).unwrap();
-    let mut signer = Signer::new(sigv4::Credentials { access_key_id: AKID.into(), secret_access_key: SECRET.into(), session_token: None }, REGION, "resource-explorer-2");
+    let theirs = instructions
+        .headers()
+        .find(|(k, _)| k.eq_ignore_ascii_case("authorization"))
+        .map(|(_, v)| v.to_owned())
+        .unwrap();
+    let mut signer = Signer::new(
+        sigv4::Credentials {
+            access_key_id: AKID.into(),
+            secret_access_key: SECRET.into(),
+            session_token: None,
+        },
+        REGION,
+        "resource-explorer-2",
+    );
     let mut wire = Vec::new();
-    fastpath::write_request(&mut wire, &list_resources::META, "127.0.0.1:18080", &sigv4::amz_date(t), body, None, &mut signer);
+    fastpath::write_request(
+        &mut wire,
+        &list_resources::META,
+        "127.0.0.1:18080",
+        &sigv4::amz_date(t),
+        body,
+        None,
+        &mut signer,
+    );
     let text = String::from_utf8(wire).unwrap();
-    let ours = text.lines().find_map(|l| l.strip_prefix("authorization: ")).unwrap().to_owned();
-    println!("aws-sigv4: {theirs}\nfastpath : {ours}\nmatch={}", theirs == ours);
+    let ours = text
+        .lines()
+        .find_map(|l| l.strip_prefix("authorization: "))
+        .unwrap()
+        .to_owned();
+    println!(
+        "aws-sigv4: {theirs}\nfastpath : {ours}\nmatch={}",
+        theirs == ours
+    );
     assert_eq!(theirs, ours);
 }
 
@@ -494,17 +750,46 @@ fn main() {
     match a(0) {
         "sigv4" => sigv4_check(),
         "verify" => {
-            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
             rt.block_on(verify(Endpoint::parse(a(1)), a(2)));
         }
         "run" => {
             let threads: usize = args.get(7).and_then(|t| t.parse().ok()).unwrap_or(1);
-            let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(threads).enable_all().build().unwrap();
-            rt.block_on(run(a(1), Op::parse(a(2)), a(3).parse().unwrap(), a(4).parse().unwrap(), a(5).parse().unwrap(), Endpoint::parse(a(6))));
+            let rt = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(threads)
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(run(
+                a(1),
+                Op::parse(a(2)),
+                a(3).parse().unwrap(),
+                a(4).parse().unwrap(),
+                a(5).parse().unwrap(),
+                Endpoint::parse(a(6)),
+            ));
         }
+        "uring" => run_uring(
+            Op::parse(a(1)),
+            a(2).parse().unwrap(),
+            a(3).parse().unwrap(),
+            a(4).parse().unwrap(),
+            Endpoint::parse(a(5)),
+        ),
         "cpu" => {
-            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-            rt.block_on(cpu(a(1), Op::parse(a(2)), a(3).parse().unwrap(), a(4).parse().unwrap()));
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(cpu(
+                a(1),
+                Op::parse(a(2)),
+                a(3).parse().unwrap(),
+                a(4).parse().unwrap(),
+            ));
         }
         _ => eprintln!("usage: bench verify|run|cpu|sigv4 ..."),
     }
@@ -514,9 +799,17 @@ fn main() {
 mod size {
     #[test]
     fn bytes_per_row() {
-        for (op, n) in [("ListViews", 16), ("ListResources", 16), ("ListResources", 1000)] {
+        for (op, n) in [
+            ("ListViews", 16),
+            ("ListResources", 16),
+            ("ListResources", 1000),
+        ] {
             let b = fixtures::body(op, n, 1).unwrap();
-            println!("{op} {n}: body={} bytes, {:.0} bytes/row", b.len(), b.len() as f64 / n as f64);
+            println!(
+                "{op} {n}: body={} bytes, {:.0} bytes/row",
+                b.len(),
+                b.len() as f64 / n as f64
+            );
         }
     }
 }

@@ -75,9 +75,18 @@ impl Signer {
         secret.extend_from_slice(b"AWS4");
         secret.extend_from_slice(self.creds.secret_access_key.as_bytes());
         let k = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, &secret), day);
-        let k = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, k.as_ref()), self.region.as_bytes());
-        let k = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, k.as_ref()), self.service.as_bytes());
-        let k = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, k.as_ref()), b"aws4_request");
+        let k = hmac::sign(
+            &hmac::Key::new(hmac::HMAC_SHA256, k.as_ref()),
+            self.region.as_bytes(),
+        );
+        let k = hmac::sign(
+            &hmac::Key::new(hmac::HMAC_SHA256, k.as_ref()),
+            self.service.as_bytes(),
+        );
+        let k = hmac::sign(
+            &hmac::Key::new(hmac::HMAC_SHA256, k.as_ref()),
+            b"aws4_request",
+        );
         self.key = hmac::Key::new(hmac::HMAC_SHA256, k.as_ref());
         self.day.copy_from_slice(day);
         self.scope.clear();
@@ -106,7 +115,10 @@ impl Signer {
             self.sts_ctx = None;
         }
         // Constant prefix: method, path, query and headers sorting before x-amz-date.
-        let split = headers.iter().position(|h| h.name >= "x-amz-date").unwrap_or(headers.len());
+        let split = headers
+            .iter()
+            .position(|h| h.name >= "x-amz-date")
+            .unwrap_or(headers.len());
         let c = &mut self.canonical;
         c.clear();
         c.extend_from_slice(method.as_bytes());
@@ -188,8 +200,14 @@ impl Signer {
 }
 
 fn trim(v: &[u8]) -> &[u8] {
-    let start = v.iter().position(|c| !c.is_ascii_whitespace()).unwrap_or(v.len());
-    let end = v.iter().rposition(|c| !c.is_ascii_whitespace()).map_or(start, |e| e + 1);
+    let start = v
+        .iter()
+        .position(|c| !c.is_ascii_whitespace())
+        .unwrap_or(v.len());
+    let end = v
+        .iter()
+        .rposition(|c| !c.is_ascii_whitespace())
+        .map_or(start, |e| e + 1);
     &v[start..end]
 }
 

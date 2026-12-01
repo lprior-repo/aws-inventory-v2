@@ -5,6 +5,9 @@ pub mod copy;
 pub mod http;
 pub mod json;
 pub mod sigv4;
+#[cfg(target_os = "linux")]
+pub mod uring;
+pub mod xml;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Page {
@@ -35,19 +38,40 @@ pub fn write_request(
 ) {
     use sigv4::Header;
     let mut headers: [Header<'_>; 5] = [
-        Header { name: "content-type", value: meta.content_type.as_bytes() },
-        Header { name: "host", value: host.as_bytes() },
-        Header { name: "x-amz-date", value: amz_date },
-        Header { name: "", value: b"" },
-        Header { name: "", value: b"" },
+        Header {
+            name: "content-type",
+            value: meta.content_type.as_bytes(),
+        },
+        Header {
+            name: "host",
+            value: host.as_bytes(),
+        },
+        Header {
+            name: "x-amz-date",
+            value: amz_date,
+        },
+        Header {
+            name: "",
+            value: b"",
+        },
+        Header {
+            name: "",
+            value: b"",
+        },
     ];
     let mut n = 3;
     if let Some(t) = session_token {
-        headers[n] = Header { name: "x-amz-security-token", value: t.as_bytes() };
+        headers[n] = Header {
+            name: "x-amz-security-token",
+            value: t.as_bytes(),
+        };
         n += 1;
     }
     if let Some(t) = meta.target {
-        headers[n] = Header { name: "x-amz-target", value: t.as_bytes() };
+        headers[n] = Header {
+            name: "x-amz-target",
+            value: t.as_bytes(),
+        };
         n += 1;
     }
     out.clear();
@@ -64,7 +88,15 @@ pub fn write_request(
     out.extend_from_slice(b"content-length: ");
     json::write_i64(out, body.len() as i64);
     out.extend_from_slice(b"\r\nauthorization: ");
-    signer.authorization(meta.method, meta.path, "", &headers[..n], body, amz_date, out);
+    signer.authorization(
+        meta.method,
+        meta.path,
+        "",
+        &headers[..n],
+        body,
+        amz_date,
+        out,
+    );
     out.extend_from_slice(b"\r\n\r\n");
     out.extend_from_slice(body);
 }
