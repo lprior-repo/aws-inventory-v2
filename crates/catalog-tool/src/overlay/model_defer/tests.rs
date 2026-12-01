@@ -360,6 +360,24 @@ const PINNED: &[(&str, &str, usize, &str)] = &[
         53,
         "044d1ef9b64b84fbfcc8294c643ae246dcf401fc8ecc131390188b25908ff5d6",
     ),
+    (
+        "databrew",
+        "2017-07-25",
+        38,
+        "ab47e670df1e05048b49547aacd626e01f5574fceee060886e3c9e5282ac61c8",
+    ),
+    (
+        "dataexchange",
+        "2017-07-25",
+        30,
+        "37dec9b417e4ae58024ffc6a4aa44b97194679fb868da3df135fdb0f23f4f794",
+    ),
+    (
+        "elasticsearch-service",
+        "2015-01-01",
+        42,
+        "ade246c249a89155354307137f49038b223aeb6200cd1a804ff5534ab96ee33d",
+    ),
 ];
 
 #[test]

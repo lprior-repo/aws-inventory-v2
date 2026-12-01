@@ -7,9 +7,7 @@ mod s_database_migration_service_decisions_2;
 mod s_database_migration_service_decisions_3;
 mod s_databrew;
 mod s_databrew_decisions_0;
-mod s_databrew_decisions_1;
 mod s_dataexchange;
-mod s_dataexchange_decisions_0;
 mod s_datasync;
 mod s_datasync_decisions_0;
 mod s_datasync_decisions_1;
@@ -71,7 +69,6 @@ mod s_elasticache_decisions_0;
 mod s_elasticache_decisions_1;
 mod s_elasticsearch_service;
 mod s_elasticsearch_service_decisions_0;
-mod s_elasticsearch_service_decisions_1;
 mod s_elementalinference;
 mod s_elementalinference_decisions_0;
 mod s_emr;
@@ -194,4 +191,10 @@ pub(in crate::overlay) const MODEL_DEFERRALS: &[(&str, &[&str])] = &[
     ("direct-connect", s_direct_connect::MODEL_DEFERRALS),
     ("emr", s_emr::MODEL_DEFERRALS),
     ("frauddetector", s_frauddetector::MODEL_DEFERRALS),
+    ("databrew", s_databrew::MODEL_DEFERRALS),
+    ("dataexchange", s_dataexchange::MODEL_DEFERRALS),
+    (
+        "elasticsearch-service",
+        s_elasticsearch_service::MODEL_DEFERRALS,
+    ),
 ];
