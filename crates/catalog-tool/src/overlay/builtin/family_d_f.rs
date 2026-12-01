@@ -186,4 +186,12 @@ pub(in crate::overlay) const MODEL_DEFERRALS: &[(&str, &[&str])] = &[
         "database-migration-service",
         s_database_migration_service::MODEL_DEFERRALS,
     ),
+    ("directory-service", s_directory_service::MODEL_DEFERRALS),
+    ("device-farm", s_device_farm::MODEL_DEFERRALS),
+    ("devops-agent", s_devops_agent::MODEL_DEFERRALS),
+    ("drs", s_drs::MODEL_DEFERRALS),
+    ("elasticache", s_elasticache::MODEL_DEFERRALS),
+    ("direct-connect", s_direct_connect::MODEL_DEFERRALS),
+    ("emr", s_emr::MODEL_DEFERRALS),
+    ("frauddetector", s_frauddetector::MODEL_DEFERRALS),
 ];

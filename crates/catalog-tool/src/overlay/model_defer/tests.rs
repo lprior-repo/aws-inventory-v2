@@ -312,6 +312,54 @@ const PINNED: &[(&str, &str, usize, &str)] = &[
         76,
         "f3bf6d7aeaa9afb60ba71736f1996f4addffd04f08467479e45f9075c77589e4",
     ),
+    (
+        "directory-service",
+        "2015-04-16",
+        72,
+        "50a6721b3d9d26a3337af018324b9d2d25422c68913a8902086275663753e61c",
+    ),
+    (
+        "device-farm",
+        "2015-06-23",
+        59,
+        "9756e0dc170b189dc69537b9418b9eec798049ac9fc65b6e135a3be01643a190",
+    ),
+    (
+        "devops-agent",
+        "2026-01-01",
+        51,
+        "5d9fa31000e08cea0356ac9be27b5cfcf81a5e7c9cbc3965213823d5263bd849",
+    ),
+    (
+        "drs",
+        "2020-02-26",
+        56,
+        "58f1e23fb0f8ee6f65e46cca8e5abda616614a526e5e137ac19a617ea2426cab",
+    ),
+    (
+        "elasticache",
+        "2015-02-02",
+        57,
+        "61dbcc7114e3648d01d90e83d6f364d9ed1796d70d7177ccf1011a74e0de0648",
+    ),
+    (
+        "direct-connect",
+        "2012-10-25",
+        54,
+        "c5d060b2bf5e3d1fcfc23586004d4ce18ec38a5f8b69765c17ff3751e22672a6",
+    ),
+    (
+        "emr",
+        "2009-03-31",
+        51,
+        "094fcd8b5862f47e12f055dd43847fb4033251cd8c02cf603569754a206ab668",
+    ),
+    (
+        "frauddetector",
+        "2019-11-15",
+        53,
+        "044d1ef9b64b84fbfcc8294c643ae246dcf401fc8ecc131390188b25908ff5d6",
+    ),
 ];
 
 #[test]
