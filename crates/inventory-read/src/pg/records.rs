@@ -1,8 +1,24 @@
 use super::*;
 
-pub(super) async fn read_details(
+#[derive(Clone, Copy)]
+pub(super) enum Fields {
+    Record,
+    Length,
+}
+
+impl Fields {
+    const fn projection(self) -> &'static str {
+        match self {
+            Self::Record => "k.record",
+            Self::Length => "octet_length(k.record) AS record_bytes",
+        }
+    }
+}
+
+pub(super) async fn read(
     snapshot: &mut Snapshot,
     rows: &[PgRow],
+    fields: Fields,
 ) -> Result<Vec<Option<PgRow>>, StoreError> {
     let groups = rows.iter().enumerate().try_fold(
         BTreeMap::<&str, Vec<(usize, &PgRow)>>::new(),
@@ -19,7 +35,7 @@ pub(super) async fn read_details(
         .try_fold(
             (snapshot, details),
             |(snapshot, mut details), (kind, rows)| async move {
-                let payloads = fetch_details(snapshot, kind, &rows).await?;
+                let payloads = fetch_details(snapshot, kind, &rows, fields).await?;
                 payloads.into_iter().try_for_each(|row| {
                     let index = usize::try_from(row.try_get::<i64, _>("row_index")?)
                         .map_err(|_| StoreError::StoredRow)?;
@@ -40,10 +56,12 @@ async fn fetch_details(
     snapshot: &mut Snapshot,
     kind: &str,
     rows: &[(usize, &PgRow)],
+    fields: Fields,
 ) -> Result<Vec<PgRow>, StoreError> {
     let table = queries::table_for(snapshot, kind).await?;
     let statement = format!(
-        "SELECT p.row_index,k.record,k.content_hash FROM inventory.\"{}\" k JOIN unnest($1::text[],$2::text[],$3::text[],$4::bigint[]) AS p(account,region,id,row_index) USING(account,region,id)",
+        "SELECT p.row_index,{},k.content_hash FROM inventory.\"{}\" k JOIN unnest($1::text[],$2::text[],$3::text[],$4::bigint[]) AS p(account,region,id,row_index) USING(account,region,id)",
+        fields.projection(),
         table.as_str()
     );
     let accounts = rows

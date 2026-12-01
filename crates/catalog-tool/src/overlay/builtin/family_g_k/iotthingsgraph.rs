@@ -3,39 +3,27 @@ use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        (
+        policy::regional_query(
             "SearchFlowTemplates",
-            policy::query(
-                policy::enumerate(
-                    "summaries",
-                    policy::arn("arn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["arn"],
-            )?,
-        ),
-        (
+            "summaries",
+            policy::arn("arn")?,
+            Some(("nextToken", "nextToken")),
+            &["arn"],
+        )?,
+        policy::regional_query(
             "SearchSystemTemplates",
-            policy::query(
-                policy::enumerate(
-                    "summaries",
-                    policy::arn("arn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["arn"],
-            )?,
-        ),
-        (
+            "summaries",
+            policy::arn("arn")?,
+            Some(("nextToken", "nextToken")),
+            &["arn"],
+        )?,
+        policy::regional_query(
             "SearchSystemInstances",
-            policy::query(
-                policy::enumerate(
-                    "summaries",
-                    policy::arn("arn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["arn"],
-            )?,
-        ),
+            "summaries",
+            policy::arn("arn")?,
+            Some(("nextToken", "nextToken")),
+            &["arn"],
+        )?,
     ];
     policy::finish(
         "iotthingsgraph",

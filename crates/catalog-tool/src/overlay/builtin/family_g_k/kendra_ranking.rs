@@ -2,17 +2,13 @@ use super::policy;
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let approved = vec![(
+    let approved = vec![policy::regional_query(
         "ListRescoreExecutionPlans",
-        policy::query(
-            policy::enumerate(
-                "SummaryItems",
-                policy::key("Id")?,
-                Some(("NextToken", "NextToken")),
-            )?,
-            &["Id"],
-        )?,
-    )];
+        "SummaryItems",
+        policy::key("Id")?,
+        Some(("NextToken", "NextToken")),
+        &["Id"],
+    )?];
     policy::finish(
         "kendra-ranking",
         approved,

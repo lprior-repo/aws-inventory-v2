@@ -8,6 +8,8 @@ pub enum StoreError {
     Record(#[from] inventory_core::record::RecordError),
     #[error("PostgreSQL connection failed")]
     PostgresConnect,
+    #[error("PostgreSQL reader requires 1..=32 connections and a 1 ms..=60 s acquisition timeout")]
+    PostgresOptions,
     #[error("PostgreSQL authentication failed")]
     PostgresAuthentication,
     #[error("PostgreSQL database does not exist")]

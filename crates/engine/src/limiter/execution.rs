@@ -61,6 +61,7 @@ impl ApiExecutor {
         let bucket = self.bucket(key)?;
 
         let nonce = self.nonce.fetch_add(1, Ordering::Relaxed);
+        let mut timeout_attempts = 0_u32;
         for attempt in 0..MAX_ATTEMPTS {
             if attempt >= self.config.max_attempts {
                 break;
@@ -69,7 +70,12 @@ impl ApiExecutor {
             match result {
                 Ok(value) => return Ok(value),
                 Err(error) if retryable(&error) => {
-                    if attempt.saturating_add(1) == self.config.max_attempts {
+                    if retry_kind(&error) == Some(RetryKind::Timeout) {
+                        timeout_attempts = timeout_attempts.saturating_add(1);
+                    }
+                    if attempt.saturating_add(1) >= self.config.max_attempts
+                        || timeout_attempts >= 2
+                    {
                         return Err(exhausted(error));
                     }
                     self.backoff(&bucket, nonce, attempt).await?;

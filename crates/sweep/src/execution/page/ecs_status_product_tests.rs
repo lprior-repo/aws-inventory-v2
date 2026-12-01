@@ -147,7 +147,7 @@ fn assert_encoded_requests(
 
 async fn assert_persisted_arns(store: &PgStore) -> TestResult {
     let mut arns =
-        crate::test_store::projection_resources(&store, None, u16::try_from(REQUEST_COUNT)?)
+        crate::test_store::projection_resources(store, None, u16::try_from(REQUEST_COUNT)?)
             .await?
             .into_iter()
             .map(|resource| {

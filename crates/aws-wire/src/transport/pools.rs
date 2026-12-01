@@ -116,8 +116,10 @@ impl Pools {
                 .pool_timer(TokioTimer::new())
                 .pool_idle_timeout(self.idle_timeout)
                 .pool_max_idle_per_host(self.idle_per_host)
-                .http1_max_buf_size(8192)
-                .retry_canceled_requests(false)
+                .http1_max_buf_size(64 * 1024)
+                // Inventory requests are idempotent reads; retry once when a
+                // reused socket is discovered stale during request dispatch.
+                .retry_canceled_requests(true)
                 .build(self.connector.clone()),
         );
         state.entries.insert(

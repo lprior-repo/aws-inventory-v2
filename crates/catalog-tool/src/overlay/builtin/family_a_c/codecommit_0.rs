@@ -1,4 +1,6 @@
+use super::super::{empty, name, path};
 use super::support::*;
+use crate::overlay::{IdentityField, ItemSelector};
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![(
@@ -43,6 +45,28 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     Scope::Region,
                     token("nextToken", "nextToken")?,
                 )?
+            },
+        ),
+        (
+            "ListBranches",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                scope: Some(Scope::Region),
+                items: Some(ItemSelector::parse("branches")?),
+                bind: [(
+                    path("repositoryName")?,
+                    Binding::From {
+                        operation: name("ListRepositories")?,
+                        path: path("repositoryName")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                identity: Some(Identity::CorrelatedKey(vec![
+                    IdentityField::Request(path("repositoryName")?),
+                    IdentityField::Selected(path("$")?),
+                ])),
+                ..empty()
             },
         ),
         (
@@ -129,7 +153,6 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "GetPullRequestOverrideState",
     "GetRepositoryTriggers",
     "ListAssociatedApprovalRuleTemplatesForRepository",
-    "ListBranches",
     "ListFileCommitHistory",
     "ListPullRequests",
     "ListRepositoriesForApprovalRuleTemplate",

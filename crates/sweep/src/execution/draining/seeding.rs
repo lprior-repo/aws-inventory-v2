@@ -6,7 +6,10 @@ pub(in crate::execution) async fn seed_enumerations(
     regions: &[Region],
 ) -> Result<u64, SweepError> {
     let work = enumeration_work(context, sweep, regions)?;
-    let scheduled = work.iter().filter(|work| !work.is_region_unavailable()).count();
+    let scheduled = work
+        .iter()
+        .filter(|work| !work.is_region_unavailable())
+        .count();
     let count = u64::try_from(scheduled)
         .map_err(|_| SweepError::Operation("root scope count exceeds progress range"))?;
     context.store.seed_works(&work).await?;

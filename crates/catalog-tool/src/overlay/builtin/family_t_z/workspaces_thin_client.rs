@@ -14,13 +14,19 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             ("DeleteEnvironment", deny(DenyReason::Mutating)),
             ("DeregisterDevice", deny(DenyReason::Mutating)),
             ("GetDevice", workspaces_thin_client_plans_1::get_device()?),
-            ("GetEnvironment", deny(DenyReason::Secret)),
+            (
+                "GetEnvironment",
+                workspaces_thin_client_plans_1::get_environment()?,
+            ),
             ("GetSoftwareSet", deny(DenyReason::ReferenceData)),
             (
                 "ListDevices",
                 workspaces_thin_client_plans_1::list_devices()?,
             ),
-            ("ListEnvironments", deny(DenyReason::Secret)),
+            (
+                "ListEnvironments",
+                workspaces_thin_client_plans_1::list_environments()?,
+            ),
             ("ListSoftwareSets", deny(DenyReason::ReferenceData)),
             (
                 "ListTagsForResource",

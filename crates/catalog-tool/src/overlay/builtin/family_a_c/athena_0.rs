@@ -46,6 +46,31 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             },
         ),
         (
+            "ListDatabases",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("CatalogName")?,
+                    Binding::From {
+                        operation: name("ListDataCatalogs")?,
+                        path: path("CatalogName")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                exclude_response_members: vec![path("DatabaseList.Parameters")?],
+                ..read(
+                    "DatabaseList",
+                    Identity::CorrelatedKey(vec![
+                        IdentityField::Request(path("CatalogName")?),
+                        IdentityField::Selected(path("Name")?),
+                    ]),
+                    Scope::Region,
+                    token("NextToken", "NextToken")?,
+                )?
+            },
+        ),
+        (
             "ListEngineVersions",
             deferred(
                 "No safe resource collection plan is approved for this modeled operation. Its output is EngineVersions; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns a list of engine versions that are available to choose from, including the Auto option.",
@@ -210,7 +235,6 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "GetTableMetadata",
     "GetWorkGroup",
     "ListCalculationExecutions",
-    "ListDatabases",
     "ListExecutors",
     "ListNotebookMetadata",
     "ListTableMetadata",

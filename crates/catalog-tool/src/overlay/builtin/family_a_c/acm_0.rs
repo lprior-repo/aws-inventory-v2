@@ -47,6 +47,37 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             denied(DenyReason::Secret),
         ),
         (
+            "GetCertificate",
+            deferred_missing_binding(
+                &["CertificateArn"],
+                "Retrieves a certificate and its certificate chain. The certificate may be either a public or private certificate issued using the ACM RequestCertificate action, or a certificate imported into ACM using the ImportCertificate…",
+            ),
+        ),
+        (
+            "GetInventoryConfiguration",
+            deferred(
+                "No reviewed inventory identity or safe configuration read binding is available.",
+            ),
+        ),
+        (
+            "GetInventoryInsights",
+            deferred("No reviewed inventory root or endpoint contract is available."),
+        ),
+        (
+            "ImportCertificate",
+            deferred_missing_binding(
+                &["Certificate", "PrivateKey"],
+                "Imports a certificate into Certificate Manager (ACM) to use with services that are integrated with ACM. Note that integrated services allow only certificate types and keys they support to be associated with their resources.…",
+            ),
+        ),
+        (
+            "ListAcmeAccounts",
+            deferred_missing_binding(
+                &["AcmeEndpointArn"],
+                "Retrieves a list of ACME accounts registered with the specified ACME endpoint. ACME accounts are created when clients use external account binding credentials to register.",
+            ),
+        ),
+        (
             "ListAcmeDomainValidations",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
@@ -106,6 +137,31 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     token("NextToken", "NextToken")?,
                 )?
             },
+        ),
+        (
+            "ListCertificateDomainValidations",
+            deferred_missing_binding(
+                &["CertificateArn"],
+                "Returns per-domain validation summaries for an ACM certificate. Each summary includes the domain name, the active validation configuration, and the requested validation configuration when a validation method migration is in…",
+            ),
+        ),
+        (
+            "ListInventoryFindings",
+            deferred(
+                "Requires CertificateIdentifier, but no reviewed inventory-root producer or stable finding identity is available.",
+            ),
+        ),
+        (
+            "ListInventoryRelatedResources",
+            deferred(
+                "Requires CertificateIdentifier, but no reviewed inventory-root producer or stable related-resource identity is available.",
+            ),
+        ),
+        (
+            "ListInventoryUsages",
+            deferred(
+                "Requires CertificateIdentifier, but no reviewed inventory-root producer or stable usage identity is available.",
+            ),
         ),
         (
             "ListCertificates",
@@ -180,6 +236,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             deferred(
                 "No safe resource collection plan is approved for this modeled operation. Its output is Results; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves a list of certificates matching search criteria. You can filter certificates by X.509 attributes and ACM specific properties like certificate status, type and renewal eligibility. This operation provides more flexible…",
             ),
+        ),
+        (
+            "SearchInventory",
+            deferred("No reviewed inventory root or stable search-result identity is available."),
         ),
         (
             "TagResource",

@@ -1,51 +1,81 @@
-use super::super::construction::Decision;
+use super::super::construction::Decisions;
 use crate::classes::DenyReason;
 
-pub(super) const DECISIONS: &[(&str, Decision)] = &[
-    (
-        "UpdateSpacePermissions",
-        Decision::Denied(DenyReason::Mutating),
-    ),
-    (
-        "UpdateSpaceResources",
-        Decision::Denied(DenyReason::Mutating),
-    ),
-    ("UpdateTemplate", Decision::Denied(DenyReason::Mutating)),
-    (
-        "UpdateTemplateAlias",
-        Decision::Denied(DenyReason::Mutating),
-    ),
-    (
-        "UpdateTemplatePermissions",
-        Decision::Denied(DenyReason::Mutating),
-    ),
-    ("UpdateTheme", Decision::Denied(DenyReason::Mutating)),
-    ("UpdateThemeAlias", Decision::Denied(DenyReason::Mutating)),
-    (
-        "UpdateThemePermissions",
-        Decision::Denied(DenyReason::Mutating),
-    ),
-    ("UpdateTopic", Decision::Denied(DenyReason::Mutating)),
-    (
-        "UpdateTopicPermissions",
-        Decision::Denied(DenyReason::Mutating),
-    ),
-    (
-        "UpdateTopicPermissionsV2",
-        Decision::Denied(DenyReason::Mutating),
-    ),
-    (
-        "UpdateTopicRefreshSchedule",
-        Decision::Denied(DenyReason::Mutating),
-    ),
-    ("UpdateTopicV2", Decision::Denied(DenyReason::Mutating)),
-    ("UpdateUser", Decision::Denied(DenyReason::Mutating)),
-    (
-        "UpdateUserCustomPermission",
-        Decision::Denied(DenyReason::Mutating),
-    ),
-    (
-        "UpdateVPCConnection",
-        Decision::Denied(DenyReason::Mutating),
-    ),
-];
+pub(super) const DECISIONS: Decisions = Decisions {
+    deferred: &[
+        (
+            "DescribeAccessControlApplication",
+            "Requires AwsAccountId and ApplicationId selectors; no reviewed account-rooted inventory binding emits the complete access-control application identity.",
+        ),
+        (
+            "DescribeInboundConnector",
+            "Requires AwsAccountId and InboundConnectorId selectors; no reviewed account-rooted inventory binding emits the complete connector identity.",
+        ),
+        (
+            "DescribeKnowledgeBaseRefreshSchedule",
+            "Requires account, knowledge-base, and schedule identifiers; no reviewed inventory binding discovers the complete schedule identity.",
+        ),
+        (
+            "GetPolicyAssignment",
+            "Requires account and policy-assignment selectors not bound by a reviewed inventory root.",
+        ),
+        (
+            "ListAccessControlApplications",
+            "Requires AwsAccountId and a reviewed account-rooted enumeration binding; none currently emits complete application identity.",
+        ),
+        (
+            "ListInboundConnectorApplicationAssociations",
+            "Requires account and connector identifiers not supplied by a reviewed inventory binding.",
+        ),
+        (
+            "ListInboundConnectors",
+            "Requires AwsAccountId and a reviewed account-rooted enumeration binding; none currently emits complete connector identity.",
+        ),
+        (
+            "ListKnowledgeBaseRefreshSchedules",
+            "Requires account and knowledge-base identifiers not supplied by a reviewed inventory binding.",
+        ),
+        (
+            "ListPrincipalsForPolicy",
+            "Requires account and policy ARN selectors not supplied by a reviewed inventory binding.",
+        ),
+    ],
+    denied: &[(
+        DenyReason::Mutating,
+        &[
+            "UpdateSpacePermissions",
+            "UpdateSpaceResources",
+            "UpdateTemplate",
+            "UpdateTemplateAlias",
+            "UpdateTemplatePermissions",
+            "UpdateTheme",
+            "UpdateThemeAlias",
+            "UpdateThemePermissions",
+            "UpdateTopic",
+            "UpdateTopicPermissions",
+            "UpdateTopicPermissionsV2",
+            "UpdateTopicRefreshSchedule",
+            "UpdateTopicV2",
+            "UpdateUser",
+            "UpdateUserCustomPermission",
+            "UpdateVPCConnection",
+            "BatchDeletePolicyAssignmentByPolicy",
+            "BatchPutPolicyAssignmentByPolicy",
+            "CreateAccessControlApplication",
+            "CreateAccessControlApplicationSecret",
+            "CreateInboundConnector",
+            "CreateKnowledgeBaseRefreshSchedule",
+            "DeleteAccessControlApplication",
+            "DeleteAccessControlApplicationSecret",
+            "DeleteInboundConnector",
+            "DeleteKnowledgeBaseRefreshSchedule",
+            "DeletePolicyAssignment",
+            "PutPolicyAssignment",
+            "UpdateAccessControlApplication",
+            "UpdateAccessControlApplicationSecret",
+            "UpdateInboundConnector",
+            "UpdateInboundConnectorApplicationAssociations",
+            "UpdateKnowledgeBaseRefreshSchedule",
+        ],
+    )],
+};

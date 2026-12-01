@@ -6,274 +6,438 @@ use crate::overlay::{
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        (
+        policy::regional_query(
             "ListThingGroups",
-            policy::query(
-                policy::enumerate(
-                    "thingGroups",
-                    policy::arn("groupArn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["groupArn"],
-            )?,
-        ),
+            "thingGroups",
+            policy::arn("groupArn")?,
+            Some(("nextToken", "nextToken")),
+            &["groupArn", "groupName"],
+        )?,
         (
-            "ListThingTypes",
+            "ListAttachedPolicies",
             policy::query(
-                policy::enumerate(
-                    "thingTypes",
-                    policy::arn("thingTypeArn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["thingTypeArn"],
-            )?,
-        ),
-        (
-            "ListPolicies",
-            policy::query(
-                policy::enumerate(
-                    "policies",
-                    policy::arn("policyArn")?,
-                    Some(("marker", "nextMarker")),
+                policy::bind(
+                    policy::enumerate(
+                        "policies",
+                        qualified("target", "policyArn")?,
+                        Some(("marker", "nextMarker")),
+                    )?,
+                    "target",
+                    "ListThingGroups",
+                    "groupArn",
                 )?,
                 &["policyArn", "policyName"],
             )?,
         ),
         (
+            "DescribeCertificateProvider",
+            bound_config(
+                "certificateProviderName",
+                "ListCertificateProviders",
+                "certificateProviderName",
+                policy::arn("certificateProviderArn")?,
+                &[
+                    "certificateProviderArn",
+                    "certificateProviderName",
+                    "lambdaFunctionArn",
+                    "accountDefaultForOperations",
+                    "creationDate",
+                    "lastModifiedDate",
+                ],
+                &[],
+            )?,
+        ),
+        (
+            "DescribeAuthorizer",
+            bound_config(
+                "authorizerName",
+                "ListAuthorizers",
+                "authorizerName",
+                policy::arn("authorizerDescription.authorizerArn")?,
+                &[
+                    "authorizerDescription.authorizerArn",
+                    "authorizerDescription.authorizerName",
+                    "authorizerDescription.status",
+                ],
+                &["authorizerDescription.tokenSigningPublicKeys"],
+            )?,
+        ),
+        (
+            "DescribeBillingGroup",
+            bound_config(
+                "billingGroupName",
+                "ListBillingGroups",
+                "groupName",
+                policy::arn("billingGroupArn")?,
+                &[
+                    "billingGroupArn",
+                    "billingGroupName",
+                    "billingGroupMetadata",
+                ],
+                &[],
+            )?,
+        ),
+        (
+            "DescribeCustomMetric",
+            bound_config(
+                "metricName",
+                "ListCustomMetrics",
+                "$",
+                policy::arn("metricArn")?,
+                &["metricArn", "metricName", "metricType", "displayName"],
+                &[],
+            )?,
+        ),
+        (
+            "DescribeDefaultAuthorizer",
+            query_config(
+                policy::enumerate(
+                    "$",
+                    policy::arn("authorizerDescription.authorizerArn")?,
+                    None,
+                )?,
+                &[
+                    "authorizerDescription.authorizerArn",
+                    "authorizerDescription.authorizerName",
+                    "authorizerDescription.status",
+                ],
+                &["authorizerDescription.tokenSigningPublicKeys"],
+            )?,
+        ),
+        (
+            "DescribeDimension",
+            bound_config(
+                "name",
+                "ListDimensions",
+                "$",
+                policy::arn("arn")?,
+                &["arn", "name", "type", "stringValues"],
+                &[],
+            )?,
+        ),
+        (
+            "DescribeDomainConfiguration",
+            bound_config(
+                "domainConfigurationName",
+                "ListDomainConfigurations",
+                "domainConfigurationName",
+                policy::arn("domainConfigurationArn")?,
+                &[
+                    "domainConfigurationArn",
+                    "domainConfigurationName",
+                    "domainConfigurationStatus",
+                    "domainName",
+                    "domainType",
+                    "serviceType",
+                    "authenticationType",
+                    "applicationProtocol",
+                ],
+                &[],
+            )?,
+        ),
+        (
+            "DescribeFleetMetric",
+            bound_config(
+                "metricName",
+                "ListFleetMetrics",
+                "metricName",
+                policy::arn("metricArn")?,
+                &[
+                    "metricArn",
+                    "metricName",
+                    "aggregationField",
+                    "aggregationType",
+                    "indexName",
+                    "period",
+                    "queryVersion",
+                    "unit",
+                    "version",
+                ],
+                &[],
+            )?,
+        ),
+        (
+            "DescribeMitigationAction",
+            bound_config(
+                "actionName",
+                "ListMitigationActions",
+                "actionName",
+                policy::arn("actionArn")?,
+                &["actionArn", "actionName", "actionType", "roleArn"],
+                &["actionParams"],
+            )?,
+        ),
+        (
+            "DescribeRoleAlias",
+            bound_config(
+                "roleAlias",
+                "ListRoleAliases",
+                "$",
+                policy::arn("roleAliasDescription.roleAliasArn")?,
+                &[
+                    "roleAliasDescription.roleAlias",
+                    "roleAliasDescription.roleAliasArn",
+                    "roleAliasDescription.roleArn",
+                    "roleAliasDescription.credentialDurationSeconds",
+                ],
+                &[],
+            )?,
+        ),
+        (
+            "DescribeScheduledAudit",
+            bound_config(
+                "scheduledAuditName",
+                "ListScheduledAudits",
+                "scheduledAuditName",
+                policy::arn("scheduledAuditArn")?,
+                &[
+                    "scheduledAuditArn",
+                    "scheduledAuditName",
+                    "frequency",
+                    "dayOfMonth",
+                    "dayOfWeek",
+                    "targetCheckNames",
+                ],
+                &[],
+            )?,
+        ),
+        (
+            "DescribeSecurityProfile",
+            bound_config(
+                "securityProfileName",
+                "ListSecurityProfiles",
+                "name",
+                policy::arn("securityProfileArn")?,
+                &[
+                    "securityProfileArn",
+                    "securityProfileName",
+                    "securityProfileDescription",
+                    "creationDate",
+                    "lastModifiedDate",
+                    "version",
+                ],
+                &[],
+            )?,
+        ),
+        (
+            "DescribeThingGroup",
+            bound_config(
+                "thingGroupName",
+                "ListThingGroups",
+                "groupName",
+                policy::arn("thingGroupArn")?,
+                &[
+                    "thingGroupArn",
+                    "thingGroupName",
+                    "thingGroupId",
+                    "thingGroupMetadata",
+                    "thingGroupProperties",
+                ],
+                &[],
+            )?,
+        ),
+        policy::regional_query(
+            "ListThingTypes",
+            "thingTypes",
+            policy::arn("thingTypeArn")?,
+            Some(("nextToken", "nextToken")),
+            &["thingTypeArn"],
+        )?,
+        policy::regional_query(
+            "ListPolicies",
+            "policies",
+            policy::arn("policyArn")?,
+            Some(("marker", "nextMarker")),
+            &["policyArn", "policyName"],
+        )?,
+        policy::regional_query(
             "ListBillingGroups",
-            policy::query(
-                policy::enumerate(
-                    "billingGroups",
-                    policy::arn("groupArn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["groupArn"],
-            )?,
-        ),
-        (
+            "billingGroups",
+            policy::arn("groupArn")?,
+            Some(("nextToken", "nextToken")),
+            &["groupArn", "groupName"],
+        )?,
+        policy::regional_query(
             "ListRoleAliases",
-            policy::query(
-                policy::enumerate(
-                    "roleAliases",
-                    policy::key("$")?,
-                    Some(("marker", "nextMarker")),
-                )?,
-                &["$"],
-            )?,
-        ),
-        (
+            "roleAliases",
+            Identity::Template("arn:{partition}:iot:{region}:{account}:rolealias/{$}".to_owned()),
+            Some(("marker", "nextMarker")),
+            &["$"],
+        )?,
+        policy::regional_query(
             "ListDomainConfigurations",
-            policy::query(
-                policy::enumerate(
-                    "domainConfigurations",
-                    policy::arn("domainConfigurationArn")?,
-                    Some(("marker", "nextMarker")),
-                )?,
-                &["domainConfigurationArn"],
-            )?,
-        ),
-        (
+            "domainConfigurations",
+            policy::arn("domainConfigurationArn")?,
+            Some(("marker", "nextMarker")),
+            &["domainConfigurationArn", "domainConfigurationName"],
+        )?,
+        policy::regional_query(
             "ListSecurityProfiles",
-            policy::query(
-                policy::enumerate(
-                    "securityProfileIdentifiers",
-                    policy::arn("arn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["arn", "name"],
-            )?,
-        ),
-        (
+            "securityProfileIdentifiers",
+            policy::arn("arn")?,
+            Some(("nextToken", "nextToken")),
+            &["arn", "name"],
+        )?,
+        policy::regional_query(
             "ListCustomMetrics",
-            policy::query(
-                policy::enumerate(
-                    "metricNames",
-                    Identity::Template(
-                        "arn:{partition}:iot:{region}:{account}:custommetric/{$}".to_owned(),
-                    ),
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["$"],
-            )?,
-        ),
-        (
+            "metricNames",
+            Identity::Template(
+                "arn:{partition}:iot:{region}:{account}:custommetric/{$}".to_owned(),
+            ),
+            Some(("nextToken", "nextToken")),
+            &["$"],
+        )?,
+        policy::regional_query(
             "ListDimensions",
-            policy::query(
-                policy::enumerate(
-                    "dimensionNames",
-                    Identity::Template(
-                        "arn:{partition}:iot:{region}:{account}:dimension/{$}".to_owned(),
-                    ),
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["$"],
-            )?,
-        ),
-        (
+            "dimensionNames",
+            Identity::Template("arn:{partition}:iot:{region}:{account}:dimension/{$}".to_owned()),
+            Some(("nextToken", "nextToken")),
+            &["$"],
+        )?,
+        policy::regional_query(
             "ListAuthorizers",
-            policy::query(
-                policy::enumerate(
-                    "authorizers",
-                    policy::arn("authorizerArn")?,
-                    Some(("marker", "nextMarker")),
-                )?,
-                &["authorizerArn", "authorizerName"],
-            )?,
-        ),
-        (
+            "authorizers",
+            policy::arn("authorizerArn")?,
+            Some(("marker", "nextMarker")),
+            &["authorizerArn", "authorizerName"],
+        )?,
+        policy::regional_query(
             "ListCACertificates",
-            policy::query(
-                policy::enumerate(
-                    "certificates",
-                    policy::arn("certificateArn")?,
-                    Some(("marker", "nextMarker")),
-                )?,
-                &["certificateArn", "certificateId"],
-            )?,
-        ),
-        (
+            "certificates",
+            policy::arn("certificateArn")?,
+            Some(("marker", "nextMarker")),
+            &["certificateArn", "certificateId"],
+        )?,
+        policy::regional_query(
             "ListCertificates",
+            "certificates",
+            policy::arn("certificateArn")?,
+            Some(("marker", "nextMarker")),
+            &["certificateArn", "certificateId"],
+        )?,
+        (
+            "ListCertificatesByCA",
             policy::query(
+                policy::bind(
+                    policy::enumerate(
+                        "certificates",
+                        policy::arn("certificateArn")?,
+                        Some(("marker", "nextMarker")),
+                    )?,
+                    "caCertificateId",
+                    "ListCACertificates",
+                    "certificateId",
+                )?,
+                &[
+                    "certificateArn",
+                    "certificateId",
+                    "status",
+                    "certificateMode",
+                ],
+            )?,
+        ),
+        policy::regional_query(
+            "ListCertificateProviders",
+            "certificateProviders",
+            policy::arn("certificateProviderArn")?,
+            Some(("nextToken", "nextToken")),
+            &["certificateProviderArn", "certificateProviderName"],
+        )?,
+        (
+            "ListOutgoingCertificates",
+            query_config(
                 policy::enumerate(
-                    "certificates",
+                    "outgoingCertificates",
                     policy::arn("certificateArn")?,
                     Some(("marker", "nextMarker")),
                 )?,
-                &["certificateArn", "certificateId"],
+                &[
+                    "certificateArn",
+                    "certificateId",
+                    "creationDate",
+                    "transferDate",
+                    "transferredTo",
+                ],
+                &["outgoingCertificates.transferMessage"],
             )?,
         ),
-        (
-            "ListCertificateProviders",
-            policy::query(
-                policy::enumerate(
-                    "certificateProviders",
-                    policy::arn("certificateProviderArn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["certificateProviderArn", "certificateProviderName"],
-            )?,
-        ),
-        (
+        policy::regional_query(
             "ListCommands",
-            policy::query(
-                policy::enumerate(
-                    "commands",
-                    policy::arn("commandArn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["commandArn", "commandId"],
-            )?,
-        ),
-        (
+            "commands",
+            policy::arn("commandArn")?,
+            Some(("nextToken", "nextToken")),
+            &["commandArn", "commandId"],
+        )?,
+        policy::regional_query(
             "ListFleetMetrics",
-            policy::query(
-                policy::enumerate(
-                    "fleetMetrics",
-                    policy::arn("metricArn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["metricArn", "metricName"],
-            )?,
-        ),
-        (
+            "fleetMetrics",
+            policy::arn("metricArn")?,
+            Some(("nextToken", "nextToken")),
+            &["metricArn", "metricName"],
+        )?,
+        policy::regional_query(
             "ListMitigationActions",
-            policy::query(
-                policy::enumerate(
-                    "actionIdentifiers",
-                    policy::arn("actionArn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["actionArn", "actionName"],
-            )?,
-        ),
-        (
+            "actionIdentifiers",
+            policy::arn("actionArn")?,
+            Some(("nextToken", "nextToken")),
+            &["actionArn", "actionName"],
+        )?,
+        policy::regional_query(
             "ListJobTemplates",
-            policy::query(
-                policy::enumerate(
-                    "jobTemplates",
-                    policy::arn("jobTemplateArn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["jobTemplateArn", "jobTemplateId"],
-            )?,
-        ),
-        (
+            "jobTemplates",
+            policy::arn("jobTemplateArn")?,
+            Some(("nextToken", "nextToken")),
+            &["jobTemplateArn", "jobTemplateId"],
+        )?,
+        policy::regional_query(
             "ListPackages",
-            policy::query(
-                policy::enumerate(
-                    "packageSummaries",
-                    policy::key("packageName")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["packageName"],
-            )?,
-        ),
-        (
+            "packageSummaries",
+            policy::key("packageName")?,
+            Some(("nextToken", "nextToken")),
+            &["packageName"],
+        )?,
+        policy::regional_query(
             "ListProvisioningTemplates",
-            policy::query(
-                policy::enumerate(
-                    "templates",
-                    policy::arn("templateArn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["templateArn", "templateName"],
-            )?,
-        ),
-        (
+            "templates",
+            policy::arn("templateArn")?,
+            Some(("nextToken", "nextToken")),
+            &["templateArn", "templateName"],
+        )?,
+        policy::regional_query(
             "ListScheduledAudits",
-            policy::query(
-                policy::enumerate(
-                    "scheduledAudits",
-                    policy::arn("scheduledAuditArn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["scheduledAuditArn", "scheduledAuditName"],
-            )?,
-        ),
-        (
+            "scheduledAudits",
+            policy::arn("scheduledAuditArn")?,
+            Some(("nextToken", "nextToken")),
+            &["scheduledAuditArn", "scheduledAuditName"],
+        )?,
+        policy::regional_query(
             "ListStreams",
-            policy::query(
-                policy::enumerate(
-                    "streams",
-                    policy::arn("streamArn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["streamArn", "streamId"],
-            )?,
-        ),
-        (
+            "streams",
+            policy::arn("streamArn")?,
+            Some(("nextToken", "nextToken")),
+            &["streamArn", "streamId"],
+        )?,
+        policy::regional_query(
             "ListTopicRules",
-            policy::query(
-                policy::enumerate(
-                    "rules",
-                    policy::arn("ruleArn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["ruleArn", "ruleName"],
-            )?,
-        ),
-        (
+            "rules",
+            policy::arn("ruleArn")?,
+            Some(("nextToken", "nextToken")),
+            &["ruleArn", "ruleName"],
+        )?,
+        policy::regional_query(
             "ListOTAUpdates",
-            policy::query(
-                policy::enumerate(
-                    "otaUpdates",
-                    policy::arn("otaUpdateArn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["otaUpdateArn", "otaUpdateId"],
-            )?,
-        ),
-        (
+            "otaUpdates",
+            policy::arn("otaUpdateArn")?,
+            Some(("nextToken", "nextToken")),
+            &["otaUpdateArn", "otaUpdateId"],
+        )?,
+        policy::regional_query(
             "ListJobs",
-            policy::query(
-                policy::enumerate(
-                    "jobs",
-                    policy::arn("jobArn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["jobArn", "jobId"],
-            )?,
-        ),
+            "jobs",
+            policy::arn("jobArn")?,
+            Some(("nextToken", "nextToken")),
+            &["jobArn", "jobId"],
+        )?,
         ("ListPackageVersions", package_versions()?),
         (
             "ListPolicyVersions",
@@ -316,22 +480,18 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 &["versionId"],
             )?,
         ),
-        (
+        policy::regional_query(
             "ListAuditSuppressions",
-            policy::query(
-                policy::enumerate(
-                    "suppressions",
-                    Identity::CorrelatedKey(vec![
-                        IdentityField::Selected(crate::overlay::MemberPath::selected("checkName")?),
-                        IdentityField::SelectedDigest(crate::overlay::MemberPath::selected(
-                            "resourceIdentifier",
-                        )?),
-                    ]),
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["checkName"],
-            )?,
-        ),
+            "suppressions",
+            Identity::CorrelatedKey(vec![
+                IdentityField::Selected(crate::overlay::MemberPath::selected("checkName")?),
+                IdentityField::SelectedDigest(crate::overlay::MemberPath::selected(
+                    "resourceIdentifier",
+                )?),
+            ]),
+            Some(("nextToken", "nextToken")),
+            &["checkName"],
+        )?,
     ];
     policy::finish(
         "iot",
@@ -379,6 +539,34 @@ fn qualified(parent: &str, member: &str) -> Result<Identity, NameError> {
         IdentityField::Selected(crate::overlay::MemberPath::selected(member)?),
     ]))
 }
+fn bound_config(
+    input: &str,
+    parent: &str,
+    parent_member: &str,
+    identity: Identity,
+    members: &[&str],
+    exclusions: &[&str],
+) -> Result<OperationOverlay, NameError> {
+    let operation = policy::bind(
+        policy::enumerate("$", identity, None)?,
+        input,
+        parent,
+        parent_member,
+    )?;
+    query_config(operation, members, exclusions)
+}
+
+fn query_config(
+    mut operation: OperationOverlay,
+    members: &[&str],
+    exclusions: &[&str],
+) -> Result<OperationOverlay, NameError> {
+    operation.exclude_response_members = exclusions
+        .iter()
+        .map(|path| MemberPath::selected(path))
+        .collect::<Result<Vec<_>, _>>()?;
+    policy::query(operation, members)
+}
 
 const DEFERRED: &[&str] = &[
     "DescribeAccountAuditConfiguration",
@@ -386,28 +574,15 @@ const DEFERRED: &[&str] = &[
     "DescribeAuditMitigationActionsTask",
     "DescribeAuditSuppression",
     "DescribeAuditTask",
-    "DescribeAuthorizer",
-    "DescribeBillingGroup",
     "DescribeCertificate",
-    "DescribeCertificateProvider",
-    "DescribeCustomMetric",
-    "DescribeDefaultAuthorizer",
     "DescribeDetectMitigationActionsTask",
-    "DescribeDimension",
-    "DescribeDomainConfiguration",
     "DescribeEncryptionConfiguration",
     "DescribeEventConfigurations",
-    "DescribeFleetMetric",
     "DescribeIndex",
     "DescribeJob",
     "DescribeJobExecution",
-    "DescribeMitigationAction",
-    "DescribeRoleAlias",
-    "DescribeScheduledAudit",
-    "DescribeSecurityProfile",
     "DescribeStream",
     "DescribeThing",
-    "DescribeThingGroup",
     "DescribeThingType",
     "GetBehaviorModelTrainingSummaries",
     "GetBucketsAggregation",
@@ -428,12 +603,10 @@ const DEFERRED: &[&str] = &[
     "GetTopicRuleDestination",
     "GetV2LoggingOptions",
     "ListActiveViolations",
-    "ListAttachedPolicies",
     "ListAuditFindings",
     "ListAuditMitigationActionsExecutions",
     "ListAuditMitigationActionsTasks",
     "ListAuditTasks",
-    "ListCertificatesByCA",
     "ListCommandExecutions",
     "ListDetectMitigationActionsExecutions",
     "ListDetectMitigationActionsTasks",
@@ -442,7 +615,6 @@ const DEFERRED: &[&str] = &[
     "ListJobExecutionsForThing",
     "ListManagedJobTemplates",
     "ListMetricValues",
-    "ListOutgoingCertificates",
     "ListPolicyPrincipals",
     "ListPrincipalPolicies",
     "ListPrincipalThings",

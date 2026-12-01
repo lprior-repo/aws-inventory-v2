@@ -1,7 +1,8 @@
 use super::super::{empty, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
-    Binding, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Paginator, Scope,
+    Binding, Identity, IdentityField, ItemSelector, NameError, OperationOverlay, OverlayClass,
+    Paginator, Scope, TokenPair,
 };
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -81,8 +82,12 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         ..empty()
     }),
 ("GetGroupsForCapacityReservation", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("CapacityReservationId can bind from DescribeCapacityReservations but CapacityReservationGroups[] omits it; needs parent-aware association identity to preserve the same group linked to multiple reservations.".to_owned()),
+        class: Some(OverlayClass::Expand),
+        scope: Some(Scope::Region),
+        items: Some(ItemSelector::parse("CapacityReservationGroups")?),
+        identity: Some(Identity::CorrelatedKey(vec![IdentityField::Request(path("CapacityReservationId")?), IdentityField::Selected(path("GroupArn")?)])),
+        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        bind: [(path("CapacityReservationId")?, Binding::From { operation: name("DescribeCapacityReservations")?, path: path("CapacityReservationId")? })].into_iter().collect(),
         ..empty()
     }),
 ("GetHostReservationPurchasePreview", OperationOverlay {

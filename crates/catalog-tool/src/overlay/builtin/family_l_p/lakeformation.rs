@@ -2,12 +2,12 @@ use super::policy::{Group, Id, Resource, compile};
 use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "AddLFTagsToResource",
             "AttachRLSPolicy",
             "BatchGrantPermissions",
@@ -46,11 +46,10 @@ const GROUPS: &[Group] = &[
             "UpdateTableObjects",
             "UpdateTableStorageOptimizer",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::deny(
+        &[
             "AssumeDecoratedRoleWithSAML",
             "GetGlueFunctionSessionContext",
             "GetTemporaryDataLocationCredentials",
@@ -58,11 +57,10 @@ const GROUPS: &[Group] = &[
             "GetTemporaryGluePartitionCredentials",
             "GetTemporaryGlueTableCredentials",
         ],
-        class: OverlayClass::Deny(DenyReason::Secret),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Secret,
+    ),
+    Group::defer(
+        &[
             "DescribeLakeFormationIdentityCenterConfiguration",
             "GetDataLakePrincipal",
             "GetDataLakeSettings",
@@ -73,79 +71,48 @@ const GROUPS: &[Group] = &[
             "ListRLSPolicyAttachments",
             "ListTransactions",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &["GetEffectivePermissionsForPath"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeTransaction"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (TransactionId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetDataCellsFilter"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (TableCatalogId, DatabaseName, TableName, Name); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetLFTag"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (TagKey); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetLFTagExpression", "GetRLSPolicy"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (Name); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetQueryState", "GetQueryStatistics"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (QueryId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetResourceLFTags"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (Resource); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetTableObjects", "GetWorkUnitResults", "GetWorkUnits"],
-        class: OverlayClass::Deny(DenyReason::Content),
-        reason: None,
-    },
-    Group {
-        operations: &["ListTableStorageOptimizers"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (DatabaseName, TableName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["SearchDatabasesByLFTags", "SearchTablesByLFTags"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (Expression); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
+    ),
+    Group::defer(
+        &["GetEffectivePermissionsForPath"],
+        "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeTransaction"],
+        "Expansion requires request context (TransactionId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetDataCellsFilter"],
+        "Expansion requires request context (TableCatalogId, DatabaseName, TableName, Name); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetLFTag"],
+        "Expansion requires request context (TagKey); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetLFTagExpression", "GetRLSPolicy"],
+        "Expansion requires request context (Name); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetQueryState", "GetQueryStatistics"],
+        "Expansion requires request context (QueryId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetResourceLFTags"],
+        "Expansion requires request context (Resource); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::deny(
+        &["GetTableObjects", "GetWorkUnitResults", "GetWorkUnits"],
+        DenyReason::Content,
+    ),
+    Group::defer(
+        &["ListTableStorageOptimizers"],
+        "Expansion requires request context (DatabaseName, TableName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["SearchDatabasesByLFTags", "SearchTablesByLFTags"],
+        "Expansion requires request context (Expression); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[

@@ -19,6 +19,10 @@ const GROUPS: &[Group] = &[
             "SendAgreementCancellationRequest",
             "SendAgreementPaymentRequest",
             "UpdatePurchaseOrders",
+            "AcceptAgreementApproval",
+            "CancelAgreementRequest",
+            "RejectAgreementApproval",
+            "StartAgreementApprovals",
         ],
         class: OverlayClass::Deny(DenyReason::Mutating),
         reason: None,
@@ -77,6 +81,26 @@ const GROUPS: &[Group] = &[
         class: OverlayClass::Defer,
         reason: Some(
             "Expansion requires request context (agreementId, groupBy); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        ),
+    },
+    Group {
+        operations: &[
+            "GetAgreementApproval",
+            "GetAgreementContacts",
+            "GetAgreementRequest",
+            "GetAgreementRequestApprovalPlans",
+            "GetAgreementRequestTerms",
+        ],
+        class: OverlayClass::Defer,
+        reason: Some(
+            "Requires agreement/request identifiers not produced by the reviewed SearchAgreements inventory binding; contact and request data remain unapproved.",
+        ),
+    },
+    Group {
+        operations: &["ListAgreementApprovals", "ListAgreementRequests"],
+        class: OverlayClass::Defer,
+        reason: Some(
+            "Requires partyType and agreement-request context not supplied by a reviewed inventory root; no complete resource identity contract is approved.",
         ),
     },
 ];

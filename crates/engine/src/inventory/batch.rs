@@ -1,7 +1,7 @@
 mod bytes;
 mod work;
 
-pub use work::{ScopeFinish, WorkCommit, WorkCommitResult};
+pub use work::{ScopeFinish, WorkBatchFailure, WorkCommit, WorkCommitResult};
 
 use super::{PageCommit, StoreError};
 
@@ -12,8 +12,8 @@ pub const MAX_COMMIT_BATCH_BYTES: usize = 67_108_864;
 
 /// One independently leased page and its optional continuation-lease interval.
 ///
-/// `PgStore::commit_batch` borrows these items so an atomic rejection leaves the
-/// caller able to isolate valid pages. Reusing an item after an ambiguous commit
+/// `PgStore::commit_batch` returns owned inputs with semantic rejections so the
+/// caller can isolate valid pages without cloning payloads. An ambiguous
 /// acknowledgement still follows the existing work-lease recovery protocol.
 pub struct BatchCommit {
     pub page: PageCommit,
@@ -148,4 +148,20 @@ pub(in crate::inventory) fn validate_work(batch: &[WorkCommit]) -> Result<(), St
 fn add(left: usize, right: usize) -> Result<usize, StoreError> {
     left.checked_add(right)
         .ok_or(StoreError::Invalid("commit batch size overflow"))
+}
+
+/// Owns rejected page inputs so callers can isolate them without cloning payloads.
+pub struct BatchFailure {
+    items: Vec<BatchCommit>,
+    error: StoreError,
+}
+
+impl BatchFailure {
+    pub(crate) fn new(items: Vec<BatchCommit>, error: StoreError) -> Self {
+        Self { items, error }
+    }
+
+    pub fn into_parts(self) -> (Vec<BatchCommit>, StoreError) {
+        (self.items, self.error)
+    }
 }

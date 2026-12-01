@@ -99,6 +99,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
+        ("ListApiKeys", denied(DenyReason::Secret)),
         (
             "ListApis",
             OperationOverlay {
@@ -135,6 +136,27 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
+        (
+            "ListDataSources",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("apiId")?,
+                    Binding::From {
+                        operation: name("ListGraphqlApis")?,
+                        path: path("apiId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                ..read(
+                    "dataSources",
+                    Identity::Arn(path("dataSourceArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
     ])
 }
 
@@ -154,6 +176,32 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             },
         ),
         (
+            "ListFunctions",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("apiId")?,
+                    Binding::From {
+                        operation: name("ListGraphqlApis")?,
+                        path: path("apiId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                exclude_response_members: vec![
+                    path("functions.code")?,
+                    path("functions.requestMappingTemplate")?,
+                    path("functions.responseMappingTemplate")?,
+                ],
+                ..read(
+                    "functions",
+                    Identity::Arn(path("functionArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
+        (
             "ListGraphqlApis",
             OperationOverlay {
                 tags: Some(path("tags")?),
@@ -166,6 +214,65 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .collect(),
                 ..read(
                     "graphqlApis",
+                    Identity::Arn(path("arn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
+        (
+            "ListResolvers",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [
+                    (
+                        path("apiId")?,
+                        Binding::From {
+                            operation: name("ListGraphqlApis")?,
+                            path: path("apiId")?,
+                        },
+                    ),
+                    (
+                        path("typeName")?,
+                        Binding::From {
+                            operation: name("ListTypes")?,
+                            path: path("name")?,
+                        },
+                    ),
+                ]
+                .into_iter()
+                .collect(),
+                exclude_response_members: vec![
+                    path("resolvers.code")?,
+                    path("resolvers.requestMappingTemplate")?,
+                    path("resolvers.responseMappingTemplate")?,
+                ],
+                ..read(
+                    "resolvers",
+                    Identity::Arn(path("resolverArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
+        (
+            "ListTypes",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("apiId")?,
+                    Binding::From {
+                        operation: name("ListGraphqlApis")?,
+                        path: path("apiId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                fixed: [(path("format")?, FixedValue::String("SDL".to_owned()))]
+                    .into_iter()
+                    .collect(),
+                ..read(
+                    "types",
                     Identity::Arn(path("arn")?),
                     Scope::Region,
                     token("nextToken", "nextToken")?,
@@ -230,14 +337,9 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "GetSchemaCreationStatus",
     "GetSourceApiAssociation",
     "GetType",
-    "ListApiKeys",
-    "ListDataSources",
-    "ListFunctions",
-    "ListResolvers",
     "ListResolversByFunction",
     "ListSourceApiAssociations",
     "ListTagsForResource",
-    "ListTypes",
     "ListTypesByAssociation",
     "PutGraphqlApiEnvironmentVariables",
     "StartSchemaCreation",

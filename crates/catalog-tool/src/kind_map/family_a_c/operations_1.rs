@@ -1,104 +1,53 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "amplifybackend",
-        operation: "ListS3Buckets",
-        kind: "AWS::S3::Bucket",
-    },
-    OperationMapping {
-        service: "api-gateway",
-        operation: "GetAccount",
-        kind: "AWS::ApiGateway::Account",
-    },
-    OperationMapping {
-        service: "api-gateway",
-        operation: "GetApiKeys",
-        kind: "AWS::ApiGateway::ApiKey",
-    },
-    OperationMapping {
-        service: "api-gateway",
-        operation: "GetClientCertificates",
-        kind: "AWS::ApiGateway::ClientCertificate",
-    },
-    OperationMapping {
-        service: "api-gateway",
-        operation: "GetDomainName",
-        kind: "AWS::ApiGateway::DomainName",
-    },
-    OperationMapping {
-        service: "api-gateway",
-        operation: "GetDomainNameAccessAssociations",
-        kind: "AWS::ApiGateway::DomainNameAccessAssociation",
-    },
-    OperationMapping {
-        service: "api-gateway",
-        operation: "GetDomainNames",
-        kind: "AWS::ApiGateway::DomainName",
-    },
-    OperationMapping {
-        service: "api-gateway",
-        operation: "GetRestApi",
-        kind: "AWS::ApiGateway::RestApi",
-    },
-    OperationMapping {
-        service: "api-gateway",
-        operation: "GetRestApis",
-        kind: "AWS::ApiGateway::RestApi",
-    },
-    OperationMapping {
-        service: "api-gateway",
-        operation: "GetUsagePlan",
-        kind: "AWS::ApiGateway::UsagePlan",
-    },
-    OperationMapping {
-        service: "api-gateway",
-        operation: "GetUsagePlans",
-        kind: "AWS::ApiGateway::UsagePlan",
-    },
-    OperationMapping {
-        service: "api-gateway",
-        operation: "GetVpcLink",
-        kind: "AWS::ApiGateway::VpcLink",
-    },
-    OperationMapping {
-        service: "api-gateway",
-        operation: "GetVpcLinks",
-        kind: "AWS::ApiGateway::VpcLink",
-    },
-    OperationMapping {
-        service: "apigatewayv2",
-        operation: "GetApi",
-        kind: "AWS::ApiGatewayV2::Api",
-    },
-    OperationMapping {
-        service: "apigatewayv2",
-        operation: "GetApis",
-        kind: "AWS::ApiGatewayV2::Api",
-    },
-    OperationMapping {
-        service: "apigatewayv2",
-        operation: "GetDomainName",
-        kind: "AWS::ApiGatewayV2::DomainName",
-    },
-    OperationMapping {
-        service: "apigatewayv2",
-        operation: "GetDomainNames",
-        kind: "AWS::ApiGatewayV2::DomainName",
-    },
-    OperationMapping {
-        service: "apigatewayv2",
-        operation: "GetVpcLink",
-        kind: "AWS::ApiGatewayV2::VpcLink",
-    },
-    OperationMapping {
-        service: "apigatewayv2",
-        operation: "GetVpcLinks",
-        kind: "AWS::ApiGatewayV2::VpcLink",
-    },
-    OperationMapping {
-        service: "apigatewayv2",
-        operation: "ListPortalProducts",
-        kind: "AWS::ApiOnly::ApiGatewayV2PortalProduct",
-    },
+    operation("amplifybackend", "ListS3Buckets", "AWS::S3::Bucket"),
+    operation("api-gateway", "GetAccount", "AWS::ApiGateway::Account"),
+    operation("api-gateway", "GetApiKeys", "AWS::ApiGateway::ApiKey"),
+    operation(
+        "api-gateway",
+        "GetClientCertificates",
+        "AWS::ApiGateway::ClientCertificate",
+    ),
+    operation(
+        "api-gateway",
+        "GetDomainName",
+        "AWS::ApiGateway::DomainName",
+    ),
+    operation(
+        "api-gateway",
+        "GetDomainNameAccessAssociations",
+        "AWS::ApiGateway::DomainNameAccessAssociation",
+    ),
+    operation(
+        "api-gateway",
+        "GetDomainNames",
+        "AWS::ApiGateway::DomainName",
+    ),
+    operation("api-gateway", "GetRestApi", "AWS::ApiGateway::RestApi"),
+    operation("api-gateway", "GetRestApis", "AWS::ApiGateway::RestApi"),
+    operation("api-gateway", "GetUsagePlan", "AWS::ApiGateway::UsagePlan"),
+    operation("api-gateway", "GetUsagePlans", "AWS::ApiGateway::UsagePlan"),
+    operation("api-gateway", "GetVpcLink", "AWS::ApiGateway::VpcLink"),
+    operation("api-gateway", "GetVpcLinks", "AWS::ApiGateway::VpcLink"),
+    operation("apigatewayv2", "GetApi", "AWS::ApiGatewayV2::Api"),
+    operation("apigatewayv2", "GetApis", "AWS::ApiGatewayV2::Api"),
+    operation(
+        "apigatewayv2",
+        "GetDomainName",
+        "AWS::ApiGatewayV2::DomainName",
+    ),
+    operation(
+        "apigatewayv2",
+        "GetDomainNames",
+        "AWS::ApiGatewayV2::DomainName",
+    ),
+    operation("apigatewayv2", "GetVpcLink", "AWS::ApiGatewayV2::VpcLink"),
+    operation("apigatewayv2", "GetVpcLinks", "AWS::ApiGatewayV2::VpcLink"),
+    operation(
+        "apigatewayv2",
+        "ListPortalProducts",
+        "AWS::ApiOnly::ApiGatewayV2PortalProduct",
+    ),
 ];

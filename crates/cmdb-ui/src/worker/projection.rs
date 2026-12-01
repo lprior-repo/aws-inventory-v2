@@ -1,7 +1,10 @@
 use crate::data::{Edge, Graph, Row};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
-use inventory_read::model::{GraphEdge, GraphNode, ResourceRow, StoredResource};
+#[cfg(test)]
+use inventory_read::model::StoredResource;
+use inventory_read::model::{GraphEdge, GraphNode, ResourceRow};
 
+#[cfg(test)]
 pub(super) fn row_from_resource(resource: &StoredResource) -> Result<Row, String> {
     let key = &resource.key;
     let hash = hex_digest(resource.content_hash.as_bytes())?;
@@ -42,6 +45,21 @@ pub(super) fn row_from_row(row: &ResourceRow) -> Result<Row, String> {
         tags_truncated: row.tags_truncated,
         tag_observation: row.tag_observation,
     })
+}
+
+pub(super) fn apply_resource_row(node: &mut Row, row: ResourceRow) -> Result<(), String> {
+    let hash = hex_digest(row.content_hash.as_bytes())?;
+    if let Some(name) = row.name {
+        node.name = name;
+    } else if node.name != node.id {
+        node.name.clone_from(&node.id);
+    }
+    node.record_bytes = Some(row.record_bytes);
+    node.content_hash = Some(hash);
+    node.tags = row.tags;
+    node.tags_truncated = row.tags_truncated;
+    node.tag_observation = row.tag_observation;
+    Ok(())
 }
 
 pub(super) fn graph_from_edges(root: &GraphNode, edges: Vec<GraphEdge>) -> Result<Graph, String> {

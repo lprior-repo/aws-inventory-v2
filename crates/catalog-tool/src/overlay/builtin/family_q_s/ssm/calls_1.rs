@@ -1,4 +1,4 @@
-use super::super::construction::{Inventory, ResourceIdentity};
+use super::super::construction::{Input, Inventory, ResourceIdentity};
 use crate::overlay::Scope;
 
 pub(super) const CALLS: &[Inventory] = &[
@@ -23,9 +23,9 @@ pub(super) const CALLS: &[Inventory] = &[
         queryable: &[],
     },
     Inventory {
-        operation: "ListOpsItemRelatedItems",
-        items: "Summaries",
-        identity: ResourceIdentity::Key(&["OpsItemId", "AssociationId"]),
+        operation: "ListResourceComplianceSummaries",
+        items: "ResourceComplianceSummaryItems",
+        identity: ResourceIdentity::Key(&["ComplianceType", "ResourceType", "ResourceId"]),
         token: Some(("NextToken", "NextToken")),
         scope: Scope::Region,
         input: &[],
@@ -33,12 +33,16 @@ pub(super) const CALLS: &[Inventory] = &[
         queryable: &[],
     },
     Inventory {
-        operation: "ListResourceComplianceSummaries",
-        items: "ResourceComplianceSummaryItems",
-        identity: ResourceIdentity::Key(&["ComplianceType", "ResourceType", "ResourceId"]),
+        operation: "ListAssociationVersions",
+        items: "AssociationVersions",
+        identity: ResourceIdentity::Correlated("AssociationId", &["AssociationVersion"]),
         token: Some(("NextToken", "NextToken")),
         scope: Scope::Region,
-        input: &[],
+        input: &[Input::Parent(
+            "AssociationId",
+            "ListAssociations",
+            "AssociationId",
+        )],
         tags: None,
         queryable: &[],
     },

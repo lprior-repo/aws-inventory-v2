@@ -97,27 +97,23 @@ async fn expand_isolated(
 
 /// Scripted graph topology only; the worker reads actual PostgreSQL metadata.
 async fn empty_graph(listener: tokio::net::TcpListener) -> TestResult {
-    // Neighborhood layer + induced edges share a connection; tags use the next.
-    for expected_queries in [2, 1] {
-        let (socket, _) = listener.accept().await?;
-        let mut reader = tokio::io::BufReader::new(socket);
-        let mut queries = 0_usize;
-        for _ in 0..8 {
-            let command = read_command(&mut reader).await?;
-            let reply: &[u8] = match command.first().map(String::as_str) {
-                Some("CLIENT" | "SELECT") => b"+OK\r\n",
-                Some("GRAPH.RO_QUERY") => {
-                    queries = queries.saturating_add(1);
-                    b"*3\r\n*0\r\n*0\r\n*0\r\n"
-                }
-                other => return Err(format!("unexpected graph command: {other:?}").into()),
-            };
-            reader.get_mut().write_all(reply).await?;
-            if queries == expected_queries {
-                break;
+    let (socket, _) = listener.accept().await?;
+    let mut reader = tokio::io::BufReader::new(socket);
+    let mut queries = 0_usize;
+    for _ in 0..8 {
+        let command = read_command(&mut reader).await?;
+        let reply: &[u8] = match command.first().map(String::as_str) {
+            Some("CLIENT" | "SELECT") => b"+OK\r\n",
+            Some("GRAPH.RO_QUERY") => {
+                queries = queries.saturating_add(1);
+                b"*3\r\n*0\r\n*0\r\n*0\r\n"
             }
+            other => return Err(format!("unexpected graph command: {other:?}").into()),
+        };
+        reader.get_mut().write_all(reply).await?;
+        if queries == 3 {
+            return Ok(());
         }
-        assert_eq!(queries, expected_queries, "graph command budget exhausted");
     }
-    Ok(())
+    Err("graph command budget exhausted".into())
 }

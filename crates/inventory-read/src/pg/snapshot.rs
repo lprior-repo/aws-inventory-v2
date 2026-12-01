@@ -86,6 +86,30 @@ impl Snapshot {
         })
     }
 
+    /// Reads metadata and record sizes in key order, omitting absent resources.
+    ///
+    /// Empty input returns an empty result. Duplicate keys repeat their row.
+    /// This does not fetch or decode record bodies; use [`Self::detail`] for that.
+    ///
+    /// # Errors
+    /// Returns an error if the key count exceeds the page limit, a query fails,
+    /// or an indexed resource has no matching record header.
+    pub async fn rows_for_keys(
+        &mut self,
+        keys: &[ResourceKey],
+    ) -> Result<Vec<ResourceRow>, StoreError> {
+        if keys.is_empty() {
+            return Ok(Vec::new());
+        }
+        validate_page_limit(keys.len())?;
+        let rows = queries::keyed_metadata(&mut self.tx, keys).await?;
+        let details = records::read(self, &rows, records::Fields::Length).await?;
+        rows.into_iter()
+            .zip(details)
+            .map(|(row, detail)| decode_keyed_row(row, detail.ok_or(StoreError::StoredRow)?))
+            .collect()
+    }
+
     pub async fn detail(&mut self, node: &GraphNode) -> Result<Option<StoredResource>, StoreError> {
         resource_key([&node.account, &node.region, &node.kind, &node.id])?;
         match queries::detail(&mut self.tx, node).await? {

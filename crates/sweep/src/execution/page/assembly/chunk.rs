@@ -1,5 +1,30 @@
 use super::*;
-use inventory_core::inventory::{ResourceKey, UnresolvedReference};
+use inventory_core::inventory::{ResourceKey, TagCoverage, UnresolvedReference};
+use inventory_engine::inventory::WorkSpec;
+
+#[cfg(test)]
+mod index_tags;
+
+// GetIndex returns the index's tag map; only a complete snapshot can replace a separate read.
+fn drop_redundant_index_tag_read(
+    plan: &CallablePlan<'_>,
+    tags: &[TagObservation],
+    children: &mut Vec<WorkSpec>,
+) {
+    let [inline] = tags else { return };
+    if plan.service_name() != "resource-explorer-2"
+        || plan.operation_name() != "GetIndex"
+        || inline.coverage() != TagCoverage::Complete
+    {
+        return;
+    }
+    children.retain(|child| {
+        let scope = child.scope();
+        !(scope.service().as_str() == "resource-explorer-2"
+            && scope.operation().as_str() == "ListTagsForResource"
+            && scope.parent() == Some(inline.resource()))
+    });
+}
 
 impl page::Page<'_, '_> {
     pub(super) fn parts(
@@ -19,7 +44,8 @@ impl page::Page<'_, '_> {
         } else {
             rows::tags(self.plan, &chunk.items, &identities)?
         };
-        let children = self.work(child_context, &chunk, &identities, &contexts, budget)?;
+        let mut children = self.work(child_context, &chunk, &identities, &contexts, budget)?;
+        drop_redundant_index_tag_read(self.plan, &tags, &mut children);
         let observations = if self.emission == Emission::DiscoveryOnly {
             Vec::new()
         } else {
@@ -89,7 +115,7 @@ impl page::Page<'_, '_> {
         observations: &[impl AsRef<ResourceKey>],
         contexts: &[DiscoveryContext],
         budget: &mut child::PageContextBudget,
-    ) -> Result<Vec<inventory_engine::inventory::WorkSpec>, SweepError> {
+    ) -> Result<Vec<WorkSpec>, SweepError> {
         child::work(
             child_context,
             &chunk.items,

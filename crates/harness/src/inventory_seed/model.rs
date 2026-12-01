@@ -65,6 +65,7 @@ pub(super) struct PreparedStep<'a> {
     pub operation: SeedOperation<'a>,
     pub inputs: Vec<PreparedInput>,
     pub checks: Vec<PreparedCheck>,
+    pub retry_on: Option<String>,
 }
 
 pub(super) struct PreparedRelationship {
@@ -133,6 +134,7 @@ fn prepare_step<'a>(
         resource,
         inputs,
         checks,
+        retry_on: step.retry_on.clone(),
     })
 }
 

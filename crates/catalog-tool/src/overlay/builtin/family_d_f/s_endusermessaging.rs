@@ -1,4 +1,6 @@
-use super::support::{arn, inventory, key, queried, reviewed_with_model_deferrals, token};
+use super::support::{
+    arn, bound, correlated, inventory, key, queried, reviewed_with_model_deferrals, token,
+};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
@@ -29,6 +31,41 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 )?,
                 &["jobId", "brandProfileId", "status", "operationType"],
             )?,
+            queried(
+                bound(
+                    inventory(
+                        "ListBrandProfileAttributes",
+                        "brandProfileAttributes",
+                        correlated(&["brandProfileId"], &["attributeName"])?,
+                        token("nextToken", "nextToken")?,
+                    )?,
+                    &[("brandProfileId", "ListBrandProfiles", "brandProfileId")],
+                )?,
+                &[
+                    "attributeName",
+                    "attributeType",
+                    "category",
+                    "createdAt",
+                    "updatedAt",
+                ],
+            )?,
+            queried(
+                bound(
+                    inventory(
+                        "ListRegistrationsFromBrandProfile",
+                        "registrationAssociations",
+                        correlated(&["brandProfileId"], &["registrationId"])?,
+                        token("nextToken", "nextToken")?,
+                    )?,
+                    &[("brandProfileId", "ListBrandProfiles", "brandProfileId")],
+                )?,
+                &[
+                    "registrationId",
+                    "registrationType",
+                    "createdAt",
+                    "smartMatchUsed",
+                ],
+            )?,
         ],
         &[],
         &[
@@ -52,8 +89,6 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "GetBrandProfile",
     "GetBrandProfileAttribute",
     "GetJob",
-    "ListBrandProfileAttributes",
-    "ListRegistrationsFromBrandProfile",
     "ListTagsForResource",
     "SendNotifyCodeVerification",
     "TagResource",
