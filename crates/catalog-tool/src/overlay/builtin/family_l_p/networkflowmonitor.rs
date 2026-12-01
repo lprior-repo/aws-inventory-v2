@@ -1,5 +1,4 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
     overlay::{NameError, OverlayClass, ServiceOverlay},
@@ -89,39 +88,30 @@ const GROUPS: &[Group] = &[
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "ListMonitors",
-        items: "monitors",
-        id: Id::Arn("monitorArn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["monitorArn", "monitorName", "monitorStatus"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListScopes",
-        items: "scopes",
-        id: Id::Arn("scopeArn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["scopeArn", "scopeId", "status"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListPerformanceMonitors",
-        items: "monitors",
-        id: Id::Key(&["monitorName"]),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["monitorName"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
+    Resource::regional_inventory(
+        "ListMonitors",
+        "monitors",
+        Id::Arn("monitorArn"),
+        Some(("nextToken", "nextToken")),
+        &["monitorArn", "monitorName", "monitorStatus"],
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListScopes",
+        "scopes",
+        Id::Arn("scopeArn"),
+        Some(("nextToken", "nextToken")),
+        &["scopeArn", "scopeId", "status"],
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListPerformanceMonitors",
+        "monitors",
+        Id::Key(&["monitorName"]),
+        Some(("nextToken", "nextToken")),
+        &["monitorName"],
+        None,
+    ),
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {

@@ -1,5 +1,4 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
     overlay::{NameError, OverlayClass, ServiceOverlay},
@@ -43,39 +42,30 @@ const GROUPS: &[Group] = &[
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "ListAssets",
-        items: "Assets",
-        id: Id::Arn("Arn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["Arn", "Id", "PackagingGroupId", "ResourceId", "SourceArn"],
-        tags: Some("Tags"),
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListPackagingConfigurations",
-        items: "PackagingConfigurations",
-        id: Id::Arn("Arn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["Arn", "Id", "PackagingGroupId"],
-        tags: Some("Tags"),
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListPackagingGroups",
-        items: "PackagingGroups",
-        id: Id::Arn("Arn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["Arn", "DomainName", "Id"],
-        tags: Some("Tags"),
-        bindings: &[],
-        fixed: &[],
-    },
+    Resource::regional_inventory(
+        "ListAssets",
+        "Assets",
+        Id::Arn("Arn"),
+        Some(("NextToken", "NextToken")),
+        &["Arn", "Id", "PackagingGroupId", "ResourceId", "SourceArn"],
+        Some("Tags"),
+    ),
+    Resource::regional_inventory(
+        "ListPackagingConfigurations",
+        "PackagingConfigurations",
+        Id::Arn("Arn"),
+        Some(("NextToken", "NextToken")),
+        &["Arn", "Id", "PackagingGroupId"],
+        Some("Tags"),
+    ),
+    Resource::regional_inventory(
+        "ListPackagingGroups",
+        "PackagingGroups",
+        Id::Arn("Arn"),
+        Some(("NextToken", "NextToken")),
+        &["Arn", "DomainName", "Id"],
+        Some("Tags"),
+    ),
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {

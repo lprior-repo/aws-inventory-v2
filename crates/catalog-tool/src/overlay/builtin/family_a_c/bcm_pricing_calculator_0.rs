@@ -8,42 +8,9 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is managementAccountRateTypeSelections, memberAccountRateTypeSelections, standaloneAccountRateTypeSelections; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves the current preferences for Pricing Calculator.",
             ),
         ),
-        (
-            "ListBillEstimates",
-            OperationOverlay {
-                queryable: vec![path("id")?],
-                ..read(
-                    "items",
-                    Identity::Key(vec![path("id")?]),
-                    Scope::Account,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListBillScenarios",
-            OperationOverlay {
-                queryable: vec![path("id")?],
-                ..read(
-                    "items",
-                    Identity::Key(vec![path("id")?]),
-                    Scope::Account,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListWorkloadEstimates",
-            OperationOverlay {
-                queryable: vec![path("id")?],
-                ..read(
-                    "items",
-                    Identity::Key(vec![path("id")?]),
-                    Scope::Account,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
+        ("ListBillEstimates", list_pricing_items()?),
+        ("ListBillScenarios", list_pricing_items()?),
+        ("ListWorkloadEstimates", list_pricing_items()?),
         (
             "GetUsageLinesEstimatedCost",
             deferred(
@@ -60,6 +27,18 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "No safe resource collection plan is approved for this modeled operation. Its output is managementAccountRateTypeSelections, memberAccountRateTypeSelections, standaloneAccountRateTypeSelections; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Updates the preferences for Pricing Calculator.",
         ),
     )])
+}
+
+fn list_pricing_items() -> Result<OperationOverlay, NameError> {
+    Ok(OperationOverlay {
+        queryable: vec![path("id")?],
+        ..read(
+            "items",
+            Identity::Key(vec![path("id")?]),
+            Scope::Account,
+            token("nextToken", "nextToken")?,
+        )?
+    })
 }
 
 // Explicit review decisions; Smithy supplies diagnostic text only.

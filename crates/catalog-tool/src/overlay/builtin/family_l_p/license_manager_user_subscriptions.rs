@@ -1,5 +1,4 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
     overlay::{NameError, OverlayClass, ServiceOverlay},
@@ -47,45 +46,36 @@ const GROUPS: &[Group] = &[
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "ListIdentityProviders",
-        items: "IdentityProviderSummaries",
-        id: Id::Arn("IdentityProviderArn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["IdentityProviderArn", "Status", "OwnerAccountId"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListInstances",
-        items: "InstanceSummaries",
-        id: Id::Key(&["OwnerAccountId", "InstanceId"]),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["OwnerAccountId", "InstanceId", "Status"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListLicenseServerEndpoints",
-        items: "LicenseServerEndpoints",
-        id: Id::Arn("LicenseServerEndpointArn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &[
+    Resource::regional_inventory(
+        "ListIdentityProviders",
+        "IdentityProviderSummaries",
+        Id::Arn("IdentityProviderArn"),
+        Some(("NextToken", "NextToken")),
+        &["IdentityProviderArn", "Status", "OwnerAccountId"],
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListInstances",
+        "InstanceSummaries",
+        Id::Key(&["OwnerAccountId", "InstanceId"]),
+        Some(("NextToken", "NextToken")),
+        &["OwnerAccountId", "InstanceId", "Status"],
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListLicenseServerEndpoints",
+        "LicenseServerEndpoints",
+        Id::Arn("LicenseServerEndpointArn"),
+        Some(("NextToken", "NextToken")),
+        &[
             "LicenseServerEndpointArn",
             "IdentityProviderArn",
             "ServerType",
             "LicenseServerEndpointId",
             "LicenseServerEndpointProvisioningStatus",
         ],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
+        None,
+    ),
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {

@@ -48,17 +48,14 @@ const GROUPS: &[Group] = &[
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "ListContainers",
-        items: "Containers",
-        id: Id::Arn("ARN"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["ARN", "Name", "Status"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
+    Resource::regional_inventory(
+        "ListContainers",
+        "Containers",
+        Id::Arn("ARN"),
+        Some(("NextToken", "NextToken")),
+        &["ARN", "Name", "Status"],
+        None,
+    ),
     Resource {
         operation: "DescribeContainer",
         items: "Container",

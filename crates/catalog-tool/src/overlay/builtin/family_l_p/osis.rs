@@ -1,5 +1,4 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
     overlay::{NameError, OverlayClass, ServiceOverlay},
@@ -67,28 +66,22 @@ const GROUPS: &[Group] = &[
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "ListPipelines",
-        items: "Pipelines",
-        id: Id::Arn("PipelineArn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["PipelineArn", "Status", "PipelineName"],
-        tags: Some("Tags"),
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListPipelineEndpoints",
-        items: "PipelineEndpoints",
-        id: Id::Key(&["EndpointId"]),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["EndpointId", "PipelineArn", "Status", "VpcId"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
+    Resource::regional_inventory(
+        "ListPipelines",
+        "Pipelines",
+        Id::Arn("PipelineArn"),
+        Some(("NextToken", "NextToken")),
+        &["PipelineArn", "Status", "PipelineName"],
+        Some("Tags"),
+    ),
+    Resource::regional_inventory(
+        "ListPipelineEndpoints",
+        "PipelineEndpoints",
+        Id::Key(&["EndpointId"]),
+        Some(("NextToken", "NextToken")),
+        &["EndpointId", "PipelineArn", "Status", "VpcId"],
+        None,
+    ),
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {

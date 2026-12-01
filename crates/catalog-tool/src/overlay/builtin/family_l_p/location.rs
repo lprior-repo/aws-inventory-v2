@@ -1,5 +1,4 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
     overlay::{NameError, ServiceOverlay},
@@ -108,61 +107,46 @@ const GROUPS: &[Group] = &[
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "ListGeofenceCollections",
-        items: "Entries",
-        id: Id::Key(&["CollectionName"]),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["CollectionName"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListMaps",
-        items: "Entries",
-        id: Id::Key(&["MapName"]),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["MapName"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListPlaceIndexes",
-        items: "Entries",
-        id: Id::Key(&["IndexName"]),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["IndexName"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListRouteCalculators",
-        items: "Entries",
-        id: Id::Key(&["CalculatorName"]),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["CalculatorName"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListTrackers",
-        items: "Entries",
-        id: Id::Key(&["TrackerName"]),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["TrackerName"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
+    Resource::regional_inventory(
+        "ListGeofenceCollections",
+        "Entries",
+        Id::Key(&["CollectionName"]),
+        Some(("NextToken", "NextToken")),
+        &["CollectionName"],
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListMaps",
+        "Entries",
+        Id::Key(&["MapName"]),
+        Some(("NextToken", "NextToken")),
+        &["MapName"],
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListPlaceIndexes",
+        "Entries",
+        Id::Key(&["IndexName"]),
+        Some(("NextToken", "NextToken")),
+        &["IndexName"],
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListRouteCalculators",
+        "Entries",
+        Id::Key(&["CalculatorName"]),
+        Some(("NextToken", "NextToken")),
+        &["CalculatorName"],
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListTrackers",
+        "Entries",
+        Id::Key(&["TrackerName"]),
+        Some(("NextToken", "NextToken")),
+        &["TrackerName"],
+        None,
+    ),
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {

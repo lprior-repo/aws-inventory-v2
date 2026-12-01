@@ -21,54 +21,13 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is BillingGroupCostReports; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: A paginated call to retrieve a summary report of actual Amazon Web Services charges and the calculated Amazon Web Services charges based on the associated pricing plan of a billing group.",
             ),
         ),
-        (
-            "ListBillingGroups",
-            OperationOverlay {
-                queryable: vec![path("Arn")?],
-                ..read(
-                    "BillingGroups",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Account,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
+        ("ListBillingGroups", list_account_items("BillingGroups")?),
         (
             "ListCustomLineItems",
-            OperationOverlay {
-                queryable: vec![path("Arn")?],
-                ..read(
-                    "CustomLineItems",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Account,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
+            list_account_items("CustomLineItems")?,
         ),
-        (
-            "ListPricingPlans",
-            OperationOverlay {
-                queryable: vec![path("Arn")?],
-                ..read(
-                    "PricingPlans",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Account,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListPricingRules",
-            OperationOverlay {
-                queryable: vec![path("Arn")?],
-                ..read(
-                    "PricingRules",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Account,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
+        ("ListPricingPlans", list_account_items("PricingPlans")?),
+        ("ListPricingRules", list_account_items("PricingRules")?),
     ])
 }
 
@@ -80,6 +39,18 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "Associates the specified tags to a resource with the specified resourceArn . If existing tags on a resource are not specified in the request parameters, they are not changed.",
         ),
     )])
+}
+
+fn list_account_items(items: &str) -> Result<OperationOverlay, NameError> {
+    Ok(OperationOverlay {
+        queryable: vec![path("Arn")?],
+        ..read(
+            items,
+            Identity::Arn(path("Arn")?),
+            Scope::Account,
+            token("NextToken", "NextToken")?,
+        )?
+    })
 }
 
 pub(super) const MODEL_DEFERRALS: &[&str] = &[

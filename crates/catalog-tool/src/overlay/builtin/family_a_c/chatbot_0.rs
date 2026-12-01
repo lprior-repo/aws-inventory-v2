@@ -4,29 +4,11 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "DescribeChimeWebhookConfigurations",
-            OperationOverlay {
-                tags: Some(path("Tags")?),
-                queryable: vec![path("ChatConfigurationArn")?],
-                ..read(
-                    "WebhookConfigurations",
-                    Identity::Arn(path("ChatConfigurationArn")?),
-                    Scope::Account,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
+            list_channel_configurations("WebhookConfigurations")?,
         ),
         (
             "DescribeSlackChannelConfigurations",
-            OperationOverlay {
-                tags: Some(path("Tags")?),
-                queryable: vec![path("ChatConfigurationArn")?],
-                ..read(
-                    "SlackChannelConfigurations",
-                    Identity::Arn(path("ChatConfigurationArn")?),
-                    Scope::Account,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
+            list_channel_configurations("SlackChannelConfigurations")?,
         ),
         (
             "DescribeSlackUserIdentities",
@@ -71,16 +53,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "ListMicrosoftTeamsChannelConfigurations",
-            OperationOverlay {
-                tags: Some(path("Tags")?),
-                queryable: vec![path("ChatConfigurationArn")?],
-                ..read(
-                    "TeamChannelConfigurations",
-                    Identity::Arn(path("ChatConfigurationArn")?),
-                    Scope::Account,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
+            list_channel_configurations("TeamChannelConfigurations")?,
         ),
         (
             "ListMicrosoftTeamsConfiguredTeams",
@@ -101,6 +74,19 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
     ])
+}
+
+fn list_channel_configurations(items: &str) -> Result<OperationOverlay, NameError> {
+    Ok(OperationOverlay {
+        tags: Some(path("Tags")?),
+        queryable: vec![path("ChatConfigurationArn")?],
+        ..read(
+            items,
+            Identity::Arn(path("ChatConfigurationArn")?),
+            Scope::Account,
+            token("NextToken", "NextToken")?,
+        )?
+    })
 }
 
 // Explicit review decisions; Smithy supplies diagnostic text only.

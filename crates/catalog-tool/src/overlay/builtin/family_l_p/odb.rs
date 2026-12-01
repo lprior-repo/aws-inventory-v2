@@ -1,6 +1,5 @@
 use super::super::exclude_members;
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
     overlay::{NameError, ServiceOverlay},
@@ -151,13 +150,12 @@ const GROUPS: &[Group] = &[
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "ListCloudAutonomousVmClusters",
-        items: "cloudAutonomousVmClusters",
-        id: Id::Arn("cloudAutonomousVmClusterArn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &[
+    Resource::regional_inventory(
+        "ListCloudAutonomousVmClusters",
+        "cloudAutonomousVmClusters",
+        Id::Arn("cloudAutonomousVmClusterArn"),
+        Some(("nextToken", "nextToken")),
+        &[
             "cloudAutonomousVmClusterArn",
             "cloudAutonomousVmClusterId",
             "odbNetworkId",
@@ -170,17 +168,14 @@ const RESOURCES: &[Resource] = &[
             "hostname",
             "ocid",
         ],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListCloudExadataInfrastructures",
-        items: "cloudExadataInfrastructures",
-        id: Id::Arn("cloudExadataInfrastructureArn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &[
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListCloudExadataInfrastructures",
+        "cloudExadataInfrastructures",
+        Id::Arn("cloudExadataInfrastructureArn"),
+        Some(("nextToken", "nextToken")),
+        &[
             "cloudExadataInfrastructureArn",
             "cloudExadataInfrastructureId",
             "displayName",
@@ -193,17 +188,14 @@ const RESOURCES: &[Resource] = &[
             "databaseServerType",
             "storageServerType",
         ],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListCloudVmClusters",
-        items: "cloudVmClusters",
-        id: Id::Arn("cloudVmClusterArn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &[
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListCloudVmClusters",
+        "cloudVmClusters",
+        Id::Arn("cloudVmClusterArn"),
+        Some(("nextToken", "nextToken")),
+        &[
             "cloudVmClusterArn",
             "cloudVmClusterId",
             "displayName",
@@ -225,17 +217,14 @@ const RESOURCES: &[Resource] = &[
             "odbNetworkId",
             "odbNetworkArn",
         ],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListOdbNetworks",
-        items: "odbNetworks",
-        id: Id::Arn("odbNetworkArn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &[
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListOdbNetworks",
+        "odbNetworks",
+        Id::Arn("odbNetworkArn"),
+        Some(("nextToken", "nextToken")),
+        &[
             "odbNetworkArn",
             "odbNetworkId",
             "displayName",
@@ -246,17 +235,14 @@ const RESOURCES: &[Resource] = &[
             "ociResourceAnchorName",
             "ociVcnId",
         ],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListOdbPeeringConnections",
-        items: "odbPeeringConnections",
-        id: Id::Arn("odbPeeringConnectionArn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &[
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListOdbPeeringConnections",
+        "odbPeeringConnections",
+        Id::Arn("odbPeeringConnectionArn"),
+        Some(("nextToken", "nextToken")),
+        &[
             "odbPeeringConnectionArn",
             "odbPeeringConnectionId",
             "displayName",
@@ -265,17 +251,14 @@ const RESOURCES: &[Resource] = &[
             "peerNetworkArn",
             "odbPeeringConnectionType",
         ],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListAutonomousDatabases",
-        items: "autonomousDatabases",
-        id: Id::Arn("autonomousDatabaseArn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &[
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListAutonomousDatabases",
+        "autonomousDatabases",
+        Id::Arn("autonomousDatabaseArn"),
+        Some(("nextToken", "nextToken")),
+        &[
             "autonomousDatabaseArn",
             "autonomousDatabaseId",
             "ociResourceAnchorName",
@@ -296,17 +279,14 @@ const RESOURCES: &[Resource] = &[
             "localDisasterRecoveryType",
             "refreshableStatus",
         ],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListExadbVmClusters",
-        items: "exadbVmClusters",
-        id: Id::Arn("exadbVmClusterArn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &[
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListExadbVmClusters",
+        "exadbVmClusters",
+        Id::Arn("exadbVmClusterArn"),
+        Some(("nextToken", "nextToken")),
+        &[
             "exadbVmClusterArn",
             "exadbVmClusterId",
             "clusterName",
@@ -325,17 +305,14 @@ const RESOURCES: &[Resource] = &[
             "scanDnsRecordId",
             "status",
         ],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListExascaleDbStorageVaults",
-        items: "exascaleDbStorageVaults",
-        id: Id::Arn("exascaleDbStorageVaultArn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &[
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListExascaleDbStorageVaults",
+        "exascaleDbStorageVaults",
+        Id::Arn("exascaleDbStorageVaultArn"),
+        Some(("nextToken", "nextToken")),
+        &[
             "exascaleDbStorageVaultArn",
             "exascaleDbStorageVaultId",
             "availabilityZoneId",
@@ -347,10 +324,8 @@ const RESOURCES: &[Resource] = &[
             "status",
             "vaultType",
         ],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
+        None,
+    ),
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
