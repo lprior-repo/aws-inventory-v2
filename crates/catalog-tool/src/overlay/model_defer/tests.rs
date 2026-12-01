@@ -1,5 +1,5 @@
 use super::*;
-use crate::overlay::{Origin, builtin::MODEL_DEFERRALS};
+use crate::overlay::{Origin, builtin::model_deferrals};
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 
@@ -294,13 +294,32 @@ const PINNED: &[(&str, &str, usize, &str)] = &[
         13,
         "e4a24987c36ffc12190825b995b6d92b512d5788bea7a34c4ef8b2aa52e7890e",
     ),
+    (
+        "datazone",
+        "2018-05-10",
+        189,
+        "06b4da9a7f652cfafa8e7c31cb4c74f2dec4aea9426e9caaef23daf87d0c63b0",
+    ),
+    (
+        "deadline",
+        "2023-10-12",
+        113,
+        "251331735d6af3825444af2ec3c17285dd5de72f9d0c95f68c2c2be109152a51",
+    ),
+    (
+        "database-migration-service",
+        "2016-01-01",
+        76,
+        "f3bf6d7aeaa9afb60ba71736f1996f4addffd04f08467479e45f9075c77589e4",
+    ),
 ];
 
 #[test]
 fn model_deferrals_keep_every_review_decision_and_exact_pinned_reason() -> TestResult {
     let policies = crate::overlay::embedded()?;
-    assert_eq!(MODEL_DEFERRALS.len(), PINNED.len());
-    for ((service, names), (expected, version, count, digest)) in MODEL_DEFERRALS.iter().zip(PINNED)
+    assert_eq!(model_deferrals().count(), PINNED.len());
+    for ((service, names, format), &(expected, version, count, digest)) in
+        model_deferrals().zip(PINNED)
     {
         assert_eq!(service, expected);
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
@@ -309,11 +328,11 @@ fn model_deferrals_keep_every_review_decision_and_exact_pinned_reason() -> TestR
         let value = crate::model_source::read_value(&path)?;
         let original = policies
             .iter()
-            .find(|policy| policy.service() == *service)
+            .find(|policy| policy.service() == service)
             .ok_or_else(|| format!("review policy not found: {service}"))?;
         let mut policy = original.clone();
-        add_diagnostics(&mut policy, &value, names)?;
-        assert_parity(original, &policy, *count, digest)?;
+        add_diagnostics(&mut policy, &value, names, format)?;
+        assert_parity(original, &policy, names, count, digest)?;
     }
     Ok(())
 }
@@ -321,6 +340,7 @@ fn model_deferrals_keep_every_review_decision_and_exact_pinned_reason() -> TestR
 fn assert_parity(
     original: &ServiceOverlay,
     policy: &ServiceOverlay,
+    names: &[&str],
     expected_count: usize,
     digest: &str,
 ) -> TestResult {
@@ -332,7 +352,7 @@ fn assert_parity(
             return Err(format!("lost reviewed operation {name}").into());
         };
         let mut expected = old.clone();
-        if old.defer_reason.as_deref() == Some(REASON) {
+        if names.binary_search(&name.as_str()).is_ok() {
             assert_eq!(old.class, Some(OverlayClass::Defer));
             assert_eq!(old.generation_blocker, None);
             assert_eq!(policy.origin_of(name), Origin::Hand);
@@ -373,6 +393,26 @@ fn documentation_is_single_line_and_truncated_at_a_unicode_boundary() -> Result<
     assert_eq!(
         excerpt(&tags, &format!("{long_word}é")),
         Some(format!("{long_word}…"))
+    );
+    Ok(())
+}
+
+#[test]
+fn df_first_sentence_keeps_tag_boundaries_and_stops_after_the_first_period()
+-> Result<(), regex::Error> {
+    let tags = Regex::new(r"<[^>]*>")?;
+    assert_eq!(
+        first_sentence(
+            &tags,
+            "<p>Reads<code>Name</code> values. They are optional.</p>"
+        )
+        .as_deref(),
+        Some("Reads Name values.")
+    );
+    assert_eq!(first_sentence(&tags, "<p></p>"), None);
+    assert_eq!(
+        first_sentence(&tags, &"é".repeat(FIRST_SENTENCE_LIMIT + 1)),
+        Some("é".repeat(FIRST_SENTENCE_LIMIT))
     );
     Ok(())
 }

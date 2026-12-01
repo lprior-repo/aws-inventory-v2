@@ -127,6 +127,17 @@ pub(super) fn reviewed(
     dispositions: &[&[(&'static str, &'static str)]],
     denials: &[(&'static str, DenyReason)],
 ) -> Result<ServiceOverlay, NameError> {
+    reviewed_with_model_deferrals(service_name, callable, dispositions, denials, &[])
+}
+
+pub(super) fn reviewed_with_model_deferrals(
+    service_name: &str,
+    callable: Vec<Entry>,
+    dispositions: &[&[(&'static str, &'static str)]],
+    denials: &[(&'static str, DenyReason)],
+    model_deferrals: &[&'static str],
+) -> Result<ServiceOverlay, NameError> {
+    use crate::overlay::model_defer::PARENT_BINDING_REASON;
     service(
         service_name,
         callable
@@ -141,6 +152,11 @@ pub(super) fn reviewed(
                 denials
                     .iter()
                     .map(|(operation, reason)| denied(operation, *reason)),
+            )
+            .chain(
+                model_deferrals
+                    .iter()
+                    .map(|operation| deferred(operation, PARENT_BINDING_REASON)),
             )
             .collect(),
     )

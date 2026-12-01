@@ -14,19 +14,10 @@ mod s_datasync;
 mod s_datasync_decisions_0;
 mod s_datasync_decisions_1;
 mod s_datazone;
-mod s_datazone_decisions_0;
-mod s_datazone_decisions_1;
-mod s_datazone_decisions_2;
-mod s_datazone_decisions_3;
-mod s_datazone_decisions_4;
-mod s_datazone_decisions_5;
 mod s_dax;
 mod s_dax_decisions_0;
 mod s_deadline;
-mod s_deadline_decisions_0;
-mod s_deadline_decisions_1;
 mod s_deadline_decisions_2;
-mod s_deadline_decisions_3;
 mod s_detective;
 mod s_detective_decisions_0;
 mod s_device_farm;
@@ -187,3 +178,12 @@ mod tests_d_f_registry;
 mod tests_descendants;
 #[cfg(test)]
 mod tests_eventbridge;
+
+pub(in crate::overlay) const MODEL_DEFERRALS: &[(&str, &[&str])] = &[
+    ("datazone", s_datazone::MODEL_DEFERRALS),
+    ("deadline", s_deadline::MODEL_DEFERRALS),
+    (
+        "database-migration-service",
+        s_database_migration_service::MODEL_DEFERRALS,
+    ),
+];
