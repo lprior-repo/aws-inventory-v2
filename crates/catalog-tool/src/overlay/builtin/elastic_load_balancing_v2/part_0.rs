@@ -1,4 +1,4 @@
-use super::super::{empty, name, path};
+use super::super::{empty, lowering, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
     Binding, FixedValue, Identity, IdentityField, ItemSelector, NameError, OperationOverlay,
@@ -87,10 +87,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("NextMarker")?, optional: false })),
         ..empty()
     }),
-("DescribeSSLPolicies", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-        ..empty()
-    }),
+("DescribeSSLPolicies", lowering::denied(DenyReason::ReferenceData)),
 ("DescribeTags", OperationOverlay {
         class: Some(OverlayClass::Defer),
         defer_reason: Some("ResourceArns must cover load balancers, target groups, listeners, and rules; one from/path binding cannot union these sources or enrich their tags. Enabling only one ARN source would silently omit the others.".to_owned()),
@@ -131,17 +128,8 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         defer_reason: Some("Output contains only Policy and no ResourceArn. Requires request ResourceArn in singleton identity or parent trust-store policy enrichment; Policy text is mutable configuration, not a stable resource identity.".to_owned()),
         ..empty()
     }),
-("GetTrustStoreCaCertificatesBundle", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("GetTrustStoreRevocationContent", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("AddListenerCertificates", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    })
+("GetTrustStoreCaCertificatesBundle", lowering::denied(DenyReason::Content)),
+("GetTrustStoreRevocationContent", lowering::denied(DenyReason::Content)),
+("AddListenerCertificates", lowering::denied(DenyReason::Mutating))
     ])
 }
