@@ -1,0 +1,384 @@
+//! PostgreSQL binary COPY tuple writer.
+//!
+//! Fields are written straight from response-buffer spans. Escaped strings
+//! are unescaped directly into the output with a back-patched length, so no
+//! field ever lives in its own allocation.
+
+use crate::json::{DecodeError, Kind, Span, unescape_into};
+
+pub const HEADER: &[u8; 19] = b"PGCOPY\n\xff\r\n\0\0\0\0\0\0\0\0\0";
+const PG_EPOCH_UNIX: i64 = 946_684_800;
+
+pub struct CopyBuf {
+    pub buf: Vec<u8>,
+    pub rows: u64,
+}
+
+impl CopyBuf {
+    pub fn with_capacity(cap: usize) -> Self {
+        let mut buf = Vec::with_capacity(cap.max(64));
+        buf.extend_from_slice(HEADER);
+        Self { buf, rows: 0 }
+    }
+
+    /// Drop all tuples but keep the header and the allocation.
+    #[inline]
+    pub fn reset(&mut self) {
+        self.buf.truncate(HEADER.len());
+        self.rows = 0;
+    }
+
+    pub fn tuples(&self) -> &[u8] {
+        &self.buf[HEADER.len()..]
+    }
+
+    /// Complete stream (header + tuples + trailer) for `COPY ... FROM STDIN (FORMAT binary)`.
+    pub fn finished(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.buf.len() + 2);
+        out.extend_from_slice(&self.buf);
+        out.extend_from_slice(&(-1i16).to_be_bytes());
+        out
+    }
+
+    /// Reserve a tuple's worst case once so field writes never reallocate.
+    #[inline(always)]
+    pub fn reserve_row(&mut self, bytes: usize) {
+        self.buf.reserve(bytes);
+    }
+
+    #[inline(always)]
+    pub fn begin_row(&mut self, fields: i16) {
+        self.buf.extend_from_slice(&fields.to_be_bytes());
+        self.rows += 1;
+    }
+
+    #[inline(always)]
+    pub fn null(&mut self) {
+        self.buf.extend_from_slice(&(-1i32).to_be_bytes());
+    }
+
+    #[inline(always)]
+    pub fn bytes(&mut self, v: &[u8]) -> Result<(), DecodeError> {
+        let len = i32::try_from(v.len()).map_err(|_| DecodeError::TooLarge)?;
+        self.buf.extend_from_slice(&len.to_be_bytes());
+        self.buf.extend_from_slice(v);
+        Ok(())
+    }
+
+    #[inline(always)]
+    fn patch_len(&mut self, at: usize) -> Result<(), DecodeError> {
+        let len = i32::try_from(self.buf.len() - at - 4).map_err(|_| DecodeError::TooLarge)?;
+        self.buf[at..at + 4].copy_from_slice(&len.to_be_bytes());
+        Ok(())
+    }
+
+    /// Length-prefixed field copied from `src[start..end]`. Fields up to 32
+    /// bytes use one unaligned 32-byte load/store ("wild copy"): it may read
+    /// past `end` (bounded by `src`) and write past the field into reserved
+    /// capacity, which the next field or `set_len` overwrites/ignores.
+    #[inline(always)]
+    fn field(&mut self, prefix: Option<u8>, src: &[u8], start: usize, end: usize) -> Result<(), DecodeError> {
+        let body = end - start;
+        let len = body + prefix.is_some() as usize;
+        let wire = i32::try_from(len).map_err(|_| DecodeError::TooLarge)?;
+        assert!(end <= src.len());
+        self.buf.reserve(4 + len + 64);
+        let at = self.buf.len();
+        // SAFETY: capacity >= at + 4 + len + 64 (reserved above), so every
+        // store below stays inside the allocation; the wild loads are taken only
+        // when start + chunks*32 <= src.len(); set_len covers exactly the bytes written.
+        unsafe {
+            let mut d = self.buf.as_mut_ptr().add(at);
+            (d as *mut [u8; 4]).write_unaligned(wire.to_be_bytes());
+            d = d.add(4);
+            if let Some(p) = prefix {
+                d.write(p);
+                d = d.add(1);
+            }
+            let s = src.as_ptr().add(start);
+            // Round up to whole 32-byte chunks; the overrun (< 32 bytes) lands in
+            // the reserved slack (+64) and is either overwritten or past set_len.
+            let chunks = body.div_ceil(32);
+            if body <= 256 && start + chunks * 32 <= src.len() {
+                for k in 0..chunks {
+                    let o = k * 32;
+                    (d.add(o) as *mut [u8; 32]).write_unaligned((s.add(o) as *const [u8; 32]).read_unaligned());
+                }
+            } else {
+                std::ptr::copy_nonoverlapping(s, d, body);
+            }
+            self.buf.set_len(at + 4 + len);
+        }
+        Ok(())
+    }
+
+    #[inline(always)]
+    pub fn text(&mut self, src: &[u8], s: Span) -> Result<(), DecodeError> {
+        let raw = &src[s.start as usize..s.end as usize];
+        match s.kind {
+            Kind::Str => self.field(None, src, s.start as usize, s.end as usize),
+            Kind::StrEsc => {
+                let at = self.buf.len();
+                self.buf.extend_from_slice(&[0; 4]);
+                unescape_into(raw, &mut self.buf)?;
+                self.patch_len(at)
+            }
+            Kind::Missing | Kind::Null => {
+                self.null();
+                Ok(())
+            }
+            _ => Err(DecodeError::Type(s.start as usize)),
+        }
+    }
+
+    #[inline(always)]
+    pub fn int8(&mut self, src: &[u8], s: Span) -> Result<(), DecodeError> {
+        match s.kind {
+            Kind::Missing | Kind::Null => {
+                self.null();
+                Ok(())
+            }
+            Kind::Num => {
+                let v = parse_i64(&src[s.start as usize..s.end as usize]).ok_or(DecodeError::Number(s.start as usize))?;
+                self.buf.extend_from_slice(&8i32.to_be_bytes());
+                self.buf.extend_from_slice(&v.to_be_bytes());
+                Ok(())
+            }
+            _ => Err(DecodeError::Type(s.start as usize)),
+        }
+    }
+
+    #[inline(always)]
+    pub fn float8(&mut self, src: &[u8], s: Span) -> Result<(), DecodeError> {
+        let v: f64 = match s.kind {
+            Kind::Missing | Kind::Null => {
+                self.null();
+                return Ok(());
+            }
+            Kind::Num => std::str::from_utf8(&src[s.start as usize..s.end as usize])
+                .ok()
+                .and_then(|t| t.parse().ok())
+                .ok_or(DecodeError::Number(s.start as usize))?,
+            // Smithy JSON encodes non-finite doubles as strings.
+            Kind::Str => match &src[s.start as usize..s.end as usize] {
+                b"NaN" => f64::NAN,
+                b"Infinity" => f64::INFINITY,
+                b"-Infinity" => f64::NEG_INFINITY,
+                _ => return Err(DecodeError::Number(s.start as usize)),
+            },
+            _ => return Err(DecodeError::Type(s.start as usize)),
+        };
+        self.buf.extend_from_slice(&8i32.to_be_bytes());
+        self.buf.extend_from_slice(&v.to_bits().to_be_bytes());
+        Ok(())
+    }
+
+    #[inline(always)]
+    pub fn boolean(&mut self, _src: &[u8], s: Span) -> Result<(), DecodeError> {
+        let v = match s.kind {
+            Kind::True => 1u8,
+            Kind::False => 0u8,
+            Kind::Missing | Kind::Null => {
+                self.null();
+                return Ok(());
+            }
+            _ => return Err(DecodeError::Type(s.start as usize)),
+        };
+        self.buf.extend_from_slice(&1i32.to_be_bytes());
+        self.buf.push(v);
+        Ok(())
+    }
+
+    #[inline(always)]
+    pub fn timestamptz_us(&mut self, pg_us: i64) {
+        self.buf.extend_from_slice(&8i32.to_be_bytes());
+        self.buf.extend_from_slice(&pg_us.to_be_bytes());
+    }
+
+    #[inline(always)]
+    pub fn timestamptz_rfc3339(&mut self, src: &[u8], s: Span) -> Result<(), DecodeError> {
+        match s.kind {
+            Kind::Missing | Kind::Null => {
+                self.null();
+                Ok(())
+            }
+            Kind::Str => {
+                let us = rfc3339_to_pg_us(&src[s.start as usize..s.end as usize]).ok_or(DecodeError::Timestamp(s.start as usize))?;
+                self.timestamptz_us(us);
+                Ok(())
+            }
+            _ => Err(DecodeError::Type(s.start as usize)),
+        }
+    }
+
+    #[inline(always)]
+    pub fn timestamptz_epoch(&mut self, src: &[u8], s: Span) -> Result<(), DecodeError> {
+        match s.kind {
+            Kind::Missing | Kind::Null => {
+                self.null();
+                Ok(())
+            }
+            Kind::Num => {
+                let us = epoch_to_pg_us(&src[s.start as usize..s.end as usize]).ok_or(DecodeError::Timestamp(s.start as usize))?;
+                self.timestamptz_us(us);
+                Ok(())
+            }
+            _ => Err(DecodeError::Type(s.start as usize)),
+        }
+    }
+
+    /// jsonb binary format: version byte 1 followed by the JSON text. The text
+    /// is the raw response slice, so nested data is never parsed on the client.
+    #[inline(always)]
+    pub fn jsonb_raw(&mut self, src: &[u8], s: Span) -> Result<(), DecodeError> {
+        let (a, b) = match s.kind {
+            Kind::Missing | Kind::Null => {
+                self.null();
+                return Ok(());
+            }
+            // String spans exclude their quotes; jsonb needs them.
+            Kind::Str | Kind::StrEsc => (s.start as usize - 1, s.end as usize + 1),
+            _ => (s.start as usize, s.end as usize),
+        };
+        self.field(Some(1), src, a, b)
+    }
+}
+
+#[inline(always)]
+fn parse_i64(b: &[u8]) -> Option<i64> {
+    let (neg, digits) = match b.first()? {
+        b'-' => (true, &b[1..]),
+        _ => (false, b),
+    };
+    if digits.is_empty() {
+        return None;
+    }
+    let mut v: i64 = 0;
+    for &d in digits {
+        if !d.is_ascii_digit() {
+            return None;
+        }
+        v = v.checked_mul(10)?.checked_add((d - b'0') as i64)?;
+    }
+    Some(if neg { -v } else { v })
+}
+
+#[inline(always)]
+fn num2(b: &[u8], at: usize) -> Option<i64> {
+    let x = *b.get(at)?;
+    let y = *b.get(at + 1)?;
+    if x.is_ascii_digit() && y.is_ascii_digit() { Some(((x - b'0') * 10 + (y - b'0')) as i64) } else { None }
+}
+
+/// Days since 1970-01-01 for a proleptic Gregorian date (Hinnant's algorithm).
+#[inline(always)]
+pub fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = if m > 2 { m - 3 } else { m + 9 };
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// `YYYY-MM-DDTHH:MM:SS[.f{1,9}](Z|±HH:MM)` -> microseconds since 2000-01-01 UTC.
+/// Sub-microsecond digits are truncated.
+#[inline(always)]
+pub fn rfc3339_to_pg_us(b: &[u8]) -> Option<i64> {
+    if b.len() < 20 || b[4] != b'-' || b[7] != b'-' || !matches!(b[10], b'T' | b't' | b' ') || b[13] != b':' || b[16] != b':' {
+        return None;
+    }
+    let year = num2(b, 0)? * 100 + num2(b, 2)?;
+    let (mon, day, hour, min, sec) = (num2(b, 5)?, num2(b, 8)?, num2(b, 11)?, num2(b, 14)?, num2(b, 17)?);
+    if !(1..=12).contains(&mon) || !(1..=31).contains(&day) || hour > 23 || min > 59 || sec > 60 {
+        return None;
+    }
+    let mut i = 19;
+    let mut frac_us = 0i64;
+    if b.get(i) == Some(&b'.') {
+        i += 1;
+        let mut digits = 0;
+        while let Some(&d) = b.get(i) {
+            if !d.is_ascii_digit() {
+                break;
+            }
+            if digits < 6 {
+                frac_us = frac_us * 10 + (d - b'0') as i64;
+            }
+            digits += 1;
+            i += 1;
+        }
+        if digits == 0 {
+            return None;
+        }
+        for _ in digits..6 {
+            frac_us *= 10;
+        }
+    }
+    let offset = match b.get(i)? {
+        b'Z' | b'z' if i + 1 == b.len() => 0,
+        sign @ (b'+' | b'-') if i + 6 == b.len() && b[i + 3] == b':' => {
+            let off = num2(b, i + 1)? * 3600 + num2(b, i + 4)? * 60;
+            if *sign == b'+' { off } else { -off }
+        }
+        _ => return None,
+    };
+    let unix = days_from_civil(year, mon, day) * 86_400 + hour * 3600 + min * 60 + sec - offset;
+    Some((unix - PG_EPOCH_UNIX) * 1_000_000 + frac_us)
+}
+
+/// Epoch seconds with optional fraction -> microseconds since 2000-01-01 UTC.
+#[inline(always)]
+pub fn epoch_to_pg_us(b: &[u8]) -> Option<i64> {
+    if b.iter().any(|&c| c == b'e' || c == b'E') {
+        let v: f64 = std::str::from_utf8(b).ok()?.parse().ok()?;
+        return Some(((v - PG_EPOCH_UNIX as f64) * 1e6) as i64);
+    }
+    let (neg, b) = match b.first()? {
+        b'-' => (true, &b[1..]),
+        _ => (false, b),
+    };
+    let dot = b.iter().position(|&c| c == b'.');
+    let whole = parse_i64(&b[..dot.unwrap_or(b.len())])?;
+    let mut frac = 0i64;
+    if let Some(d) = dot {
+        let f = &b[d + 1..];
+        let mut n = 0;
+        for &c in f {
+            if !c.is_ascii_digit() {
+                return None;
+            }
+            if n < 6 {
+                frac = frac * 10 + (c - b'0') as i64;
+                n += 1;
+            }
+        }
+        for _ in n..6 {
+            frac *= 10;
+        }
+    }
+    let us = whole * 1_000_000 + frac;
+    let us = if neg { -us } else { us };
+    Some(us - PG_EPOCH_UNIX * 1_000_000)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rfc3339_matches_known_values() {
+        assert_eq!(rfc3339_to_pg_us(b"2000-01-01T00:00:00Z"), Some(0));
+        assert_eq!(rfc3339_to_pg_us(b"2000-01-01T00:00:01.5Z"), Some(1_500_000));
+        assert_eq!(rfc3339_to_pg_us(b"2000-01-01T01:00:00+01:00"), Some(0));
+        assert_eq!(rfc3339_to_pg_us(b"2026-11-30T12:34:56.789123456Z"), Some((1_796_042_096 - PG_EPOCH_UNIX) * 1_000_000 + 789_123));
+        assert_eq!(rfc3339_to_pg_us(b"2026-11-30"), None);
+    }
+
+    #[test]
+    fn epoch_seconds() {
+        assert_eq!(epoch_to_pg_us(b"946684800"), Some(0));
+        assert_eq!(epoch_to_pg_us(b"946684801.25"), Some(1_250_000));
+    }
+}
