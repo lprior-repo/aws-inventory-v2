@@ -115,17 +115,7 @@ impl<'a> Model<'a> {
     ) -> Result<ShapeRef<'a>, &'static str> {
         for segment in path.split('.') {
             current = self.unwrap_aggregates(current)?;
-            if !matches!(shape_type(current.value), Some("structure" | "union")) {
-                return Err("path traverses neither a structure nor a union");
-            }
-            let member = current
-                .value
-                .get("members")
-                .and_then(Value::as_object)
-                .and_then(|members| members.get(segment))
-                .ok_or("member does not exist")?;
-            let target = target(member).ok_or("member target is absent")?;
-            current = self.shape(target).ok_or("member target does not exist")?;
+            (_, current) = resolve_member_segment(self, current, segment)?;
         }
         Ok(current)
     }
