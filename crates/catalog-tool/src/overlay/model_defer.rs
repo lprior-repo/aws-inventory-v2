@@ -12,6 +12,8 @@ const FIRST_SENTENCE_LIMIT: usize = 200;
 pub(super) enum DiagnosticFormat {
     ModelExcerpt,
     PinnedFirstSentence,
+    RequiredSelectors,
+    TagObservation,
 }
 
 pub(super) fn deferred() -> OperationOverlay {
@@ -67,7 +69,51 @@ fn reason(
     Ok(match format {
         DiagnosticFormat::ModelExcerpt => model_excerpt(&required, tags, doc),
         DiagnosticFormat::PinnedFirstSentence => pinned_first_sentence(&required, tags, doc),
+        DiagnosticFormat::RequiredSelectors => {
+            required_selectors(&required, model.members(id, "output")?, tags, doc)
+        }
+        DiagnosticFormat::TagObservation => tag_observation(&required, tags, doc),
     })
+}
+
+fn required_selectors(
+    required: &str,
+    members: Option<&serde_json::Map<String, Value>>,
+    tags: &Regex,
+    doc: Option<&str>,
+) -> String {
+    let response = members
+        .into_iter()
+        .flat_map(serde_json::Map::keys)
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let purpose = purpose(tags, doc, 250);
+    format!(
+        "Required selectors {required} are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members {response}. Pinned purpose: {purpose}"
+    )
+}
+
+fn tag_observation(required: &str, tags: &Regex, doc: Option<&str>) -> String {
+    let required = if required.is_empty() {
+        "semantic resource selector documented by API"
+    } else {
+        required
+    };
+    let purpose = purpose(tags, doc, 300);
+    format!(
+        "Tag-only observation must join the originating resource identity with complete-snapshot semantics, not be persisted as a separate resource. Required request members: {required}. Pinned purpose: {purpose}"
+    )
+}
+
+fn purpose(tags: &Regex, doc: Option<&str>, limit: usize) -> String {
+    let plain = tags.replace_all(doc.unwrap_or_default(), " ");
+    plain
+        .split_whitespace()
+        .enumerate()
+        .flat_map(|(index, word)| (index != 0).then_some(' ').into_iter().chain(word.chars()))
+        .take(limit)
+        .collect()
 }
 
 fn model_excerpt(required: &str, tags: &Regex, doc: Option<&str>) -> String {

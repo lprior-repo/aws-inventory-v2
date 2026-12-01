@@ -593,10 +593,16 @@ const PINNED: &[(&str, &str, usize, &str)] = &[
 #[test]
 fn model_deferrals_keep_every_review_decision_and_exact_pinned_reason() -> TestResult {
     let policies = crate::overlay::embedded()?;
-    assert_eq!(model_deferrals().count(), PINNED.len());
-    for ((service, names, format), &(expected, version, count, digest)) in
-        model_deferrals().zip(PINNED)
-    {
+    let existing = || {
+        model_deferrals().filter(|(_, _, format)| {
+            matches!(
+                format,
+                DiagnosticFormat::ModelExcerpt | DiagnosticFormat::PinnedFirstSentence
+            )
+        })
+    };
+    assert_eq!(existing().count(), PINNED.len());
+    for ((service, names, format), &(expected, version, count, digest)) in existing().zip(PINNED) {
         assert_eq!(service, expected);
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
             "../../.local/aws-models/models/{service}/service/{version}/{service}-{version}.json"
@@ -689,6 +695,74 @@ fn df_first_sentence_keeps_tag_boundaries_and_stops_after_the_first_period()
     assert_eq!(
         first_sentence(&tags, &"é".repeat(FIRST_SENTENCE_LIMIT + 1)),
         Some("é".repeat(FIRST_SENTENCE_LIMIT))
+    );
+    Ok(())
+}
+
+#[test]
+fn qs_modeled_deferrals_match_legacy_bytes_without_changing_decisions() -> TestResult {
+    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.local/aws-models");
+    let values = crate::overlay::read_model_values(&source)?;
+    let originals = crate::overlay::embedded()?;
+    let mut recipes = std::collections::BTreeMap::<_, Vec<_>>::new();
+    for (service, names, format) in model_deferrals().filter(|(_, _, format)| {
+        matches!(
+            format,
+            DiagnosticFormat::RequiredSelectors | DiagnosticFormat::TagObservation
+        )
+    }) {
+        assert!(
+            names
+                .windows(2)
+                .all(|pair| matches!(pair, [left, right] if left < right))
+        );
+        recipes.entry(service).or_default().push((names, format));
+    }
+    let mut digest = Sha256::new();
+    let mut count = 0;
+    for (service, recipes) in recipes {
+        let value = values.get(service).ok_or("missing pinned model")?;
+        let original = originals
+            .iter()
+            .find(|policy| policy.service() == service)
+            .ok_or("missing reviewed policy")?;
+        let mut policy = original.clone();
+        for (names, format) in &recipes {
+            add_diagnostics(&mut policy, value, names, *format)?;
+        }
+        assert_eq!(policy.operations().len(), original.operations().len());
+        let before = count;
+        for (name, old) in original.operations() {
+            let entry = policy.operations().get(name).ok_or("missing operation")?;
+            let mut expected = old.clone();
+            if recipes
+                .iter()
+                .any(|(names, _)| names.binary_search(&name.as_str()).is_ok())
+            {
+                assert_eq!(old.class, Some(OverlayClass::Defer), "{service}/{name}");
+                assert_eq!(old.generation_blocker, None);
+                assert_eq!(policy.origin_of(name), Origin::Hand);
+                let reason = entry.defer_reason.as_deref().ok_or("missing reason")?;
+                digest.update(format!("{service}\t{name}\t{reason}\n"));
+                expected.defer_reason.clone_from(&entry.defer_reason);
+                count += 1;
+            }
+            assert_eq!(entry, &expected, "policy changed for {service}/{name}");
+        }
+        assert_eq!(
+            count - before,
+            recipes.iter().map(|(names, _)| names.len()).sum::<usize>()
+        );
+    }
+    assert_eq!(count, 887);
+    let actual = digest
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    assert_eq!(
+        actual,
+        "059f20ac955e04d3902da079ce586737981b8a8d22d6dcfd45fa2d44c80e8e2a"
     );
     Ok(())
 }

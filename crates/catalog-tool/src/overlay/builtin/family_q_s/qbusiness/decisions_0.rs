@@ -4,76 +4,8 @@ use crate::classes::DenyReason;
 pub(super) const DECISIONS: Decisions = Decisions {
     deferred: &[
         (
-            "CheckDocumentAccess",
-            "Required selectors applicationId, indexId, userId, documentId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members userGroups, userAliases, hasAccess, documentAcl. Pinned purpose: Verifies if a user has access permissions for a specified document and returns the actual ACL attached to the document. Resolves user access on the document via user aliases and groups when verifying user access.",
-        ),
-        (
-            "GetApplication",
-            "Required selectors applicationId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members displayName, applicationId, applicationArn, identityType, iamIdentityProviderArn, identityCenterApplicationArn, roleArn, status, description, encryptionConfiguration, createdAt, updatedAt, error, attachmentsConfiguration, qAppsConfiguration, personalizationConfiguration, autoSubscriptionConfiguration, clientIdsForOIDC, quickSightConfiguration. Pinned purpose: Gets information about an existing Amazon Q Business application.",
-        ),
-        (
-            "GetChatControlsConfiguration",
-            "Required selectors applicationId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members responseScope, orchestrationConfiguration, blockedPhrases, topicConfigurations, creatorModeConfiguration, nextToken, hallucinationReductionConfiguration. Pinned purpose: Gets information about chat controls configured for an existing Amazon Q Business application.",
-        ),
-        (
-            "GetChatResponseConfiguration",
-            "Required selectors applicationId, chatResponseConfigurationId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members chatResponseConfigurationId, chatResponseConfigurationArn, displayName, createdAt, inUseConfiguration, lastUpdateConfiguration. Pinned purpose: Retrieves detailed information about a specific chat response configuration from an Amazon Q Business application. This operation returns the complete configuration settings and metadata.",
-        ),
-        (
-            "GetDataAccessor",
-            "Required selectors applicationId, dataAccessorId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members displayName, dataAccessorId, dataAccessorArn, applicationId, idcApplicationArn, principal, actionConfigurations, authenticationDetail, createdAt, updatedAt. Pinned purpose: Retrieves information about a specified data accessor. This operation returns details about the data accessor, including its display name, unique identifier, Amazon Resource Name (ARN), the associated Amazon Q Business application and IAM Identity Ce",
-        ),
-        (
-            "GetDataSource",
-            "Required selectors applicationId, indexId, dataSourceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members applicationId, indexId, dataSourceId, dataSourceArn, displayName, type, configuration, vpcConfiguration, createdAt, updatedAt, description, status, syncSchedule, roleArn, error, documentEnrichmentConfiguration, mediaExtractionConfiguration. Pinned purpose: Gets information about an existing Amazon Q Business data source connector.",
-        ),
-        (
-            "GetGroup",
-            "Required selectors applicationId, indexId, groupName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members status, statusHistory. Pinned purpose: Describes a group by group name.",
-        ),
-        (
-            "GetIndex",
-            "Required selectors applicationId, indexId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members applicationId, indexId, displayName, indexArn, status, type, description, createdAt, updatedAt, capacityConfiguration, documentAttributeConfigurations, error, indexStatistics. Pinned purpose: Gets information about an existing Amazon Q Business index.",
-        ),
-        (
-            "GetPlugin",
-            "Required selectors applicationId, pluginId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members applicationId, pluginId, displayName, type, serverUrl, authConfiguration, customPluginConfiguration, buildStatus, pluginArn, state, createdAt, updatedAt. Pinned purpose: Gets information about an existing Amazon Q Business plugin.",
-        ),
-        (
-            "GetPolicy",
-            "Required selectors applicationId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members policy. Pinned purpose: Retrieves the current permission policy for a Amazon Q Business application. The policy is returned as a JSON-formatted string and defines the IAM actions that are allowed or denied for the application's resources.",
-        ),
-        (
             "GetRetriever",
             "Required selectors applicationId, retrieverId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members applicationId, retrieverId, retrieverArn, type, status, displayName, configuration, roleArn, createdAt, updatedAt. Pinned purpose: Gets information about an existing retriever used by an Amazon Q Business application.",
-        ),
-        (
-            "GetUser",
-            "Required selectors applicationId, userId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members userAliases. Pinned purpose: Describes the universally unique identifier (UUID) associated with a local user in a data source.",
-        ),
-        (
-            "GetWebExperience",
-            "Required selectors applicationId, webExperienceId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members applicationId, webExperienceId, webExperienceArn, defaultEndpoint, status, createdAt, updatedAt, title, subtitle, welcomeMessage, samplePromptsControlMode, origins, roleArn, identityProviderConfiguration, authenticationConfiguration, error, browserExtensionConfiguration, customizationConfiguration. Pinned purpose: Gets information about an existing Amazon Q Business web experience.",
-        ),
-        (
-            "ListAttachments",
-            "Required selectors applicationId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members attachments, nextToken. Pinned purpose: Gets a list of attachments associated with an Amazon Q Business web experience or a list of attachements associated with a specific Amazon Q Business conversation.",
-        ),
-        (
-            "ListChatResponseConfigurations",
-            "Required selectors applicationId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members chatResponseConfigurations, nextToken. Pinned purpose: Retrieves a list of all chat response configurations available in a specified Amazon Q Business application. This operation returns summary information about each configuration to help administrators manage and select appropriate response settings.",
-        ),
-        (
-            "ListConversations",
-            "Required selectors applicationId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members nextToken, conversations. Pinned purpose: Lists one or more Amazon Q Business conversations.",
-        ),
-        (
-            "ListDataAccessors",
-            "Required selectors applicationId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members dataAccessors, nextToken. Pinned purpose: Lists the data accessors for a Amazon Q Business application. This operation returns a paginated list of data accessor summaries, including the friendly name, unique identifier, ARN, associated IAM role, and creation/update timestamps for each data a",
-        ),
-        (
-            "ListDataSourceSyncJobs",
-            "Required selectors dataSourceId, applicationId, indexId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members history, nextToken. Pinned purpose: Get information about an Amazon Q Business data source connector synchronization.",
         ),
         (
             "ListDocuments",
