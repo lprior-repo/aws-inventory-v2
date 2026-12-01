@@ -171,7 +171,7 @@ async fn given_pca_templates_with_shared_group_sid_when_nested_acl_pages_resume_
         let lease = scenario.claim().await?;
         let operation = lease.scope().operation().as_str().to_owned();
         let plan = plan(&catalog, "pca-connector-ad", &operation)?;
-        let (request, wire) = scenario.request(plan, &lease)?;
+        let (request, wire) = scenario.request(plan, &lease).await?;
         let second = lease.token().is_some();
         assert_cursor(&wire, second)?;
         let body = match operation.as_str() {

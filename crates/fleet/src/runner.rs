@@ -60,7 +60,7 @@ pub struct PgRunner<'a, 'catalog> {
     owner: FleetOwner,
     catalog_hash: [u8; 32],
     credentials: credentials::Sources,
-    gate: CredentialGate,
+    gate: std::sync::Arc<CredentialGate>,
     quotas: quota::States,
     account_execution_workers: usize,
 }
@@ -96,12 +96,12 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
             tracing::error!(%error, "shared fleet initialization failed");
             RunFailure::failed("fleet_initialization")
         })?;
-        let gate = CredentialGate::new(
+        let gate = std::sync::Arc::new(CredentialGate::new(
             spec.credential_resolutions,
             budget
                 .per_shard_sts_milli_rps(options.shard)
                 .map_err(|_| RunFailure::failed("shard_sts_budget"))?,
-        )?;
+        )?);
         let owner = FleetOwner::parse(&uuid::Uuid::new_v4().to_string()).map_err(store_failure)?;
         let catalog_hash = *catalog.source_digest();
         let credentials = credentials::Sources::new(
@@ -169,7 +169,10 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
         cancel: CancellationToken,
     ) -> Result<AccountReport, RunFailure> {
         let started = Instant::now();
-        let credentials = self.credentials.target(target, &self.gate, &cancel).await?;
+        let credentials = self
+            .credentials
+            .target(target, std::sync::Arc::clone(&self.gate), &cancel)
+            .await?;
         let account = AccountId::parse(target.account())
             .map_err(|_| RunFailure::failed("account_identity"))?;
         let regions = target

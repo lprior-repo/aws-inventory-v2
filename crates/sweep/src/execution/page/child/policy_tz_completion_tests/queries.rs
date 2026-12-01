@@ -25,7 +25,7 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
                 "unexpected cross-service fixture producer: {}",
                 plan.service_name()
             );
-            let (request, wire) = self.request(plan, &lease)?;
+            let (request, wire) = self.request(plan, &lease).await?;
             let body = respond(plan, &request, &wire, lease.token().is_some())?;
             let count = seen.entry(operation.to_owned()).or_insert(0_usize);
             *count = count.saturating_add(1);

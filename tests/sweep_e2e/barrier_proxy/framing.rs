@@ -45,6 +45,8 @@ pub(super) fn hop_by_hop(name: &HeaderName) -> bool {
     .any(|value| name == value)
         || name.as_str().eq_ignore_ascii_case("keep-alive")
         || name.as_str().eq_ignore_ascii_case("proxy-connection")
+        || name.as_str().eq_ignore_ascii_case("te")
+        || name.as_str().eq_ignore_ascii_case("trailer")
 }
 
 pub(super) fn content_length(headers: &HeaderMap) -> Result<usize> {
@@ -79,32 +81,34 @@ pub(super) fn contains(bytes: &[u8], needle: &[u8]) -> bool {
 
 pub(super) async fn write_response(
     stream: &mut tokio_rustls::server::TlsStream<TcpStream>,
-    response: &aws_wire::transport::Response,
+    response: &http::Response<Bytes>,
 ) -> Result<()> {
+    let status = response.status();
     let mut head = format!(
         "HTTP/1.1 {} {}\r\n",
-        response.status.as_u16(),
-        response
-            .status
+        status.as_u16(),
+        status
             .canonical_reason()
             .context("AWS response status has no reason")?
-    );
-    for name in [
-        "content-type",
-        "content-encoding",
-        "x-amzn-requestid",
-        "x-amz-request-id",
-        "x-amzn-errortype",
-    ] {
-        if let Some(value) = response.headers.get(name) {
-            head.push_str(&format!("{name}: {}\r\n", value.to_str()?));
+    )
+    .into_bytes();
+    for (name, value) in response.headers() {
+        if hop_by_hop(name) || name == header::CONTENT_LENGTH {
+            continue;
         }
+        head.extend_from_slice(name.as_str().as_bytes());
+        head.extend_from_slice(b": ");
+        head.extend_from_slice(value.as_bytes());
+        head.extend_from_slice(b"\r\n");
     }
-    head.push_str(&format!(
-        "content-length: {}\r\nconnection: close\r\n\r\n",
-        response.body.len()
-    ));
-    tokio::time::timeout(Duration::from_secs(5), stream.write_all(head.as_bytes())).await??;
-    tokio::time::timeout(Duration::from_secs(5), stream.write_all(&response.body)).await??;
+    head.extend_from_slice(
+        format!(
+            "content-length: {}\r\nconnection: close\r\n\r\n",
+            response.body().len()
+        )
+        .as_bytes(),
+    );
+    tokio::time::timeout(Duration::from_secs(5), stream.write_all(&head)).await??;
+    tokio::time::timeout(Duration::from_secs(5), stream.write_all(response.body())).await??;
     Ok(())
 }

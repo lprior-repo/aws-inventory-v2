@@ -76,9 +76,7 @@ pub(super) fn resolve(
                 request_region.as_str().to_owned(),
             )])),
         )),
-        BindingSource::Fixed(value) => {
-            Ok((false, Some(crate::request::fixed_input::value(value)?)))
-        }
+        BindingSource::Fixed(value) => Ok((false, Some(crate::input::fixed_input::value(value)?))),
         BindingSource::ParentIdentity { path } => row_value(row.row, path),
         _ => binding_value(context, request_region, row, source),
     }

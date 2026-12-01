@@ -30,55 +30,38 @@ async fn given_both_dataset_sources_and_unattached_series_when_real_pages_resume
         };
         let operation = lease.scope().operation().as_str().to_owned();
         let plan = plan(&catalog, "iotsitewise", &operation)?;
-        let (request, wire) = scenario.request(plan, &lease)?;
-        assert_eq!(wire.method(), http::Method::GET);
+        let request = scenario.request(plan, &lease)?;
         let later = lease.token().is_some();
-        if later {
-            assert_eq!(query(&wire, "nextToken")?, "resume-definitions");
-        }
         let source = if operation == "ListDatasets" {
-            let source = query(&wire, "sourceType")?.to_owned();
+            let source = lease
+                .scope()
+                .branch()
+                .ok_or("dataset list branch absent")?
+                .to_owned();
             assert!(["KENDRA", "SITEWISE"].contains(&source.as_str()));
             assert_eq!(lease.scope().branch(), Some(source.as_str()));
-            assert_eq!(wire.uri().query().map(|query| query.contains("workspaceName=") || query.contains("datasetType=")), Some(false));
             source
         } else {
             String::new()
         };
         let workspace = if matches!(operation.as_str(), "ListPipelines" | "ListTasks") {
-            let name = wire
-                .uri()
-                .path()
-                .split('/')
-                .nth(2)
+            let parent = lease.scope().parent().ok_or("definition lost workspace")?;
+            let name = parent
+                .id
+                .as_str()
+                .rsplit('/')
+                .next()
                 .ok_or("workspace path label absent")?
                 .to_owned();
             assert!(WORKSPACES.contains(&name.as_str()));
             assert_eq!(
-                lease
-                    .scope()
-                    .parent()
-                    .ok_or("definition lost workspace")?
-                    .id
-                    .as_str(),
+                parent.id.as_str(),
                 arn("iotsitewise", &format!("workspace/{name}"))
             );
             name
         } else {
             String::new()
         };
-        if operation == "ListTimeSeries" {
-            assert!(wire.uri().query().is_none_or(|query| {
-                [
-                    "assetId=",
-                    "aliasPrefix=",
-                    "timeSeriesType=",
-                    "workspaceName=",
-                ]
-                .iter()
-                .all(|filter| !query.contains(filter))
-            }),);
-        }
         assert!(requests.insert((operation.clone(), source.clone(), workspace.clone(), later)),);
         let (items, rows) = summaries(&operation, &source, &workspace)?;
         let response = if later {
@@ -89,6 +72,41 @@ async fn given_both_dataset_sources_and_unattached_series_when_real_pages_resume
         let keys = scenario
             .apply(&catalog, plan, lease, &request, response)
             .await?;
+        let wire = scenario.last_request()?;
+        assert_eq!(wire.method, http::Method::GET);
+        if later {
+            assert_eq!(query(&wire, "nextToken")?, "resume-definitions");
+        }
+        if operation == "ListDatasets" {
+            assert_eq!(query(&wire, "sourceType")?, source);
+            assert!(
+                wire.uri
+                    .query()
+                    .is_none_or(|query| !query.contains("workspaceName=") && !query.contains("datasetType="))
+            );
+        }
+        if matches!(operation.as_str(), "ListPipelines" | "ListTasks") {
+            assert_eq!(
+                wire.uri
+                    .path()
+                    .split('/')
+                    .nth(2)
+                    .ok_or("workspace path label absent")?,
+                workspace
+            );
+        }
+        if operation == "ListTimeSeries" {
+            assert!(wire.uri.query().is_none_or(|query| {
+                [
+                    "assetId=",
+                    "aliasPrefix=",
+                    "timeSeriesType=",
+                    "workspaceName=",
+                ]
+                .iter()
+                .all(|filter| !query.contains(filter))
+            }));
+        }
         if later && operation == "ListTimeSeries" {
             assert_eq!(
                 keys.iter()

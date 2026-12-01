@@ -33,8 +33,8 @@ fn given_portal_inline_tags_when_wire_decoded_then_the_owner_receives_complete_t
     Ok(())
 }
 
-#[test]
-fn given_certificate_tag_only_response_when_extracted_then_tags_keep_the_trusted_parent_identity()
+#[tokio::test]
+async fn given_certificate_tag_only_response_when_extracted_then_tags_keep_the_trusted_parent_identity()
 -> TestResult {
     use inventory_core::{
         catalog::runtime::PlanPurpose,
@@ -80,17 +80,17 @@ fn given_certificate_tag_only_response_when_extracted_then_tags_keep_the_trusted
         .ok_or("parent ARN absent")?
         .to_value()?;
     let base = crate::input::root_bindings(child, None, None)?;
-    let request = crate::request::encode(
-        child,
-        "https://fixture.example.test",
+    let request_input = crate::input::merge_input(
         &base,
         &[crate::input::InputField {
             path: binding.input.clone(),
             value,
         }],
     )?;
+    let response_body = json!({"Tags":[{"Key":"Owner","Value":"inventory"}]});
+    let request = sdk_request(child, &request_input, &response_body).await?;
     assert_eq!(
-        serde_json::from_slice::<Json>(request.body())?.get("CertificateArn"),
+        serde_json::from_slice::<Json>(&request.body)?.get("CertificateArn"),
         Some(&json!(arn))
     );
     let response = decode(
@@ -126,8 +126,8 @@ fn given_certificate_tag_only_response_when_extracted_then_tags_keep_the_trusted
     Ok(())
 }
 
-#[test]
-fn given_account_and_resource_log_policies_when_branched_then_scoped_keys_and_cursors_cannot_collide()
+#[tokio::test]
+async fn given_account_and_resource_log_policies_when_branched_then_scoped_keys_and_cursors_cannot_collide()
 -> TestResult {
     use inventory_core::inventory::{DiscoveryContext, Region};
     let compiled = compile(
@@ -162,21 +162,20 @@ fn given_account_and_resource_log_policies_when_branched_then_scoped_keys_and_cu
                 .host(),
             Some("fixture.example.test")
         );
-        let wire = crate::request::encode(plan, "https://fixture.example.test", &request, &[])?;
-        assert_eq!(
-            serde_json::from_slice::<Json>(wire.body())?.get("policyScope"),
-            Some(&json!(scope))
-        );
         let arn = "arn:aws:logs:us-east-1:123456789012:log-group:one";
         let row = if scope == "ACCOUNT" {
             json!({"policyName":"shared","policyScope":scope})
         } else {
             json!({"policyName":"shared","policyScope":scope,"resourceArn":arn})
         };
-        let response = decode(
-            plan,
-            &json!({"resourcePolicies":[row],"nextToken":format!("{scope}-cursor")}),
-        )?;
+        let response_body =
+            json!({"resourcePolicies":[row],"nextToken":format!("{scope}-cursor")});
+        let wire = sdk_request(plan, &request, &response_body).await?;
+        assert_eq!(
+            serde_json::from_slice::<Json>(&wire.body)?.get("policyScope"),
+            Some(&json!(scope))
+        );
+        let response = decode(plan, &response_body)?;
         let rows = item_records(&response, plan.items())?;
         let row = rows.first().ok_or("log policy row missing")?;
         let id = resource_id_with_context(row, plan.identity(), None, &context, &request)?;
@@ -225,8 +224,9 @@ fn given_account_and_resource_log_policies_when_branched_then_scoped_keys_and_cu
             .ok_or("scoped page cursor missing")?;
         let resumed = cursor::Cursor::decode(Some(next.cursor.as_bytes()))?;
         let fields = resumed.request_fields(plan.pagination())?;
-        let wire = crate::request::encode(plan, "https://fixture.example.test", &request, &fields)?;
-        let body: Json = serde_json::from_slice(wire.body())?;
+        let resumed_input = crate::input::merge_input(&request, &fields)?;
+        let wire = sdk_request(plan, &resumed_input, &response_body).await?;
+        let body: Json = serde_json::from_slice(&wire.body)?;
         assert_eq!(body.get("policyScope"), Some(&json!(scope)));
         assert_eq!(
             body.get("nextToken"),

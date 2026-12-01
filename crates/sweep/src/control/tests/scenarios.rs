@@ -1,5 +1,9 @@
 use super::*;
 use crate::{SweepConfig, credentials::TestCredentials};
+use aws_credential_types::{
+    Credentials,
+    provider::{ProvideCredentials, SharedCredentialsProvider, future},
+};
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_engine::inventory::{DatabaseUrl, PgStore, PgWriteConfig, SchemaRegistry};
 use inventory_harness::postgres::{TestDatabase, admin_url};
@@ -184,8 +188,13 @@ async fn scoped_account_cancellation_joins_workers_and_resumes_the_durable_curso
 }
 
 struct PanickingCredentials {
-    calls: std::sync::atomic::AtomicUsize,
-    inner: TestCredentials,
+    calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+#[derive(Clone, Debug)]
+struct PanickingProvider {
+    calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    credentials: Credentials,
 }
 
 impl crate::CredentialSource for PanickingCredentials {
@@ -193,14 +202,39 @@ impl crate::CredentialSource for PanickingCredentials {
         "us-east-1"
     }
 
-    async fn resolve(&self) -> Result<aws_wire::sign::Credentials, crate::CredentialFailure> {
+    fn credentials_provider(&self) -> SharedCredentialsProvider {
+        SharedCredentialsProvider::new(PanickingProvider {
+            calls: self.calls.clone(),
+            credentials: Credentials::new(
+                "FIXTUREKEY",
+                "fixture-secret",
+                None,
+                None,
+                "inventory-sweep-test",
+            ),
+        })
+    }
+}
+
+impl ProvideCredentials for PanickingProvider {
+    fn provide_credentials<'a>(&'a self) -> future::ProvideCredentials<'a>
+    where
+        Self: 'a,
+    {
         let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         if call == 2 {
-            std::panic::resume_unwind(Box::new(
-                "injected credential panic after account and region bootstrap",
-            ));
+            future::ProvideCredentials::new(async {
+                std::panic::resume_unwind(Box::new(
+                    "injected credential panic after account and region bootstrap",
+                ))
+            })
+        } else {
+            future::ProvideCredentials::ready(Ok(self.credentials.clone()))
         }
-        crate::CredentialSource::resolve(&self.inner).await
+    }
+
+    fn fallback_on_interrupt(&self) -> Option<Credentials> {
+        Some(self.credentials.clone())
     }
 }
 
@@ -215,7 +249,6 @@ async fn scoped_worker_panic_cancels_siblings_and_releases_unfinished_leases() -
     config.account_execution_workers = 4;
     let credentials = PanickingCredentials {
         calls: Default::default(),
-        inner: TestCredentials::new("us-east-1"),
     };
     let error = crate::run(
         &catalog,
@@ -467,15 +500,13 @@ async fn metrics_report_real_decode_claim_commit_executor_and_transport_activity
         .run(&store, false, SweepControl::default())
         .await?;
     let metrics = summary.metrics;
-    assert_eq!((metrics.api_attempts, metrics.requests_sent), (4, 4));
+    assert_eq!((metrics.api_attempts, metrics.requests_sent), (4, Some(4)));
     assert_eq!(
         (metrics.pages, metrics.store_commits, metrics.claims),
         (2, 2, 1)
     );
     assert_eq!((metrics.api_retries, metrics.api_throttles), (0, 0));
-    assert_eq!((metrics.http2_requests, metrics.requests_reused), (0, 0));
-    assert_eq!(metrics.connections_opened, 4);
-    assert!(metrics.bytes_read > 0);
+    assert!(metrics.bytes_read.is_some_and(|bytes| bytes > 0));
     assert!(metrics.decode_ns > 0 && metrics.store_commit_ns > 0);
     if metrics.process_metrics_available {
         assert!(metrics.peak_rss_kb > 0);

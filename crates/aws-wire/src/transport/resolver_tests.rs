@@ -15,7 +15,7 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
-use tokio::{net::UdpSocket, sync::Semaphore};
+use tokio::net::UdpSocket;
 use tower_service::Service;
 
 type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
@@ -65,7 +65,7 @@ async fn given_nxdomain_and_servfail_when_resolved_then_only_nxdomain_is_cached(
     Ok(())
 }
 #[tokio::test]
-async fn cancelled_dns_query_releases_admission_for_a_new_network_lookup() -> TestResult {
+async fn cancelled_dns_query_does_not_prevent_a_later_lookup() -> TestResult {
     tokio::time::timeout(Duration::from_secs(5), cancellation_recovery()).await??;
     Ok(())
 }
@@ -74,11 +74,11 @@ async fn cancellation_recovery() -> TestResult {
     let server = UdpSocket::bind("127.0.0.1:0").await?;
     let mut resolver = resolver(server.local_addr()?)?;
     cancel_lookup(&mut resolver, &server).await?;
-    assert_eq!(resolver.slots.available_permits(), 1);
+
     let addresses = complete_lookup(&mut resolver, &server).await?;
     let expected: SocketAddr = "192.0.2.17:0".parse()?;
     assert_eq!(addresses, vec![expected]);
-    assert_eq!(resolver.slots.available_permits(), 1);
+
     Ok(())
 }
 
@@ -112,7 +112,6 @@ fn resolver(address: SocketAddr) -> Result<Resolver, io::Error> {
     inner.set_hosts(Arc::new(Hosts::default()));
     Ok(Resolver {
         inner,
-        slots: Arc::new(Semaphore::new(1)),
         negative_cache: Arc::new(Mutex::new(super::NegativeCache::default())),
     })
 }

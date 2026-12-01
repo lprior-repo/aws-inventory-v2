@@ -150,29 +150,12 @@ fn compile() -> TestResult<Vec<u8>> {
 }
 
 fn decode(plan: &CallablePlan<'_>, body: &[u8]) -> TestResult<Record> {
-    use aws_wire::{
-        request::Protocol,
-        response::{DecodeLimits, ResponseContext},
-    };
-    let protocol = match plan.protocol() {
-        inventory_core::catalog::runtime::RuntimeProtocol::RestXml => Protocol::RestXml,
-        inventory_core::catalog::runtime::RuntimeProtocol::AwsJson11 => Protocol::AwsJson11,
-        inventory_core::catalog::runtime::RuntimeProtocol::RestJson1 => Protocol::RestJson1,
-        inventory_core::catalog::runtime::RuntimeProtocol::AwsJson10 => Protocol::AwsJson10,
-        inventory_core::catalog::runtime::RuntimeProtocol::AwsQuery => Protocol::AwsQuery,
-        _ => return Err("unexpected production fixture protocol".into()),
-    };
-    let headers = http::HeaderMap::new();
-    let context = ResponseContext {
-        service: plan.service(),
-        operation: plan.operation(),
-        protocol,
-        body,
-        headers: &headers,
-        status: http::StatusCode::OK,
-        limits: DecodeLimits::default(),
-    };
-    Ok(aws_wire::response::decode(context)?)
+    let request = request_bindings(plan, &[])?;
+    decode_with(plan, &request, body)
+}
+
+fn decode_with(plan: &CallablePlan<'_>, request: &Record, body: &[u8]) -> TestResult<Record> {
+    Ok(run_sdk(plan, request, body.to_vec())?.0)
 }
 
 fn request_bindings(
@@ -192,22 +175,73 @@ fn request_bindings(
 fn request(
     plan: &CallablePlan<'_>,
     fields: &[super::super::input::InputField],
-) -> TestResult<http::Request<bytes::Bytes>> {
+) -> TestResult<crate::sdk_test_support::CapturedRequest> {
+    request_in_region(plan, fields, "us-east-1")
+}
+
+fn request_in_region(
+    plan: &CallablePlan<'_>,
+    fields: &[super::super::input::InputField],
+    region: &str,
+) -> TestResult<crate::sdk_test_support::CapturedRequest> {
     let bindings = request_bindings(plan, fields)?;
-    let region = inventory_core::inventory::Region::Regional(RegionId::parse("us-east-1")?);
-    let region = super::super::execution::routing::request_region(
-        plan,
-        &region,
-        &RegionId::parse("us-east-1")?,
-        None,
-    )?;
-    let endpoint = super::super::execution::routing::resolve(plan, &region)?;
-    Ok(super::super::request::encode(
-        plan,
-        &endpoint.url,
-        &bindings,
-        &[],
-    )?)
+    let body = empty_response(plan)?;
+    Ok(run_sdk_in_region(plan, region, &bindings, body)?.1)
+}
+
+fn run_sdk(
+    plan: &CallablePlan<'_>,
+    request: &Record,
+    body: Vec<u8>,
+) -> TestResult<(Record, crate::sdk_test_support::CapturedRequest)> {
+    run_sdk_in_region(plan, "us-east-1", request, body)
+}
+
+fn run_sdk_in_region(
+    plan: &CallablePlan<'_>,
+    region: &str,
+    request: &Record,
+    body: Vec<u8>,
+) -> TestResult<(Record, crate::sdk_test_support::CapturedRequest)> {
+    std::thread::scope(|scope| {
+        let worker = scope.spawn(|| {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())?;
+            let (page, wire) = runtime
+                .block_on(crate::sdk_test_support::invoke_replay(
+                    plan, region, request, body,
+                ))
+                .map_err(|error| error.to_string())?;
+            Ok::<_, String>((page.record, wire))
+        });
+        let result = worker
+            .join()
+            .map_err(|_| -> Box<dyn std::error::Error> { "SDK replay worker panicked".into() })?
+            .map_err(std::io::Error::other)?;
+        Ok(result)
+    })
+}
+
+fn empty_response(plan: &CallablePlan<'_>) -> TestResult<Vec<u8>> {
+    use inventory_core::catalog::runtime::RuntimeProtocol;
+
+    match plan.protocol() {
+        RuntimeProtocol::AwsJson10 | RuntimeProtocol::AwsJson11 | RuntimeProtocol::RestJson1 => {
+            Ok(b"{}".to_vec())
+        }
+        RuntimeProtocol::AwsQuery => Ok(format!(
+            "<{0}Response><{0}Result/></{0}Response>",
+            plan.operation_name()
+        )
+        .into_bytes()),
+        RuntimeProtocol::RestXml if plan.service_name() == "route-53" => {
+            Ok(format!("<{}Response/>", plan.operation_name()).into_bytes())
+        }
+        RuntimeProtocol::RestXml => Ok(format!("<{}Result/>", plan.operation_name()).into_bytes()),
+        _ => Err("unsupported qstz SDK fixture protocol".into()),
+    }
 }
 
 fn observations_with_request(
@@ -257,7 +291,7 @@ fn child_fields_optional<'catalog>(
     child: &CallablePlan<'catalog>,
     row: &Record,
 ) -> TestResult<Option<Vec<super::super::input::InputField>>> {
-    use super::super::execution::page::child::{Context, RowContext, resolve_binding};
+    use super::super::execution::page::child::{resolve_binding, Context, RowContext};
     use inventory_core::inventory::{DiscoveryContext, OperationId, Region, ScopeKey, ServiceId};
     let account = AccountId::parse("123456789012")?;
     let region = RegionId::parse("us-east-1")?;

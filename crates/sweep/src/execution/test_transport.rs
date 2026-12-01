@@ -12,7 +12,7 @@ pub(super) type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 pub(super) struct Resources {
     home: RegionId,
-    client: Client,
+    client: Context,
     executor: ApiExecutor,
     credentials: TestCredentials,
     config: SweepConfig,
@@ -21,27 +21,55 @@ pub(super) struct Resources {
 }
 
 impl Resources {
-    pub(super) fn new(home: &str) -> TestResult<Self> {
+    pub(super) async fn new(home: &str) -> TestResult<Self> {
+        Self::with_endpoint_options(home, None, None).await
+    }
+
+    pub(super) async fn with_endpoint(
+        home: &str,
+        endpoint: &str,
+        ca_pem: &str,
+    ) -> TestResult<Self> {
+        Self::with_endpoint_options(home, Some(endpoint), Some(ca_pem)).await
+    }
+
+    async fn with_endpoint_options(
+        home: &str,
+        endpoint: Option<&str>,
+        ca_pem: Option<&str>,
+    ) -> TestResult<Self> {
+        let credentials = TestCredentials::new("us-east-1");
+        let http_client = shared_http_client(HttpClientOptions {
+            extra_ca_pem: ca_pem.map(|pem| pem.as_bytes().to_vec()),
+            ..HttpClientOptions::default()
+        })?;
+        let client = Context::new(ContextOptions {
+            region: aws_types::region::Region::new("us-east-1"),
+            endpoint_url: endpoint.map(str::to_owned),
+            credentials_provider: credentials.credentials_provider(),
+            credential_scope: "inventory-sweep-test".to_owned(),
+            timeout: Duration::from_secs(3),
+            max_body_bytes: DEFAULT_RESPONSE_BODY_LIMIT,
+            cancellation: tokio_util::sync::CancellationToken::new(),
+            statistics: None,
+            http_client: Some(http_client),
+        })
+        .await?;
         Ok(Self {
             home: RegionId::parse(home)?,
-            client: Client::new(TransportConfig {
-                allow_plain_http: true,
-                request_deadline: Duration::from_secs(3),
-                connect_timeout: Duration::from_secs(1),
-                ..TransportConfig::default()
-            })?,
+            client,
             executor: ApiExecutor::new(ExecutorConfig {
                 max_attempts: 1,
                 ..ExecutorConfig::default()
             })?,
-            credentials: TestCredentials::new("us-east-1"),
+            credentials,
             config: SweepConfig {
                 region: Some("us-east-1".to_owned()),
                 max_pages: 10,
                 concurrency: 1,
                 account_execution_workers: 1,
                 resume: false,
-                endpoint: None,
+                endpoint: endpoint.map(str::to_owned),
                 ca_bundle: None,
                 idle_timeout: None,
                 pool_idle_per_host: None,

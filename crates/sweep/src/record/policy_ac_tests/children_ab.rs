@@ -4,15 +4,15 @@ mod scenarios;
 use checks::verify_catalog;
 use consumption::consume;
 
-use super::{TestResult, compile, cursor::Cursor, decode};
-use crate::{execution::page::child, input, record, request};
+use super::{compile, cursor::Cursor, decode, TestResult};
+use crate::{execution::page::child, input, record};
 use inventory_core::{
     catalog::runtime::{CallablePlan, RuntimeCatalog},
     inventory::{AccountId, DiscoveryContext, OperationId, Region, RegionId, ScopeKey, ServiceId},
     record::{KeyRef, Record, ValueRef},
 };
-use inventory_engine::inventory::{PageCommit, SchemaRegistry, SweepId, WorkSpec};
-use serde_json::{Value, json};
+use inventory_engine::inventory::{InventoryStore, PageCommit, SchemaRegistry, SweepId, WorkSpec};
+use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 struct Page {
@@ -129,44 +129,34 @@ fn request_json(record: &Record, fields: &catalog_tool::smithy::Registry) -> Tes
     Ok(Value::Object(entries))
 }
 
-fn assert_wire(page: &Page, wire: &http::Request<bytes::Bytes>) -> TestResult {
+fn assert_wire(page: &Page, wire: &crate::sdk_test_support::CapturedRequest) -> TestResult {
     let expected: http::Uri = format!("https://fixture.example.test{}", page.uri).parse()?;
-    assert_eq!(
-        wire.uri().path(),
-        expected.path(),
-        "{} path",
-        page.operation
-    );
+    assert_eq!(wire.uri.path(), expected.path(), "{} path", page.operation);
     let query = |uri: &http::Uri| -> BTreeSet<String> {
         uri.query().map_or_else(BTreeSet::new, |query| {
             query.split('&').map(str::to_owned).collect()
         })
     };
     assert_eq!(
-        query(wire.uri()),
+        query(&wire.uri),
         query(&expected),
         "{} query",
         page.operation
     );
     if page.cbor {
         assert_eq!(
-            wire.headers()
+            wire.headers
                 .get("smithy-protocol")
                 .and_then(|value| value.to_str().ok()),
             Some("rpc-v2-cbor"),
             "{} protocol",
             page.operation
         );
-        assert_eq!(
-            wire.method(),
-            http::Method::POST,
-            "{} method",
-            page.operation
-        );
-        assert!(wire.uri().query().is_none(), "{} query", page.operation);
+        assert_eq!(wire.method, http::Method::POST, "{} method", page.operation);
+        assert!(wire.uri.query().is_none(), "{} query", page.operation);
         let expected = page.body.as_ref().ok_or("CBOR page has no request body")?;
         assert_eq!(
-            &crate::test_cbor::cbor_to_json(wire.body())?,
+            &crate::test_cbor::cbor_to_json(&wire.body)?,
             expected,
             "{} body",
             page.operation
@@ -175,13 +165,13 @@ fn assert_wire(page: &Page, wire: &http::Request<bytes::Bytes>) -> TestResult {
     }
     match &page.body {
         Some(body) => assert_eq!(
-            serde_json::from_slice::<Value>(wire.body())?,
+            serde_json::from_slice::<Value>(&wire.body)?,
             *body,
             "{} body",
             page.operation
         ),
         None => assert!(
-            wire.body().is_empty() || wire.body().as_ref() == b"{}",
+            wire.body.is_empty() || wire.body.as_ref() == b"{}",
             "unexpected REST payload"
         ),
     }

@@ -1,10 +1,11 @@
 use super::super::ProbeError;
-use aws_wire::sign::Credentials;
-use inventory_sweep::{CredentialFailure, CredentialSource};
+use aws_credential_types::provider::SharedCredentialsProvider;
+use aws_credential_types::Credentials;
+use inventory_sweep::CredentialSource;
 
 pub(super) struct EnvironmentCredentials {
     region: String,
-    credentials: Credentials,
+    credentials: SharedCredentialsProvider,
 }
 
 impl EnvironmentCredentials {
@@ -18,9 +19,20 @@ impl EnvironmentCredentials {
             Err(std::env::VarError::NotPresent) => None,
             Err(_) => return Err(ProbeError::Invalid("AWS_SESSION_TOKEN must be UTF-8")),
         };
+        if key.trim().is_empty() || secret.trim().is_empty() {
+            return Err(ProbeError::Invalid(
+                "probe AWS credentials must be nonempty",
+            ));
+        }
         Ok(Self {
             region,
-            credentials: Credentials::new(&key, &secret, token.as_deref())?,
+            credentials: SharedCredentialsProvider::new(Credentials::new(
+                key,
+                secret,
+                token,
+                None,
+                "harness-probe",
+            )),
         })
     }
 }
@@ -30,7 +42,7 @@ impl CredentialSource for EnvironmentCredentials {
         &self.region
     }
 
-    async fn resolve(&self) -> Result<Credentials, CredentialFailure> {
-        Ok(self.credentials.clone())
+    fn credentials_provider(&self) -> SharedCredentialsProvider {
+        self.credentials.clone()
     }
 }

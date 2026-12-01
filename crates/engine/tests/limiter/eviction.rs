@@ -12,7 +12,7 @@ const LEARNED: u64 = 262_144;
 
 fn hundred_per_second() -> ExecutorConfig {
     ExecutorConfig {
-        requests_per_second: 100,
+        requests_per_second: Some(100),
         max_attempts: 1,
         attempt_timeout_ms: 300_000,
         ..config()

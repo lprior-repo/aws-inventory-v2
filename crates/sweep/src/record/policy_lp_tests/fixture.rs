@@ -1,8 +1,4 @@
 use super::super::{IdentityContext, item_records, path_value, resource_id, tag_observation};
-use aws_wire::{
-    request::Protocol,
-    response::{DecodeLimits, ResponseContext, decode},
-};
 use catalog_tool::{classes::DenyList, endpoints, kind_map, overlay, runtime_catalog, smithy};
 use inventory_core::{
     catalog::runtime::{BindingSource, CallablePlan, RuntimeCatalog},
@@ -98,23 +94,49 @@ pub(crate) fn rows(
     plan: &CallablePlan<'_>,
     response: serde_json::Value,
 ) -> TestResult<Vec<Record>> {
-    let bytes = serde_json::to_vec(&response)?;
-    let headers = http::HeaderMap::new();
-    let protocol = if plan.service_name() == "license-manager" {
-        Protocol::AwsJson11
-    } else {
-        Protocol::RestJson1
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(invoke_rows(plan, response))
+}
+
+pub(crate) async fn invoke_rows(
+    plan: &CallablePlan<'_>,
+    response: serde_json::Value,
+) -> TestResult<Vec<Record>> {
+    use crate::sdk_test_support::{ReplayResponse, SdkReplay, invoke, record_from_json};
+    use inventory_core::catalog::runtime::RuntimeProtocol;
+    let content_type = match plan.protocol() {
+        RuntimeProtocol::AwsJson10 => "application/x-amz-json-1.0",
+        RuntimeProtocol::AwsJson11 => "application/x-amz-json-1.1",
+        RuntimeProtocol::RestJson1 => "application/json",
+        _ => return Err("unsupported SDK fixture protocol".into()),
     };
-    let decoded = decode(ResponseContext {
-        service: plan.service(),
-        operation: plan.operation(),
-        protocol,
-        body: &bytes,
-        headers: &headers,
-        status: http::StatusCode::OK,
-        limits: DecodeLimits::default(),
-    })?;
-    Ok(item_records(&decoded, plan.items())?)
+    let mut headers = http::HeaderMap::new();
+    headers.insert(
+        http::header::CONTENT_TYPE,
+        http::HeaderValue::from_static(content_type),
+    );
+    let replay = SdkReplay::new([ReplayResponse::new(
+        http::StatusCode::OK,
+        headers,
+        serde_json::to_vec(&response)?,
+    )])
+    .await?;
+    let context = replay
+        .context("us-east-1", plan.service_name(), plan.operation_name())
+        .await?
+        .with_exclusions(plan.excluded_members());
+    let fields = crate::sdk_test_support::production_fields()?;
+    let input = record_from_json(&fields, &response)?;
+    let page = invoke(
+        &context,
+        plan.service_name(),
+        plan.operation_name(),
+        crate::sdk_test_support::value_from_record(&input)?,
+    )
+    .await?;
+    Ok(item_records(&page.record, plan.items())?)
 }
 
 pub(super) fn key(plan: &CallablePlan<'_>, row: &Record, region: &str) -> TestResult<ResourceKey> {
@@ -227,7 +249,8 @@ pub(super) async fn assert_snapshot(
     snapshot: (&str, i64, serde_json::Value, Option<&str>),
 ) -> TestResult {
     let (sweep, at, response, expected) = snapshot;
-    let row = rows(plan, response)?
+    let row = invoke_rows(plan, response)
+        .await?
         .into_iter()
         .next()
         .ok_or("detail row absent")?;

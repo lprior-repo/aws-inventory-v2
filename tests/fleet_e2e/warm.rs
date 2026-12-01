@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::BTreeSet;
 use inventory_control::{
     AuthToken, Client, ClientOptions, Endpoint, Id, Job, JobState, Request, Response,
 };
@@ -52,9 +53,23 @@ async fn warm_daemon_reuses_catalog_transport_and_credentials_and_drains() -> Re
         )
         .await?;
         ensure!(
-            number(&first_report, "/fleet/totals/resource_writes")? == 12,
+            number(&first_report, "/fleet/totals/resource_writes")? == 24,
             "first writes"
         );
+        for account in [FIRST, SECOND] {
+            ensure!(
+                session.bucket_rows(account).await? == 6,
+                "warm daemon omitted an account's buckets"
+            );
+        }
+        let first_requests = session.peer.scenario.requests()?;
+        let first_request_count = first_requests.len();
+        let first_connections = first_requests
+            .iter()
+            .filter(|request| request.root.is_some())
+            .map(|request| request.connection_id)
+            .collect::<BTreeSet<_>>();
+        ensure!(!first_connections.is_empty(), "first job made no AWS calls");
         session.fixture.remove_cold_inputs()?;
         let second = submit(&client, &cancel).await?;
         ensure!(
@@ -68,21 +83,34 @@ async fn warm_daemon_reuses_catalog_transport_and_credentials_and_drains() -> Re
             &cancel,
         )
         .await?;
+        let reused_connection = session
+            .peer
+            .scenario
+            .requests()?
+            .iter()
+            .skip(first_request_count)
+            .any(|request| {
+                request.root.is_some() && first_connections.contains(&request.connection_id)
+            });
+        ensure!(
+            reused_connection,
+            "warm job did not reuse a live TLS connection"
+        );
         ensure!(
             number(&second_report, "/fleet/totals/resource_writes")? == 0,
             "unchanged writes"
         );
         ensure!(
-            number(&second_report, "/fleet/totals/rows")? == 12,
+            number(&second_report, "/fleet/totals/rows")? == 24,
             "unchanged row accounting"
         );
         ensure!(
-            number(&first_report, "/writer_cumulative_after/committed_pages")? == 4,
+            number(&first_report, "/writer_cumulative_after/committed_pages")? == 8,
             "first warm job bypassed group commit"
         );
         ensure!(
-            number(&second_report, "/writer_cumulative_before/committed_pages")? == 4
-                && number(&second_report, "/writer_cumulative_after/committed_pages")? == 8,
+            number(&second_report, "/writer_cumulative_before/committed_pages")? == 8
+                && number(&second_report, "/writer_cumulative_after/committed_pages")? == 16,
             "warm writer counters reset or committed pages were omitted"
         );
         ensure!(
@@ -93,16 +121,16 @@ async fn warm_daemon_reuses_catalog_transport_and_credentials_and_drains() -> Re
             "job published before writer payloads settled"
         );
         ensure!(
-            number(&first_report, "/transport_cumulative_after/requests_sent")?
-                == number(&second_report, "/transport_cumulative_before/requests_sent")?,
-            "transport reset between jobs"
+            number(&first_report, "/fleet/transport/requests_sent")? > 0
+                && number(&first_report, "/fleet/transport/bytes_read")? > 0
+                && number(&first_report, "/fleet/transport/request_errors")? == 0,
+            "first job transport counters"
         );
         ensure!(
-            number(
-                &second_report,
-                "/transport_cumulative_after/requests_reused"
-            )? > number(&first_report, "/transport_cumulative_after/requests_reused")?,
-            "transport was not reused"
+            number(&second_report, "/fleet/transport/requests_sent")? > 0
+                && number(&second_report, "/fleet/transport/bytes_read")? > 0
+                && number(&second_report, "/fleet/transport/request_errors")? == 0,
+            "warm job transport counters"
         );
         ensure!(
             number(&second_report, "/credential_gate_cumulative/admitted")?

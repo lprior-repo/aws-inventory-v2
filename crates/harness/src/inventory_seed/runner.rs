@@ -9,27 +9,27 @@ mod oracle;
 #[cfg(test)]
 mod tests;
 mod values;
-#[cfg(test)]
-mod values_tests;
 
 use super::{
     ScenarioSeedOracle, SeedResourceIdentity, SeedResourcePair, TypedSeedOracle,
     config::{MutationPermit, SeedConfig, SeedError},
-    model::{PreparedInput, PreparedInputValue, PreparedRelationship, PreparedStep, SeedModels},
+    model::{PreparedInput, PreparedInputValue, PreparedRelationship, PreparedStep, SeedModels, SeedOperation},
     scenario::{SeedScenario, default_scenario},
-    wire::{self, RequestSpec},
+    sdk,
 };
-use aws_wire::{
-    sign::Credentials,
-    transport::{Client, Config as TransportConfig},
-};
+use aws_credential_types::{Credentials, provider::SharedCredentialsProvider};
 use futures_util::TryStreamExt;
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
     inventory::{AccountId, Edge, EdgeSource, Kind, Region, ResourceId, ResourceKey},
-    record::{FieldId, MapRef, Record, Value, ValueRef},
+    record::{FieldId, Record, Value, ValueRef},
+};
+use inventory_sdk_runtime::{
+    shared_http_client, Context, ContextOptions, HttpClientOptions, DEFAULT_MAX_BODY_BYTES,
 };
 use oracle::*;
+use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 pub async fn run_seed(
     catalog: &RuntimeCatalog<'_>,
@@ -46,9 +46,10 @@ pub async fn run_scenario(
     scenario: SeedScenario,
 ) -> Result<TypedSeedOracle, SeedError> {
     let models = SeedModels::load(catalog, &scenario)?;
+    validate_dispatch(&models)?;
     validate_oracle_plan(&models)?;
-    let client = seed_client(&config)?;
-    execute_scenario(&models, &config, credentials, &client)
+    let context = seed_context(&config, credentials).await?;
+    execute_scenario(&models, &config, &context)
         .await?
         .oracle(&models.relationships)
 }
@@ -60,29 +61,73 @@ pub async fn run_data_scenario(
     scenario: SeedScenario,
 ) -> Result<ScenarioSeedOracle, SeedError> {
     let models = SeedModels::load(catalog, &scenario)?;
-    let client = seed_client(&config)?;
-    execute_scenario(&models, &config, credentials, &client)
+    validate_dispatch(&models)?;
+    let context = seed_context(&config, credentials).await?;
+    execute_scenario(&models, &config, &context)
         .await?
         .generic_oracle(&models.relationships)
 }
 
-fn seed_client(config: &SeedConfig) -> Result<Client, SeedError> {
-    Ok(Client::new(TransportConfig {
-        extra_ca_bundle: Some(config.ca_bundle.clone()),
-        ..TransportConfig::default()
-    })?)
+const READ_ONLY_FLAG: u8 = 1;
+
+#[derive(Clone, Copy)]
+enum SeedDispatch {
+    Mutation,
+    ReadOnly,
+}
+
+fn validate_dispatch(models: &SeedModels<'_>) -> Result<(), SeedError> {
+    models
+        .steps
+        .iter()
+        .try_for_each(|step| dispatch_target(step.operation).map(|_| ()))
+}
+
+fn dispatch_target(operation: SeedOperation<'_>) -> Result<SeedDispatch, SeedError> {
+    let service = operation.service.name()?;
+    let name = operation.operation.name()?;
+    if inventory_sdk_services_harness::supports(service, name) {
+        return Ok(SeedDispatch::Mutation);
+    }
+    let read_only = operation.operation.flags()? & READ_ONLY_FLAG != 0;
+    if read_only && inventory_sdk_services::supports(service, name) {
+        return Ok(SeedDispatch::ReadOnly);
+    }
+    Err(SeedError::Invalid(
+        "seed operation is not supported by the checked SDK dispatch",
+    ))
+}
+
+async fn seed_context(
+    config: &SeedConfig,
+    credentials: &Credentials,
+) -> Result<Context, SeedError> {
+    let http_client = shared_http_client(HttpClientOptions {
+        extra_ca_pem: Some(config.ca_bundle.clone()),
+        ..HttpClientOptions::default()
+    })?;
+    Ok(Context::new(ContextOptions {
+        region: aws_types::region::Region::new(config.region.as_str().to_owned()),
+        endpoint_url: Some(config.endpoint.clone()),
+        credentials_provider: SharedCredentialsProvider::new(credentials.clone()),
+        credential_scope: "harness-seed".into(),
+        timeout: Duration::from_secs(30),
+        max_body_bytes: DEFAULT_MAX_BODY_BYTES,
+        cancellation: CancellationToken::new(),
+        statistics: None,
+        http_client: Some(http_client),
+    })
+    .await?)
 }
 
 async fn execute_scenario(
     models: &SeedModels<'_>,
     config: &SeedConfig,
-    credentials: &Credentials,
-    client: &Client,
+    sdk_context: &Context,
 ) -> Result<SeedState, SeedError> {
     let context = SeedContext {
         models,
-        client,
-        credentials,
+        sdk_context,
         config,
         mutation_permit: config.mutation_permit(),
     };
@@ -104,11 +149,11 @@ async fn execute_scenario(
 
 struct SeedContext<'c, 'm> {
     models: &'c SeedModels<'m>,
-    client: &'c Client,
-    credentials: &'c Credentials,
+    sdk_context: &'c Context,
     config: &'c SeedConfig,
     mutation_permit: &'c MutationPermit,
 }
+
 
 struct SeedOutput {
     step: super::scenario::StepId,
@@ -155,18 +200,8 @@ impl SeedState {
 }
 
 async fn caller_account(context: &SeedContext<'_, '_>) -> Result<(AccountId, String), SeedError> {
-    let input = wire::input_record(std::iter::empty::<(Vec<FieldId>, Value)>())?;
-    let response = wire::call(
-        context.client,
-        context.credentials,
-        RequestSpec {
-            operation: context.models.caller,
-            input: input.root(),
-            endpoint: &context.config.endpoint,
-            region: context.config.region.as_str(),
-        },
-    )
-    .await?;
+    let input = sdk::input_value(std::iter::empty::<(Vec<FieldId>, Value)>())?;
+    let response = sdk::call(context.sdk_context, context.models.caller, input).await?;
     identity::caller_identity(
         &text_path(response.root(), &context.models.caller_account)?,
         &text_path(response.root(), &context.models.caller_arn)?,
@@ -232,20 +267,14 @@ async fn call_step(
     context: &SeedContext<'_, '_>,
     inputs: &[(Vec<FieldId>, Value)],
 ) -> Result<Record, SeedError> {
-    let record = wire::input_record(inputs.iter().cloned())?;
-    let spec = RequestSpec {
-        operation: step.operation,
-        input: record.root(),
-        endpoint: &context.config.endpoint,
-        region: context.config.region.as_str(),
-    };
-    wire::call_mutation(
-        context.mutation_permit,
-        context.client,
-        context.credentials,
-        spec,
-    )
-    .await
+    let input = sdk::input_value(inputs.iter().cloned())?;
+    match dispatch_target(step.operation)? {
+        SeedDispatch::Mutation => {
+            sdk::call_mutation(context.mutation_permit, context.sdk_context, step.operation, input)
+                .await
+        }
+        SeedDispatch::ReadOnly => sdk::call(context.sdk_context, step.operation, input).await,
+    }
 }
 
 fn record_output(state: &mut SeedState, output: SeedOutput) -> Result<(), SeedError> {

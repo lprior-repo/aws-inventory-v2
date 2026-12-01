@@ -1,6 +1,6 @@
 use super::graph::GraphServer;
-use crate::{HarnessError, emulator::Emulator};
-use aws_wire::sign::Credentials;
+use crate::{emulator::Emulator, HarnessError};
+use aws_credential_types::Credentials;
 use std::{
     io::Write,
     os::unix::fs::OpenOptionsExt,
@@ -77,8 +77,7 @@ fn issued_profile(
     let issued = read_issued(emulator.credentials())?;
     let key = field(&issued, "aws_access_key_id")?;
     let secret = field(&issued, "aws_secret_access_key")?;
-    let credentials = Credentials::new(key, secret, None)
-        .map_err(|error| HarnessError::invalid(error.to_string()))?;
+    let credentials = Credentials::new(key, secret, None, None, "emulator");
     let profile = root.join("credentials");
     let config = root.join("config");
     write_secret(

@@ -1,3 +1,7 @@
+use crate::sdk_test_support::production_fields;
+use inventory_core::record::{Key, Record};
+use std::collections::BTreeMap;
+
 use super::*;
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
@@ -41,10 +45,7 @@ async fn ga_request_parent_relations_reject_hostile_scope_and_type_without_selec
             .await?
             .ok_or("root lease absent")?;
         let root_request = actual_request(parent, &root_lease)?;
-        let response = fixture::decode(
-            parent,
-            &serde_json::to_vec(&json!({"Accelerators":[{"AcceleratorArn":parent_arn}]}))?,
-        )?;
+        let response = response("Accelerators", "AcceleratorArn", parent_arn)?;
         let context = Context::new(parent, &sweep, &account, &home, &consumers);
         let ancestry = crate::execution::page::preparation::ancestry(
             root_lease.context(),
@@ -92,11 +93,10 @@ async fn ga_request_parent_relations_reject_hostile_scope_and_type_without_selec
             lease.context(),
             lease.scope().context(),
         )?;
-        let response = fixture::decode(
-            child,
-            &serde_json::to_vec(&json!({"Listeners":[{
-                "ListenerArn":"arn:aws:globalaccelerator::123456789012:accelerator/parent/listener/child"
-            }]}))?,
+        let response = response(
+            "Listeners",
+            "ListenerArn",
+            "arn:aws:globalaccelerator::123456789012:accelerator/parent/listener/child",
         )?;
         let context = Context::new(child, &sweep, &account, &home, &consumers);
         let (observations, children) = project_children(
@@ -211,4 +211,34 @@ async fn ga_request_parent_relations_reject_hostile_scope_and_type_without_selec
         database.finish().await?;
     }
     Ok(())
+}
+fn response(
+    list: &str,
+    field: &str,
+    value: &str,
+) -> Result<call::DecodedResponse, Box<dyn std::error::Error>> {
+    let fields = production_fields()?;
+    let item = Value::Map(BTreeMap::from([(
+        catalog_key(&fields, field)?,
+        Value::Text(value.to_owned()),
+    )]));
+    let record = Record::encode(&Value::Map(BTreeMap::from([(
+        catalog_key(&fields, list)?,
+        Value::List(vec![item]),
+    )])))?;
+    Ok(call::DecodedResponse {
+        http_version: None,
+        record,
+        headers: http::HeaderMap::new(),
+    })
+}
+
+fn catalog_key(
+    fields: &catalog_tool::smithy::Registry,
+    name: &str,
+) -> Result<Key, Box<dyn std::error::Error>> {
+    fields
+        .id(name)
+        .map(Key::Field)
+        .ok_or_else(|| format!("catalog field {name} absent").into())
 }

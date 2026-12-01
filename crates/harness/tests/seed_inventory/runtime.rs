@@ -1,21 +1,20 @@
 use super::{ACCOUNT, REGION, TestResult};
-use aws_wire::{
-    sign::{
-        Body, Credentials, PathMode, Region as SigningRegion, Request as SignRequest, Scope,
-        SigningName,
-    },
-    transport::{Client, Config as TransportConfig},
+use aws_credential_types::{Credentials, provider::SharedCredentialsProvider};
+use inventory_core::{
+    catalog::runtime::RuntimeCatalog,
+    catalog::{Member, Service, Target},
+    record::{Value, ValueRef},
 };
-use bytes::Bytes;
-use http::{Method, Request, header::CONTENT_TYPE};
-use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_harness::{
     emulator::Emulator,
     inventory_seed::{ScenarioSeedOracle, SeedConfig, SeedScenario, run_data_scenario},
 };
-use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use inventory_sdk_runtime::{
+    shared_http_client, Context, ContextOptions, HttpClientOptions, DEFAULT_MAX_BODY_BYTES,
+};
+use std::{collections::BTreeMap, error::Error, path::{Path, PathBuf}, time::Duration};
 use tokio::sync::Semaphore;
+use tokio_util::sync::CancellationToken;
 
 pub(super) static NATIVE_SLOT: Semaphore = Semaphore::const_new(1);
 
@@ -57,50 +56,63 @@ impl NativeRuntime {
     }
 
     pub(super) async fn assert_organization_features(&self) -> TestResult {
-        let endpoint = self.emulator.endpoint();
-        let mut request = Request::builder()
-            .method(Method::POST)
-            .uri(endpoint)
-            .header(
-                "x-amz-target",
-                "AWSOrganizationsV20161128.DescribeOrganization",
-            )
-            .header(CONTENT_TYPE, "application/x-amz-json-1.1")
-            .body(Bytes::from_static(b"{}"))?;
-        let scope = Scope {
-            region: SigningRegion::new(REGION)?,
-            name: SigningName::new("organizations")?,
+        let catalog = RuntimeCatalog::from_bytes(&self.catalog)?;
+        let plan = catalog
+            .lookup("organizations", "DescribeOrganization")
+            .ok_or("organization operation is missing from catalog")?;
+        let service = plan.service();
+        let organization_field = output_member(service, plan.operation().output()?, "Organization")?;
+        let Target::Shape(organization_shape) = organization_field.target else {
+            return Err("organization output member is not structured".into());
         };
-        let signed = aws_wire::sign::sign(
-            &self.credentials,
-            &scope,
-            SystemTime::now(),
-            SignRequest {
-                method: request.method(),
-                uri: endpoint,
-                headers: request.headers(),
-                body: Body::Bytes(request.body()),
-                payload_header: aws_wire::sign::PayloadHeader::Include,
-            },
-            PathMode::Standard,
+        let feature_field = output_member(
+            service,
+            Target::Shape(organization_shape),
+            "FeatureSet",
         )?;
-        request.headers_mut().extend(signed);
-        let response = Client::new(TransportConfig {
-            extra_ca_bundle: Some(self.emulator.ca_bundle().to_path_buf()),
-            ..TransportConfig::default()
-        })?
-        .send(request)
+        let context = self.sdk_context("native-seed-test").await?;
+        let page = inventory_sdk_services::invoke(
+            &context,
+            "organizations",
+            "DescribeOrganization",
+            Value::Map(BTreeMap::new()),
+        )
         .await?;
-        if !response.status.is_success() {
-            return Err(format!("DescribeOrganization returned {}", response.status).into());
-        }
-        let metadata: serde_json::Value = serde_json::from_slice(&response.body)?;
-        let feature_set = metadata
-            .get("Organization")
-            .and_then(|organization| organization.get("FeatureSet"))
-            .and_then(serde_json::Value::as_str);
-        assert_eq!(feature_set, Some("ALL"));
+        let organization = page
+            .record
+            .root()
+            .get_field(organization_field.id)?
+            .ok_or("organization response omitted Organization")?;
+        let ValueRef::Map(organization) = organization else {
+            return Err("organization response is not a structure".into());
+        };
+        let feature_set = organization
+            .get_field(feature_field.id)?
+            .ok_or("organization response omitted FeatureSet")?;
+        let ValueRef::Text(feature_set) = feature_set else {
+            return Err("organization FeatureSet is not text".into());
+        };
+        assert_eq!(feature_set, "ALL");
         Ok(())
+    }
+
+    pub(super) async fn sdk_context(&self, scope: &str) -> TestResult<Context> {
+        let http_client = shared_http_client(HttpClientOptions {
+            extra_ca_pem: Some(std::fs::read(self.emulator.ca_bundle())?),
+            ..HttpClientOptions::default()
+        })?;
+        Ok(Context::new(ContextOptions {
+            region: aws_types::region::Region::new(REGION),
+            endpoint_url: Some(self.emulator.endpoint().to_owned()),
+            credentials_provider: SharedCredentialsProvider::new(self.credentials.clone()),
+            credential_scope: scope.into(),
+            timeout: Duration::from_secs(30),
+            max_body_bytes: DEFAULT_MAX_BODY_BYTES,
+            cancellation: CancellationToken::new(),
+            statistics: None,
+            http_client: Some(http_client),
+        })
+        .await?)
     }
 
     pub(super) async fn seed(&self, scenario: SeedScenario) -> TestResult<ScenarioSeedOracle> {
@@ -157,5 +169,24 @@ fn credentials(path: &Path) -> TestResult<Credentials> {
         id.ok_or("owned emulator credentials lack access key")?,
         secret.ok_or("owned emulator credentials lack secret key")?,
         token,
-    )?)
+        None,
+        "native-seed-test",
+    ))
+}
+fn output_member<'a>(
+    service: Service<'a>,
+    target: Target,
+    name: &str,
+) -> Result<Member<'a>, Box<dyn Error>> {
+    let Target::Shape(index) = target else {
+        return Err("modeled output member is not structured".into());
+    };
+    let shape = service.shape(index)?.ok_or("modeled output shape is missing")?;
+    for candidate in shape.members()? {
+        let member = candidate?;
+        if member.name()? == name {
+            return Ok(member);
+        }
+    }
+    Err("modeled output member is missing".into())
 }

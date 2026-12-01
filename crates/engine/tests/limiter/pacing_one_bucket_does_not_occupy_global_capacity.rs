@@ -5,8 +5,8 @@ pub(super) async fn pacing_one_bucket_does_not_occupy_global_capacity() -> TestR
     let executor = ApiExecutor::with_seed(
         ExecutorConfig {
             global_concurrency: 1,
-            per_bucket_concurrency: 1,
-            requests_per_second: 1,
+            per_bucket_concurrency: Some(1),
+            requests_per_second: Some(1),
             ..config()
         },
         42,

@@ -1,12 +1,6 @@
 use super::TestResult;
 use serde_json::Value as Json;
 
-pub(super) fn from_json(value: &Json) -> TestResult<Vec<u8>> {
-    let mut encoder = minicbor::Encoder::new(Vec::new());
-    write(&mut encoder, value)?;
-    Ok(encoder.into_writer())
-}
-
 pub(super) fn to_json(bytes: &[u8]) -> TestResult<Json> {
     let mut decoder = minicbor::Decoder::new(bytes);
     let value = read(&mut decoder)?;
@@ -14,43 +8,6 @@ pub(super) fn to_json(bytes: &[u8]) -> TestResult<Json> {
         return Err("trailing CBOR bytes".into());
     }
     Ok(value)
-}
-
-fn write(encoder: &mut minicbor::Encoder<Vec<u8>>, value: &Json) -> TestResult {
-    match value {
-        Json::Null => {
-            encoder.null()?;
-        }
-        Json::Bool(flag) => {
-            encoder.bool(*flag)?;
-        }
-        Json::Number(number) => match (number.as_i64(), number.as_u64()) {
-            (Some(signed), _) => {
-                encoder.i64(signed)?;
-            }
-            (None, Some(unsigned)) => {
-                encoder.u64(unsigned)?;
-            }
-            (None, None) => return Err("fixture number is not an integer".into()),
-        },
-        Json::String(text) => {
-            encoder.str(text)?;
-        }
-        Json::Array(items) => {
-            encoder.array(u64::try_from(items.len())?)?;
-            for item in items {
-                write(encoder, item)?;
-            }
-        }
-        Json::Object(members) => {
-            encoder.map(u64::try_from(members.len())?)?;
-            for (name, member) in members {
-                encoder.str(name)?;
-                write(encoder, member)?;
-            }
-        }
-    }
-    Ok(())
 }
 
 fn read(decoder: &mut minicbor::Decoder<'_>) -> TestResult<Json> {

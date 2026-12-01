@@ -6,26 +6,28 @@ use std::{
 };
 use tokio::process::{Child, Command};
 
-const MODEL: &str = r#"{"smithy":"2.0","shapes":{
-"n#Service":{"type":"service","version":"1","operations":[{"target":"n#GetCallerIdentity"},{"target":"n#DescribeRegions"},{"target":"n#ListA"},{"target":"n#ListZ"},{"target":"n#ListTagsForResource"}],"traits":{"aws.api#service":{"sdkId":"Taginventory","endpointPrefix":"taginventory","arnNamespace":"taginventory"},"aws.auth#sigv4":{"name":"taginventory"},"aws.protocols#restJson1":{}}},
-"n#GetCallerIdentity":{"type":"operation","output":{"target":"n#IdentityOutput"},"traits":{"smithy.api#http":{"method":"GET","uri":"/identity"}}},
-"n#IdentityOutput":{"type":"structure","members":{"Account":{"target":"smithy.api#String"}}},
-"n#DescribeRegions":{"type":"operation","output":{"target":"n#RegionsOutput"},"traits":{"smithy.api#http":{"method":"GET","uri":"/regions"}}},
-"n#RegionsOutput":{"type":"structure","members":{"Regions":{"target":"n#RegionsList"}}},
-"n#RegionsList":{"type":"list","member":{"target":"n#Region"}},
-"n#Region":{"type":"structure","members":{"RegionName":{"target":"smithy.api#String"}}},
-"n#ListA":{"type":"operation","output":{"target":"n#ItemsOutput"},"traits":{"smithy.api#http":{"method":"GET","uri":"/others"}}},
-"n#ListZ":{"type":"operation","output":{"target":"n#ItemsOutput"},"traits":{"smithy.api#http":{"method":"GET","uri":"/items"}}},
-"n#ItemsOutput":{"type":"structure","members":{"Items":{"target":"n#Items"}}},
-"n#Items":{"type":"list","member":{"target":"n#Item"}},
-"n#Item":{"type":"structure","members":{"Arn":{"target":"smithy.api#String"},"Tags":{"target":"n#TagMap"}}},
-"n#TagMap":{"type":"map","key":{"target":"smithy.api#String"},"value":{"target":"smithy.api#String"}},
-"n#ListTagsForResource":{"type":"operation","input":{"target":"n#TagsInput"},"output":{"target":"n#TagsOutput"},"traits":{"smithy.api#http":{"method":"GET","uri":"/tags"}}},
-"n#TagsInput":{"type":"structure","members":{"ResourceArn":{"target":"smithy.api#String","traits":{"smithy.api#required":{},"smithy.api#httpQuery":"arn"}},"Marker":{"target":"smithy.api#String","traits":{"smithy.api#httpQuery":"marker"}}}},
-"n#TagsOutput":{"type":"structure","members":{"Tags":{"target":"n#TagsList","traits":{"smithy.api#required":{}}},"NextToken":{"target":"smithy.api#String"},"IsTruncated":{"target":"smithy.api#Boolean","traits":{"smithy.api#default":false}}}},
-"n#TagsList":{"type":"list","member":{"target":"n#Tag"}},
-"n#Tag":{"type":"structure","members":{"Key":{"target":"smithy.api#String","traits":{"smithy.api#required":{}}},"Value":{"target":"smithy.api#String","traits":{"smithy.api#required":{}}}}}
-}}"#;
+fn copy_official_model(source: &Path, destination: &Path, service: &str, version: &str, file: &str, sdk_id: &str, operations: &[&str]) -> Result<()> {
+    let source_model = source.join("models").join(service).join("service").join(version).join(file);
+    let mut model: serde_json::Value = serde_json::from_slice(&std::fs::read(source_model)?)?;
+    let shapes = model.get_mut("shapes").and_then(serde_json::Value::as_object_mut).context("official model shapes")?;
+    let service_shape = shapes.iter().find_map(|(name, shape)| {
+        (shape.get("type").and_then(serde_json::Value::as_str) == Some("service")
+            && shape.pointer("/traits/aws.api#service/sdkId").and_then(serde_json::Value::as_str) == Some(sdk_id))
+            .then(|| name.clone())
+    }).context("official service shape")?;
+    let operations_list = shapes.get_mut(&service_shape).and_then(|shape| shape.get_mut("operations"))
+        .and_then(serde_json::Value::as_array_mut).context("official service operations")?;
+    *operations_list = operations_list.iter().filter(|reference| {
+        reference.get("target").and_then(serde_json::Value::as_str)
+            .is_some_and(|target| operations.iter().any(|operation| target.ends_with(&format!("#{operation}"))))
+    }).cloned().collect();
+    anyhow::ensure!(operations_list.len() == operations.len(), "selected official operations missing for {service}");
+    let destination = destination.join("models").join(service).join("service").join(version);
+    std::fs::create_dir_all(&destination)?;
+    std::fs::write(destination.join(file), serde_json::to_vec(&model)?)?;
+    Ok(())
+}
+
 
 const KINDS: kind_map::MappingSource<'static> = kind_map::MappingSource {
     version: 1,
@@ -57,103 +59,53 @@ const KINDS: kind_map::MappingSource<'static> = kind_map::MappingSource {
         },
     ],
     operations: &[
-        kind_map::OperationMapping {
-            service: "taginventory",
-            operation: "GetCallerIdentity",
-            kind: "AWS::ApiOnly::TagAccount",
-        },
-        kind_map::OperationMapping {
-            service: "taginventory",
-            operation: "DescribeRegions",
-            kind: "AWS::ApiOnly::TagRegion",
-        },
-        kind_map::OperationMapping {
-            service: "taginventory",
-            operation: "ListZ",
-            kind: PARENT,
-        },
-        kind_map::OperationMapping {
-            service: "taginventory",
-            operation: "ListA",
-            kind: OTHER,
-        },
+        kind_map::OperationMapping { service: "sts", operation: "GetCallerIdentity", kind: "AWS::ApiOnly::TagAccount" },
+        kind_map::OperationMapping { service: "ec2", operation: "DescribeRegions", kind: "AWS::ApiOnly::TagRegion" },
+        kind_map::OperationMapping { service: "iam", operation: "ListRoles", kind: PARENT },
+        kind_map::OperationMapping { service: "service-catalog-appregistry", operation: "ListApplications", kind: PARENT },
     ],
     bootstraps: &[
-        kind_map::BootstrapMapping::AccountIdentity {
-            service: "taginventory",
-            operation: "GetCallerIdentity",
-            account_path: "Account",
-        },
-        kind_map::BootstrapMapping::RegionDiscovery {
-            service: "taginventory",
-            operation: "DescribeRegions",
-            regions_path: "Regions",
-            region_name_path: "RegionName",
-            opt_in_status_path: None,
-        },
+        kind_map::BootstrapMapping::AccountIdentity { service: "sts", operation: "GetCallerIdentity", account_path: "Account" },
+        kind_map::BootstrapMapping::RegionDiscovery { service: "ec2", operation: "DescribeRegions", regions_path: "Regions", region_name_path: "RegionName", opt_in_status_path: None },
     ],
 };
 
 fn policy(map: bool) -> Result<overlay::ServiceOverlay> {
     let path = overlay::MemberPath::new;
-    let plan = |scope, items, identity| -> Result<overlay::OperationOverlay> {
-        let mut operation = overlay::OperationOverlay::default();
-        operation.class = Some(overlay::OverlayClass::Enumerate);
-        operation.scope = Some(scope);
-        operation.items = Some(overlay::ItemSelector::parse(items)?);
-        operation.identity = Some(overlay::Identity::Key(vec![overlay::MemberPath::selected(
-            identity,
-        )?]));
-        operation.paginator = Some(overlay::Paginator::None);
-        Ok(operation)
-    };
-    let mut parent = plan(overlay::Scope::Region, "Items", "Arn")?;
-    parent.tags = Some(path("Tags")?);
-    let selector = if map {
-        overlay::TagEndpointSelector::Map {
-            path: path("Tags")?,
-        }
+    let (service, root, item_path, identity, tag_operation, request_input, parent_path, tag_path, scope) = if map {
+        ("service-catalog-appregistry", "ListApplications", "applications", "name", "ListTagsForResource", "resourceArn", "arn", "tags", overlay::Scope::Region)
     } else {
-        overlay::TagEndpointSelector::List {
-            path: path("Tags")?,
-            key: path("Key")?,
-            value: path("Value")?,
-        }
+        ("iam", "ListRoles", "Roles", "RoleName", "ListRoleTags", "RoleName", "RoleName", "Tags", overlay::Scope::Region)
+    };
+    let mut parent = overlay::OperationOverlay::default();
+    parent.class = Some(overlay::OverlayClass::Enumerate);
+    parent.scope = Some(scope);
+    parent.items = Some(overlay::ItemSelector::parse(item_path)?);
+    parent.identity = Some(overlay::Identity::Key(vec![overlay::MemberPath::selected(identity)?]));
+    parent.paginator = Some(if map {
+        overlay::Paginator::Tokens { pairs: vec![overlay::TokenPair::new(path("nextToken")?, path("nextToken")?)], truncated: None }
+    } else {
+        overlay::Paginator::Tokens { pairs: vec![overlay::TokenPair::new(path("Marker")?, path("Marker")?)], truncated: Some(path("IsTruncated")?) }
+    });
+    let selector = if map {
+        overlay::TagEndpointSelector::Map { path: path(tag_path)? }
+    } else {
+        overlay::TagEndpointSelector::List { path: path(tag_path)?, key: path("Key")?, value: path("Value")? }
     };
     let tags = overlay::TagEndpoint {
         parents: vec![overlay::TagEndpointParent {
-            operation: overlay::OperationName::new("ListZ")?,
-            request: overlay::TagEndpointRequest::Member {
-                input: path("ResourceArn")?,
-                parent: path("Arn")?,
-            },
+            operation: overlay::OperationName::new(root)?,
+            request: overlay::TagEndpointRequest::Member { input: path(request_input)?, parent: path(parent_path)? },
         }],
         selector,
-    }
-    .operation(
-        overlay::Scope::Region,
-        overlay::Paginator::Tokens {
-            pairs: vec![overlay::TokenPair::new(path("Marker")?, path("NextToken")?)],
-            truncated: Some(path("IsTruncated")?),
-        },
-    )?;
-    Ok(overlay::ServiceOverlay::new(
-        "taginventory",
-        vec![
-            (
-                "GetCallerIdentity",
-                plan(overlay::Scope::Account, "$", "Account")?,
-            ),
-            (
-                "DescribeRegions",
-                plan(overlay::Scope::Region, "Regions", "RegionName")?,
-            ),
-            ("ListA", parent.clone()),
-            ("ListZ", parent),
-            ("ListTagsForResource", tags),
-        ],
-    )?)
+    }.operation(scope, if map {
+        overlay::Paginator::None
+    } else {
+        overlay::Paginator::Tokens { pairs: vec![overlay::TokenPair::new(path("Marker")?, path("Marker")?)], truncated: Some(path("IsTruncated")?) }
+    })?;
+    Ok(overlay::ServiceOverlay::new(service, vec![(root, parent), (tag_operation, tags)])?)
 }
+
 
 pub(super) struct Fixture {
     pub root: tempfile::TempDir,
@@ -166,46 +118,43 @@ impl Fixture {
     pub async fn create(map: bool) -> Result<Self> {
         let root = tempfile::tempdir()?;
         let source = root.path().join("source");
-        let models = source.join("models/taginventory/service/2026-01-01");
-        std::fs::create_dir_all(&models)?;
-        let model = if map {
-            MODEL.replace(
-                "\"Tags\":{\"target\":\"n#TagsList\"",
-                "\"Tags\":{\"target\":\"n#TagMap\"",
-            )
+        let official = Path::new(env!("CARGO_MANIFEST_DIR")).join(".local/aws-models");
+        copy_official_model(&official, &source, "sts", "2011-06-15", "sts-2011-06-15.json", "STS", &["GetCallerIdentity"])?;
+        copy_official_model(&official, &source, "ec2", "2016-11-15", "ec2-2016-11-15.json", "EC2", &["DescribeRegions"])?;
+        if map {
+            copy_official_model(&official, &source, "service-catalog-appregistry", "2020-06-24", "service-catalog-appregistry-2020-06-24.json", "Service Catalog AppRegistry", &["ListApplications", "ListTagsForResource"])?;
         } else {
-            MODEL.to_owned()
-        };
-        std::fs::write(models.join("model.json"), model)?;
-        let checked = overlay::check_policies(
-            &source,
-            &[policy(map)?],
-            &catalog_tool::classes::DenyList::builtin(),
-        )?;
-        let registry = smithy::Registry::parse(
-            "Account\nArn\nIsTruncated\nItems\nKey\nMarker\nNextToken\nRegionName\nRegions\nResourceArn\nTags\nValue\n",
-        )?;
-        let base = smithy::build_catalog(&source, &registry, "signed-tag-consumer")?;
+            copy_official_model(&official, &source, "iam", "2010-05-08", "iam-2010-05-08.json", "IAM", &["ListRoles", "ListRoleTags"])?;
+        }
+        let checked = overlay::check_policies(&source, &[policy(map)?], &catalog_tool::classes::DenyList::builtin())?;
+        let registry_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("catalog/field-ids.txt");
+        let registry = smithy::Registry::parse(&std::fs::read_to_string(registry_path)?)?;
+        let base = smithy::build_catalog(&source, &registry, "production-field-registry-tag-contract")?;
         let kinds = KINDS.compile(&names::Exceptions::none())?;
-        let endpoints = BTreeMap::from([("taginventory".to_owned(), endpoint()?)]);
+        let endpoints = BTreeMap::from([
+            ("sts".to_owned(), endpoint("sts", "sts")?),
+            ("ec2".to_owned(), endpoint("ec2", "ec2")?),
+            (if map { "service-catalog-appregistry" } else { "iam" }.to_owned(), endpoint(if map { "service-catalog-appregistry" } else { "iam" }, if map { "servicecatalog" } else { "iam" })?),
+        ]);
         let bytes = runtime_catalog::augment(&base, &checked, &kinds, &endpoints)?;
         let catalog = root.path().join("fixture.catalog");
         std::fs::write(&catalog, bytes)?;
         let credentials = root.path().join("credentials");
         let config = root.path().join("config");
-        std::fs::write(
-            &credentials,
-            "[tags]\naws_access_key_id=AKIATAGCONTRACT\naws_secret_access_key=local-only-tag-secret\n",
-        )?;
+        std::fs::write(&credentials, "[tags]\naws_access_key_id=AKIATAGCONTRACT\naws_secret_access_key=local-only-tag-secret\n")?;
         std::fs::write(&config, "[profile tags]\nregion=us-east-1\n")?;
         let database = TestDatabase::create(&admin_url()?).await?;
-        Ok(Self {
-            root,
-            database,
-            catalog,
-            credentials,
-            config,
-        })
+        let pool = sqlx::postgres::PgPoolOptions::new().max_connections(1).connect(database.url()).await?;
+        sqlx::query("INSERT INTO inventory.resources(account,region,kind,id,name,content_hash,first_seen,last_changed) VALUES($1,$2,$3,$4,NULL,'\\x00',1,1)")
+            .bind(ACCOUNT).bind(REGION).bind(OTHER).bind("same-id").execute(&pool).await?;
+        sqlx::query("INSERT INTO inventory.resources(account,region,kind,id,name,content_hash,first_seen,last_changed) VALUES($1,$2,$3,$4,NULL,'\\x00',1,1)")
+            .bind(ACCOUNT).bind(REGION).bind(PARENT).bind("same-id").execute(&pool).await?;
+        sqlx::query("INSERT INTO inventory.tags(account,region,kind,id,tag_key,tag_value) VALUES($1,$2,$3,$4,'known','old')")
+            .bind(ACCOUNT).bind(REGION).bind(PARENT).bind("same-id").execute(&pool).await?;
+        sqlx::query("INSERT INTO inventory.tags(account,region,kind,id,tag_key,tag_value) VALUES($1,$2,$3,$4,'other','kept')")
+            .bind(ACCOUNT).bind(REGION).bind(OTHER).bind("same-id").execute(&pool).await?;
+        pool.close().await;
+        Ok(Self { root, database, catalog, credentials, config })
     }
     pub fn spawn(&self, peer: &peer::Peer, resume: bool, max_pages: u32) -> Result<Child> {
         let mut command = Command::new(env!("CARGO_BIN_EXE_aws-inventory"));
@@ -249,15 +198,14 @@ impl Fixture {
         Ok(tokio::time::timeout(DEADLINE, child.wait_with_output()).await??)
     }
 }
-fn endpoint() -> Result<endpoints::VerifiedEndpoint> {
-    let properties = json!({"authSchemes":[{"name":"sigv4","signingName":"taginventory","signingRegion":REGION}]});
-    let document = json!({"version":"1.0","parameters":{"Region":{"type":"string"}},"rules":[{"type":"endpoint","conditions":[],"endpoint":{"url":"https://taginventory.invalid","properties":properties}}]});
+fn endpoint(service: &str, signing_name: &str) -> Result<endpoints::VerifiedEndpoint> {
+    let url = "https://fixture.invalid";
+    let properties = json!({"authSchemes":[{"name":"sigv4","signingName":signing_name,"signingRegion":REGION}]});
+    let document = json!({"version":"1.0","parameters":{"Region":{"type":"string"}},"rules":[{"type":"endpoint","conditions":[],"endpoint":{"url":url,"properties":properties}}]});
     let rules = endpoints::RuleSet::parse(Path::new("tag-endpoint.json"), &document)?;
     let cases = serde_json::from_value::<Vec<endpoints::Case>>(
-        json!([{"params":{"Region":REGION},"expect":{"endpoint":{"url":"https://taginventory.invalid","properties":properties}}}]),
+        json!([{"params":{"Region":REGION},"expect":{"endpoint":{"url":url,"properties":properties}}}]),
     )?;
-    rules
-        .run_cases(&cases)?
-        .verified_endpoint(Some("taginventory"))
+    rules.run_cases(&cases)?.verified_endpoint(Some(service))
         .map_err(|error| anyhow::anyhow!("fixture endpoint error: {error:?}"))
 }

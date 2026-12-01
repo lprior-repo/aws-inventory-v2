@@ -29,7 +29,7 @@ enum UnverifiedReason {
     Unbound,
 }
 
-impl<'catalog, C: CredentialSource> Probe<'_, 'catalog, C> {
+impl<'catalog> Probe<'_, 'catalog> {
     pub(super) async fn compare(
         &self,
         pairs: &[String],
@@ -101,8 +101,7 @@ impl<'catalog, C: CredentialSource> Probe<'_, 'catalog, C> {
             for child_branch in branches(child) {
                 let session = ProbeSession::new(
                     self.catalog,
-                    self.credentials,
-                    self.client,
+                    self.context,
                     self.executor,
                     parent,
                     ProbeScope {
@@ -139,8 +138,8 @@ fn branches<'a>(
         .chain(plan.branches().iter().map(Some))
 }
 
-async fn compare_resources<'catalog, C: CredentialSource>(
-    session: &ProbeSession<'_, 'catalog, C>,
+async fn compare_resources<'catalog>(
+    session: &ProbeSession<'_, 'catalog>,
     parent: &CallablePlan<'catalog>,
     child: &CallablePlan<'catalog>,
 ) -> Result<(u32, Option<String>), ProbeError> {

@@ -5,7 +5,7 @@ pub(super) async fn cancelling_a_server_cooldown_wakes_all_bucket_waiters() -> T
     let executor = ApiExecutor::with_seed(
         ExecutorConfig {
             global_concurrency: 1,
-            per_bucket_concurrency: 1,
+            per_bucket_concurrency: Some(1),
             ..config()
         },
         42,

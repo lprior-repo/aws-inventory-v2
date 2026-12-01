@@ -4,9 +4,11 @@ use super::*;
 pub struct ExecutorConfig {
     pub global_concurrency: usize,
 
-    pub per_bucket_concurrency: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub per_bucket_concurrency: Option<usize>,
 
-    pub requests_per_second: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub requests_per_second: Option<u32>,
 
     pub max_attempts: u32,
 
@@ -19,8 +21,8 @@ impl Default for ExecutorConfig {
     fn default() -> Self {
         Self {
             global_concurrency: 64,
-            per_bucket_concurrency: 8,
-            requests_per_second: 5,
+            per_bucket_concurrency: None,
+            requests_per_second: None,
             max_attempts: 5,
             attempt_timeout_ms: 30_000,
             max_backoff_ms: 30_000,
@@ -31,17 +33,22 @@ impl Default for ExecutorConfig {
 impl ExecutorConfig {
     pub(super) fn validate(self) -> Result<Self, ApiError> {
         if !(1..=MAX_CONCURRENCY).contains(&self.global_concurrency)
-            || !(1..=self.global_concurrency).contains(&self.per_bucket_concurrency)
+            || self
+                .per_bucket_concurrency
+                .is_some_and(|concurrency| !(1..=self.global_concurrency).contains(&concurrency))
         {
             return Err(ApiError::InvalidConfig(
-                "require 1 <= per_bucket_concurrency <= global_concurrency <= 4096".into(),
+                "require 1 <= per_bucket_concurrency <= global_concurrency <= 4096 when specified"
+                    .into(),
             ));
         }
-        if !(1..=MAX_REQUESTS_PER_SECOND).contains(&self.requests_per_second)
+        if self
+            .requests_per_second
+            .is_some_and(|rate| !(1..=MAX_REQUESTS_PER_SECOND).contains(&rate))
             || !(1..=MAX_ATTEMPTS).contains(&self.max_attempts)
         {
             return Err(ApiError::InvalidConfig(
-                "require RPS in 1..=100000 and attempts in 1..=10".into(),
+                "require RPS in 1..=100000 when specified and attempts in 1..=10".into(),
             ));
         }
         if !(1..=MAX_DURATION_MS).contains(&self.attempt_timeout_ms)
@@ -52,6 +59,22 @@ impl ExecutorConfig {
             ));
         }
         Ok(self)
+    }
+
+    pub fn bucket_concurrency(self) -> usize {
+        self.per_bucket_concurrency
+            .unwrap_or(self.global_concurrency)
+    }
+
+    pub(super) fn default_policy(self) -> BucketPolicy {
+        let concurrency = self.bucket_concurrency();
+        match self.requests_per_second {
+            Some(requests_per_second) => BucketPolicy::PerSecond(BucketLimits {
+                requests_per_second,
+                concurrency,
+            }),
+            None => BucketPolicy::FeedbackOnly { concurrency },
+        }
     }
 }
 
@@ -73,13 +96,6 @@ impl BucketLimits {
             ));
         }
         Ok(())
-    }
-
-    pub(super) fn defaults(config: ExecutorConfig) -> Self {
-        Self {
-            requests_per_second: config.requests_per_second,
-            concurrency: config.per_bucket_concurrency,
-        }
     }
 }
 
@@ -129,13 +145,12 @@ impl AdaptiveLimits {
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(untagged)]
+#[serde(untagged, deny_unknown_fields)]
 pub enum BucketPolicy {
     PerSecond(BucketLimits),
-
     PerPeriod(PeriodLimits),
-
     Adaptive(AdaptiveLimits),
+    FeedbackOnly { concurrency: usize },
 }
 
 impl From<BucketLimits> for BucketPolicy {
@@ -165,6 +180,17 @@ impl BucketPolicy {
             }
             Self::PerPeriod(limits) => limits.validate(global_concurrency),
             Self::Adaptive(limits) => limits.validate(global_concurrency),
+            Self::FeedbackOnly { concurrency } => {
+                if !(1..=global_concurrency).contains(&concurrency) {
+                    return Err(ApiError::InvalidConfig(
+                        "feedback-only policy concurrency must be in 1..=global_concurrency".into(),
+                    ));
+                }
+                Ok(ValidatedLimits {
+                    concurrency,
+                    rate: AdaptiveRate::FeedbackOnly,
+                })
+            }
         }
     }
 }

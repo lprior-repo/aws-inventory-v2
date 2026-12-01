@@ -107,12 +107,6 @@ async fn given_two_analyzers_with_identical_rule_names_when_later_pages_and_deta
         let cursor = Cursor::decode(lease.token())?;
         let fields = cursor.request_fields(plan.pagination())?;
         let actual_request = input::merge_input(&base, &fields)?;
-        let wire = request::encode(plan, "https://fixture.example.test", &base, &fields)?;
-        assert!(
-            wire.uri()
-                .path()
-                .contains(&format!("/analyzer/{analyzer}/archive-rule"))
-        );
         let (name, response_body) = match plan.operation_name() {
             "ListArchiveRules" if lease.token().is_none() => {
                 assert!(
@@ -134,12 +128,6 @@ async fn given_two_analyzers_with_identical_rule_names_when_later_pages_and_deta
                     text(&actual_request, &compiled.fields, "nextToken")?,
                     "later-rules"
                 );
-                assert!(
-                    wire.uri()
-                        .query()
-                        .ok_or("later-page query absent")?
-                        .contains("nextToken=later-rules")
-                );
                 resumed_analyzers.push(analyzer.clone());
                 (
                     "shared".to_owned(),
@@ -154,6 +142,20 @@ async fn given_two_analyzers_with_identical_rule_names_when_later_pages_and_deta
             _ => return Err("unexpected archive child operation".into()),
         };
         let response = decode(plan, &response_body)?;
+        let wire = super::super::sdk_request(plan, &actual_request, &response_body).await?;
+        assert!(
+            wire.uri
+                .path()
+                .contains(&format!("/analyzer/{analyzer}/archive-rule"))
+        );
+        if plan.operation_name() == "ListArchiveRules" && lease.token().is_some() {
+            assert!(
+                wire.uri
+                    .query()
+                    .ok_or("later-page query absent")?
+                    .contains("nextToken=later-rules")
+            );
+        }
         let context = child::Context::new(plan, &sweep, &account, &home, &consumers);
         let (observations, children) = child::policy_dfgk_tests::project_children(
             &catalog,

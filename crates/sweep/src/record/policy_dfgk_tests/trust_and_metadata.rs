@@ -106,11 +106,14 @@ async fn given_iam_list_and_detail_when_projected_and_stored_then_trust_values_n
 }
 
 pub(super) fn listed_role(document: &str) -> Vec<u8> {
-    let encoded = document
-        .bytes()
-        .map(|byte| format!("%{byte:02X}"))
-        .collect::<String>();
-    format!("<ListRolesResponse><ListRolesResult><Roles><member><Path>/</Path><RoleName>collector</RoleName><RoleId>AROA12345678901234567</RoleId><Arn>arn:aws:iam::123456789012:role/collector</Arn><CreateDate>2020-01-01T00:00:00Z</CreateDate><AssumeRolePolicyDocument>{encoded}</AssumeRolePolicyDocument></member></Roles><IsTruncated>false</IsTruncated></ListRolesResult></ListRolesResponse>").into_bytes()
+    json!({"Roles":[{
+        "Path":"/",
+        "RoleName":"collector",
+        "RoleId":"AROA12345678901234567",
+        "Arn":"arn:aws:iam::123456789012:role/collector",
+        "CreateDate":"2020-01-01T00:00:00Z",
+        "AssumeRolePolicyDocument":document
+    }]}).to_string().into_bytes()
 }
 
 #[tokio::test]

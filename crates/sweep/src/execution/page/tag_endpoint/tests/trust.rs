@@ -93,7 +93,7 @@ async fn given_fresh_work_without_checkpoint_when_scope_or_kind_changes_then_the
                 &lease,
                 plan,
                 decode_cursor(None)?,
-                xml(plan, Some(&[("wrong", "pair")]), None)?,
+                xml(plan, Some(&[("wrong", "pair")]), None).await?,
             ),
             expected,
         );
@@ -131,7 +131,7 @@ async fn given_fresh_work_without_checkpoint_when_scope_or_kind_changes_then_the
         &lease,
         plan,
         decode_cursor(None)?,
-        xml(plan, Some(&[("valid", "pair")]), None)?,
+        xml(plan, Some(&[("valid", "pair")]), None).await?,
     )?;
     assert_eq!(pair(&accepted.tags)?.resource(), &alternate);
     assert_eq!(pair(&accepted.tags)?.coverage(), TagCoverage::Complete);
@@ -157,7 +157,7 @@ async fn given_tampered_pending_bytes_when_reseeded_and_reopened_then_each_resto
     let parts = consume(
         &catalog,
         &lease,
-        xml(plan, Some(&[("pending", "pair")]), Some("continue"))?,
+        xml(plan, Some(&[("pending", "pair")]), Some("continue")).await?,
         10,
     )?;
     let checkpoint = parts
@@ -233,7 +233,7 @@ async fn given_tampered_pending_bytes_when_reseeded_and_reopened_then_each_resto
                 &lease,
                 plan,
                 decode_cursor(lease.token())?,
-                xml(plan, Some(&[("wrong", "pair")]), None)?,
+                xml(plan, Some(&[("wrong", "pair")]), None).await?,
             ),
             expected,
         );

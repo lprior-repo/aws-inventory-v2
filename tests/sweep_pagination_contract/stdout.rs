@@ -72,7 +72,7 @@ fn write_status<'a>(golden: &mut String, fields: &mut impl Iterator<Item = &'a s
     Ok(())
 }
 
-fn expectations(expected: &Summary) -> [Field; 23] {
+fn expectations(expected: &Summary) -> [Field; 18] {
     [
         ("bootstrap_ms", None),
         ("seed_ms", None),
@@ -80,15 +80,10 @@ fn expectations(expected: &Summary) -> [Field; 23] {
         ("api_attempts", Some(expected.requests)),
         ("api_retries", Some(0)),
         ("api_throttles", Some(0)),
-        ("connections_opened", Some(expected.requests)),
         ("requests_sent", Some(expected.requests)),
-        ("requests_reused", Some(0)),
-        ("http2_requests", Some(0)),
         ("bytes_read", None),
-        ("handshake_ns", None),
-        ("hosts", Some(u64::from(expected.requests > 0))),
+        ("request_errors", Some(0)),
         ("pages", Some(expected.pages)),
-        ("decode_ns", None),
         ("store_commit_ns", None),
         ("store_commits", Some(expected.pages)),
         ("claims", Some(expected.claims)),

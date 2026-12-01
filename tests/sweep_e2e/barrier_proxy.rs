@@ -1,21 +1,24 @@
 #[path = "barrier_proxy/framing.rs"]
 mod framing;
 use anyhow::{Context, Result, ensure};
-use aws_wire::transport::{Client, Config as TransportConfig};
 use bytes::Bytes;
 use framing::*;
 use http::{HeaderMap, HeaderName, HeaderValue, Method, Request, Uri, Version, header};
+use http_body_util::{BodyExt, Full};
+use hyper::client::conn::http1;
+use hyper_util::rt::TokioIo;
 use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair};
-use rustls_pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
-use std::net::SocketAddr;
+use rustls_pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer, ServerName};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
-use tokio_rustls::TlsAcceptor;
+use tokio_rustls::{TlsAcceptor, TlsConnector};
 
 const MAX_REQUEST_BYTES: usize = 1_048_576;
 const MAX_READ_BYTES: usize = 1_064_960;
@@ -38,8 +41,9 @@ pub(super) struct BarrierProxy {
 
 struct ProxyContext {
     acceptor: TlsAcceptor,
-    client: Client,
-    upstream: String,
+    upstream_tls: TlsConnector,
+    upstream_address: SocketAddr,
+    upstream_name: ServerName<'static>,
     shutdown: oneshot::Receiver<()>,
     resume: oneshot::Receiver<()>,
     latency: Duration,
@@ -55,7 +59,7 @@ impl BarrierProxy {
         validate_upstream(upstream)?;
         let directory = tempfile::tempdir()?;
         let (acceptor, ca_bundle) = tls_acceptor(directory.path())?;
-        let client = upstream_client(upstream_ca)?;
+        let upstream_tls = upstream_client(upstream_ca)?;
         let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
         let address = listener.local_addr()?;
         let (shutdown, shutdown_rx) = oneshot::channel();
@@ -63,8 +67,9 @@ impl BarrierProxy {
         let (resume, resume_rx) = oneshot::channel();
         let context = ProxyContext {
             acceptor,
-            client,
-            upstream: upstream.to_owned(),
+            upstream_tls,
+            upstream_address: upstream_address(upstream)?,
+            upstream_name: ServerName::IpAddress(IpAddr::V4(Ipv4Addr::LOCALHOST).into()),
             shutdown: shutdown_rx,
             resume: resume_rx,
             latency,
@@ -112,7 +117,7 @@ impl BarrierProxy {
 
     pub(super) async fn shutdown(&mut self) -> Result<()> {
         if let Some(sender) = self.shutdown.take() {
-            sender.send(()).unwrap_or(());
+            signal_shutdown(sender);
         }
         let mut task = self
             .task
@@ -133,11 +138,16 @@ impl BarrierProxy {
 impl Drop for BarrierProxy {
     fn drop(&mut self) {
         if let Some(sender) = self.shutdown.take() {
-            sender.send(()).unwrap_or(());
+            signal_shutdown(sender);
         }
         if let Some(task) = self.task.take() {
             task.abort();
         }
+    }
+}
+fn signal_shutdown(sender: oneshot::Sender<()>) {
+    match sender.send(()) {
+        Ok(()) | Err(()) => {}
     }
 }
 
@@ -154,13 +164,42 @@ fn validate_upstream(endpoint: &str) -> Result<()> {
     Ok(())
 }
 
-fn upstream_client(ca_bundle: &Path) -> Result<Client> {
-    let config = TransportConfig {
-        extra_ca_bundle: Some(ca_bundle.to_owned()),
-        allow_plain_http: false,
-        ..TransportConfig::default()
-    };
-    Ok(Client::new(config)?)
+fn upstream_client(ca_bundle: &Path) -> Result<TlsConnector> {
+    let pem = std::fs::read(ca_bundle).context("reading emulator private CA")?;
+    ensure!(
+        pem.len() <= MAX_REQUEST_BYTES,
+        "emulator CA bundle exceeds its configured limit"
+    );
+    let mut roots = tokio_rustls::rustls::RootCertStore::empty();
+    let mut certificate_count = 0_usize;
+    rustls_pki_types::CertificateDer::pem_slice_iter(&pem).try_for_each(|certificate| {
+        let certificate = certificate.context("decoding emulator CA certificate")?;
+        roots
+            .add(certificate)
+            .context("adding emulator CA certificate")?;
+        certificate_count = certificate_count
+            .checked_add(1)
+            .context("emulator CA certificate count overflow")?;
+        Ok::<(), anyhow::Error>(())
+    })?;
+    ensure!(
+        certificate_count > 0,
+        "emulator CA bundle contains no certificates"
+    );
+    let provider = Arc::new(tokio_rustls::rustls::crypto::aws_lc_rs::default_provider());
+    let config = tokio_rustls::rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    Ok(TlsConnector::from(Arc::new(config)))
+}
+
+fn upstream_address(endpoint: &str) -> Result<SocketAddr> {
+    let uri: Uri = endpoint.parse().context("parsing emulator upstream URI")?;
+    let port = uri
+        .port_u16()
+        .context("emulator upstream port is missing")?;
+    Ok(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
 }
 
 fn tls_acceptor(directory: &Path) -> Result<(TlsAcceptor, PathBuf)> {
@@ -175,12 +214,12 @@ fn tls_acceptor(directory: &Path) -> Result<(TlsAcceptor, PathBuf)> {
     let ca_bundle = directory.join("proxy-ca.pem");
     std::fs::write(&ca_bundle, ca.pem())?;
     let private_key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(leaf_key.serialize_der()));
-    let provider = std::sync::Arc::new(tokio_rustls::rustls::crypto::aws_lc_rs::default_provider());
+    let provider = Arc::new(tokio_rustls::rustls::crypto::aws_lc_rs::default_provider());
     let config = tokio_rustls::rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()?
         .with_no_client_auth()
         .with_single_cert(vec![leaf.der().clone()], private_key)?;
-    Ok((TlsAcceptor::from(std::sync::Arc::new(config)), ca_bundle))
+    Ok((TlsAcceptor::from(Arc::new(config)), ca_bundle))
 }
 
 async fn serve(listener: TcpListener, mut context: ProxyContext) -> Result<()> {
@@ -196,21 +235,82 @@ async fn serve(listener: TcpListener, mut context: ProxyContext) -> Result<()> {
 async fn serve_connection(stream: TcpStream, context: &mut ProxyContext) -> Result<bool> {
     let mut tls =
         tokio::time::timeout(Duration::from_secs(5), context.acceptor.accept(stream)).await??;
-    let (request, checkpoint) = tokio::time::timeout(
-        Duration::from_secs(5),
-        read_request(&mut tls, &context.upstream),
-    )
-    .await??;
+    let (request, checkpoint) =
+        tokio::time::timeout(Duration::from_secs(5), read_request(&mut tls)).await??;
     if let Some(checkpoint) = checkpoint.filter(|_| context.checkpoint.is_some())
         && !hold_checkpoint(context, checkpoint).await?
     {
         return Ok(true);
     }
     tokio::time::sleep(context.latency).await;
-    let response =
-        tokio::time::timeout(Duration::from_secs(30), context.client.send(request)).await??;
+    let response = tokio::time::timeout(Duration::from_secs(30), send_upstream(context, request))
+        .await
+        .context("emulator HTTP request exceeded its deadline")??;
     write_response(&mut tls, &response).await?;
     Ok(false)
+}
+
+async fn send_upstream(
+    context: &ProxyContext,
+    request: Request<Bytes>,
+) -> Result<http::Response<Bytes>> {
+    let stream = TcpStream::connect(context.upstream_address).await?;
+    let tls = context
+        .upstream_tls
+        .connect(context.upstream_name.clone(), stream)
+        .await
+        .context("connecting to emulator with its private CA")?;
+    let (mut sender, connection) = http1::handshake::<_, Full<Bytes>>(TokioIo::new(tls)).await?;
+    let connection_task = tokio::spawn(connection);
+    let response = sender.send_request(request.map(Full::new)).await;
+    let (parts, mut body) = match response {
+        Ok(response) => response.into_parts(),
+        Err(error) => {
+            stop_connection(connection_task).await?;
+            return Err(error.into());
+        }
+    };
+    let collected = collect_response(&mut body).await;
+    stop_connection(connection_task).await?;
+    let body = collected?;
+    let mut response = http::Response::builder().status(parts.status);
+    *response
+        .headers_mut()
+        .context("building emulator response headers")? = parts.headers;
+    Ok(response.body(Bytes::from(body))?)
+}
+
+async fn collect_response(body: &mut hyper::body::Incoming) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    for _ in 0..MAX_READ_BYTES {
+        let Some(frame) = body.frame().await else {
+            return Ok(bytes);
+        };
+        if let Ok(data) = frame.context("reading emulator HTTP response")?.into_data() {
+            let total = bytes
+                .len()
+                .checked_add(data.len())
+                .context("emulator response size overflow")?;
+            ensure!(
+                total <= MAX_READ_BYTES,
+                "emulator response exceeds its configured limit"
+            );
+            bytes
+                .try_reserve(data.len())
+                .context("reserving bounded emulator response space")?;
+            bytes.extend_from_slice(&data);
+        }
+    }
+    anyhow::bail!("emulator response exceeded its bounded frame budget")
+}
+
+async fn stop_connection(task: JoinHandle<hyper::Result<()>>) -> Result<()> {
+    task.abort();
+    match task.await {
+        Err(error) if error.is_cancelled() => Ok(()),
+        Err(error) => Err(error.into()),
+        Ok(()) => Ok(()),
+    }
 }
 
 async fn hold_checkpoint(
@@ -236,7 +336,6 @@ async fn hold_checkpoint(
 
 async fn read_request(
     stream: &mut tokio_rustls::server::TlsStream<TcpStream>,
-    upstream: &str,
 ) -> Result<(Request<Bytes>, Option<ContinuationCheckpoint>)> {
     let mut bytes = Vec::new();
     let mut buffer = [0_u8; 4096];
@@ -248,17 +347,14 @@ async fn read_request(
             bytes.len() <= MAX_READ_BYTES,
             "proxy request exceeds its bounded read limit"
         );
-        if let Some(parsed) = parse_request(&bytes, upstream)? {
+        if let Some(parsed) = parse_request(&bytes)? {
             return Ok(parsed);
         }
     }
     anyhow::bail!("proxy request exceeded its bounded read budget")
 }
 
-fn parse_request(
-    bytes: &[u8],
-    upstream: &str,
-) -> Result<Option<(Request<Bytes>, Option<ContinuationCheckpoint>)>> {
+fn parse_request(bytes: &[u8]) -> Result<Option<(Request<Bytes>, Option<ContinuationCheckpoint>)>> {
     let Some(header_end) = bytes.windows(4).position(|window| window == b"\r\n\r\n") else {
         return Ok(None);
     };
@@ -287,13 +383,9 @@ fn parse_request(
     let Some(body) = bytes.get(start..end) else {
         return Ok(None);
     };
-    let uri: Uri = format!("{upstream}{target}")
+    let uri: Uri = target
         .parse()
-        .context("building loopback emulator request URI")?;
-    ensure!(
-        uri.host() == Some("127.0.0.1") && uri.scheme_str() == Some("https"),
-        "proxy constructed a non-loopback upstream request"
-    );
+        .context("building origin-form emulator request URI")?;
     let checkpoint = continuation_checkpoint(body);
     let mut request = Request::builder()
         .method(method)

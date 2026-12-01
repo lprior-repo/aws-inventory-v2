@@ -1,8 +1,8 @@
 mod collision;
-use super::{TestResult, compile, cursor::Cursor, decode};
+use super::{compile, cursor::Cursor, decode, TestResult};
 use crate::{
     execution::page::{child, rows},
-    input, record, request,
+    input, record,
 };
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
@@ -12,8 +12,8 @@ use inventory_core::{
     },
     record::{Record, ValueRef},
 };
-use inventory_engine::inventory::{PageCommit, SchemaRegistry, SweepId, WorkSpec};
-use serde_json::{Value, json};
+use inventory_engine::inventory::{InventoryStore, PageCommit, SchemaRegistry, SweepId, WorkSpec};
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 fn rule(name: &str) -> Value {

@@ -50,7 +50,7 @@ async fn given_identically_named_versions_when_bound_under_two_iot_parents_then_
         let mut scenario = Scenario::new(&catalog, child_op).await?;
         scenario.seed(parent).await?;
         let lease = scenario.claim(parent_op).await?;
-        let (request, _) = scenario.request(parent, &lease)?;
+        let request = scenario.request(parent, &lease)?;
         let parents = ["parent-a", "parent-b"].into_iter().map(|name| {
             if request_name == "packageName" { json!({"packageName":name}) }
             else if request_name == "templateName" { json!({"templateName":name,"templateArn":format!("arn:aws:iot:us-east-1:123456789012:provisioningtemplate/{name}")}) }
@@ -71,7 +71,7 @@ async fn given_identically_named_versions_when_bound_under_two_iot_parents_then_
         for _ in 0..(if paged { 4 } else { 2 }) {
             let lease = scenario.claim(child_op).await?;
             let resumed = lease.token().is_some();
-            let (request, wire) = scenario.request(child, &lease)?;
+            let request = scenario.request(child, &lease)?;
             let binding = child.bindings().first().ok_or("parent binding absent")?;
             let name =
                 path_value(request.root(), &binding.path)?.ok_or("actual parent request absent")?;
@@ -79,13 +79,11 @@ async fn given_identically_named_versions_when_bound_under_two_iot_parents_then_
                 return Err("parent binding is not text".into());
             };
             bound.insert(name.to_owned());
-            request_contains(&wire, name)?;
             let body = if paged && !resumed {
                 json!({child_items:[],"nextToken":"resume2"})
             } else {
                 if resumed {
                     resumptions += 1;
-                    request_contains(&wire, "nextToken=resume2")?;
                 }
                 let row = if request_name == "packageName" {
                     json!({"packageName":name,"versionName":"1","status":"DRAFT"})
@@ -96,7 +94,7 @@ async fn given_identically_named_versions_when_bound_under_two_iot_parents_then_
                 };
                 json!({child_items:[row]})
             };
-            scenario
+            let wire = scenario
                 .apply(
                     &catalog,
                     child,
@@ -105,6 +103,10 @@ async fn given_identically_named_versions_when_bound_under_two_iot_parents_then_
                     &serde_json::to_vec(&body)?,
                 )
                 .await?;
+            request_contains(&wire, name)?;
+            if resumed {
+                request_contains(&wire, "nextToken=resume2")?;
+            }
             scenario = scenario.reopen().await?;
         }
         assert_eq!(

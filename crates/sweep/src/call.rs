@@ -1,31 +1,22 @@
-use std::time::{Instant, SystemTime};
+use std::time::Instant;
 
-use crate::{CredentialFailure, CredentialSource};
-use aws_wire::{
-    request::Protocol,
-    sign::{Body, PathMode, PayloadHeader, Region, Request, Scope, SigningName},
-    transport::{Client, Response},
-};
-use inventory_core::catalog::runtime::{
-    CallablePlan, PlanPurpose, ResolvedEndpoint, RuntimeProtocol, TokenPlacement, TokenSelection,
-};
+use inventory_core::catalog::runtime::{CallablePlan, ResolvedEndpoint};
 use inventory_core::record::Record;
-use inventory_engine::limiter::{ApiError, ApiExecutor, RetryKind};
+use inventory_engine::limiter::{ApiError, ApiExecutor};
+use inventory_sdk_runtime::Context;
+use inventory_sdk_services::invoke;
 
-use super::execution::page::cursor;
-use super::{SweepError, input::InputField, request};
+use super::{SweepError, input::{InputField, merge_input_value}};
 
 mod absence;
 use absence::ValidatedResponse;
 
-pub(super) struct Call<'a, 'catalog, C: CredentialSource> {
-    pub client: &'a Client,
+pub(super) struct Call<'a, 'catalog> {
+    pub context: &'a Context,
     pub executor: &'a ApiExecutor,
-    pub credentials: &'a C,
     pub plan: &'a CallablePlan<'catalog>,
     pub endpoint: &'a ResolvedEndpoint,
-    pub url: &'a str,
-    pub emulator_endpoint_override: bool,
+    pub endpoint_override: Option<&'a str>,
     pub base: &'a Record,
     pub fields: &'a [InputField],
     pub metrics: &'a crate::metrics::Accumulators,
@@ -36,531 +27,98 @@ pub(super) struct Call<'a, 'catalog, C: CredentialSource> {
 pub(super) struct DecodedResponse {
     pub record: Record,
     pub headers: http::HeaderMap,
-    pub http_version: http::Version,
+    pub http_version: Option<http::Version>,
 }
 
-struct SentResponse {
-    response: Response,
-    sent_at: Instant,
-}
-
-struct TimedValidatedResponse {
-    response: ValidatedResponse,
-    sent_at: Instant,
-}
-
-impl TimedValidatedResponse {
-    fn decode(
-        self,
-        plan: &CallablePlan<'_>,
-        emulator_numeric_timestamps: bool,
-        client: &Client,
-    ) -> Result<DecodedResponse, SweepError> {
-        let accepted_absence = matches!(&self.response, ValidatedResponse::Absent(_));
-        let result = self.response.decode(plan, emulator_numeric_timestamps);
-        if result.is_ok() || accepted_absence {
-            client.record_successful_api_latency(plan.service_name(), self.sent_at.elapsed());
-        }
-        result
-    }
-}
-
-impl<C: CredentialSource> Call<'_, '_, C> {
+impl Call<'_, '_> {
     pub(super) async fn run(&self) -> Result<DecodedResponse, SweepError> {
-        self.run_with_clock(SystemTime::now, || {
-            request::encode(self.plan, self.url, self.base, self.fields)
-        })
-        .await
-    }
-
-    async fn run_with_clock(
-        &self,
-        now: impl Fn() -> SystemTime,
-        encode: impl Fn() -> Result<http::Request<bytes::Bytes>, SweepError>,
-    ) -> Result<DecodedResponse, SweepError> {
-        let bucket = crate::bucket::plan_key(self.account, self.scope, self.plan);
-        let request = encode();
-        let response = self
-            .executor
-            .execute(&bucket, || async {
-                let request = request.as_ref().map_err(permanent)?.clone();
-                self.send_attempt(request, &now).await
-            })
-            .await?;
-        let started = Instant::now();
-        let response = response.decode(self.plan, self.emulator_endpoint_override, self.client);
-        self.metrics.decoded(started);
-        response
+        self.run_with_body_limit(inventory_core::record::MAX_RECORD_BYTES)
+            .await
     }
 
     pub(super) async fn run_raw(&self) -> Result<DecodedResponse, SweepError> {
+        self.run_with_body_limit(1_048_576).await
+    }
+
+    async fn run_with_body_limit(
+        &self,
+        max_body_bytes: usize,
+    ) -> Result<DecodedResponse, SweepError> {
+        let scoped = self
+            .context
+            .with_exclusions(self.plan.excluded_members())
+            .with_scope(
+                aws_types::region::Region::new(self.endpoint.signing_region.clone()),
+                self.endpoint_override.map(str::to_owned),
+            );
+        let scoped = scoped.with_max_body_bytes(max_body_bytes)?;
+        let scoped = &scoped;
         let bucket = crate::bucket::plan_key(self.account, self.scope, self.plan);
-        let request = request::encode(self.plan, self.url, self.base, self.fields);
+        let mut input: Option<inventory_core::record::Value> = None;
         let response = self
             .executor
-            .execute(&bucket, || async {
-                let request = request.as_ref().map_err(permanent)?.clone();
-                self.send_attempt(request, &SystemTime::now).await
+            .execute(&bucket, || {
+                let attempt_input = match input.as_ref() {
+                    Some(input) => Ok(input.clone()),
+                    None => merge_input_value(self.base, self.fields)
+                        .map(|value| {
+                            input = Some(value.clone());
+                            value
+                        })
+                        .map_err(|error| ApiError::Permanent(error.to_string())),
+                };
+                async move {
+                    match attempt_input {
+                        Ok(input) => self.send_attempt(scoped, input).await,
+                        Err(error) => Err(error),
+                    }
+                }
             })
             .await?;
-        let (response, sent_at) = match response {
-            TimedValidatedResponse {
-                response: ValidatedResponse::Page(response),
-                sent_at,
-            } => (response, sent_at),
-            TimedValidatedResponse {
-                response: ValidatedResponse::Absent(reason),
-                sent_at,
-            } => {
-                self.client
-                    .record_successful_api_latency(self.plan.service_name(), sent_at.elapsed());
-                return Err(SweepError::Absent(reason));
-            }
-        };
-        if response.body.len() > 1_048_576 {
-            return Err(SweepError::Operation(
-                "comparison wire response exceeds one MiB",
-            ));
-        }
-        let limits = if self.emulator_endpoint_override {
-            aws_wire::response::DecodeLimits::default()
-                .preserve_raw_values()
-                .allow_emulator_numeric_timestamps()
-        } else {
-            aws_wire::response::DecodeLimits::default().preserve_raw_values()
-        };
-        let context = aws_wire::response::ResponseContext {
-            service: self.plan.service(),
-            operation: self.plan.operation(),
-            protocol: protocol(self.plan.protocol()),
-            body: &response.body,
-            headers: &response.headers,
-            status: response.status,
-            limits,
-        };
-        let record = aws_wire::response::decode(context)?;
-        self.client
-            .record_successful_api_latency(self.plan.service_name(), sent_at.elapsed());
-        Ok(DecodedResponse {
-            record,
-            headers: response.headers,
-            http_version: response.version,
-        })
+        response.decode(self.plan, false)
     }
 
     async fn send_attempt(
         &self,
-        request: http::Request<bytes::Bytes>,
-        now: &impl Fn() -> SystemTime,
-    ) -> Result<TimedValidatedResponse, ApiError> {
-        let credentials = self.credentials.resolve().await.map_err(credential_error)?;
-        let scope = Scope {
-            region: Region::new(&self.endpoint.signing_region).map_err(permanent)?,
-            name: SigningName::new(&self.endpoint.signing_name).map_err(permanent)?,
-        };
+        context: &Context,
+        input: inventory_core::record::Value,
+    ) -> Result<ValidatedResponse, ApiError> {
         if let Some(attempts) = &self.metrics.attempts {
             attempts
                 .record(self.plan.service_name(), self.plan.operation_name())
-                .map_err(permanent)?;
+                .map_err(|error| ApiError::Permanent(error.to_string()))?;
         }
         let started = Instant::now();
-        let sent_response = sign_and_send(self, request, &credentials, &scope, now()).await;
-        let status = sent_response
-            .as_ref()
-            .ok()
-            .map(|sent| sent.response.status.as_u16());
-        let result = sent_response.and_then(|sent| {
-            validate_status(self.plan, sent.response, self.account, self.scope.as_str()).map(
-                |response| TimedValidatedResponse {
-                    response,
-                    sent_at: sent.sent_at,
-                },
-            )
-        });
-        tracing::debug!(
-            service = self.plan.service_name(),
-            operation = self.plan.operation_name(),
-            elapsed_ms = started.elapsed().as_millis(),
-            status,
-            error = ?result.as_ref().err(),
-            "sweep API attempt completed"
-        );
-        result
-    }
-}
-
-async fn sign_and_send(
-    call: &Call<'_, '_, impl CredentialSource>,
-    request: http::Request<bytes::Bytes>,
-    credentials: &aws_wire::sign::Credentials,
-    scope: &Scope<'_>,
-    now: SystemTime,
-) -> Result<SentResponse, ApiError> {
-    let (mut parts, body) = request.into_parts();
-    let signature = signature(call, &parts, &body, credentials, scope, now)?;
-    parts.headers.extend(signature);
-    let sent_at = Instant::now();
-    let response = call
-        .client
-        .send(http::Request::from_parts(parts, body))
-        .await
-        .map_err(transport)?;
-    Ok(SentResponse { response, sent_at })
-}
-
-fn signature(
-    call: &Call<'_, '_, impl CredentialSource>,
-    parts: &http::request::Parts,
-    body: &[u8],
-    credentials: &aws_wire::sign::Credentials,
-    scope: &Scope<'_>,
-    now: SystemTime,
-) -> Result<http::HeaderMap, ApiError> {
-    aws_wire::sign::sign(
-        credentials,
-        scope,
-        now,
-        Request {
-            method: &parts.method,
-            uri: &parts.uri.to_string(),
-            headers: &parts.headers,
-            body: Body::Bytes(body),
-            payload_header: payload_header(
-                call.endpoint.path_mode,
-                call.plan.service_name(),
-                call.plan.operation_name(),
-            ),
-        },
-        path_mode(call.endpoint.path_mode),
-    )
-    .map_err(permanent)
-}
-
-fn payload_header(
-    mode: inventory_core::catalog::runtime::EndpointPathMode,
-    service_name: &str,
-    operation_name: &str,
-) -> PayloadHeader {
-    match (
-        mode,
-        service_name == "s3" && operation_name == "ListBuckets",
-    ) {
-        (inventory_core::catalog::runtime::EndpointPathMode::S3, _) | (_, true) => {
-            PayloadHeader::Include
-        }
-        (inventory_core::catalog::runtime::EndpointPathMode::Standard, false) => {
-            PayloadHeader::Omit
-        }
-    }
-}
-
-fn decode_response(
-    plan: &CallablePlan<'_>,
-    response: Response,
-    emulator_numeric_timestamps: bool,
-) -> Result<DecodedResponse, SweepError> {
-    let tag_endpoint = matches!(plan.purpose(), PlanPurpose::TagEndpoint(_));
-    let record = decode_record(plan, &response, tag_endpoint, emulator_numeric_timestamps)?;
-    if !tag_endpoint {
-        confirm_truncation_presence(plan, &record)?;
-    }
-    Ok(DecodedResponse {
-        record,
-        headers: response.headers,
-        http_version: response.version,
-    })
-}
-
-fn truncation_false_marker(
-    plan: &CallablePlan<'_>,
-) -> Result<Option<(usize, inventory_core::record::FieldId)>, SweepError> {
-    let Some(path) = plan.pagination().truncated_path.as_deref() else {
-        return Ok(None);
-    };
-    if path.is_empty() {
-        return Err(SweepError::Model(
-            inventory_core::catalog::CatalogError::Reference,
-        ));
-    }
-    let mut fields = path.iter();
-    let mut target = plan.operation().output()?;
-    while let Some(field) = fields.next() {
-        let inventory_core::catalog::Target::Shape(index) = target else {
-            return Err(SweepError::Model(
-                inventory_core::catalog::CatalogError::Reference,
-            ));
-        };
-        let shape = plan.service().shape(index)?.ok_or(SweepError::Model(
-            inventory_core::catalog::CatalogError::Reference,
-        ))?;
-        let member = shape
-            .members()?
-            .find_map(|entry| match entry {
-                Ok(member) if member.id == *field => Some(Ok(member)),
-                Ok(_) => None,
-                Err(error) => Some(Err(error)),
-            })
-            .transpose()?
-            .ok_or(SweepError::Model(
-                inventory_core::catalog::CatalogError::Reference,
-            ))?;
-        if fields.as_slice().is_empty() {
-            return Ok(Some((index, *field)));
-        }
-        target = member.target;
-    }
-    Ok(None)
-}
-
-fn decode_record(
-    plan: &CallablePlan<'_>,
-    response: &Response,
-    preserve_presence: bool,
-    emulator_numeric_timestamps: bool,
-) -> Result<Record, SweepError> {
-    let limits =
-        aws_wire::response::DecodeLimits::default().excluding_members(plan.excluded_members());
-    let limits = match truncation_false_marker(plan)? {
-        Some((shape_index, field)) => limits.preserve_false_truncation_presence(shape_index, field),
-        None => limits,
-    };
-    let limits = if emulator_numeric_timestamps {
-        limits.allow_emulator_numeric_timestamps()
-    } else {
-        limits
-    };
-    let limits = if preserve_presence {
-        let limits = limits.preserve_field_presence();
-        // A tag endpoint may end with an explicit null cursor (X-Ray).
-        // Keep tag data strict; only the reviewed root cursor may be null.
-        if let [token] = plan.pagination().tokens.as_ref()
-            && token.selection == TokenSelection::Value
-            && let TokenPlacement::Body(path) = &token.response_placement
-            && let [field] = path.as_ref()
-        {
-            limits.preserve_json_null_root_field(*field)
-        } else {
-            limits
-        }
-    } else {
-        limits
-    };
-    let context = aws_wire::response::ResponseContext {
-        service: plan.service(),
-        operation: plan.operation(),
-        protocol: protocol(plan.protocol()),
-        body: &response.body,
-        headers: &response.headers,
-        status: response.status,
-        limits,
-    };
-    aws_wire::response::decode(context).map_err(SweepError::from)
-}
-
-fn confirm_truncation_presence(plan: &CallablePlan<'_>, record: &Record) -> Result<(), SweepError> {
-    cursor::truncation_flag(plan.pagination(), record).map(|_| ())
-}
-
-fn validate_status(
-    plan: &CallablePlan<'_>,
-    response: Response,
-    account: &str,
-    region: &str,
-) -> Result<ValidatedResponse, ApiError> {
-    if response.status.is_success() {
-        return Ok(ValidatedResponse::Page(response));
-    }
-    let context = aws_wire::response::ResponseContext {
-        service: plan.service(),
-        operation: plan.operation(),
-        protocol: protocol(plan.protocol()),
-        body: &response.body,
-        headers: &response.headers,
-        status: response.status,
-        limits: aws_wire::response::DecodeLimits::default(),
-    };
-    match aws_wire::response::errors::decode(context) {
-        Ok(error) => absence::classify(plan, error, context, account, region),
-        Err(error) => Err(status_fallback(response.status, &error)),
-    }
-}
-
-fn classify_service(
-    error: aws_wire::response::errors::ServiceError,
-    status: http::StatusCode,
-) -> ApiError {
-    use aws_wire::response::errors::ErrorClass;
-
-    let message = if error.code.is_some() {
-        error.to_string()
-    } else {
-        format!("HTTP {status}")
-    };
-    let class = if status == http::StatusCode::TOO_MANY_REQUESTS
-        || is_throttle_code(error.code.as_deref())
-    {
-        ErrorClass::Throttle
-    } else if status == http::StatusCode::SERVICE_UNAVAILABLE {
-        ErrorClass::Retryable
-    } else if let Some(class) = deterministic_error_class(error.code.as_deref()) {
-        class
-    } else if error.code.is_none() && status.is_server_error() {
-        ErrorClass::Retryable
-    } else {
-        error.class
-    };
-    match class {
-        ErrorClass::Throttle => match error.retry_after {
-            Some(duration) => retry_after(message, duration, RetryKind::Throttled),
-            None => ApiError::Throttled(message),
-        },
-        ErrorClass::Retryable | ErrorClass::ExpiredToken | ErrorClass::ExpiredSignature => {
-            match error.retry_after {
-                Some(duration) => retry_after(message, duration, RetryKind::Transient),
-                None => ApiError::Transient(message),
-            }
-        }
-        ErrorClass::AccessDenied => ApiError::Denied(message),
-        ErrorClass::NotSupported => ApiError::UnsupportedType(message),
-        ErrorClass::Fatal => ApiError::Permanent(message),
-    }
-}
-
-fn deterministic_error_class(code: Option<&str>) -> Option<aws_wire::response::errors::ErrorClass> {
-    use aws_wire::response::errors::ErrorClass;
-    match error_code_name(code)? {
-        "AccessDenied"
-        | "AccessDeniedException"
-        | "UnrecognizedClient"
-        | "UnrecognizedClientException" => Some(ErrorClass::AccessDenied),
-        "InvalidAction"
-        | "UnknownOperation"
-        | "UnknownOperationException"
-        | "UnknownOperationError"
-        | "UnknownService"
-        | "UnknownEndpoint" => Some(ErrorClass::NotSupported),
-        "OptInRequired" | "ValidationException" => Some(ErrorClass::Fatal),
-        _ => None,
-    }
-}
-
-fn is_throttle_code(code: Option<&str>) -> bool {
-    matches!(
-        error_code_name(code),
-        Some(
-            "Throttling"
-                | "ThrottlingException"
-                | "TooManyRequests"
-                | "TooManyRequestsException"
-                | "RequestLimitExceeded"
+        match invoke(
+            context,
+            self.plan.service_name(),
+            self.plan.operation_name(),
+            input,
         )
-    )
-}
-
-fn error_code_name(code: Option<&str>) -> Option<&str> {
-    code.and_then(|value| value.rsplit(['#', ':']).next())
-}
-
-fn retry_after(message: String, duration: std::time::Duration, kind: RetryKind) -> ApiError {
-    ApiError::RetryAfter {
-        kind,
-        message,
-        retry_after: inventory_engine::limiter::RetryAfter::Delay(duration),
-    }
-}
-
-fn status_fallback(status: http::StatusCode, error: &aws_wire::response::DecodeError) -> ApiError {
-    let message = format!("HTTP {status}: {error}");
-    match status.as_u16() {
-        429 => ApiError::Throttled(message),
-        401 | 403 => ApiError::Denied(message),
-        500..=599 => ApiError::Transient(message),
-        _ => ApiError::Permanent(message),
-    }
-}
-
-fn credential_error(error: CredentialFailure) -> ApiError {
-    if error.retryable {
-        ApiError::Transient(error.message)
-    } else {
-        ApiError::Permanent(error.message)
-    }
-}
-
-fn transport(error: aws_wire::transport::TransportError) -> ApiError {
-    let message = error.to_string();
-    match error {
-        aws_wire::transport::TransportError::NameResolution => ApiError::EndpointAbsent,
-        aws_wire::transport::TransportError::Resolver(_) => ApiError::Transient(message),
-        aws_wire::transport::TransportError::Timeout => ApiError::Timeout,
-        aws_wire::transport::TransportError::Connect(source)
-        | aws_wire::transport::TransportError::Io(source)
-            if has_transient_socket_error(source.as_ref()) =>
+        .await
         {
-            ApiError::Transient(message)
+            Ok(page) => {
+                context.record_successful_api_latency(
+                    self.plan.service_name(),
+                    started.elapsed(),
+                );
+                Ok(ValidatedResponse::Page(page))
+            }
+            Err(error) => match absence::classify(
+                self.plan,
+                error,
+                self.account,
+                self.scope.as_str(),
+            ) {
+                Ok(absent) => {
+                    context.record_successful_api_latency(
+                        self.plan.service_name(),
+                        started.elapsed(),
+                    );
+                    Ok(absent)
+                }
+                Err(error) => Err(error),
+            },
         }
-        aws_wire::transport::TransportError::Io(source) if has_timeout(source.as_ref()) => {
-            ApiError::Timeout
-        }
-        aws_wire::transport::TransportError::Tls(source)
-            if has_io_kind(source.as_ref(), std::io::ErrorKind::UnexpectedEof) =>
-        {
-            ApiError::Transient(message)
-        }
-        _ => ApiError::Permanent(message),
     }
 }
-
-fn has_transient_socket_error(error: &(dyn std::error::Error + 'static)) -> bool {
-    [
-        std::io::ErrorKind::ConnectionReset,
-        std::io::ErrorKind::ConnectionRefused,
-        std::io::ErrorKind::ConnectionAborted,
-        std::io::ErrorKind::BrokenPipe,
-    ]
-    .into_iter()
-    .any(|kind| has_io_kind(error, kind))
-}
-
-fn has_timeout(error: &(dyn std::error::Error + 'static)) -> bool {
-    has_io_kind(error, std::io::ErrorKind::TimedOut)
-}
-
-fn has_io_kind(error: &(dyn std::error::Error + 'static), kind: std::io::ErrorKind) -> bool {
-    std::iter::successors(Some(error), |source| source.source())
-        .take(16)
-        .any(|source| {
-            source
-                .downcast_ref::<std::io::Error>()
-                .is_some_and(|io_error| io_error.kind() == kind)
-        })
-}
-
-fn permanent(error: impl std::fmt::Display) -> ApiError {
-    ApiError::Permanent(error.to_string())
-}
-
-fn protocol(protocol: RuntimeProtocol) -> Protocol {
-    match protocol {
-        RuntimeProtocol::AwsJson10 => Protocol::AwsJson10,
-        RuntimeProtocol::AwsJson11 => Protocol::AwsJson11,
-        RuntimeProtocol::RpcV2Cbor => Protocol::RpcV2Cbor,
-        RuntimeProtocol::AwsQuery => Protocol::AwsQuery,
-        RuntimeProtocol::Ec2Query => Protocol::Ec2Query,
-        RuntimeProtocol::RestJson1 => Protocol::RestJson1,
-        RuntimeProtocol::RestXml => Protocol::RestXml,
-    }
-}
-
-fn path_mode(mode: inventory_core::catalog::runtime::EndpointPathMode) -> PathMode {
-    match mode {
-        inventory_core::catalog::runtime::EndpointPathMode::Standard => PathMode::Standard,
-        inventory_core::catalog::runtime::EndpointPathMode::S3 => PathMode::S3,
-    }
-}
-
-#[cfg(test)]
-mod tests;
-
-#[cfg(test)]
-mod retry_tests;

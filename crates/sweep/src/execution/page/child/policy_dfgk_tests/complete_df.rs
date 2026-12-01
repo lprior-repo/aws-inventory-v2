@@ -6,7 +6,6 @@ mod descendants;
 mod http_checks;
 mod wire;
 use http_checks::{assert_get, assert_post};
-pub use wire::json_to_cbor;
 use wire::{assert_rpc, build_rpc_expected, is_rpc, json_binding, json_target, page_size};
 
 type StoredEdge = (String, String, String, String, String);
@@ -128,7 +127,7 @@ async fn run_with_dependencies(
         let operation = lease.scope().operation().as_str().to_owned();
         let call_service = lease.scope().service().as_str();
         let plan = fixture::plan(&catalog, call_service, &operation)?;
-        let (request, wire) = scenario.prepared_request(plan, &lease)?;
+        let (request, wire) = scenario.prepared_request(plan, &lease).await?;
         let second = lease.token().is_some();
         let parent_id = lease.scope().parent().map(|parent| parent.id.as_str());
         assert!(

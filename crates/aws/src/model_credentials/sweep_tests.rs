@@ -22,44 +22,30 @@ fn profile(access_key: &str) -> Result<ProfileCredentials, CredentialError> {
 }
 
 #[tokio::test]
-async fn given_profile_when_library_resolves_then_region_and_signing_credentials_are_available()
+async fn given_profile_when_sweep_requests_provider_then_region_and_sdk_credentials_are_available()
 -> TestResult {
     let profile = profile("TESTACCESS")?;
     assert_eq!(CredentialSource::region(&profile), "us-east-2");
-    let credentials = CredentialSource::resolve(&profile).await;
-    let credentials = credentials.map_err(|failure| failure.message)?;
+    let provider = CredentialSource::credentials_provider(&profile);
+    let credentials = provider.provide_credentials().await?;
     assert_eq!(format!("{credentials:?}"), "Credentials([REDACTED])");
     Ok(())
 }
 
+
 #[tokio::test]
-async fn given_invalid_wire_credentials_when_library_resolves_then_failure_is_permanent_and_redacted()
+async fn given_invalid_provider_credentials_when_sweep_resolves_provider_then_failure_is_redacted()
 -> TestResult {
     let profile = profile("")?;
-    let result = CredentialSource::resolve(&profile).await;
-    let failure = result.err().ok_or("invalid credentials were accepted")?;
-    assert!(!failure.retryable);
-    assert_eq!(
-        failure.message,
-        "AWS credentials could not be adapted for signing"
-    );
+    let provider = CredentialSource::credentials_provider(&profile);
+    let failure = provider
+        .provide_credentials()
+        .await
+        .err()
+        .ok_or("invalid credentials were accepted")?;
+    assert!(matches!(failure, CredentialsError::InvalidConfiguration(_)));
     assert!(!format!("{failure:?}").contains("private-test-secret"));
     Ok(())
 }
 
-#[test]
-fn given_missing_provider_when_adapted_then_failure_is_permanent() {
-    let failure = credential_failure(CredentialError::MissingProvider);
-    assert!(!failure.retryable);
-    assert_eq!(failure.message, "AWS credential provider is unavailable");
-}
 
-#[test]
-fn given_provider_error_when_adapted_then_failure_is_retryable_and_redacted() {
-    let error =
-        CredentialsError::provider_error(std::io::Error::other("private provider material"));
-    let failure = credential_failure(CredentialError::Provider(error));
-    assert!(failure.retryable);
-    assert_eq!(failure.message, "AWS credential provider failed");
-    assert!(!format!("{failure:?}").contains("private provider material"));
-}

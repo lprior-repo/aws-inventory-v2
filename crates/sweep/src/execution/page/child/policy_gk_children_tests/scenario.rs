@@ -1,4 +1,4 @@
-use super::*;
+use crate::sdk_test_support::{ReplayResponse, SdkReplay, value_from_record};
 impl<'a, 'catalog> Scenario<'a, 'catalog> {
     pub(super) async fn new(catalog: &'a RuntimeCatalog<'catalog>) -> TestResult<Self> {
         let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
@@ -49,7 +49,7 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         Ok(())
     }
 
-    pub(super) fn request(
+    pub(super) async fn request(
         &self,
         plan: &CallablePlan<'_>,
         lease: &WorkLease,
@@ -60,7 +60,6 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             &self.home,
             lease.scope().branch(),
         )?;
-        let endpoint = routing::resolve(plan, &region)?;
         let base = Record::from_bytes(lease.bindings().to_vec())?;
         let restored = cursor::Cursor::decode(lease.token())?;
         let mut fields = restored.request_fields(plan.pagination())?;
@@ -70,10 +69,35 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
                 value: Value::Int(i64::from(size.max)),
             });
         }
-        let wire = crate::request::encode(plan, &endpoint.url, &base, &fields)?;
+        let request = input::merge_input(&base, &fields)?;
+        let replay = SdkReplay::new([ReplayResponse::new(
+            http::StatusCode::OK,
+            http::HeaderMap::new(),
+            bytes::Bytes::new(),
+        )])
+        .await?;
+        let context = replay
+            .context(region.as_str(), plan.service_name(), plan.operation_name())
+            .await?;
+        let _ = crate::sdk_test_support::invoke(
+            &context,
+            plan.service_name(),
+            plan.operation_name(),
+            value_from_record(&request)?,
+        )
+        .await;
+        let mut requests = replay.captured_requests()?.into_iter();
+        let captured = requests.next().ok_or("SDK issued no child page request")?;
+        if requests.next().is_some() {
+            return Err("SDK retried the child page request".into());
+        }
         Ok((
-            input::merge_input(&base, &fields)?,
-            format!("{} {}", wire.uri(), String::from_utf8_lossy(wire.body())),
+            request,
+            format!(
+                "{} {}",
+                captured.uri,
+                String::from_utf8_lossy(&captured.body)
+            ),
         ))
     }
 
@@ -86,12 +110,8 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         body: Json,
         expected_children: usize,
     ) -> TestResult {
-        let bytes = if plan.protocol() == RuntimeProtocol::RpcV2Cbor {
-            json_to_cbor(&body)?
-        } else {
-            serde_json::to_vec(&body)?
-        };
-        let response = decoder::decode_as_sweep(plan, &bytes)?;
+        let fields = crate::sdk_test_support::production_fields()?;
+        let response = crate::sdk_test_support::record_from_json(&fields, &body)?;
         let restored = cursor::Cursor::decode(lease.token())?;
         let next = restored.next(plan.pagination(), &response, &http::HeaderMap::new(), 10)?;
         let branch = routing::execution_branch(plan, lease.scope().branch())?;

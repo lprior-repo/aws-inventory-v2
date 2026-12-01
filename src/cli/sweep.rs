@@ -43,7 +43,11 @@ pub struct SweepArgs {
     pub graph_name: String,
     #[arg(long, default_value_t = 100_000)]
     pub max_pages: u32,
-    #[arg(long, default_value_t = 16)]
+    #[arg(
+        long,
+        default_value_t = 512,
+        help = "Maximum concurrent page requests; effective concurrency is also bounded by available file descriptors and process resources"
+    )]
     pub concurrency: usize,
     #[arg(
         long,
@@ -61,13 +65,13 @@ pub struct SweepArgs {
     #[arg(
         long,
         value_parser = clap::value_parser!(u32).range(1..=100_000),
-        help = "Initial adaptive requests/s per quota bucket (default: 10, or a lower max-rps). Must not exceed a whole-number max-rps; throttle feedback and Retry-After remain active"
+        help = "Initial adaptive requests/s per quota bucket (default: feedback-only until throttled; 10 when a rate ceiling is specified). Must not exceed a whole-number max-rps; throttle feedback and Retry-After remain active"
     )]
     pub initial_rps: Option<u32>,
     #[arg(
         long,
         value_parser = clap::value_parser!(u16).range(1..=4_096),
-        help = "Concurrent requests per quota bucket (default: min(concurrency, 8)); cannot exceed concurrency"
+        help = "Concurrent requests per quota bucket (default: account concurrency); cannot exceed concurrency"
     )]
     pub per_bucket_concurrency: Option<u16>,
     #[arg(

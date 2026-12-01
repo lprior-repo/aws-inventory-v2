@@ -54,7 +54,7 @@ async fn exercise(session: &Session, worker: &Worker, script: &Script) -> Result
     let first = worker
         .run(Phase::InitialRetry.label(), session.fixture.root.path())
         .await?;
-    check_job(&first, JobState::Complete, 12, 12)?;
+    check_job(&first, JobState::Complete, 24, 24)?;
     ensure!(
         number(&first.report, "/fleet/totals/api_retries")? == 2,
         "fixture retries missing from report"
@@ -93,7 +93,7 @@ async fn unchanged(
     let job = worker
         .run(Phase::Unchanged.label(), session.fixture.root.path())
         .await?;
-    check_job(&job, JobState::Complete, 12, 0)?;
+    check_job(&job, JobState::Complete, 24, 0)?;
     let _sweeps = assertions::settled(session, true).await?;
     assertions::sql_state(session, Image::Original).await?;
     let ready = job.started.elapsed();
@@ -122,7 +122,7 @@ async fn changed_and_denied(
     let changed = worker
         .run(Phase::ChangedMissing.label(), session.fixture.root.path())
         .await?;
-    check_job(&changed, JobState::Complete, 11, 1)?;
+    check_job(&changed, JobState::Complete, 23, 1)?;
     let _sweeps = assertions::settled(session, true).await?;
     assertions::sql_state(session, Image::Changed).await?;
     ensure!(
@@ -140,7 +140,7 @@ async fn changed_and_denied(
     let denied = worker
         .run(Phase::DeniedMissing.label(), session.fixture.root.path())
         .await?;
-    check_job(&denied, JobState::Partial, 9, 0)?;
+    check_job(&denied, JobState::Partial, 18, 0)?;
     let _sweeps = assertions::settled(session, false).await?;
     assertions::sql_state(session, Image::Changed).await?;
     ensure!(
@@ -166,7 +166,7 @@ async fn final_absence(
     let job = worker
         .run(Phase::SecondMiss.label(), session.fixture.root.path())
         .await?;
-    check_job(&job, JobState::Complete, 11, 1)?;
+    check_job(&job, JobState::Complete, 23, 1)?;
     let _sweeps = assertions::settled(session, true).await?;
     assertions::sql_state(session, Image::Removed).await?;
     ensure!(
@@ -223,7 +223,7 @@ fn retries(script: &Script) -> Result<()> {
     let history = script.history()?;
     let items = history
         .iter()
-        .filter(|attempt| attempt.phase == Phase::InitialRetry && attempt.path == "/items")
+        .filter(|attempt| attempt.phase == Phase::InitialRetry && attempt.operation == "DescribeInstances")
         .collect::<Vec<_>>();
     ensure!(
         items.len() == 6,

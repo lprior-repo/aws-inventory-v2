@@ -5,10 +5,10 @@ mod consumption;
 mod domains;
 use consumption::run;
 
-use super::{TestResult, compile, cursor::Cursor, decode, resource_key};
+use super::{compile, cursor::Cursor, decode, resource_key, TestResult};
 use crate::{
     execution::page::{child, consumer_index::ConsumerIndex, rows},
-    input, record, request,
+    input, record,
 };
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
@@ -72,17 +72,17 @@ impl NativeRequest {
         }
     }
 
-    fn assert_matches(&self, wire: &http::Request<bytes::Bytes>) -> TestResult {
-        assert_eq!(wire.method().as_str(), self.method);
-        assert_eq!(wire.uri().path(), self.path);
-        let query = wire.uri().query().map_or_else(BTreeSet::new, |query| {
+    fn assert_matches(&self, wire: &crate::sdk_test_support::CapturedRequest) -> TestResult {
+        assert_eq!(wire.method.as_str(), self.method);
+        assert_eq!(wire.uri.path(), self.path);
+        let query = wire.uri.query().map_or_else(BTreeSet::new, |query| {
             query.split('&').map(str::to_owned).collect()
         });
         assert_eq!(query, self.query);
-        let body = if wire.body().is_empty() {
+        let body = if wire.body.is_empty() {
             Json::Null
         } else {
-            serde_json::from_slice(wire.body())?
+            serde_json::from_slice(&wire.body)?
         };
         assert_eq!(body, self.body);
         Ok(())

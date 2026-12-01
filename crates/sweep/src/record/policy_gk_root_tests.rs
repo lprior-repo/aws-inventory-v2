@@ -10,13 +10,12 @@ use crate::{
         page::{child, consumer_index::ConsumerIndex},
         routing,
     },
-    input, record, request,
+    input,
 };
 use cursor::Cursor;
 use inventory_core::{
-    catalog::runtime::{PlanScope, RuntimeCatalog},
+    catalog::runtime::{PlanScope, RuntimeCatalog, RuntimeProtocol},
     inventory::{AccountId, DiscoveryContext, OperationId, Region, RegionId, ScopeKey, ServiceId},
-    record::Record,
 };
 use inventory_engine::inventory::{PageCommit, PgStore, SchemaRegistry, SweepId, WorkSpec};
 use serde_json::{Value as Json, json};
@@ -24,7 +23,11 @@ use std::collections::BTreeSet;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-fn verify_wire(case: &cases::Case, page: usize, wire: &http::Request<bytes::Bytes>) -> TestResult {
+fn verify_wire(
+    case: &cases::Case,
+    page: usize,
+    wire: &crate::sdk_test_support::CapturedRequest,
+) -> TestResult {
     let token = match page {
         0 => None,
         1 => Some("second"),
@@ -37,10 +40,10 @@ fn verify_wire(case: &cases::Case, page: usize, wire: &http::Request<bytes::Byte
         fields.insert(field.to_owned(), json!(value));
     }
     if case.service == "glacier" {
-        assert_eq!(wire.method(), http::Method::GET);
-        assert_eq!(wire.uri().path(), "/-/provisioned-capacity");
-        assert_eq!(wire.uri().query(), None);
-        assert_eq!(wire.body().len(), 0);
+        assert_eq!(wire.method, http::Method::GET);
+        assert_eq!(wire.uri.path(), "/-/provisioned-capacity");
+        assert_eq!(wire.uri.query(), None);
+        assert_eq!(wire.body.len(), 0);
     } else if case.service == "gamelift" {
         assert_eq!(
             cbor::request(wire, "GameLift", case.operation)?,
@@ -49,8 +52,8 @@ fn verify_wire(case: &cases::Case, page: usize, wire: &http::Request<bytes::Byte
             case.operation
         );
     } else {
-        assert_eq!(wire.method(), http::Method::POST);
-        assert_eq!(wire.uri().query(), None);
+        assert_eq!(wire.method, http::Method::POST);
+        assert_eq!(wire.uri.query(), None);
         let (path, target) = match case.service {
             "imagebuilder" => (format!("/{}", case.operation), None),
             "inspector2" => (
@@ -69,16 +72,16 @@ fn verify_wire(case: &cases::Case, page: usize, wire: &http::Request<bytes::Byte
             ),
             _ => return Err("unreviewed root HTTP service".into()),
         };
-        assert_eq!(wire.uri().path(), path);
+        assert_eq!(wire.uri.path(), path);
         assert_eq!(
-            wire.headers()
+            wire.headers
                 .get("x-amz-target")
                 .map(http::HeaderValue::to_str)
                 .transpose()?,
             target.as_deref()
         );
         assert_eq!(
-            serde_json::from_slice::<Json>(wire.body())?,
+            serde_json::from_slice::<Json>(&wire.body)?,
             expected,
             "{} page {page}",
             case.operation
@@ -171,13 +174,44 @@ async fn consume(
     let fields = cursor.request_fields(plan.pagination())?;
     let region =
         routing::request_region(plan, lease.scope().region(), home, lease.scope().branch())?;
-    let endpoint = routing::resolve(plan, &region)?;
-    let wire = request::encode(plan, &endpoint.url, &base, &fields)?;
-    verify_wire(case, page, &wire)?;
+    let _endpoint = routing::resolve(plan, &region)?;
     let actual = input::merge_input(&base, &fields)?;
     let body = cbor::response(plan, &response(case, page)?)?;
-    let response = record::policy_dfgk_tests::fixture::decode(plan, &body)?;
-    let context = child::Context::new(plan, sweep, account, home, consumers);
+    let content_type = match plan.protocol() {
+        RuntimeProtocol::RpcV2Cbor => "application/cbor",
+        RuntimeProtocol::AwsJson10 => "application/x-amz-json-1.0",
+        RuntimeProtocol::AwsJson11 => "application/x-amz-json-1.1",
+        RuntimeProtocol::RestJson1 => "application/json",
+        _ => return Err("unsupported SDK root fixture protocol".into()),
+    };
+    let mut headers = http::HeaderMap::new();
+    headers.insert(
+        http::header::CONTENT_TYPE,
+        http::HeaderValue::from_static(content_type),
+    );
+    let mut replay = crate::sdk_test_support::SdkReplay::new([
+        crate::sdk_test_support::ReplayResponse::new(http::StatusCode::OK, headers, body),
+    ])
+    .await?;
+    let context = replay
+        .context(region.as_str(), case.service, case.operation)
+        .await?
+        .with_exclusions(plan.excluded_members());
+    let sdk_page = crate::sdk_test_support::invoke(
+        &context,
+        case.service,
+        case.operation,
+        crate::sdk_test_support::value_from_record(&actual)?,
+    )
+    .await?;
+    let wire = replay
+        .finish()
+        .await?
+        .into_iter()
+        .next()
+        .ok_or("SDK root request absent")?;
+    verify_wire(case, page, &wire)?;
+    let response = sdk_page.record;
     let (observations, children) = child::policy_dfgk_tests::project_children(
         catalog,
         &context,

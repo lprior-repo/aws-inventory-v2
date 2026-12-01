@@ -5,7 +5,7 @@ pub(super) async fn rejected_hint_wakes_a_peer_already_queued_for_global_capacit
     let executor = ApiExecutor::with_seed(
         ExecutorConfig {
             global_concurrency: 2,
-            per_bucket_concurrency: 2,
+            per_bucket_concurrency: Some(2),
             ..config()
         },
         42,

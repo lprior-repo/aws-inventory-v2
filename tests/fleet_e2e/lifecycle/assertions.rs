@@ -16,7 +16,7 @@ pub(crate) fn exact_resume(script: &peer::Script) -> Result<()> {
         .filter(|attempt| {
             attempt.phase == peer::Phase::Recovered
                 && attempt.account == FIRST
-                && attempt.path == "/items"
+                && attempt.operation == "DescribeInstances"
         })
         .collect::<Vec<_>>();
     ensure!(
@@ -68,10 +68,10 @@ impl Image {
     }
 
     fn value(self, account: &str, id: &str) -> String {
-        if account == FIRST && id == "item-000000" && !matches!(self, Self::Original) {
-            peer::changed_value()
+        if account == FIRST && id == "i-00000000" && !matches!(self, Self::Original) {
+            "t3.small".to_owned()
         } else {
-            format!("account={account} payload=abcdefghijklmnopqrstuvwxyz0123456789")
+            "t3.micro".to_owned()
         }
     }
 }
@@ -109,12 +109,13 @@ pub(crate) async fn settled(session: &Session, first_complete: bool) -> Result<V
 
 pub(crate) async fn missing(session: &Session) -> Result<Option<i64>> {
     Ok(sqlx::query_scalar(
-        "SELECT missing_complete FROM inventory.resource_scopes WHERE account=$1 AND region='global' AND kind=$2 AND id='item-000005'",
+        "SELECT missing_complete FROM inventory.resource_scopes WHERE account=$1 AND region='global' AND kind=$2 AND id='i-00000005'",
     ).bind(FIRST).bind(catalog::KIND).fetch_optional(&session.pool).await?)
 }
 
 pub(crate) async fn sql_state(session: &Session, image: Image) -> Result<()> {
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.resources")
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.resources WHERE kind=$1")
+        .bind(catalog::KIND)
         .fetch_one(&session.pool)
         .await?;
     let expected = image
@@ -131,9 +132,13 @@ pub(crate) async fn sql_state(session: &Session, image: Image) -> Result<()> {
             records.len() == image.rows(account),
             "native rows missing or duplicated for {account}"
         );
+        ensure!(
+            session.bucket_rows(account).await? == 6,
+            "S3 bucket rows changed with the EC2 lifecycle fixture"
+        );
         for (ordinal, row) in records.iter().enumerate() {
             ensure!(
-                row.id == format!("item-{ordinal:06}"),
+                row.id == format!("i-{ordinal:08x}"),
                 "unexpected resource identity for {account}"
             );
             verify_record(&row.record, account, &row.id, image)?;
@@ -356,12 +361,12 @@ fn verify_header(row: &Value, account: &str, stored: &Stored) -> Result<()> {
 fn verify_record(bytes: &[u8], account: &str, id: &str, image: Image) -> Result<()> {
     let record = MapRef::from_bytes(bytes)?;
     ensure!(
-        matches!(record.get_field(catalog::field("ItemId")?)?, Some(ValueRef::Text(value)) if value == id),
+        matches!(record.get_field(catalog::field("InstanceId")?)?, Some(ValueRef::Text(value)) if value == id),
         "record identity differs from native key"
     );
     let expected = image.value(account, id);
     ensure!(
-        matches!(record.get_field(catalog::field("Value")?)?, Some(ValueRef::Text(value)) if value == expected),
+        matches!(record.get_field(catalog::field("InstanceType")?)?, Some(ValueRef::Text(value)) if value == expected),
         "record payload differs from fixture phase for {account}/{id}"
     );
     Ok(())

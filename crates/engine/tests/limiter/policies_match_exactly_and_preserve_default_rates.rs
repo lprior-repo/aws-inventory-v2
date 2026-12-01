@@ -6,7 +6,7 @@ pub(super) async fn policies_match_exactly_and_preserve_default_rates() -> TestR
     const DEFAULTED: &str = "aws:123456789012:us-east-2:lambda:control_read";
     let executor = ApiExecutor::with_bucket_policies(
         ExecutorConfig {
-            requests_per_second: 2,
+            requests_per_second: Some(2),
             ..config()
         },
         BTreeMap::from([(

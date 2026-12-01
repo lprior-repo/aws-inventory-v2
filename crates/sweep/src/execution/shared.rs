@@ -76,7 +76,9 @@ impl Default for SharedSweepConfig {
 pub struct SharedSweep<'a, 'catalog> {
     catalog: &'a RuntimeCatalog<'catalog>,
     pub(super) index: ExecutionIndex<'a, 'catalog>,
-    pub(super) client: Client,
+    pub(super) client: SharedHttpClient,
+    statistics: StatisticsHandle,
+    response_body_limit: usize,
     pub(super) pages: Arc<Semaphore>,
     capacity: u16,
 }
@@ -86,6 +88,7 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
         catalog: &'a RuntimeCatalog<'catalog>,
         options: SharedSweepConfig,
     ) -> Result<Self, SweepError> {
+        super::validate_sdk_catalog(catalog)?;
         if !(1..=4096).contains(&options.page_slots) {
             return Err(SweepError::InvalidConfig(
                 "fleet page slots must be 1..=4096",
@@ -95,14 +98,12 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
             usize::from(options.page_slots),
             descriptors::soft_open_files(),
         );
-        let client = Client::new(TransportConfig {
-            max_connections: connections,
-            response_body_limit: options.response_body_limit,
-            idle_timeout: options.idle_timeout,
-            pool_idle_per_host: options.idle_per_host.min(connections),
-            extra_ca_bundle: options.ca_bundle,
-            ..TransportConfig::default()
-        })?;
+        let http_options = http_client_options(
+            options.idle_timeout,
+            options.idle_per_host.min(connections),
+            options.ca_bundle.as_deref(),
+        )?;
+        let client = shared_http_client(http_options).map_err(SweepError::Api)?;
         let index = ExecutionIndex::build(catalog).map_err(|error| {
             tracing::error!(%error, "fleet execution index construction failed");
             SweepError::Operation("fleet execution index construction failed")
@@ -122,13 +123,16 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
                 "regional fleet roots require an enabled-region bootstrap",
             ));
         }
-        client.register_successful_api_latency_services(
+        let statistics = StatisticsHandle::default();
+        statistics.register_successful_api_latency_services(
             catalog.plans().iter().map(|plan| plan.service_name()),
         );
         Ok(Self {
             catalog,
             index,
             client,
+            statistics,
+            response_body_limit: options.response_body_limit,
             pages: Arc::new(Semaphore::new(usize::from(options.page_slots))),
             capacity: options.page_slots,
         })
@@ -140,11 +144,11 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
     pub fn available_pages(&self) -> usize {
         self.pages.available_permits()
     }
-    pub fn statistics(&self) -> aws_wire::transport::Statistics {
-        self.client.statistics()
+    pub fn statistics(&self) -> Statistics {
+        self.statistics.snapshot()
     }
-    pub fn successful_api_latency(&self) -> aws_wire::transport::ApiLatencySummary {
-        self.client.successful_api_latency()
+    pub fn successful_api_latency(&self) -> inventory_sdk_runtime::ApiLatencySummary {
+        self.statistics.successful_api_latency()
     }
     pub fn execution_index(&self) -> &ExecutionIndex<'a, 'catalog> {
         &self.index
@@ -159,8 +163,17 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
         control: crate::SweepControl,
     ) -> Result<AccountSweepSummary, SweepError> {
         validate_target(&config, target)?;
-        let runtime =
-            collection::Resources::with_client(&config, credentials, self.client.clone())?;
+        let runtime = collection::Resources::with_http_client(
+            &config,
+            credentials,
+            self.client.clone(),
+            control.cancel.clone(),
+            self.response_body_limit,
+            self.statistics.clone(),
+            false,
+            None,
+        )
+        .await?;
         self.run_resources(store, config, credentials, target, control, runtime)
             .await
     }
@@ -178,12 +191,17 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
     ) -> Result<AccountSweepSummary, SweepError> {
         validate_target(&config, target)?;
         let executor = quota.begin(target.account, &config)?;
-        let runtime = collection::Resources::with_client_executor(
+        let runtime = collection::Resources::with_http_client(
             &config,
             credentials,
             self.client.clone(),
-            executor,
-        )?;
+            control.cancel.clone(),
+            self.response_body_limit,
+            self.statistics.clone(),
+            false,
+            Some(executor),
+        )
+        .await?;
         self.run_resources(store, config, credentials, target, control, runtime)
             .await
     }

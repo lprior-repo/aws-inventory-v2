@@ -16,7 +16,7 @@ pub(super) struct ConcurrencyPermit<'a> {
 impl AdaptiveConcurrency {
     pub(super) fn new(ceiling: usize) -> Self {
         Self {
-            target: AtomicUsize::new(ceiling.clamp(1, 16)),
+            target: AtomicUsize::new(ceiling),
             active: AtomicUsize::new(0),
             ceiling,
             successes: AtomicU64::new(0),

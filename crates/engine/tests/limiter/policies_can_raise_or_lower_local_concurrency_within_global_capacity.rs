@@ -6,7 +6,7 @@ pub(super) async fn policies_can_raise_or_lower_local_concurrency_within_global_
     for (default_concurrency, policy_concurrency) in [(1, 3), (4, 2)] {
         let executor = ApiExecutor::with_bucket_policies(
             ExecutorConfig {
-                per_bucket_concurrency: default_concurrency,
+                per_bucket_concurrency: Some(default_concurrency),
                 ..config()
             },
             BTreeMap::from([(

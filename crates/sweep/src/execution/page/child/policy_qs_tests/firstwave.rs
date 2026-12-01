@@ -12,14 +12,16 @@ async fn given_directory_buckets_when_express_control_xml_pages_resume_then_endp
         let endpoint=routing::resolve(plan,&RegionId::parse("us-east-1")?)?;
         assert_eq!(endpoint.signing_region,"us-east-1");
         assert_eq!(endpoint.signing_name,"s3express");
-        assert_eq!(wire.uri().host(),Some("s3express-control.us-east-1.amazonaws.com"));
+        assert_eq!(endpoint.url.host_str(),Some("s3express-control.us-east-1.amazonaws.com"));
         assert_eq!(wire.uri().path(),"/");
         let second=lease.token().is_some();
         assert_eq!(wire.uri().query().is_some_and(|query|query.contains("continuation-token=page-two")),second);
         let page=if second {"b"} else {"a"};
-        let arn=if second {String::new()} else {"<BucketArn>arn:aws:s3express:us-east-1:123456789012:bucket/owned-a--use1-az4--x-s3</BucketArn>".to_owned()};
-        let token=if second {""} else {"<ContinuationToken>page-two</ContinuationToken>"};
-        Ok(format!("<ListAllMyDirectoryBucketsResult><Buckets><Bucket><Name>owned-{page}--use1-az4--x-s3</Name>{arn}</Bucket></Buckets>{token}</ListAllMyDirectoryBucketsResult>").into_bytes())
+        let mut bucket=json!({"Name":format!("owned-{page}--use1-az4--x-s3")});
+        if !second { bucket["BucketArn"]=json!("arn:aws:s3express:us-east-1:123456789012:bucket/owned-a--use1-az4--x-s3"); }
+        let mut response=json!({"Buckets":[bucket]});
+        if !second { response["ContinuationToken"]=json!("page-two"); }
+        bytes(response)
     }).await?;
     let saved = scenario.saved().await?;
     assert_eq!(
@@ -59,8 +61,10 @@ async fn given_all_owned_snapshot_classes_when_query_markers_resume_then_backup_
         assert_eq!(request.split('&').any(|pair|pair=="Marker=page-two"),second);
         assert!(seen.insert((class.to_owned(),second)));
         let page=if second {"b"} else {"a"};
-        let marker=if second {""} else {"<Marker>page-two</Marker>"};
-        Ok(format!("<DescribeDBSnapshotsResponse><DescribeDBSnapshotsResult><DBSnapshots><DBSnapshot><DBSnapshotIdentifier>{class}-{page}</DBSnapshotIdentifier><DBSnapshotArn>arn:aws:rds:us-east-1:123456789012:snapshot:{class}-{page}</DBSnapshotArn><SnapshotType>{class}</SnapshotType><Status>available</Status></DBSnapshot></DBSnapshots>{marker}</DescribeDBSnapshotsResult></DescribeDBSnapshotsResponse>").into_bytes())
+        let response=json!({"DBSnapshots":[{"DBSnapshotIdentifier":format!("{class}-{page}"),"DBSnapshotArn":format!("arn:aws:rds:us-east-1:123456789012:snapshot:{class}-{page}"),"SnapshotType":class,"Status":"available"}]});
+        let mut response=response;
+        if !second { response["Marker"]=json!("page-two"); }
+        bytes(response)
     }).await?;
     assert_eq!(seen.len(), 6);
     let saved = scenario.saved().await?;

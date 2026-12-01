@@ -1,4 +1,4 @@
-use super::*;
+use crate::sdk_test_support::{ReplayResponse, SdkReplay, value_from_record};
 impl<'a, 'catalog> Scenario<'a, 'catalog> {
     pub async fn new(catalog: &'a RuntimeCatalog<'catalog>, name: &str) -> TestResult<Self> {
         let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
@@ -57,7 +57,7 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             .ok_or_else(|| "expected page work absent".into())
     }
 
-    pub fn request(
+    pub async fn request(
         &self,
         plan: &CallablePlan<'_>,
         lease: &WorkLease,
@@ -68,7 +68,6 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             &self.home,
             lease.scope().branch(),
         )?;
-        let endpoint = routing::resolve(plan, &region)?;
         let base = Record::from_bytes(lease.bindings().to_vec())?;
         let mut fields =
             cursor::Cursor::decode(lease.token())?.request_fields(plan.pagination())?;
@@ -78,8 +77,33 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
                 value: inventory_core::record::Value::Int(i64::from(size.max)),
             });
         }
-        let wire = request::encode(plan, &endpoint.url, &base, &fields)?;
-        Ok((input::merge_input(&base, &fields)?, wire))
+        let request = input::merge_input(&base, &fields)?;
+        let replay = SdkReplay::new([ReplayResponse::new(
+            http::StatusCode::OK,
+            http::HeaderMap::new(),
+            bytes::Bytes::new(),
+        )])
+        .await?;
+        let context = replay
+            .context(region.as_str(), plan.service_name(), plan.operation_name())
+            .await?;
+        let _ = crate::sdk_test_support::invoke(
+            &context,
+            plan.service_name(),
+            plan.operation_name(),
+            value_from_record(&request)?,
+        )
+        .await;
+        let mut requests = replay.captured_requests()?.into_iter();
+        let captured = requests.next().ok_or("SDK issued no LP fixture request")?;
+        if requests.next().is_some() {
+            return Err("SDK retried the LP fixture request".into());
+        }
+        let mut wire = http::Request::new(captured.body);
+        *wire.method_mut() = captured.method;
+        *wire.uri_mut() = captured.uri;
+        *wire.headers_mut() = captured.headers;
+        Ok((request, wire))
     }
 
     pub async fn apply(
@@ -90,29 +114,22 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         request: &Record,
         body: Json,
     ) -> TestResult {
-        let bytes = serde_json::to_vec(&body)?;
+        let fields = crate::sdk_test_support::production_fields()?;
+        let response = crate::sdk_test_support::record_from_json(&fields, &body)?;
+        self.apply_record(catalog, plan, lease, request, response).await
+    }
+
+    async fn apply_record(
+        &self,
+        catalog: &RuntimeCatalog<'_>,
+        plan: &CallablePlan<'_>,
+        lease: WorkLease,
+        request: &Record,
+        response: Record,
+    ) -> TestResult {
         let headers = http::HeaderMap::new();
-        let protocol = match plan.protocol() {
-            RuntimeProtocol::AwsJson10 => Protocol::AwsJson10,
-            RuntimeProtocol::AwsJson11 => Protocol::AwsJson11,
-            RuntimeProtocol::RestJson1 => Protocol::RestJson1,
-            _ => return Err("unexpected LP fixture protocol".into()),
-        };
-        let response = aws_wire::response::decode(ResponseContext {
-            service: plan.service(),
-            operation: plan.operation(),
-            protocol,
-            body: &bytes,
-            headers: &headers,
-            status: http::StatusCode::OK,
-            limits: DecodeLimits::default(),
-        })?;
-        let next = cursor::Cursor::decode(lease.token())?.next(
-            plan.pagination(),
-            &response,
-            &headers,
-            10,
-        )?;
+        let next =
+            cursor::Cursor::decode(lease.token())?.next(plan.pagination(), &response, &headers, 10)?;
         let ancestry = if lease.context().is_empty() {
             DiscoveryContext::empty()
         } else {
@@ -143,10 +160,7 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         )?;
         let done = next.is_none();
         let (next_token, continuation_digest) = next.map_or((None, None), |advance| {
-            (
-                Some(advance.cursor.into_bytes()),
-                advance.continuation_digest,
-            )
+            (Some(advance.cursor.into_bytes()), advance.continuation_digest)
         });
         self.store
             .commit_page(PageCommit {

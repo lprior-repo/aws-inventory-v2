@@ -3,7 +3,7 @@ mod bulk;
 #[path = "seed_report/server.rs"]
 mod server;
 
-use aws_wire::sign::Credentials;
+use aws_credential_types::Credentials;
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_harness::inventory_seed::{SeedConfig, SeedRunReport, StepOutcome, load, run_report};
 use server::{CALLER, Result, Server};
@@ -58,7 +58,7 @@ async fn execute() -> Result<SeedRunReport> {
     )?;
     let bytes = std::fs::read(catalog_path())?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let credentials = Credentials::new("SEEDREPORT", "test-secret", None)?;
+    let credentials = Credentials::new("SEEDREPORT", "test-secret", None, None, "seed-report-test");
     let scenario = load(SCENARIO)?;
     let replies = [(200, CALLER), (200, VPC_Z), (400, DENIED), (200, VPC_A)];
     let (report, requests) = tokio::time::timeout(Duration::from_secs(15), async {

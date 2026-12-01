@@ -34,7 +34,7 @@ async fn given_standard_and_custom_accelerators_when_bound_child_pages_resume_th
             .ok_or("accelerator child page was lost")?;
         let operation = lease.scope().operation().as_str().to_owned();
         let plan = fixture::plan(&catalog, "global-accelerator", &operation)?;
-        let (request, wire) = scenario.request(plan, &lease)?;
+        let (request, wire) = scenario.request(plan, &lease).await?;
         let second_page = lease.token().is_some();
         if operation.ends_with("Listeners") || operation.ends_with("EndpointGroups") {
             assert_eq!(

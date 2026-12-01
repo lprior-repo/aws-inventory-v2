@@ -8,7 +8,7 @@ pub(super) async fn check_rational_pacing(
     let executor = ApiExecutor::with_rate_policies(
         ExecutorConfig {
             global_concurrency: 4,
-            per_bucket_concurrency: 4,
+            per_bucket_concurrency: Some(4),
             ..config(1)
         },
         BTreeMap::from([(

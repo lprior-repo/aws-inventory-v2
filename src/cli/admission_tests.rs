@@ -40,6 +40,35 @@ fn sweep_and_serve_accept_explicit_admission_and_worker_options()
 }
 
 #[test]
+fn sweep_and_serve_defaults_have_no_rate_or_bucket_ceiling()
+-> Result<(), Box<dyn std::error::Error>> {
+    // Given: sweep and serve are parsed without admission overrides.
+    // When: their defaults are inspected.
+    // Then: each uses a resource-bounded concurrency window and no rate/bucket cap.
+    for command in ["sweep", "serve"] {
+        let parsed = Cli::try_parse_from(["inventory", command, "--database", "fixture"])?;
+        let (concurrency, max_rps, initial_rps, bucket) = match parsed.command {
+            Command::Sweep(options) => (
+                options.concurrency,
+                options.max_rps_milli,
+                options.initial_rps,
+                options.per_bucket_concurrency,
+            ),
+            Command::Serve(options) => (
+                options.concurrency,
+                options.max_rps_milli,
+                options.initial_rps,
+                options.per_bucket_concurrency,
+            ),
+            _ => return Err("unexpected command".into()),
+        };
+        assert_eq!(concurrency, 512);
+        assert_eq!((max_rps, initial_rps, bucket), (None, None, None));
+    }
+    Ok(())
+}
+
+#[test]
 fn cli_rejects_out_of_range_admission_options() {
     for command in ["sweep", "serve"] {
         for (option, value) in [

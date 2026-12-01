@@ -1,12 +1,11 @@
 use super::*;
 mod list_map;
 use inventory_core::{
-    catalog::runtime::RuntimeProtocol,
     inventory::{ResourceId, Tag, TagObservation},
     record::{Exclusions, Key},
 };
 use inventory_engine::inventory::{PageCommit, SchemaRegistry};
-use serde_json::{Value as Json, json};
+use serde_json::{json, Value as Json};
 
 struct Source {
     service: &'static str,
@@ -18,25 +17,11 @@ struct Source {
     map: bool,
 }
 
-fn decode(plan: &CallablePlan<'_>, body: &Json) -> TestResult<call::DecodedResponse> {
-    let protocol = match plan.protocol() {
-        RuntimeProtocol::AwsJson10 => aws_wire::request::Protocol::AwsJson10,
-        RuntimeProtocol::AwsJson11 => aws_wire::request::Protocol::AwsJson11,
-        RuntimeProtocol::RestJson1 => aws_wire::request::Protocol::RestJson1,
-        _ => return Err("fixture requires JSON wire protocol".into()),
-    };
-    let body = serde_json::to_vec(body)?;
-    let record = aws_wire::response::decode(aws_wire::response::ResponseContext {
-        service: plan.service(),
-        operation: plan.operation(),
-        protocol,
-        body: &body,
-        headers: &http::HeaderMap::new(),
-        status: http::StatusCode::OK,
-        limits: aws_wire::response::DecodeLimits::default().preserve_field_presence(),
-    })?;
+fn decode(_plan: &CallablePlan<'_>, body: &Json) -> TestResult<call::DecodedResponse> {
+    let fields = crate::sdk_test_support::production_fields()?;
+    let record = crate::sdk_test_support::record_from_json(&fields, body)?;
     Ok(call::DecodedResponse {
-        http_version: http::Version::HTTP_11,
+        http_version: None,
         record,
         headers: http::HeaderMap::new(),
     })

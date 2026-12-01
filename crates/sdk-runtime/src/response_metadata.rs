@@ -1,0 +1,134 @@
+use std::sync::{Arc, Mutex};
+
+use aws_smithy_runtime_api::box_error::BoxError;
+use aws_smithy_runtime_api::client::{
+    interceptors::{context::FinalizerInterceptorContextRef, Intercept},
+    runtime_components::RuntimeComponents,
+};
+use aws_smithy_types::config_bag::ConfigBag;
+use http::{HeaderMap, HeaderName, HeaderValue, Version};
+
+use crate::error::SdkServiceError;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ResponseMetadata {
+    pub headers: HeaderMap,
+    pub http_version: Option<Version>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ResponseCapture {
+    metadata: Arc<Mutex<Option<ResponseMetadata>>>,
+}
+
+impl ResponseCapture {
+    pub fn take(&self) -> Result<ResponseMetadata, SdkServiceError> {
+        let metadata = match self.metadata.lock() {
+            Ok(mut metadata) => metadata.take(),
+            Err(poisoned) => poisoned.into_inner().take(),
+        };
+        metadata.ok_or_else(|| {
+            SdkServiceError::internal("successful SDK response metadata was not captured")
+        })
+    }
+}
+
+#[derive(Debug)]
+pub struct ResponseCaptureInterceptor {
+    metadata: Arc<Mutex<Option<ResponseMetadata>>>,
+}
+
+pub fn response_capture() -> (ResponseCapture, ResponseCaptureInterceptor) {
+    let metadata = Arc::new(Mutex::new(None));
+    (
+        ResponseCapture {
+            metadata: Arc::clone(&metadata),
+        },
+        ResponseCaptureInterceptor { metadata },
+    )
+}
+
+impl Intercept for ResponseCaptureInterceptor {
+    fn name(&self) -> &'static str {
+        "inventory-response-metadata-capture"
+    }
+
+    fn read_after_execution(
+        &self,
+        context: &FinalizerInterceptorContextRef<'_>,
+        _runtime_components: &RuntimeComponents,
+        _cfg: &mut ConfigBag,
+    ) -> Result<(), BoxError> {
+        if !matches!(context.output_or_error(), Some(Ok(_))) {
+            return Ok(());
+        }
+        let Some(response) = context.response() else {
+            return Ok(());
+        };
+        let captured = ResponseMetadata {
+            headers: capture_headers(response.headers())?,
+            http_version: None,
+        };
+        match self.metadata.lock() {
+            Ok(mut metadata) => *metadata = Some(captured),
+            Err(poisoned) => *poisoned.into_inner() = Some(captured),
+        }
+        Ok(())
+    }
+}
+fn capture_headers(headers: &aws_smithy_runtime_api::http::Headers) -> Result<HeaderMap, BoxError> {
+    headers
+        .iter_bytes()
+        .try_fold(HeaderMap::new(), |mut result, (name, value)| {
+            result.append(
+                HeaderName::from_bytes(name.as_bytes())?,
+                HeaderValue::from_bytes(value)?,
+            );
+            Ok(result)
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use aws_smithy_runtime_api::box_error::BoxError;
+
+    use aws_smithy_runtime_api::client::{
+        interceptors::{
+            context::{FinalizerInterceptorContextRef, Input, InterceptorContext, Output},
+            Intercept,
+        },
+        runtime_components::RuntimeComponentsBuilder,
+    };
+    use aws_smithy_runtime_api::http::{Response, StatusCode};
+    use aws_smithy_types::{body::SdkBody, config_bag::ConfigBag};
+
+    use super::response_capture;
+
+    #[test]
+    fn successful_execution_captures_real_response_headers() -> Result<(), BoxError> {
+        let (capture, interceptor) = response_capture();
+        let mut response = Response::new(StatusCode::try_from(200_u16)?, SdkBody::empty());
+        response
+            .headers_mut()
+            .try_insert("x-amz-request-id", "captured-123")?;
+        let mut context = InterceptorContext::new(Input::erase(()));
+        context.set_response(response);
+        context.set_output_or_error(Ok(Output::erase(())));
+        let context = FinalizerInterceptorContextRef::from(&context);
+        let runtime_components = RuntimeComponentsBuilder::for_tests()
+            .build()
+            .map_err(|error| Box::new(error) as BoxError)?;
+
+        interceptor.read_after_execution(&context, &runtime_components, &mut ConfigBag::base())?;
+        let metadata = capture.take()?;
+        assert_eq!(
+            metadata
+                .headers
+                .get("x-amz-request-id")
+                .map(|value| value.as_bytes()),
+            Some(b"captured-123".as_slice())
+        );
+        assert_eq!(metadata.http_version, None);
+        Ok(())
+    }
+}

@@ -55,6 +55,33 @@ async fn check_rollback(pool: &PgPool) -> TestResult {
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn repeated_members_on_one_page_are_upserted_once_without_losing_distinct_members()
+-> TestResult {
+    pages::run(async |store, pool, _| {
+        let lease = pages::seed(store, "members").await?;
+        let mut page = pages::page(lease, Vec::new(), 1, 2);
+        for id in ["a", "b", "a"] {
+            let mut child = pages::work("members", Some(pages::key("parent")?))?;
+            child.mark_scope_member(pages::key(id)?.id);
+            page.children.push(child);
+        }
+        store.commit_page(page).await?;
+        let members: Vec<(String, String, i64)> = sqlx::query_as(
+            "SELECT member_id,observed_sweep,missing_complete FROM inventory.scope_members ORDER BY member_id",
+        )
+        .fetch_all(pool)
+        .await?;
+        assert_eq!(
+            members,
+            [("a".into(), "members".into(), 0), ("b".into(), "members".into(), 0)]
+        );
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_repeated_digest_when_page_commits_then_scope_is_partial_and_stops() -> TestResult {
     pages::run(repeated).await
 }

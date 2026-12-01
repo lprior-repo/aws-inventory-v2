@@ -28,54 +28,71 @@ async fn given_two_portals_when_empty_child_pages_resume_then_monitor_resources_
         };
         let operation = lease.scope().operation().as_str().to_owned();
         let plan = plan(&catalog, "iotsitewise", &operation)?;
-        let (request, wire) = scenario.request(plan, &lease)?;
+        let request = scenario.request(plan, &lease)?;
         let later = lease.token().is_some();
-        assert_eq!(wire.method(), http::Method::GET);
-        if later {
-            assert_eq!(query(&wire, "nextToken")?, "resume-monitor");
-        }
+        let expected_branch = lease.scope().branch().map(str::to_owned);
         let (items, rows, parent) = match operation.as_str() {
-            "ListPortals" => ("portalSummaries", PORTALS.iter().map(|id| json!({"id":id,"name":id,"startUrl":"https://monitor.example.test","status":{"state":"ACTIVE"}})).collect::<Vec<_>>(), String::new()),
+            "ListPortals" => (
+                "portalSummaries",
+                PORTALS.iter().map(|id| json!({"id":id,"name":id,"startUrl":"https://monitor.example.test","status":{"state":"ACTIVE"}})).collect::<Vec<_>>(),
+                String::new(),
+            ),
             "ListProjects" => {
-                let portal = query(&wire, "portalId")?.to_owned();
+                let portal = lease
+                    .scope()
+                    .parent()
+                    .ok_or("project lost portal")?
+                    .id
+                    .as_str()
+                    .to_owned();
                 let ordinal = PORTALS.iter().position(|id| *id == portal).ok_or("unknown bound portal")?;
-                assert_eq!(lease.scope().parent().ok_or("project lost portal")?.id.as_str(), portal);
+                assert_eq!(lease.scope().parent().map(|parent| parent.id.as_str()), Some(portal.as_str()));
                 let project = PROJECTS.get(ordinal).ok_or("project fixture absent")?;
-                ("projectSummaries", vec![json!({"id":project,"name":"project","description":"metadata","creationDate":1.0,"lastUpdateDate":2.0})], portal)
-            },
+                (
+                    "projectSummaries",
+                    vec![json!({"id":project,"name":"project","description":"metadata","creationDate":1.0,"lastUpdateDate":2.0})],
+                    portal,
+                )
+            }
             "ListDashboards" => {
-                let project = query(&wire, "projectId")?.to_owned();
-                assert!(PROJECTS.contains(&project.as_str()));
                 let parent = lease.scope().parent().ok_or("dashboard lost project")?;
+                let project = parent
+                    .id
+                    .as_str()
+                    .rsplit(':')
+                    .next()
+                    .ok_or("project identity absent")?
+                    .to_owned();
+                assert!(PROJECTS.contains(&project.as_str()));
                 assert_eq!(parent.kind.as_str(), "AWS::IoTSiteWise::Project");
                 assert!(parent.id.as_str().ends_with(&format!("{}:{project}", project.len())));
-                ("dashboardSummaries", vec![json!({"id":DASHBOARD,"name":"shared-dashboard","creationDate":1.0,"lastUpdateDate":2.0})], project)
-            },
+                (
+                    "dashboardSummaries",
+                    vec![json!({"id":DASHBOARD,"name":"shared-dashboard","creationDate":1.0,"lastUpdateDate":2.0})],
+                    project,
+                )
+            }
             "ListAccessPolicies" => {
-                let resource_type = query(&wire, "resourceType")?;
-                let resource_id = query(&wire, "resourceId")?;
-                assert_eq!(lease.scope().branch(), Some(resource_type));
-                let bound = lease.scope().parent().ok_or("policy lost resource owner")?;
-                match resource_type {
-                    "PORTAL" => {
-                        assert!(PORTALS.contains(&resource_id));
-                        assert_eq!(bound.kind.as_str(), "AWS::IoTSiteWise::Portal");
-                        assert_eq!(bound.id.as_str(), resource_id);
-                    },
-                    "PROJECT" => {
-                        assert!(PROJECTS.contains(&resource_id));
-                        assert_eq!(bound.kind.as_str(), "AWS::IoTSiteWise::Project");
-                        assert!(bound.id.as_str().ends_with(&format!("{}:{resource_id}", resource_id.len())));
-                    },
-                    _ => return Err("unreviewed policy resource branch".into()),
-                }
-                assert!(wire.uri().query().is_none_or(|query| ["identityType=", "identityId=", "iamArn="].iter().all(|filter| !query.contains(filter))));
+                let resource_type = lease
+                    .scope()
+                    .branch()
+                    .ok_or("policy resource branch absent")?;
+                let parent = lease.scope().parent().ok_or("policy lost resource owner")?;
+                let resource_id = parent
+                    .id
+                    .as_str()
+                    .rsplit(':')
+                    .next()
+                    .ok_or("policy resource id absent")?;
                 let key = resource_type.to_ascii_lowercase();
-                ("accessPolicySummaries", vec![json!({"id":POLICY,
-                    "identity":{"iamUser":{"arn":"arn:aws:iam::123456789012:user/inventory-reference"}},
-                    "resource":{key:{"id":resource_id}},"permission":"VIEWER","creationDate":1.0,"lastUpdateDate":2.0})],
-                    format!("{resource_type}/{resource_id}"))
-            },
+                (
+                    "accessPolicySummaries",
+                    vec![json!({"id":POLICY,
+                        "identity":{"iamUser":{"arn":"arn:aws:iam::123456789012:user/inventory-reference"}},
+                        "resource":{key:{"id":resource_id}},"permission":"VIEWER","creationDate":1.0,"lastUpdateDate":2.0})],
+                    format!("{resource_type}/{resource_id}"),
+                )
+            }
             _ => return Err(format!("forbidden unexpected Monitor child {operation}").into()),
         };
         assert!(requests.insert((operation.clone(), parent.clone(), later)),);
@@ -87,6 +104,28 @@ async fn given_two_portals_when_empty_child_pages_resume_then_monitor_resources_
         let keys = scenario
             .apply(&catalog, plan, lease, &request, response)
             .await?;
+        let wire = scenario.last_request()?;
+        assert_eq!(wire.method, http::Method::GET);
+        if later {
+            assert_eq!(query(&wire, "nextToken")?, "resume-monitor");
+        }
+        match operation.as_str() {
+            "ListProjects" => assert_eq!(query(&wire, "portalId")?, parent),
+            "ListDashboards" => assert_eq!(query(&wire, "projectId")?, parent),
+            "ListAccessPolicies" => {
+                let (resource_type, resource_id) =
+                    parent.split_once('/').ok_or("policy scope fixture malformed")?;
+                assert_eq!(query(&wire, "resourceType")?, resource_type);
+                assert_eq!(query(&wire, "resourceId")?, resource_id);
+                assert_eq!(expected_branch.as_deref(), Some(resource_type));
+                assert!(wire.uri.query().is_none_or(|query| {
+                    ["identityType=", "identityId=", "iamArn="]
+                        .iter()
+                        .all(|filter| !query.contains(filter))
+                }));
+            }
+            _ => {}
+        }
         if later && operation == "ListDashboards" {
             assert_eq!(
                 keys.first()

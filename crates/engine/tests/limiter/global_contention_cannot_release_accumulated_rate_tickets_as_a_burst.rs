@@ -6,7 +6,7 @@ pub(super) async fn global_contention_cannot_release_accumulated_rate_tickets_as
     let executor = ApiExecutor::with_seed(
         ExecutorConfig {
             global_concurrency: 2,
-            per_bucket_concurrency: 2,
+            per_bucket_concurrency: Some(2),
             ..config()
         },
         42,

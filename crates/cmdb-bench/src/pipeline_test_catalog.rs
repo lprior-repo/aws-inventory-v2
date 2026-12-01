@@ -1,7 +1,7 @@
 use super::pipeline::BenchResult;
 use inventory_core::{
-    catalog::{Catalog, MAX_CATALOG_BYTES, Target, runtime::compiled_inputs_sha256},
-    record::{FieldId, Key, MapRef, Value, ValueRef, encode_container},
+    catalog::{runtime::compiled_inputs_sha256, Catalog, Target, MAX_CATALOG_BYTES},
+    record::{encode_container, FieldId, Key, MapRef, Value, ValueRef},
 };
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -9,13 +9,13 @@ use std::collections::BTreeMap;
 fn find_table_names_field(catalog: &Catalog) -> BenchResult<FieldId> {
     let service = catalog
         .service("dynamodb")?
-        .ok_or("DynamoDB wire model is absent")?;
+        .ok_or("DynamoDB model is absent")?;
     let operation = service
         .operations()?
         .collect::<Result<Vec<_>, _>>()?
         .into_iter()
         .find(|operation| matches!(operation.name(), Ok("ListTables")))
-        .ok_or("ListTables wire model is absent")?;
+        .ok_or("ListTables model is absent")?;
     let Target::Shape(index) = operation.output()? else {
         return Err("ListTables output is not a structure".into());
     };
@@ -66,7 +66,7 @@ pub(super) fn bytes() -> BenchResult<Vec<u8>> {
     let Value::Map(mut root) =
         ValueRef::Map(MapRef::from_container_bytes(base, MAX_CATALOG_BYTES)?).to_value()?
     else {
-        return Err("wire catalog is not a map".into());
+        return Err("catalog is not a map".into());
     };
     let extension = Key::Field(FieldId::new(60_000)?);
     root.remove(&extension);

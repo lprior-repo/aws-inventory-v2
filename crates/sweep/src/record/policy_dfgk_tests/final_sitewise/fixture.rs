@@ -6,8 +6,6 @@ use crate::{
         routing,
     },
     input,
-    record::policy_dfgk_tests::fixture::decode,
-    request,
 };
 use catalog_tool::{endpoints, kind_map, overlay, runtime_catalog, smithy};
 use compilation::compile;
@@ -89,6 +87,7 @@ pub(super) struct Scenario<'a, 'c> {
     pub account: AccountId,
     pub home: RegionId,
     consumers: ConsumerIndex<'a, 'c>,
+    last_request: std::sync::Mutex<Option<crate::sdk_test_support::CapturedRequest>>,
 }
 
 impl<'a, 'c> Scenario<'a, 'c> {
@@ -102,6 +101,7 @@ impl<'a, 'c> Scenario<'a, 'c> {
             account: AccountId::parse("123456789012")?,
             home: RegionId::parse("us-east-1")?,
             consumers: ConsumerIndex::build(catalog)?,
+            last_request: std::sync::Mutex::new(None),
         })
     }
 
@@ -113,6 +113,7 @@ impl<'a, 'c> Scenario<'a, 'c> {
             account,
             home,
             consumers,
+            last_request,
         } = self;
         store.close().await;
         let store = crate::test_store::open(&database).await?;
@@ -123,6 +124,7 @@ impl<'a, 'c> Scenario<'a, 'c> {
             account,
             home,
             consumers,
+            last_request,
         })
     }
 
@@ -165,12 +167,19 @@ impl<'a, 'c> Scenario<'a, 'c> {
         &self,
         plan: &CallablePlan<'_>,
         lease: &WorkLease,
-    ) -> TestResult<(Record, http::Request<bytes::Bytes>)> {
+    ) -> TestResult<Record> {
         let base = Record::from_bytes(lease.bindings().to_vec())?;
         let cursor = Cursor::decode(lease.token())?;
         let fields = cursor.request_fields(plan.pagination())?;
-        let wire = request::encode(plan, "https://fixture.example.test", &base, &fields)?;
-        Ok((input::merge_input(&base, &fields)?, wire))
+        Ok(input::merge_input(&base, &fields)?)
+    }
+
+    pub fn last_request(&self) -> TestResult<crate::sdk_test_support::CapturedRequest> {
+        self.last_request
+            .lock()
+            .map_err(|error| -> Box<dyn std::error::Error> { Box::new(error) })?
+            .clone()
+            .ok_or_else(|| "SDK request capture absent".into())
     }
 
     pub async fn apply(
@@ -181,7 +190,25 @@ impl<'a, 'c> Scenario<'a, 'c> {
         request: &Record,
         body: Json,
     ) -> TestResult<Vec<ResourceKey>> {
-        let response = decode(plan, &serde_json::to_vec(&body)?)?;
+        let region = routing::request_region(
+            plan,
+            lease.scope().region(),
+            &self.home,
+            lease.scope().branch(),
+        )?;
+        let (sdk_page, wire) = crate::sdk_test_support::invoke_replay_result(
+            plan,
+            region.as_str(),
+            request,
+            serde_json::to_vec(&body)?,
+        )
+        .await?;
+        *self
+            .last_request
+            .lock()
+            .map_err(|error| -> Box<dyn std::error::Error> { Box::new(error) })? =
+            Some(wire);
+        let response = sdk_page?.record;
         let ancestry = DiscoveryContext::decode(lease.context())?;
         let context = child::Context::new(
             plan,

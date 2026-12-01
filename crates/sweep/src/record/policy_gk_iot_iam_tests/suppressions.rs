@@ -9,14 +9,13 @@ async fn given_typed_suppression_targets_when_pages_and_field_order_change_then_
     let mut scenario = Scenario::new(&catalog, "typed-audit-suppressions").await?;
     scenario.seed(plan).await?;
     let lease = scenario.claim("ListAuditSuppressions").await?;
-    let (request, wire) = scenario.request(plan, &lease)?;
-    assert_eq!(wire.uri().path(), "/audit/suppressions/list");
+    let request = scenario.request(plan, &lease)?;
     let first = json!({"suppressions":[
         {"checkName":"CHECK_A","resourceIdentifier":{"deviceCertificateId":"same-id"},"suppressIndefinitely":true},
         {"checkName":"CHECK_A","resourceIdentifier":{"caCertificateId":"same-id"},"suppressIndefinitely":true},
         {"checkName":"CHECK_A","resourceIdentifier":{"policyVersionIdentifier":{"policyName":"policy-a","policyVersionId":"1"}},"description":"original"}
     ],"nextToken":"resume2"});
-    scenario
+    let wire = scenario
         .apply(
             &catalog,
             plan,
@@ -25,17 +24,18 @@ async fn given_typed_suppression_targets_when_pages_and_field_order_change_then_
             &serde_json::to_vec(&first)?,
         )
         .await?;
+    assert_eq!(wire.uri.path(), "/audit/suppressions/list");
     scenario = scenario.reopen().await?;
     scenario
         .assert_nodes("AWS::ApiOnly::IoTAuditSuppression", 3)
         .await?;
     let lease = scenario.claim("ListAuditSuppressions").await?;
-    let (request, wire) = scenario.request(plan, &lease)?;
-    request_contains(&wire, "resume2")?;
+    let request = scenario.request(plan, &lease)?;
     let last = br#"{"suppressions":[{"checkName":"CHECK_A","resourceIdentifier":{"policyVersionIdentifier":{"policyVersionId":"1","policyName":"policy-a"}},"description":"changed","expirationDate":1234},{"checkName":"CHECK_A","resourceIdentifier":{"issuerCertificateIdentifier":{"issuerId":"same-id","issuerCertificateSerialNumber":"serial-a"}}}]}"#;
-    scenario
+    let wire = scenario
         .apply(&catalog, plan, lease, &request, last)
         .await?;
+    request_contains(&wire, "resume2")?;
     let nodes = scenario
         .assert_nodes("AWS::ApiOnly::IoTAuditSuppression", 4)
         .await?;

@@ -6,7 +6,7 @@ pub(super) async fn timed_out_attempts_are_cancelled_retried_and_bounded() -> Te
         ExecutorConfig {
             max_attempts: 5,
             attempt_timeout_ms: 10,
-            requests_per_second: 1_000,
+            requests_per_second: Some(1_000),
             ..config()
         },
         42,

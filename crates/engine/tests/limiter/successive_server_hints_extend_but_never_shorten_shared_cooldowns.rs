@@ -6,7 +6,7 @@ pub(super) async fn successive_server_hints_extend_but_never_shorten_shared_cool
     for delays in [(2, 4), (4, 1)] {
         let executor = ApiExecutor::with_seed(
             ExecutorConfig {
-                requests_per_second: 1_000,
+                requests_per_second: Some(1_000),
                 max_attempts: 1,
                 ..config()
             },

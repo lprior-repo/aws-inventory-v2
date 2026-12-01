@@ -8,52 +8,54 @@ mod fleet;
 pub(super) use fleet::collect_shared;
 
 pub(super) struct Resources {
-    client: Client,
+    context: Context,
+    statistics: StatisticsHandle,
+    statistics_baseline: Statistics,
+    report_transport_statistics: bool,
     pub executor: ApiExecutor,
     home: RegionId,
     lease_ms: i64,
     metrics: Accumulators,
     resolved_endpoints: super::resolved_endpoints::ResolvedEndpoints,
-    shared_transport: bool,
     shutdown_grace: Duration,
 }
 
 impl Resources {
-    pub(super) fn new(
+    pub(super) async fn new(
         config: &SweepConfig,
         credentials: &impl CredentialSource,
+        cancellation: tokio_util::sync::CancellationToken,
     ) -> Result<Self, SweepError> {
         config.validate()?;
-        let client = Client::new(transport_config(config, descriptors::soft_open_files())?)?;
-        Self::build(config, credentials, client, false, None)
+        let http_client = shared_http_client(transport_options(
+            config,
+            descriptors::soft_open_files(),
+        )?)
+        .map_err(SweepError::Api)?;
+        Self::with_http_client(
+            config,
+            credentials,
+            http_client,
+            cancellation,
+            DEFAULT_RESPONSE_BODY_LIMIT,
+            StatisticsHandle::default(),
+            true,
+            None,
+        )
+        .await
     }
 
-    pub(super) fn with_client(
+    pub(super) async fn with_http_client(
         config: &SweepConfig,
         credentials: &impl CredentialSource,
-        client: Client,
-    ) -> Result<Self, SweepError> {
-        config.validate()?;
-        Self::build(config, credentials, client, true, None)
-    }
-
-    pub(super) fn with_client_executor(
-        config: &SweepConfig,
-        credentials: &impl CredentialSource,
-        client: Client,
-        executor: ApiExecutor,
-    ) -> Result<Self, SweepError> {
-        config.validate()?;
-        Self::build(config, credentials, client, true, Some(executor))
-    }
-
-    fn build(
-        config: &SweepConfig,
-        credentials: &impl CredentialSource,
-        client: Client,
-        shared_transport: bool,
+        http_client: SharedHttpClient,
+        cancellation: tokio_util::sync::CancellationToken,
+        max_body_bytes: usize,
+        statistics: StatisticsHandle,
+        report_transport_statistics: bool,
         executor: Option<ApiExecutor>,
     ) -> Result<Self, SweepError> {
+        config.validate()?;
         let settings = executor_config(config.concurrency, config.per_bucket_concurrency)?;
         let lease_ms = lease_budget(settings)?;
         let executor = match executor {
@@ -64,21 +66,37 @@ impl Resources {
                     config.max_rps,
                     config.max_rps_milli,
                     config.initial_rps,
-                    settings.per_bucket_concurrency,
+                    settings.bucket_concurrency(),
                 ),
                 std::collections::BTreeMap::new(),
             )?,
         };
         let home = RegionId::parse(credentials.region())
             .map_err(|_| SweepError::InvalidConfig("profile region is invalid"))?;
+        let statistics_baseline = statistics.snapshot();
+        let context = Context::new(ContextOptions {
+            region: aws_types::region::Region::new(credentials.region().to_owned()),
+            endpoint_url: config.endpoint_override()?.map(str::to_owned),
+            credentials_provider: credentials.credentials_provider(),
+            credential_scope: uuid::Uuid::new_v4().to_string(),
+            timeout: Duration::from_secs(30),
+            max_body_bytes,
+            cancellation,
+            statistics: Some(statistics.clone()),
+            http_client: Some(http_client),
+        })
+        .await
+        .map_err(SweepError::Api)?;
         Ok(Self {
-            client,
+            context,
+            statistics,
+            statistics_baseline,
+            report_transport_statistics,
             executor,
             home,
             lease_ms,
             metrics: Accumulators::default(),
             resolved_endpoints: Default::default(),
-            shared_transport,
             shutdown_grace: Duration::from_millis(LEASE_MARGIN_MS),
         })
     }
@@ -97,16 +115,21 @@ impl Resources {
     }
 
     fn complete(&self, metrics: &mut crate::SweepMetrics) {
-        complete(
-            metrics,
-            &self.metrics,
-            self.executor.stats(),
-            if self.shared_transport {
-                Default::default()
-            } else {
-                self.client.statistics()
-            },
-        );
+        let transport = self.report_transport_statistics.then(|| {
+            let current = self.statistics.snapshot();
+            Statistics {
+                requests_sent: current
+                    .requests_sent
+                    .saturating_sub(self.statistics_baseline.requests_sent),
+                bytes_read: current
+                    .bytes_read
+                    .saturating_sub(self.statistics_baseline.bytes_read),
+                request_errors: current
+                    .request_errors
+                    .saturating_sub(self.statistics_baseline.request_errors),
+            }
+        });
+        complete(metrics, &self.metrics, self.executor.stats(), transport);
     }
 
     pub(super) fn bootstrap<'a, 'catalog, C: CredentialSource>(
@@ -117,7 +140,7 @@ impl Resources {
     ) -> BootstrapContext<'a, 'catalog, C> {
         BootstrapContext {
             catalog,
-            client: &self.client,
+            client: &self.context,
             executor: &self.executor,
             credentials,
             home: &self.home,
@@ -137,7 +160,7 @@ pub(super) async fn collect(
     resources: &Resources,
     progress: &Progress,
 ) -> Result<SweepSummary, SweepError> {
-    resources.client.register_successful_api_latency_services(
+    resources.context.register_successful_api_latency_services(
         catalog.plans().iter().map(|plan| plan.service_name()),
     );
     let bootstrap = resources.bootstrap(catalog, config, credentials);

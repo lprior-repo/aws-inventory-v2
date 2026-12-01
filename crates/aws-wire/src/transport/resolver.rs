@@ -10,12 +10,10 @@ use std::{
     sync::{Arc, Mutex},
     task::{Context, Poll},
 };
-use tokio::sync::Semaphore;
 use tower_service::Service;
 
 type Addresses = std::iter::Map<LookupIpIntoIter, fn(IpAddr) -> SocketAddr>;
 type Resolving = Pin<Box<dyn Future<Output = io::Result<Addresses>> + Send>>;
-const MAX_CONCURRENT_LOOKUPS: usize = 32;
 const MAX_CACHED_NEGATIVE_HOSTS: usize = 4096;
 
 #[derive(Default)]
@@ -47,7 +45,6 @@ impl NegativeCache {
 #[derive(Clone)]
 pub(super) struct Resolver {
     inner: TokioResolver,
-    slots: Arc<Semaphore>,
     negative_cache: Arc<Mutex<NegativeCache>>,
 }
 
@@ -61,7 +58,6 @@ impl Resolver {
         inner.set_hosts(Arc::new(hosts));
         Ok(Self {
             inner,
-            slots: Arc::new(Semaphore::new(MAX_CONCURRENT_LOOKUPS)),
             negative_cache: Arc::new(Mutex::new(NegativeCache::default())),
         })
     }
@@ -80,7 +76,6 @@ impl Service<Name> for Resolver {
         Box::pin(resolve(
             name,
             self.inner.clone(),
-            Arc::clone(&self.slots),
             Arc::clone(&self.negative_cache),
         ))
     }
@@ -89,13 +84,11 @@ impl Service<Name> for Resolver {
 async fn resolve(
     name: Name,
     resolver: TokioResolver,
-    slots: Arc<Semaphore>,
     negative_cache: Arc<Mutex<NegativeCache>>,
 ) -> io::Result<Addresses> {
     if is_cached(&negative_cache, name.as_str())? {
         return Err(name_resolution_error());
     }
-    let _permit = slots.acquire().await.map_err(io::Error::other)?;
     let addresses = match resolver.lookup_ip(name.as_str()).await {
         Ok(addresses) => addresses,
         Err(error) if error.is_nx_domain() => {

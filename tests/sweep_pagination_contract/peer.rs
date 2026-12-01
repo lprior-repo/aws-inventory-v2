@@ -151,14 +151,16 @@ async fn serve_connection(
     gate: &mut Option<Gate>,
 ) -> Result<()> {
     let mut tls = acceptor.accept(stream).await?;
-    let uri = read_request(&mut tls).await?;
-    let tuple = if uri.path() == "/items" {
-        query_tuple(&uri)?
+    let request = read_request(&mut tls).await?;
+    let route53 = request.method == "GET"
+        && request.uri.path() == "/2013-04-01/trafficpolicyinstances";
+    let tuple = if route53 {
+        query_tuple(&request.uri)?
     } else {
         None
     };
-    if uri.path() == "/items"
-        && tuple == Some(("same.example.", "A", None))
+    if route53
+        && tuple == Some(("Z0123456789ABCDEF", "same.example.", "AAAA"))
         && let Some(checkpoint) = gate.take()
     {
         checkpoint
@@ -168,145 +170,276 @@ async fn serve_connection(
         checkpoint.release.await?;
         return Ok(());
     }
-    let (status, body) = page_response(&uri, tuple, pages);
+    let (status, body) = page_response(&request, tuple, pages);
     let reply = format!(
-        "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\nx-amzn-requestid: pagination-contract\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\ncontent-type: text/xml\r\ncontent-length: {}\r\nconnection: close\r\nx-amzn-requestid: pagination-contract\r\n\r\n{body}",
         body.len()
     );
     tls.write_all(reply.as_bytes()).await?;
     Ok(())
 }
 
+struct Request {
+    method: String,
+    uri: http::Uri,
+    body: String,
+}
+
 async fn read_request(
     stream: &mut tokio_rustls::server::TlsStream<TcpStream>,
-) -> Result<http::Uri> {
+) -> Result<Request> {
     let mut bytes = Vec::new();
     let mut buffer = [0_u8; 1024];
-    for _ in 0..32 {
+    for _ in 0..64 {
         let read = stream.read(&mut buffer).await?;
         ensure!(read > 0, "incomplete HTTP request");
         bytes.extend_from_slice(buffer.get(..read).context("HTTP read length overflow")?);
-        if let Some(end) = bytes.windows(4).position(|window| window == b"\r\n\r\n") {
-            let headers =
-                std::str::from_utf8(bytes.get(..end).context("HTTP headers out of bounds")?)?;
-            ensure!(
-                headers.lines().any(|line| line
-                    .to_ascii_lowercase()
-                    .starts_with("authorization: aws4-hmac-sha256 ")),
-                "unsigned request reached pagination service"
-            );
-            let line = headers.lines().next().context("missing request line")?;
-            let target = line
-                .strip_prefix("GET ")
-                .and_then(|line| line.strip_suffix(" HTTP/1.1"))
-                .context("expected REST-JSON GET request")?;
-            return Ok(target.parse()?);
+        if let Some(header_end) = bytes.windows(4).position(|window| window == b"\r\n\r\n")
+            && let Some(request) = parse_request(&bytes, header_end)?
+        {
+            return Ok(request);
         }
     }
-    anyhow::bail!("request exceeds the fixed 32-KiB header bound")
+    anyhow::bail!("request exceeds the fixed 64-KiB bound")
 }
 
-type Tuple<'a> = Option<(&'a str, &'a str, Option<&'a str>)>;
+fn parse_request(bytes: &[u8], header_end: usize) -> Result<Option<Request>> {
+    let headers = std::str::from_utf8(
+        bytes
+            .get(..header_end)
+            .context("HTTP headers out of bounds")?,
+    )?;
+    ensure!(
+        headers.lines().any(|line| line
+            .to_ascii_lowercase()
+            .starts_with("authorization: aws4-hmac-sha256 ")),
+        "unsigned request reached pagination service"
+    );
+    let line = headers.lines().next().context("missing request line")?;
+    let mut parts = line.split_whitespace();
+    let method = parts.next().context("missing HTTP method")?.to_owned();
+    let target = parts.next().context("missing request target")?;
+    ensure!(
+        parts.next() == Some("HTTP/1.1") && parts.next().is_none(),
+        "unexpected HTTP request version"
+    );
+    let content_length = headers
+        .lines()
+        .find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.eq_ignore_ascii_case("content-length")
+                .then(|| value.trim().parse::<usize>())
+        })
+        .transpose()?
+        .unwrap_or(0);
+    let body_start = header_end
+        .checked_add(4)
+        .context("HTTP header length overflow")?;
+    let body_end = body_start
+        .checked_add(content_length)
+        .context("HTTP body length overflow")?;
+    if bytes.len() < body_end {
+        return Ok(None);
+    }
+    let body = std::str::from_utf8(
+        bytes
+            .get(body_start..body_end)
+            .context("HTTP body out of bounds")?,
+    )?
+    .to_owned();
+    Ok(Some(Request {
+        method,
+        uri: target.parse()?,
+        body,
+    }))
+}
+
+type Tuple<'a> = Option<(&'a str, &'a str, &'a str)>;
 
 fn query_tuple(uri: &http::Uri) -> Result<Tuple<'_>> {
-    let Some(query) = uri.query() else {
-        return Ok(None);
-    };
-    let entries = query
+    let query = uri.query().context("Route 53 pagination query missing")?;
+    let mut entries = query
         .split('&')
         .map(|pair| pair.split_once('=').context("malformed query pair"))
         .collect::<Result<BTreeMap<_, _>>>()?;
     ensure!(
-        entries.len() == 2 || entries.len() == 3,
-        "unexpected pagination query fields"
+        entries.remove("maxitems") == Some("5"),
+        "Route 53 MaxItems request was not 5"
     );
-    let name = entries
-        .get("name")
-        .copied()
-        .context("name cursor missing")?;
-    let kind = entries
-        .get("type")
-        .copied()
-        .context("type cursor missing")?;
-    Ok(Some((name, kind, entries.get("identifier").copied())))
+    match (
+        entries.remove("hostedzoneid"),
+        entries.remove("trafficpolicyinstancename"),
+        entries.remove("trafficpolicyinstancetype"),
+    ) {
+        (None, None, None) if entries.is_empty() => Ok(None),
+        (Some(zone), Some(name), Some(kind)) if entries.is_empty() => {
+            Ok(Some((zone, name, kind)))
+        }
+        _ => anyhow::bail!("Route 53 request had an incomplete or unexpected marker tuple"),
+    }
 }
 
-fn page_response(uri: &http::Uri, tuple: Tuple<'_>, pages: Pages) -> (&'static str, String) {
-    if uri.path() == "/instances" {
-        return ec2_response(uri, pages);
+fn page_response(request: &Request, tuple: Tuple<'_>, pages: Pages) -> (&'static str, String) {
+    if request.method == "POST" {
+        let fields = form_fields(&request.body);
+        return match fields.get("Action").copied() {
+            Some("GetCallerIdentity") => ("200 OK", caller_identity()),
+            Some("DescribeRegions") => ("200 OK", regions()),
+            Some("DescribeInstances") => ec2_response(&fields, pages),
+            _ => ("400 Bad Request", query_error("InvalidAction")),
+        };
     }
-    let body = match (uri.path(), tuple) {
-        ("/identity", None) => json!({"Account": ACCOUNT}),
-        ("/regions", None) => json!({"Regions": [{"RegionName": REGION}]}),
-        ("/items", None) if matches!(pages, Pages::MissingRequired) => {
-            json!({"Items":["must-not-commit"],"IsTruncated":true,"NextName":"same.example."})
-        }
-        ("/items", None) => {
-            json!({"Items":["zero","one"],"IsTruncated":true,"NextName":"same.example.","NextType":"A","NextIdentifier":"blue"})
-        }
-        ("/items", Some(("same.example.", "A", Some("blue"))))
-            if matches!(pages, Pages::Repeated) =>
-        {
-            json!({"Items":["two"],"IsTruncated":true,"NextName":"same.example.","NextType":"A","NextIdentifier":"blue"})
-        }
-        ("/items", Some(("same.example.", "A", Some("blue")))) => {
-            json!({"Items":["two"],"IsTruncated":true,"NextName":"same.example.","NextType":"A"})
-        }
-        ("/items", Some(("same.example.", "A", None))) => {
-            json!({"Items":["three","four"],"IsTruncated":true,"NextName":"same.example.","NextType":"AAAA","NextIdentifier":"green"})
-        }
-        ("/items", Some(("same.example.", "AAAA", Some("green")))) => {
-            json!({"Items":["five"],"IsTruncated":false})
-        }
-        _ => {
-            return (
-                "400 Bad Request",
-                json!({"message":"unknown resource or invalid continuation tuple"}).to_string(),
-            );
-        }
-    };
-    ("200 OK", body.to_string())
+    if request.method == "GET"
+        && request.uri.path() == "/2013-04-01/trafficpolicyinstances"
+    {
+        return route53_response(tuple, pages);
+    }
+    ("400 Bad Request", query_error("InvalidAction"))
 }
-fn ec2_response(uri: &http::Uri, pages: Pages) -> (&'static str, String) {
-    if !matches!(pages, Pages::Ec2) {
-        return (
-            "400 Bad Request",
-            json!({"message":"unexpected EC2 request"}).to_string(),
-        );
-    }
-    let query = uri.query().map_or("", |query| query);
-    let fields = query
-        .split('&')
+
+fn form_fields(body: &str) -> BTreeMap<&str, &str> {
+    body.split('&')
         .filter_map(|entry| entry.split_once('='))
-        .collect::<BTreeMap<_, _>>();
-    if fields.get("MaxResults") != Some(&"1000") {
-        return (
-            "400 Bad Request",
-            json!({"message":"MaxResults was not 1000"}).to_string(),
-        );
-    }
-    let body = match fields.get("NextToken").copied() {
-        None => json!({"Reservations":[
-            {"OwnerId":ACCOUNT,"Instances":[
-                {"InstanceId":"i-owned-one","Tags":[{"Key":"Name","Value":"owned-one"}]},
-                {"InstanceId":"i-owned-two","Tags":[{"Key":"Name","Value":"owned-two"}]}
-            ]},
-            {"OwnerId":"999999999999","Instances":[
-                {"InstanceId":"i-foreign","Tags":[{"Key":"Name","Value":"foreign"}]}
-            ]},
-            {"OwnerId":ACCOUNT,"Instances":[]}
-        ],"NextToken":"ec2-next"}),
-        Some("ec2-next") => json!({"Reservations":[
-            {"OwnerId":ACCOUNT,"Instances":[
-                {"InstanceId":"i-owned-three","Tags":[{"Key":"Name","Value":"owned-three"}]}
-            ]}
-        ]}),
-        _ => {
-            return (
-                "400 Bad Request",
-                json!({"message":"invalid EC2 continuation token"}).to_string(),
-            );
-        }
+        .collect()
+}
+
+fn caller_identity() -> String {
+    format!(
+        "<GetCallerIdentityResponse xmlns=\"https://sts.amazonaws.com/doc/2011-06-15/\"><GetCallerIdentityResult><Arn>arn:aws:iam::{ACCOUNT}:user/e2e</Arn><UserId>e2e</UserId><Account>{ACCOUNT}</Account></GetCallerIdentityResult><ResponseMetadata><RequestId>pagination-contract</RequestId></ResponseMetadata></GetCallerIdentityResponse>"
+    )
+}
+
+fn regions() -> String {
+    format!(
+        "<DescribeRegionsResponse xmlns=\"http://ec2.amazonaws.com/doc/2016-11-15/\"><requestId>pagination-contract</requestId><regionInfo><item><regionName>{REGION}</regionName><endpoint>ec2.{REGION}.amazonaws.com</endpoint><optInStatus>opt-in-not-required</optInStatus></item></regionInfo></DescribeRegionsResponse>"
+    )
+}
+
+fn route53_response(tuple: Tuple<'_>, pages: Pages) -> (&'static str, String) {
+    let (instances, truncated, next) = match (tuple, pages) {
+        (None, Pages::MissingRequired) => (
+            vec![traffic_policy_instance("tpi-not-committed", "must-not-commit.example.", "A")],
+            true,
+            (Some("Z0123456789ABCDEF"), Some("incomplete.example."), None),
+        ),
+        (None, _) => (
+            vec![
+                traffic_policy_instance("tpi-alpha", "alpha.example.", "A"),
+                traffic_policy_instance("tpi-beta", "beta.example.", "A"),
+            ],
+            true,
+            (
+                Some("Z0123456789ABCDEF"),
+                Some("same.example."),
+                Some("A"),
+            ),
+        ),
+        (
+            Some(("Z0123456789ABCDEF", "same.example.", "A")),
+            Pages::Repeated,
+        ) => (
+            vec![traffic_policy_instance(
+                "tpi-same-a",
+                "same.example.",
+                "A",
+            )],
+            true,
+            (
+                Some("Z0123456789ABCDEF"),
+                Some("same.example."),
+                Some("A"),
+            ),
+        ),
+        (Some(("Z0123456789ABCDEF", "same.example.", "A")), _) => (
+            vec![traffic_policy_instance(
+                "tpi-same-a",
+                "same.example.",
+                "A",
+            )],
+            true,
+            (
+                Some("Z0123456789ABCDEF"),
+                Some("same.example."),
+                Some("AAAA"),
+            ),
+        ),
+        (Some(("Z0123456789ABCDEF", "same.example.", "AAAA")), _) => (
+            vec![
+                traffic_policy_instance("tpi-same-aaaa", "same.example.", "AAAA"),
+                traffic_policy_instance("tpi-same-mx", "same.example.", "MX"),
+            ],
+            true,
+            (
+                Some("Z0123456789ABCDEF"),
+                Some("zeta.example."),
+                Some("A"),
+            ),
+        ),
+        (Some(("Z0123456789ABCDEF", "zeta.example.", "A")), _) => (
+            vec![traffic_policy_instance("tpi-zeta", "zeta.example.", "A")],
+            false,
+            (None, None, None),
+        ),
+        _ => return ("400 Bad Request", route53_error("InvalidInput")),
     };
-    ("200 OK", body.to_string())
+    let body = traffic_policy_page(&instances, truncated, next);
+    ("200 OK", body)
+}
+
+fn traffic_policy_instance(id: &str, name: &str, kind: &str) -> String {
+    format!(
+        "<TrafficPolicyInstance><Id>{id}</Id><HostedZoneId>Z0123456789ABCDEF</HostedZoneId><Name>{name}</Name><TTL>300</TTL><State>Applied</State><Message></Message><TrafficPolicyId>policy-123</TrafficPolicyId><TrafficPolicyVersion>1</TrafficPolicyVersion><TrafficPolicyType>{kind}</TrafficPolicyType></TrafficPolicyInstance>"
+    )
+}
+
+fn traffic_policy_page(
+    instances: &[String],
+    truncated: bool,
+    next: (Option<&str>, Option<&str>, Option<&str>),
+) -> String {
+    let markers = [
+        ("HostedZoneIdMarker", next.0),
+        ("TrafficPolicyInstanceNameMarker", next.1),
+        ("TrafficPolicyInstanceTypeMarker", next.2),
+    ]
+    .into_iter()
+    .filter_map(|(field, value)| value.map(|value| format!("<{field}>{value}</{field}>")))
+    .collect::<String>();
+    format!(
+        "<ListTrafficPolicyInstancesResponse xmlns=\"https://route53.amazonaws.com/doc/2013-04-01/\"><TrafficPolicyInstances>{}</TrafficPolicyInstances>{markers}<IsTruncated>{truncated}</IsTruncated><MaxItems>5</MaxItems></ListTrafficPolicyInstancesResponse>",
+        instances.concat()
+    )
+}
+
+fn ec2_response(fields: &BTreeMap<&str, &str>, pages: Pages) -> (&'static str, String) {
+    if !matches!(pages, Pages::Ec2) || fields.get("MaxResults") != Some(&"1000") {
+        return ("400 Bad Request", query_error("InvalidParameterValue"));
+    }
+    match fields.get("NextToken").copied() {
+        None => (
+            "200 OK",
+            format!(
+                "<DescribeInstancesResponse xmlns=\"http://ec2.amazonaws.com/doc/2016-11-15/\"><requestId>pagination-contract</requestId><reservationSet><item><ownerId>{ACCOUNT}</ownerId><instancesSet><item><instanceId>i-owned-one</instanceId><tagSet><item><key>Name</key><value>owned-one</value></item></tagSet></item><item><instanceId>i-owned-two</instanceId><tagSet><item><key>Name</key><value>owned-two</value></item></tagSet></item></instancesSet></item><item><ownerId>999999999999</ownerId><instancesSet><item><instanceId>i-foreign</instanceId><tagSet><item><key>Name</key><value>foreign</value></item></tagSet></item></instancesSet></item><item><ownerId>{ACCOUNT}</ownerId><instancesSet></instancesSet></item></reservationSet><nextToken>ec2-next</nextToken></DescribeInstancesResponse>"
+            ),
+        ),
+        Some("ec2-next") => (
+            "200 OK",
+            format!(
+                "<DescribeInstancesResponse xmlns=\"http://ec2.amazonaws.com/doc/2016-11-15/\"><requestId>pagination-contract</requestId><reservationSet><item><ownerId>{ACCOUNT}</ownerId><instancesSet><item><instanceId>i-owned-three</instanceId><tagSet><item><key>Name</key><value>owned-three</value></item></tagSet></item></instancesSet></item></reservationSet></DescribeInstancesResponse>"
+            ),
+        ),
+        _ => ("400 Bad Request", query_error("InvalidNextToken")),
+    }
+}
+
+fn query_error(code: &str) -> String {
+    format!(
+        "<Response><Errors><Error><Code>{code}</Code><Message>Invalid fixture request</Message></Error></Errors><RequestID>pagination-contract</RequestID></Response>"
+    )
+}
+
+fn route53_error(code: &str) -> String {
+    format!(
+        "<ErrorResponse xmlns=\"https://route53.amazonaws.com/doc/2013-04-01/\"><Error><Type>Sender</Type><Code>{code}</Code><Message>Invalid fixture request</Message></Error><RequestId>pagination-contract</RequestId></ErrorResponse>"
+    )
 }

@@ -1,7 +1,4 @@
 use super::*;
-use aws_wire::{sign::Credentials, transport::Config};
-use inventory_engine::limiter::ExecutorConfig;
-use inventory_sweep::CredentialFailure;
 use std::time::Duration;
 
 #[path = "../../../../catalog-tool/tests/support/bindings.rs"]
@@ -9,19 +6,12 @@ mod fixture;
 #[path = "../../../tests/probe/server.rs"]
 mod server;
 use server::{Server, TestResult};
+#[path = "../../../tests/probe/context.rs"]
+mod context;
+use context::Context;
+#[path = "../../../tests/probe/catalog.rs"]
+mod probe_catalog;
 
-struct TestCredentials;
-impl CredentialSource for TestCredentials {
-    fn region(&self) -> &str {
-        "us-east-1"
-    }
-    async fn resolve(&self) -> Result<Credentials, CredentialFailure> {
-        Credentials::new("TEST", "TEST", None).map_err(|error| CredentialFailure {
-            retryable: false,
-            message: error.to_string(),
-        })
-    }
-}
 
 async fn compare(list: &str, describe: &str) -> TestResult<(String, String)> {
     let bytes = fixture::compiled(1, |_| {})?;
@@ -36,26 +26,26 @@ async fn compare_catalog(
     bytes: &[u8],
     bodies: &[&str],
 ) -> TestResult<(String, String, Vec<String>)> {
+    compare_catalog_pair(bytes, "bindings/ListParents0/ListChildren", bodies).await
+}
+
+async fn compare_catalog_pair(
+    bytes: &[u8],
+    pair: &str,
+    bodies: &[&str],
+) -> TestResult<(String, String, Vec<String>)> {
     let catalog = RuntimeCatalog::from_bytes(bytes)?;
+    inventory_sweep::validate_sdk_catalog(&catalog)?;
     let server = Server::new().await?;
-    let client = Client::new(Config {
-        extra_ca_bundle: Some(server.ca.clone()),
-        ..Config::default()
-    })?;
-    let executor = ApiExecutor::new(ExecutorConfig {
-        max_attempts: 1,
-        ..ExecutorConfig::default()
-    })?;
-    let region = RegionId::parse("us-east-1")?;
-    let endpoint = server.endpoint()?;
+    let test_context = Context::new(&server)?;
+    let sdk_context = test_context.sdk_context().await?;
     let account = AccountId::parse("123456789012")?;
     let probe = Probe {
         catalog: &catalog,
-        credentials: &TestCredentials,
-        client: &client,
-        executor: &executor,
-        region: &region,
-        endpoint: &endpoint,
+        context: &sdk_context,
+        executor: test_context.executor(),
+        region: test_context.region(),
+        endpoint: test_context.endpoint(),
         services: &[],
     };
     let (completed, completion) = tokio::sync::oneshot::channel();
@@ -63,7 +53,7 @@ async fn compare_catalog(
         tokio::try_join!(
             async {
                 let result = probe
-                    .compare_pair("bindings/ListParents0/ListChildren", &account)
+                    .compare_pair(pair, &account)
                     .await;
                 completed.send(()).map_err(|_| "comparison server closed")?;
                 Ok::<_, Box<dyn std::error::Error>>(result?)
@@ -290,6 +280,25 @@ async fn given_unbound_child_when_compared_then_pair_is_unverified_without_reque
 }
 
 #[tokio::test]
+async fn given_mismatched_list_and_describe_shapes_when_compared_then_refused_without_requests()
+-> TestResult {
+    let bytes = probe_catalog::app_mesh_compare_catalog()?;
+    let (report, overlay, requests) =
+        compare_catalog_pair(&bytes, "app-mesh/ListMeshes/DescribeMesh", &[]).await?;
+    let member = report
+        .strip_prefix("app-mesh/ListMeshes/DescribeMesh\tdifferent\t$.")
+        .and_then(|rest| rest.strip_suffix('\n'))
+        .ok_or("refusal report shape")?;
+    assert!(
+        matches!(member, "metadata" | "spec" | "status"),
+        "unexpected refusal member {member}"
+    );
+    assert_eq!(overlay, "");
+    assert!(requests.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
 async fn given_child_with_two_producers_when_compared_then_no_skip_receipt_is_emitted() -> TestResult
 {
     let bytes = mixed_producer_catalog(false)?;
@@ -366,24 +375,16 @@ async fn compare_command(
 ) -> TestResult<Result<(String, String), ProbeError>> {
     let bytes = fixture::compiled(1, |_| {})?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    inventory_sweep::validate_sdk_catalog(&catalog)?;
     let server = Server::new().await?;
-    let client = Client::new(Config {
-        extra_ca_bundle: Some(server.ca.clone()),
-        ..Config::default()
-    })?;
-    let executor = ApiExecutor::new(ExecutorConfig {
-        max_attempts: 1,
-        ..ExecutorConfig::default()
-    })?;
-    let region = RegionId::parse("us-east-1")?;
-    let endpoint = server.endpoint()?;
+    let test_context = Context::new(&server)?;
+    let sdk_context = test_context.sdk_context().await?;
     let probe = Probe {
         catalog: &catalog,
-        credentials: &TestCredentials,
-        client: &client,
-        executor: &executor,
-        region: &region,
-        endpoint: &endpoint,
+        context: &sdk_context,
+        executor: test_context.executor(),
+        region: test_context.region(),
+        endpoint: test_context.endpoint(),
         services: &[],
     };
     let (completed, completion) = tokio::sync::oneshot::channel();
@@ -438,25 +439,17 @@ async fn given_root_and_child_tokens_when_probed_then_only_first_pages_are_reque
 {
     let bytes = fixture::compiled(1, |_| {})?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    inventory_sweep::validate_sdk_catalog(&catalog)?;
     let server = Server::new().await?;
-    let client = Client::new(Config {
-        extra_ca_bundle: Some(server.ca.clone()),
-        ..Config::default()
-    })?;
-    let executor = ApiExecutor::new(ExecutorConfig {
-        max_attempts: 1,
-        ..ExecutorConfig::default()
-    })?;
-    let region = RegionId::parse("us-east-1")?;
-    let endpoint = server.endpoint()?;
+    let test_context = Context::new(&server)?;
+    let sdk_context = test_context.sdk_context().await?;
     let probe = async {
         Ok(crate::probe::run(
             &catalog,
-            &TestCredentials,
-            &client,
-            &executor,
-            &region,
-            &endpoint,
+            &sdk_context,
+            test_context.executor(),
+            test_context.region(),
+            test_context.endpoint(),
             &[],
         )
         .await?)

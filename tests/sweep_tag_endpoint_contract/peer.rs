@@ -5,7 +5,7 @@ use std::sync::{
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpListener,
+    net::{TcpListener, TcpStream},
     sync::{Mutex, Notify, oneshot},
     task::JoinHandle,
 };
@@ -90,65 +90,38 @@ impl Peer {
                         let mut socket = acceptor.accept(socket).await?;
                         let mut bytes = Vec::new();
                         let mut buffer = [0; 2048];
-                        loop {
+                        let header_end = loop {
                             let count = socket.read(&mut buffer).await?;
                             anyhow::ensure!(count != 0, "request ended before headers");
                             bytes.extend_from_slice(buffer.get(..count).ok_or_else(|| anyhow::anyhow!("read length"))?);
-                            if bytes.windows(4).any(|part| part == b"\r\n\r\n") { break; }
                             anyhow::ensure!(bytes.len() < 32_768, "oversized fixture request");
-                        }
-                        let request = std::str::from_utf8(&bytes)?;
-                        anyhow::ensure!(request.lines().next().is_some_and(|line| line.starts_with("GET ") && line.ends_with(" HTTP/1.1")), "wrong modeled request method/version");
-                        let target = request.lines().next().and_then(|line| line.split_whitespace().nth(1)).ok_or_else(|| anyhow::anyhow!("request target"))?;
-                        let authorization = request.lines().find_map(|line| line.split_once(':').filter(|(name, _)| name.eq_ignore_ascii_case("authorization")).map(|(_, value)| value)).ok_or_else(|| anyhow::anyhow!("unsigned request"))?;
-                        anyhow::ensure!(authorization.contains("Credential=AKIATAGCONTRACT/") && authorization.contains("/us-east-1/taginventory/aws4_request"), "wrong signing identity: {authorization}");
-                        let url: http::Uri = target.parse()?;
-                        let mut status = "200 OK";
-                        let body = match url.path() {
-                            "/identity" => json!({"Account":ACCOUNT}),
-                            "/regions" => json!({"Regions":[{"RegionName":REGION}]}),
-                            "/others" => json!({"Items":[{"Arn":OWNER,"Tags":{"other":"kept"}}]}),
-                            "/items" => { state.roots.fetch_add(1, Ordering::SeqCst); json!({"Items":[{"Arn":OWNER,"Tags":{"known":"old"}}]}) },
-                            "/tags" => {
-                                state.tags.fetch_add(1, Ordering::SeqCst);
-                                let query = url.query().unwrap_or_default().split('&').map(|part| part.split_once('=').ok_or_else(|| anyhow::anyhow!("malformed query"))).collect::<Result<std::collections::BTreeMap<_, _>>>()?;
-                                anyhow::ensure!(query.get("arn").copied() == Some("arn%3Aaws%3Ataginventory%3Aus-east-1%3A123456789012%3Aitem%2Fsame-id"), "trusted owner missing from encoded signed request");
-                                anyhow::ensure!(query.len() == if query.contains_key("marker") { 2 } else { 1 }, "unexpected tag request inputs");
-                                match query.get("marker").copied() {
-                                    None => match mode {
-                                        Mode::MissingValue => json!({"Tags":[{"Key":"owner"}],"IsTruncated":false}),
-                                        Mode::MissingKey => json!({"Tags":[{"Value":"owner"}],"IsTruncated":false}),
-                                        Mode::MissingCompletion => json!({"Tags":[],"NextToken":"next"}),
-                                        Mode::NullEntry => json!({"Tags":[null],"IsTruncated":false}),
-                                        Mode::MixedNullEntry => json!({"Tags":[{"Key":"visible","Value":"pair"},null],"IsTruncated":false}),
-                                        Mode::NullMap => json!({"Tags":{"known":null},"IsTruncated":false}),
-                                        Mode::MixedNullMap => json!({"Tags":{"visible":"pair","malformed":null},"IsTruncated":false}),
-                                        Mode::MapComplete => json!({"Tags":{"alpha":"one"},"NextToken":"next","IsTruncated":true}),
-                                        Mode::Absent => json!({"IsTruncated":false}),
-                                        Mode::Empty => json!({"Tags":[],"IsTruncated":false}),
-                                        _ => json!({"Tags":[{"Key":"alpha","Value":"one"}],"NextToken":"next","IsTruncated":true}),
-                                    },
-                                    Some("next") => {
-                                        if matches!(mode, Mode::Gate) && !state.arrived.swap(true, Ordering::SeqCst) {
-                                            state.gate.notify_waiters();
-                                            let mut byte = [0];
-                                            let _ = socket.read(&mut byte).await;
-                                            return Ok(());
-                                        }
-                                        if matches!(mode, Mode::Repeat) { json!({"Tags":[{"Key":"beta","Value":"two"}],"NextToken":"next","IsTruncated":true}) }
-                                        else if matches!(mode, Mode::MapComplete) { json!({"Tags":{"omega":""},"IsTruncated":false}) }
-                                        else if matches!(mode, Mode::Denied) { status = "403 Forbidden"; json!({"__type":"AccessDeniedException","message":"not allowed"}) }
-                                        else { json!({"Tags":[{"Key":"omega","Value":""}],"IsTruncated":false}) }
-                                    }
-                                    Some(token) => anyhow::bail!("unknown marker {token}"),
-                                }
-                            }
-                            path => anyhow::bail!("unexpected signed request {path}"),
+                            if let Some(offset) = bytes.windows(4).position(|part| part == b"\r\n\r\n") { break offset + 4; }
                         };
-                        let body = serde_json::to_vec(&body)?;
-                        let header = format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                        let headers = std::str::from_utf8(bytes.get(..header_end).ok_or_else(|| anyhow::anyhow!("headers missing"))?)?;
+                        let content_length = headers.lines().find_map(|line| line.split_once(':')
+                            .filter(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+                            .and_then(|(_, value)| value.trim().parse::<usize>().ok())).map_or(0, |length| length);
+                        let required = header_end.checked_add(content_length).ok_or_else(|| anyhow::anyhow!("request length overflow"))?;
+                        while bytes.len() < required {
+                            let count = socket.read(&mut buffer).await?;
+                            anyhow::ensure!(count != 0, "request ended before body");
+                            bytes.extend_from_slice(buffer.get(..count).ok_or_else(|| anyhow::anyhow!("read length"))?);
+                            anyhow::ensure!(bytes.len() <= 32_768, "oversized fixture request");
+                        }
+                        let request = std::str::from_utf8(bytes.get(..required).ok_or_else(|| anyhow::anyhow!("request body missing"))?)?;
+                        let (header_text, body) = request.split_once("\r\n\r\n").ok_or_else(|| anyhow::anyhow!("request headers missing"))?;
+                        let first = header_text.lines().next().ok_or_else(|| anyhow::anyhow!("request line missing"))?;
+                        let mut fields = first.split_whitespace();
+                        let method = fields.next().ok_or_else(|| anyhow::anyhow!("request method"))?;
+                        let target = fields.next().ok_or_else(|| anyhow::anyhow!("request target"))?;
+                        anyhow::ensure!(fields.next() == Some("HTTP/1.1"), "wrong HTTP version");
+                        let authorization = header_text.lines().find_map(|line| line.split_once(':')
+                            .filter(|(name, _)| name.eq_ignore_ascii_case("authorization")).map(|(_, value)| value))
+                            .ok_or_else(|| anyhow::anyhow!("unsigned request"))?;
+                        let Some((status, content_type, payload)) = respond(method, target, body, authorization, mode, &state, &mut socket).await? else { return Ok(()); };
+                        let header = format!("HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", payload.len());
                         socket.write_all(header.as_bytes()).await?;
-                        socket.write_all(&body).await?;
+                        socket.write_all(&payload).await?;
                         socket.shutdown().await?;
                         Result::<()>::Ok(())
                     }).await;
@@ -212,6 +185,127 @@ impl Peer {
         );
         Ok(())
     }
+}
+
+async fn respond(
+    method: &str,
+    target: &str,
+    body: &str,
+    authorization: &str,
+    mode: Mode,
+    state: &Arc<State>,
+    socket: &mut tokio_rustls::server::TlsStream<TcpStream>,
+) -> Result<Option<(&'static str, &'static str, Vec<u8>)>> {
+    let service = if body.contains("Action=GetCallerIdentity") { "sts" }
+        else if body.contains("Action=DescribeRegions") { "ec2" }
+        else if body.contains("Action=ListRoles") || body.contains("Action=ListRoleTags") { "iam" }
+        else { "servicecatalog" };
+    anyhow::ensure!(authorization.contains(&format!("Credential=AKIATAGCONTRACT/{REGION}/{service}/aws4_request")), "wrong SDK signing scope: {authorization}");
+    if service == "sts" {
+        anyhow::ensure!(method == "POST" && target == "/", "STS Query operation must be POST /");
+        anyhow::ensure!(body.contains("Version=2011-06-15"), "wrong official STS Query version");
+        return Ok(Some(("200 OK", "text/xml", xml("<GetCallerIdentityResponse xmlns=\"https://sts.amazonaws.com/doc/2011-06-15/\"><GetCallerIdentityResult><Account>123456789012</Account><Arn>arn:aws:iam::123456789012:role/tag-contract</Arn><UserId>AROATAGCONTRACT</UserId></GetCallerIdentityResult><ResponseMetadata><RequestId>fixture</RequestId></ResponseMetadata></GetCallerIdentityResponse>"))));
+    }
+    if service == "ec2" {
+        anyhow::ensure!(method == "POST" && target == "/", "EC2 Query operation must be POST /");
+        anyhow::ensure!(body.contains("Version=2016-11-15"), "wrong official EC2 Query version");
+        return Ok(Some(("200 OK", "text/xml", xml("<DescribeRegionsResponse xmlns=\"http://ec2.amazonaws.com/doc/2016-11-15/\"><regionInfo><item><regionName>us-east-1</regionName><endpoint>ec2.us-east-1.amazonaws.com</endpoint></item></regionInfo></DescribeRegionsResponse>"))));
+    }
+    if service == "iam" {
+        anyhow::ensure!(method == "POST" && target == "/", "IAM Query operation must be POST /");
+        anyhow::ensure!(body.contains("Version=2010-05-08"), "wrong official IAM Query version");
+        return iam_response(body, mode, state, socket).await;
+    }
+    anyhow::ensure!(method == "GET", "AppRegistry operation must use GET");
+    appregistry_response(target, mode, state)
+}
+
+async fn iam_response(
+    request: &str,
+    mode: Mode,
+    state: &Arc<State>,
+    socket: &mut tokio_rustls::server::TlsStream<TcpStream>,
+) -> Result<Option<(&'static str, &'static str, Vec<u8>)>> {
+    if request.contains("Action=ListRoles") {
+        state.roots.fetch_add(1, Ordering::SeqCst);
+        let body = "<ListRolesResponse xmlns=\"https://iam.amazonaws.com/doc/2010-05-08/\"><ListRolesResult><Roles><member><Path>/</Path><RoleName>same-id</RoleName><RoleId>AROATAGCONTRACT</RoleId><Arn>arn:aws:iam::123456789012:role/same-id</Arn><CreateDate>2026-01-01T00:00:00Z</CreateDate></member></Roles><IsTruncated>false</IsTruncated></ListRolesResult><ResponseMetadata><RequestId>fixture</RequestId></ResponseMetadata></ListRolesResponse>";
+        return Ok(Some(("200 OK", "text/xml", xml(body))));
+    }
+    anyhow::ensure!(request.contains("Action=ListRoleTags") && request.contains("Version=2010-05-08") && request.contains("RoleName=same-id"), "unexpected IAM Query request: {request}");
+    state.tags.fetch_add(1, Ordering::SeqCst);
+    if request.contains("Marker=next") {
+        if matches!(mode, Mode::Gate) && !state.arrived.swap(true, Ordering::SeqCst) {
+            state.gate.notify_waiters();
+            let mut byte = [0];
+            match socket.read(&mut byte).await {
+                Ok(0) => {}
+                Ok(_) => anyhow::bail!("canceled IAM request sent extra bytes"),
+                Err(error) if matches!(error.kind(), std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::UnexpectedEof) => {}
+                Err(error) => return Err(error.into()),
+            }
+            return Ok(None);
+        }
+        if matches!(mode, Mode::Repeat) {
+            return Ok(Some(("200 OK", "text/xml", iam_tags("<member><Key>beta</Key><Value>two</Value></member>", "next", true))));
+        }
+        if matches!(mode, Mode::Denied) {
+            return Ok(Some(("403 Forbidden", "text/xml", xml("<ErrorResponse xmlns=\"https://iam.amazonaws.com/doc/2010-05-08/\"><Error><Type>Sender</Type><Code>AccessDenied</Code><Message>not allowed</Message></Error><RequestId>fixture</RequestId></ErrorResponse>"))));
+        }
+        return Ok(Some(("200 OK", "text/xml", iam_tags("<member><Key>omega</Key><Value></Value></member>", "", false))));
+    }
+    Ok(Some(("200 OK", "text/xml", first_iam_page(mode))))
+}
+
+fn first_iam_page(mode: Mode) -> Vec<u8> {
+    let (members, truncated, marker) = match mode {
+        Mode::MissingValue => ("<member><Key>owner</Key></member>", false, ""),
+        Mode::MissingKey => ("<member><Value>owner</Value></member>", false, ""),
+        Mode::MissingCompletion => ("", false, ""),
+        Mode::NullEntry => ("<member/>", false, ""),
+        Mode::MixedNullEntry => ("<member><Key>visible</Key><Value>pair</Value></member><member/>", false, ""),
+        Mode::Absent => ("", false, ""),
+        Mode::Empty => ("", false, ""),
+        _ => ("<member><Key>alpha</Key><Value>one</Value></member>", true, "next"),
+    };
+    let completion = if matches!(mode, Mode::MissingCompletion) { "" }
+    else if truncated { "<IsTruncated>true</IsTruncated>" } else { "<IsTruncated>false</IsTruncated>" };
+    let marker = if truncated { format!("<Marker>{marker}</Marker>") } else { String::new() };
+    let tags = if matches!(mode, Mode::Absent) { String::new() } else { format!("<Tags>{members}</Tags>") };
+    xml(&format!("<ListRoleTagsResponse xmlns=\"https://iam.amazonaws.com/doc/2010-05-08/\"><ListRoleTagsResult>{tags}{completion}{marker}</ListRoleTagsResult><ResponseMetadata><RequestId>fixture</RequestId></ResponseMetadata></ListRoleTagsResponse>"))
+}
+
+fn iam_tags(member: &str, marker: &str, truncated: bool) -> Vec<u8> {
+    let is_truncated = if truncated { "true" } else { "false" };
+    let marker = if marker.is_empty() { String::new() } else { format!("<Marker>{marker}</Marker>") };
+    xml(&format!("<ListRoleTagsResponse xmlns=\"https://iam.amazonaws.com/doc/2010-05-08/\"><ListRoleTagsResult><Tags>{member}</Tags><IsTruncated>{is_truncated}</IsTruncated>{marker}</ListRoleTagsResult><ResponseMetadata><RequestId>fixture</RequestId></ResponseMetadata></ListRoleTagsResponse>"))
+}
+
+fn appregistry_response(
+    target: &str,
+    mode: Mode,
+    state: &Arc<State>,
+) -> Result<Option<(&'static str, &'static str, Vec<u8>)>> {
+    if target.starts_with("/applications") {
+        state.roots.fetch_add(1, Ordering::SeqCst);
+        return Ok(Some(("200 OK", "application/json", serde_json::to_vec(&json!({
+            "applications": [{"id":"same-id","arn":"arn:aws:servicecatalog:us-east-1:123456789012:/applications/same-id","name":"same-id"}]
+        }))?)));
+    }
+    anyhow::ensure!(target.starts_with("/tags/arn%3Aaws%3Aservicecatalog") && target.contains("same-id"), "unexpected AppRegistry resource ARN path: {target}");
+    state.tags.fetch_add(1, Ordering::SeqCst);
+    let response = match mode {
+        Mode::Absent => json!({}),
+        Mode::Empty => json!({"tags":{}}),
+        Mode::NullMap => json!({"tags":{"known":null}}),
+        Mode::MixedNullMap => json!({"tags":{"visible":"pair","malformed":null}}),
+        Mode::Denied => return Ok(Some(("403 Forbidden", "application/json", serde_json::to_vec(&json!({"__type":"AccessDeniedException","message":"not allowed"}))?))),
+        _ => json!({"tags":{"alpha":"one","omega":""}}),
+    };
+    Ok(Some(("200 OK", "application/json", serde_json::to_vec(&response)?)))
+}
+
+fn xml(body: &str) -> Vec<u8> {
+    body.as_bytes().to_vec()
 }
 
 impl Drop for Peer {

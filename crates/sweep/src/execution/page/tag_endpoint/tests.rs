@@ -32,7 +32,7 @@ async fn given_paged_role_tags_when_process_reopens_then_pending_pairs_finish_as
     let parts = consume(
         &catalog,
         &lease,
-        xml(plan, Some(&[("alpha", "one")]), Some("resume-1"))?,
+        xml(plan, Some(&[("alpha", "one")]), Some("resume-1")).await?,
         10,
     )?;
     assert_eq!(pair(&parts.tags)?.coverage(), TagCoverage::Partial);
@@ -51,7 +51,7 @@ async fn given_paged_role_tags_when_process_reopens_then_pending_pairs_finish_as
     let parts = consume(
         &catalog,
         &lease,
-        xml(plan, Some(&[("omega", "")]), None)?,
+        xml(plan, Some(&[("omega", "")]), None).await?,
         10,
     )?;
     assert_eq!(pair(&parts.tags)?.coverage(), TagCoverage::Complete);
@@ -89,7 +89,7 @@ async fn given_missing_or_explicit_empty_tags_when_terminal_then_only_explicit_e
     ] {
         let (database, store, owner, sweep) = seeded(&compiled, sweep_id).await?;
         let lease = claim(&store, &sweep, 2).await?;
-        let parts = consume(&catalog, &lease, xml(plan, page, None)?, 10)?;
+        let parts = consume(&catalog, &lease, xml(plan, page, None).await?, 10)?;
         assert_eq!(pair(&parts.tags)?.coverage(), expected);
         commit(&store, lease, parts, 3).await?;
         let observed = tags(&store, &owner).await?;
@@ -119,7 +119,7 @@ async fn given_partial_tag_pages_when_denied_repeated_or_capped_then_known_pairs
         let parts = consume(
             &catalog,
             &lease,
-            xml(plan, Some(&[("visible", "pair")]), Some("same"))?,
+            xml(plan, Some(&[("visible", "pair")]), Some("same")).await?,
             10,
         )?;
         commit(&store, lease, parts, 3).await?;
@@ -138,7 +138,7 @@ async fn given_partial_tag_pages_when_denied_repeated_or_capped_then_known_pairs
             let parts = consume(
                 &catalog,
                 &lease,
-                xml(plan, Some(&[("new", "pair")]), Some(token))?,
+                xml(plan, Some(&[("new", "pair")]), Some(token)).await?,
                 cap,
             )?;
             assert!(parts.next.is_some());

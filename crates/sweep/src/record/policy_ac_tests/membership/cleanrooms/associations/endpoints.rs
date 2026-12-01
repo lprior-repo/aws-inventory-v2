@@ -151,30 +151,37 @@ async fn given_two_memberships_tables_models_and_namespaces_when_association_pag
         let cursor = Cursor::decode(lease.token())?;
         let fields = cursor.request_fields(plan.pagination())?;
         let actual = input::merge_input(&base, &fields)?;
-        let wire = request::encode(plan, "https://fixture.example.test", &base, &fields)?;
         let mut is_association = false;
         let body = match plan.operation_name() {
             "ListMemberships" => {
+                let body = json!({"membershipSummaries":OWNERS.map(membership)});
+                let wire = super::super::super::super::sdk_request(plan, &actual, &body).await?;
                 NativeRequest::get("/memberships".to_owned(), &[]).assert_matches(&wire)?;
-                json!({"membershipSummaries":OWNERS.map(membership)})
+                body
             }
             "ListConfiguredTables" => {
+                let body = json!({"configuredTableSummaries":TABLES.map(|id| json!({"id":id,"arn":table_arn(id),"name":"same",
+                    "createTime":1767225600,"updateTime":1767312000,"analysisRuleTypes":["AGGREGATION"],"analysisMethod":"DIRECT_QUERY"}))});
+                let wire = super::super::super::super::sdk_request(plan, &actual, &body).await?;
                 NativeRequest::get("/configuredTables".to_owned(), &[]).assert_matches(&wire)?;
-                json!({"configuredTableSummaries":TABLES.map(|id| json!({"id":id,"arn":table_arn(id),"name":"same",
-                    "createTime":1767225600,"updateTime":1767312000,"analysisRuleTypes":["AGGREGATION"],"analysisMethod":"DIRECT_QUERY"}))})
+                body
             }
             "ListConfiguredAudienceModels" => {
-                NativeRequest::get("/configured-audience-model".to_owned(), &[])
-                    .assert_matches(&wire)?;
-                json!({"configuredAudienceModels":MODELS.map(|arn| json!({"configuredAudienceModelArn":arn,"name":"same","status":"ACTIVE",
+                let body = json!({"configuredAudienceModels":MODELS.map(|arn| json!({"configuredAudienceModelArn":arn,"name":"same","status":"ACTIVE",
                     "createTime":"2026-01-01T00:00:00Z","updateTime":"2026-01-02T00:00:00Z",
                     "audienceModelArn":"arn:aws:cleanrooms-ml:us-east-1:123456789012:audience-model/trained",
-                    "outputConfig":{"roleArn":"arn:aws:iam::123456789012:role/metadata-output","destination":{"s3Destination":{"s3Uri":"s3://metadata-output/prefix"}}}}))})
+                    "outputConfig":{"roleArn":"arn:aws:iam::123456789012:role/metadata-output","destination":{"s3Destination":{"s3Uri":"s3://metadata-output/prefix"}}}}))});
+                let wire = super::super::super::super::sdk_request(plan, &actual, &body).await?;
+                NativeRequest::get("/configured-audience-model".to_owned(), &[])
+                    .assert_matches(&wire)?;
+                body
             }
             "ListIdNamespaces" => {
+                let body = json!({"idNamespaceSummaries":NAMESPACES.into_iter().zip(["namespace-a", "namespace-b"]).map(|(arn, name)| json!({
+                    "idNamespaceName":name,"idNamespaceArn":arn,"type":"SOURCE","createdAt":1767225600,"updatedAt":1767312000})).collect::<Vec<_>>()});
+                let wire = super::super::super::super::sdk_request(plan, &actual, &body).await?;
                 NativeRequest::get("/idnamespaces".to_owned(), &[]).assert_matches(&wire)?;
-                json!({"idNamespaceSummaries":NAMESPACES.into_iter().zip(["namespace-a", "namespace-b"]).map(|(arn, name)| json!({
-                    "idNamespaceName":name,"idNamespaceArn":arn,"type":"SOURCE","createdAt":1767225600,"updatedAt":1767312000})).collect::<Vec<_>>()})
+                body
             }
             operation => {
                 is_association = true;
@@ -195,8 +202,10 @@ async fn given_two_memberships_tables_models_and_namespaces_when_association_pag
                     .pages
                     .get(usize::from(lease.token().is_some()))
                     .ok_or("association page fixture absent")?;
+                let body = page.body.clone();
+                let wire = super::super::super::super::sdk_request(plan, &actual, &body).await?;
                 page.wire.assert_matches(&wire)?;
-                page.body.clone()
+                body
             }
         };
         let response = decode(plan, &body)?;

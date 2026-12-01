@@ -35,14 +35,13 @@ async fn seed(
     Ok(())
 }
 
-pub(super) fn wire(
+pub(super) fn request(
     plan: &CallablePlan<'_>,
     lease: &WorkLease,
-) -> TestResult<(PageRequest, http::Request<bytes::Bytes>)> {
+) -> TestResult<PageRequest> {
     let home = RegionId::parse("us-east-1")?;
     let region =
         routing::request_region(plan, lease.scope().region(), &home, lease.scope().branch())?;
-    let endpoint = routing::resolve(plan, &region)?;
     let base = Record::from_bytes(lease.bindings().to_vec())?;
     let mut fields = cursor::Cursor::decode(lease.token())?.request_fields(plan.pagination())?;
     if let Some(size) = plan.pagination().page_size.as_ref() {
@@ -51,14 +50,44 @@ pub(super) fn wire(
             value: size.value(),
         });
     }
-    let wire = crate::request::encode(plan, &endpoint.url, &base, &fields)?;
-    Ok((
-        PageRequest {
-            record: input::merge_input(&base, &fields)?,
-            region,
-        },
-        wire,
-    ))
+    Ok(PageRequest {
+        record: input::merge_input(&base, &fields)?,
+        region,
+    })
+}
+
+pub(super) async fn wire(
+    plan: &CallablePlan<'_>,
+    request: &PageRequest,
+) -> TestResult<http::Request<bytes::Bytes>> {
+    let replay = crate::sdk_test_support::SdkReplay::new([
+        crate::sdk_test_support::ReplayResponse::new(
+            http::StatusCode::OK,
+            http::HeaderMap::new(),
+            bytes::Bytes::new(),
+        ),
+    ])
+    .await?;
+    let context = replay
+        .context(request.region.as_str(), plan.service_name(), plan.operation_name())
+        .await?;
+    let _ = crate::sdk_test_support::invoke(
+        &context,
+        plan.service_name(),
+        plan.operation_name(),
+        crate::sdk_test_support::value_from_record(&request.record)?,
+    )
+    .await;
+    let mut requests = replay.captured_requests()?.into_iter();
+    let captured = requests.next().ok_or("SDK issued no binding test request")?;
+    if requests.next().is_some() {
+        return Err("SDK retried the binding test request".into());
+    }
+    let mut wire = http::Request::new(captured.body);
+    *wire.method_mut() = captured.method;
+    *wire.uri_mut() = captured.uri;
+    *wire.headers_mut() = captured.headers;
+    Ok(wire)
 }
 
 fn response(
@@ -105,9 +134,10 @@ pub(super) async fn apply(
     request: &PageRequest,
     body: Json,
 ) -> TestResult {
+    let fields = crate::sdk_test_support::production_fields()?;
     let response = crate::call::DecodedResponse {
-        http_version: http::Version::HTTP_11,
-        record: decode(plan, &serde_json::to_vec(&body)?)?,
+        http_version: None,
+        record: crate::sdk_test_support::record_from_json(&fields, &body)?,
         headers: http::HeaderMap::new(),
     };
     let account = AccountId::parse("123456789012")?;
@@ -163,8 +193,12 @@ async fn run(
         let plan = catalog
             .lookup("bindings", lease.scope().operation().as_str())
             .ok_or("leased plan absent")?;
-        let (request, wire) = wire(plan, &lease)?;
-        let body = response(plan, &serde_json::from_slice(wire.body())?, &mut requests)?;
+        let request = request(plan, &lease)?;
+        let body = response(
+            plan,
+            &crate::sdk_test_support::value_from_record(&request.record)?,
+            &mut requests,
+        )?;
         apply(&store, catalog, plan, lease, &request, body).await?;
     }
     let store = crate::test_store::open_with_catalog(database, catalog.raw_bytes()).await?;

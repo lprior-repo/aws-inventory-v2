@@ -57,25 +57,30 @@ fn configure(command: &mut tokio::process::Command, server: &Server, work: &Path
 #[tokio::test]
 async fn given_repeated_service_filters_when_cli_runs_then_only_selected_service_is_reported()
 -> TestResult {
-    let bytes = super::fixture::compiled(4, |_| {})?;
+    let bytes = super::catalog::cognito_catalog()?;
     let (report, requests) = run(
         &bytes,
-        &["--service", "bindings", "--service", "bindings"],
+        &[
+            "--service",
+            "cognito-identity-provider",
+            "--service",
+            "cognito-identity-provider",
+        ],
         super::server::response,
     )
     .await?;
-    assert_eq!(requests.len(), 5);
+    assert_eq!(requests.len(), 2);
     assert!(
         report
             .lines()
-            .any(|line| line == "bindings ListParents0 awsJson1_1 items 2")
+            .any(|line| line == "cognito-identity-provider ListUserPools awsJson1_1 items 1")
     );
     assert_eq!(
         report
             .lines()
-            .filter(|line| line.starts_with("bindings "))
+            .filter(|line| line.starts_with("cognito-identity-provider "))
             .count(),
-        5
+        2
     );
     Ok(())
 }
@@ -83,7 +88,7 @@ async fn given_repeated_service_filters_when_cli_runs_then_only_selected_service
 #[tokio::test]
 async fn given_unknown_service_when_cli_runs_then_it_fails_without_writing_a_report() -> TestResult
 {
-    let bytes = super::fixture::compiled(1, |_| {})?;
+    let bytes = super::catalog::cognito_catalog()?;
     let server = Server::new().await?;
     let work = tempfile::tempdir()?;
     tokio::fs::write(work.path().join("probe.catalog"), bytes).await?;

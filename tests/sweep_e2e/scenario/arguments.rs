@@ -172,6 +172,18 @@ pub(super) fn assert_baseline_budget(summary: &str) -> Result<()> {
             "selected VPC/subnet baseline exceeded {name} budget {expected}: {summary}"
         );
     }
+    ensure!(
+        summary_value(summary, "requests_sent")? >= summary_value(summary, "api_attempts")?,
+        "SDK transport requests must include each executor API attempt: {summary}"
+    );
+    ensure!(
+        summary_value(summary, "bytes_read")? > 0,
+        "SDK transport must report bytes consumed from service responses"
+    );
+    ensure!(
+        summary_value(summary, "request_errors")? == 0,
+        "successful baseline sweep must not report SDK transport errors"
+    );
     Ok(())
 }
 
