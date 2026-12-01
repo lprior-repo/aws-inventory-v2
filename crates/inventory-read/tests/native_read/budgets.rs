@@ -1,4 +1,5 @@
 use crate::*;
+use futures_util::FutureExt;
 use inventory_read::ReadError;
 use std::time::Duration;
 
@@ -51,12 +52,13 @@ async fn native_header_byte_budget_terminates_without_skipping_the_next_key() ->
 #[ignore = "requires INVENTORY_POSTGRES_URL; run through tooling/with-postgres.sh"]
 async fn native_reader_pool_and_snapshot_lifetimes_are_bounded() -> TestResult {
     let fixture = support::Fixture::new().await?;
+    let max_snapshot_age = Duration::from_secs(60);
     let reader = Reader::open(
         fixture.url(),
         ReaderOptions {
             max_connections: 1,
-            acquire_timeout: Duration::from_millis(30),
-            max_snapshot_age: Duration::from_millis(200),
+            acquire_timeout: Duration::from_secs(5),
+            max_snapshot_age,
             ..ReaderOptions::default()
         },
     )
@@ -64,18 +66,34 @@ async fn native_reader_pool_and_snapshot_lifetimes_are_bounded() -> TestResult {
     let query = reader.prepare(all())?;
     let cancel = CancellationToken::new();
     let mut held = reader.snapshot(&query, &cancel).await?;
-    assert!(reader.snapshot(&query, &cancel).await.is_err());
+    let blocked = reader.snapshot(&query, &cancel).await;
+    assert!(
+        matches!(
+            &blocked,
+            Err(ReadError::Native(
+                inventory_read::native::NativeReadError::Sql(sqlx::Error::PoolTimedOut)
+            ))
+        ),
+        "second snapshot must time out acquiring capacity: {:?}",
+        blocked.as_ref().err()
+    );
     let alive: i32 = sqlx::query_scalar("SELECT 42")
         .fetch_one(&fixture.pool)
         .await?;
     assert_eq!(alive, 42);
-    tokio::time::sleep(Duration::from_millis(210)).await;
+    // Keep real I/O under the normal clock; advance only the client-side expiry.
+    tokio::time::pause();
+    tokio::time::advance(max_snapshot_age).await;
+    let expired = held.page(None, page_size(1), &cancel).now_or_never();
+    tokio::time::resume();
     assert!(matches!(
-        held.page(None, page_size(1), &cancel).await,
-        Err(ReadError::Native(
+        expired,
+        Some(Err(ReadError::Native(
             inventory_read::native::NativeReadError::SnapshotExpired
-        ))
+        )))
     ));
+    // Expiry must release the transaction while the snapshot wrapper remains alive.
+    assert_eq!(collect_keys(&reader).await?.len(), 4);
     drop(held);
     reader.close().await;
     fixture.finish().await
