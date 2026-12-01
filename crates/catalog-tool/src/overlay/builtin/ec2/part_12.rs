@@ -1,4 +1,4 @@
-use super::super::{empty, name, path};
+use super::super::{empty, lowering::denied, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
     Binding, Identity, IdentityField, ItemSelector, NameError, OperationOverlay, OverlayClass,
@@ -17,10 +17,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         defer_reason: Some("Required registry association ID has a source, but IpamRoutingPolicyRegistrations[].Cidr omits its registry parent; requires association/CIDR/ASN composite identity.".to_owned()),
         ..empty()
     }),
-("GetLaunchTemplateData", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
+("GetLaunchTemplateData", denied(DenyReason::Content)),
 ("GetManagedPrefixListAssociations", OperationOverlay {
         class: Some(OverlayClass::Defer),
         defer_reason: Some("PrefixListId can bind from DescribeManagedPrefixLists, but PrefixListAssociations[].ResourceId omits PrefixListId; needs parent-aware association identity and ResourceOwner propagation.".to_owned()),
@@ -63,10 +60,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         bind: [(path("FcaPolicyId")?, Binding::From { operation: name("DescribeNetworkingFlexCostAllocationPolicies")?, path: path("FcaPolicyId")? })].into_iter().collect(),
         ..empty()
     }),
-("GetReservedInstancesExchangeQuote", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-        ..empty()
-    }),
+("GetReservedInstancesExchangeQuote", denied(DenyReason::ReferenceData)),
 ("GetRouteServerAssociations", OperationOverlay {
         class: Some(OverlayClass::Expand),
         scope: Some(Scope::Region),
@@ -110,10 +104,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         defer_reason: Some("State and ManagedBy are regional account settings without an output identifier; requires account/region-context singleton identity.".to_owned()),
         ..empty()
     }),
-("GetSpotPlacementScores", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-        ..empty()
-    }),
+("GetSpotPlacementScores", denied(DenyReason::ReferenceData)),
 ("GetSubnetCidrReservations", OperationOverlay {
         class: Some(OverlayClass::Defer),
         defer_reason: Some("SubnetId can bind from DescribeSubnets, but output splits SubnetIpv4CidrReservations[] and SubnetIpv6CidrReservations[]; one items selector cannot retain both address families.".to_owned()),

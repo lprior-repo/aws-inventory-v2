@@ -1,4 +1,4 @@
-use super::super::{empty, name, path};
+use super::super::{empty, lowering::denied, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
     Binding, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Paginator, Scope,
@@ -12,14 +12,8 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         defer_reason: Some("Requires InstanceId, KeyType and KeyFormat; returns public rather than private key material, but full RSA/ECC and encoding coverage requires enum-input fanout and stable instance/key-type identity.".to_owned()),
         ..empty()
     }),
-("GetInstanceTypesFromInstanceRequirements", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-        ..empty()
-    }),
-("GetInstanceUefiData", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
+("GetInstanceTypesFromInstanceRequirements", denied(DenyReason::ReferenceData)),
+("GetInstanceUefiData", denied(DenyReason::Content)),
 ("GetIpamAddressHistory", OperationOverlay {
         class: Some(OverlayClass::Defer),
         defer_reason: Some("Requires Cidr and IpamScopeId; a complete CIDR query domain and temporal HistoryRecords[] identity are not available from a single parent binding.".to_owned()),
