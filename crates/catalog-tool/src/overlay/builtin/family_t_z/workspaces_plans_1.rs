@@ -177,3 +177,54 @@ pub(super) fn list_account_links() -> Result<OperationOverlay, NameError> {
     operation.page_size = Some(25);
     Ok(operation)
 }
+
+pub(super) fn list_account_models() -> Result<OperationOverlay, NameError> {
+    let mut operation = inventory(
+        "Models",
+        Identity::Key(paths(&["ModelId"])?),
+        token("NextToken", "NextToken")?,
+        Scope::Region,
+    )?;
+    operation.queryable = paths(&["ModelId", "Name", "Status"])?;
+    Ok(operation)
+}
+
+pub(super) fn list_agentic_connectors() -> Result<OperationOverlay, NameError> {
+    let mut operation = inventory(
+        "AgenticConnectorSummaries",
+        Identity::Key(paths(&["Id"])?),
+        token("NextToken", "NextToken")?,
+        Scope::Region,
+    )?;
+    operation.queryable = paths(&[
+        "Id",
+        "Name",
+        "Description",
+        "ServerType",
+        "AuthType",
+        "ActivationStatus",
+    ])?;
+    Ok(operation)
+}
+
+pub(super) fn list_agentic_contexts() -> Result<OperationOverlay, NameError> {
+    let mut operation = inventory(
+        "AgenticContextSummaries",
+        Identity::Key(paths(&["Id"])?),
+        token("NextToken", "NextToken")?,
+        Scope::Region,
+    )?;
+    operation.queryable = paths(&["Id", "Name", "Description", "ContextType"])?;
+    Ok(operation)
+}
+
+pub(super) fn list_agentic_persona_configurations() -> Result<OperationOverlay, NameError> {
+    let mut operation = inventory(
+        "AgenticPersonaConfigurationSummaries",
+        Identity::Key(paths(&["Id"])?),
+        token("NextToken", "NextToken")?,
+        Scope::Region,
+    )?;
+    operation.queryable = paths(&["Id", "Name", "Description"])?;
+    Ok(operation)
+}

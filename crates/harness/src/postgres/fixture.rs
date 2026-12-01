@@ -74,7 +74,11 @@ pub(super) async fn run(program: &str, args: &[String]) -> Result<ExitCode, Harn
         pg_ctl(&data)
             .arg("-l")
             .arg(root.path().join("postgres.log"))
-            .args(["-o", &format!("-p {port}"), "start"]),
+            .args([
+                "-o",
+                &format!("-p {port} -c max_locks_per_transaction=1024"),
+                "start",
+            ]),
     )
     .await;
     let result = async {
@@ -196,7 +200,8 @@ async fn initialize(
 
 fn certificates(root: &Path, data: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let mut ca = CertificateParams::default();
-    ca.distinguished_name.push(DnType::CommonName, "Inventory fixture CA");
+    ca.distinguished_name
+        .push(DnType::CommonName, "Inventory fixture CA");
     ca.key_usages.push(KeyUsagePurpose::KeyCertSign);
     ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
     let ca_key = KeyPair::generate()?;
@@ -204,7 +209,9 @@ fn certificates(root: &Path, data: &Path) -> Result<(), Box<dyn std::error::Erro
     let issuer = Issuer::from_params(&ca, &ca_key);
     let key = KeyPair::generate()?;
     let mut params = CertificateParams::new(vec![Ipv4Addr::LOCALHOST.to_string()])?;
-    params.distinguished_name.push(DnType::CommonName, "Inventory fixture");
+    params
+        .distinguished_name
+        .push(DnType::CommonName, "Inventory fixture");
     let leaf = params.signed_by(&key, &issuer)?;
     std::fs::write(data.join("server.crt"), leaf.pem())?;
     let mut private_key = tempfile::NamedTempFile::new_in(data)?;

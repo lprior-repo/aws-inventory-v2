@@ -164,10 +164,11 @@ async fn exercise_assertion(service: &str, date: &str, producer: Producer) -> Te
             );
         }
         let reader = scenario.reader().await?;
-        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM inventory.resource_facets WHERE kind=$1")
-            .bind(child.kind().as_str())
-            .fetch_one(&reader)
-            .await?;
+        let count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM inventory.resource_facets WHERE kind=$1")
+                .bind(child.kind().as_str())
+                .fetch_one(&reader)
+                .await?;
         assert_eq!(
             count,
             if accepted { 2 } else { 0 },
@@ -189,10 +190,11 @@ async fn exercise_assertion(service: &str, date: &str, producer: Producer) -> Te
             )
         };
         assert!(edges.iter().all(|(id,)| id == &parent_id));
-        let parents: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM inventory.resource_facets WHERE kind=$1")
-            .bind(root.kind().as_str())
-            .fetch_one(&reader)
-            .await?;
+        let parents: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM inventory.resource_facets WHERE kind=$1")
+                .bind(root.kind().as_str())
+                .fetch_one(&reader)
+                .await?;
         assert_eq!(
             parents, 1,
             "rejecting a child page must not erase its durable parent"

@@ -89,14 +89,18 @@ pub(super) fn order_layers(
     adj: &Adjacency,
 ) -> Vec<Vec<usize>> {
     let mut layers = group_layers(layer_of);
-    let mut positions = vec![0; node_count];
+    let mut positions = vec![0.0; node_count];
     layers
         .iter()
         .for_each(|layer| update_positions(layer, &mut positions));
     let mut keyed = Vec::new();
     for _ in 0..ORDER_PASSES {
-        sweep_down(&mut layers, &mut positions, &mut keyed, adj);
-        sweep_up(&mut layers, &mut positions, &mut keyed, adj);
+        let down = sweep_down(&mut layers, &mut positions, &mut keyed, adj);
+        let up = sweep_up(&mut layers, &mut positions, &mut keyed, adj);
+        // Unchanged positions in both directions are a fixed point.
+        if !down && !up {
+            break;
+        }
     }
     layers
 }
@@ -112,39 +116,40 @@ fn group_layers(layer_of: &[usize]) -> Vec<Vec<usize>> {
             list.push(node);
         }
     }
-    for slot in &mut layers {
-        slot.sort_unstable();
-    }
     layers
 }
 
 fn sweep_down(
     layers: &mut [Vec<usize>],
-    positions: &mut [usize],
-    keyed: &mut Vec<(f32, usize)>,
+    positions: &mut [f32],
+    keyed: &mut Vec<(u32, usize)>,
     adj: &Adjacency,
-) {
-    for layer in layers.iter_mut().skip(1) {
-        sort_layer(layer, &adj.preds, positions, keyed);
-    }
+) -> bool {
+    let mut changed = false;
+    layers.iter_mut().skip(1).for_each(|layer| {
+        changed |= sort_layer(layer, &adj.preds, positions, keyed);
+    });
+    changed
 }
 
 fn sweep_up(
     layers: &mut [Vec<usize>],
-    positions: &mut [usize],
-    keyed: &mut Vec<(f32, usize)>,
+    positions: &mut [f32],
+    keyed: &mut Vec<(u32, usize)>,
     adj: &Adjacency,
-) {
+) -> bool {
     let last = layers.len().saturating_sub(1);
-    for layer in layers.iter_mut().take(last).rev() {
-        sort_layer(layer, &adj.succs, positions, keyed);
-    }
+    let mut changed = false;
+    layers.iter_mut().take(last).rev().for_each(|layer| {
+        changed |= sort_layer(layer, &adj.succs, positions, keyed);
+    });
+    changed
 }
 
-fn update_positions(layer: &[usize], positions: &mut [usize]) {
+fn update_positions(layer: &[usize], positions: &mut [f32]) {
     layer.iter().enumerate().for_each(|(position, &node)| {
         if let Some(slot) = positions.get_mut(node) {
-            *slot = position;
+            *slot = f32_index(position);
         }
     });
 }
@@ -152,19 +157,23 @@ fn update_positions(layer: &[usize], positions: &mut [usize]) {
 fn sort_layer(
     layer: &mut [usize],
     neighbors: &[Vec<usize>],
-    positions: &mut [usize],
-    keyed: &mut Vec<(f32, usize)>,
-) {
+    positions: &mut [f32],
+    keyed: &mut Vec<(u32, usize)>,
+) -> bool {
     if layer.len() <= 1 {
-        return;
+        return false;
     }
     keyed.clear();
     keyed.extend(
         layer
             .iter()
-            .map(|&node| (barycenter(node, neighbors, positions), node)),
+            // All barycenters are finite and nonnegative, so bit order is float order.
+            .map(|&node| (barycenter(node, neighbors, positions).to_bits(), node)),
     );
-    keyed.sort_unstable_by(|(a, i), (b, j)| a.total_cmp(b).then_with(|| i.cmp(j)));
+    if keyed.is_sorted() {
+        return false;
+    }
+    keyed.sort_unstable();
     layer
         .iter_mut()
         .zip(keyed.iter())
@@ -172,16 +181,16 @@ fn sort_layer(
             *slot = node;
         });
     update_positions(layer, positions);
+    true
 }
 
-fn barycenter(node: usize, neighbors: &[Vec<usize>], positions: &[usize]) -> f32 {
+fn barycenter(node: usize, neighbors: &[Vec<usize>], positions: &[f32]) -> f32 {
     let Some(neighbors) = neighbors.get(node).filter(|nodes| !nodes.is_empty()) else {
-        return positions.get(node).copied().map_or(0.0, f32_index);
+        return positions.get(node).map_or(0.0, |&position| position);
     };
     let sum: f32 = neighbors
         .iter()
         .filter_map(|&neighbor| positions.get(neighbor).copied())
-        .map(f32_index)
         .sum();
     sum / f32_index(neighbors.len())
 }

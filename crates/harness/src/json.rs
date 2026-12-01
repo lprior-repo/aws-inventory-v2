@@ -60,7 +60,7 @@ fn write_object(out: &mut String, object: &serde_json::Map<String, Value>, ascii
     out.push('}');
 }
 
-fn write_string(out: &mut String, text: &str, ascii: bool) {
+pub(crate) fn write_string(out: &mut String, text: &str, ascii: bool) {
     out.push('"');
     for character in text.chars() {
         write_character(out, character, ascii);

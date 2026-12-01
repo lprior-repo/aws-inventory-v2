@@ -150,11 +150,7 @@ fn namespaces(catalog: &RuntimeCatalog<'_>) -> TestResult<BTreeMap<String, Strin
     Ok(result)
 }
 
-async fn seed_calls(
-    catalog: &RuntimeCatalog<'_>,
-    store: &PgStore,
-    sweep: &SweepId,
-) -> TestResult {
+async fn seed_calls(catalog: &RuntimeCatalog<'_>, store: &PgStore, sweep: &SweepId) -> TestResult {
     let account = AccountId::parse("123456789012")?;
     let region_id = RegionId::parse("us-east-1")?;
     let mut work = Vec::new();
@@ -363,16 +359,26 @@ async fn assert_persisted_rows(database: &TestDatabase) -> TestResult {
     let actual: BTreeSet<_> = rows
         .iter()
         .map(|(kind, id, name)| {
-            assert!(!name.as_deref().is_some_and(|value| contains_marker(value.as_bytes())));
+            assert!(
+                !name
+                    .as_deref()
+                    .is_some_and(|value| contains_marker(value.as_bytes()))
+            );
             (kind.as_str(), id.as_str())
         })
         .collect();
     let expected = BTreeSet::from([
         ("AWS::RDS::DBCluster", "rds-cluster-1"),
         ("AWS::RDS::DBInstance", "dbi-rds-1"),
-        ("AWS::DocDB::DBCluster", "arn:aws:rds:us-east-1:123456789012:cluster:docdb-1"),
+        (
+            "AWS::DocDB::DBCluster",
+            "arn:aws:rds:us-east-1:123456789012:cluster:docdb-1",
+        ),
         ("AWS::ApiOnly::DocDBDBInstance", "dbi-docdb-1"),
-        ("AWS::Neptune::DBCluster", "arn:aws:rds:us-east-1:123456789012:cluster:neptune-1"),
+        (
+            "AWS::Neptune::DBCluster",
+            "arn:aws:rds:us-east-1:123456789012:cluster:neptune-1",
+        ),
         ("AWS::Neptune::DBInstance", "dbi-neptune-1"),
     ]);
     assert_eq!(actual, expected);
@@ -395,7 +401,11 @@ async fn assert_marker_absent_from_facets(pool: &sqlx::PgPool) -> TestResult {
             assert!(!contains_marker(&value));
         }
         let name: Option<String> = row.try_get("name")?;
-        assert!(!name.as_deref().is_some_and(|value| contains_marker(value.as_bytes())));
+        assert!(
+            !name
+                .as_deref()
+                .is_some_and(|value| contains_marker(value.as_bytes()))
+        );
     }
     Ok(())
 }
@@ -414,7 +424,12 @@ async fn assert_marker_absent_from_tags(pool: &sqlx::PgPool) -> TestResult {
     assert_eq!(
         actual,
         [
-            ("AWS::RDS::DBCluster", "rds-cluster-1", "fixture", "synthetic"),
+            (
+                "AWS::RDS::DBCluster",
+                "rds-cluster-1",
+                "fixture",
+                "synthetic"
+            ),
             ("AWS::RDS::DBInstance", "dbi-rds-1", "fixture", "synthetic"),
         ]
     );
@@ -427,8 +442,16 @@ async fn assert_marker_absent_from_edges(pool: &sqlx::PgPool) -> TestResult {
         .await?;
     for row in rows {
         for column in [
-            "from_account", "from_region", "from_kind", "from_id",
-            "to_account", "to_region", "to_kind", "to_id", "relation", "source",
+            "from_account",
+            "from_region",
+            "from_kind",
+            "from_id",
+            "to_account",
+            "to_region",
+            "to_kind",
+            "to_id",
+            "relation",
+            "source",
         ] {
             let value: String = row.try_get(column)?;
             assert!(!contains_marker(value.as_bytes()));

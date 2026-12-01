@@ -2,12 +2,12 @@ use super::policy::{Group, Id, Resource, compile};
 use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "CancelCapacityTask",
             "CancelOrder",
             "CreateOrder",
@@ -30,98 +30,64 @@ const GROUPS: &[Group] = &[
             "UpdateSiteAddress",
             "UpdateSiteRackPhysicalProperties",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["GetCapacityTask"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (CapacityTaskId, OutpostIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetCatalogItem"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (CatalogItemId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetConnection"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ConnectionId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetOrder"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (OrderId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetOutpostInstanceTypes", "GetPrivateConnectivityConfig"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (OutpostId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &["GetCapacityTask"],
+        "Expansion requires request context (CapacityTaskId, OutpostIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetCatalogItem"],
+        "Expansion requires request context (CatalogItemId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetConnection"],
+        "Expansion requires request context (ConnectionId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetOrder"],
+        "Expansion requires request context (OrderId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetOutpostInstanceTypes", "GetPrivateConnectivityConfig"],
+        "Expansion requires request context (OutpostId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "GetOutpostBillingInformation",
             "GetOutpostSupportedInstanceTypes",
             "GetRenewalPricing",
             "ListAssetInstances",
             "ListAssets",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (OutpostIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetQuote"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (QuoteIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetSiteAddress"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (SiteId, AddressType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListBlockingInstancesForCapacityTask"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (OutpostIdentifier, CapacityTaskId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "Expansion requires request context (OutpostIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetQuote"],
+        "Expansion requires request context (QuoteIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetSiteAddress"],
+        "Expansion requires request context (SiteId, AddressType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListBlockingInstancesForCapacityTask"],
+        "Expansion requires request context (OutpostIdentifier, CapacityTaskId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "ListCapacityTasks",
             "ListCatalogItems",
             "ListOrderableInstanceTypes",
             "ListOrders",
             "ListQuotes",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
+    ),
+    Group::defer(
+        &["ListTagsForResource"],
+        "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[

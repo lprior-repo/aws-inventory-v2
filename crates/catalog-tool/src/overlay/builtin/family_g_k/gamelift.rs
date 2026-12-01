@@ -1,58 +1,44 @@
 use super::policy;
-use crate::overlay::{FixedValue, NameError, OperationOverlay, ServiceOverlay};
+use crate::overlay::{
+    FixedValue, Identity, IdentityField, MemberPath, NameError, OperationOverlay, ServiceOverlay,
+};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        (
+        policy::regional_query(
             "ListAliases",
-            policy::query(
-                policy::enumerate(
-                    "Aliases",
-                    policy::arn("AliasArn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["AliasArn", "RoutingStrategy.FleetId"],
-            )?,
-        ),
-        (
+            "Aliases",
+            policy::arn("AliasArn")?,
+            Some(("NextToken", "NextToken")),
+            &["AliasArn", "RoutingStrategy.FleetId"],
+        )?,
+        policy::regional_query(
             "ListBuilds",
-            policy::query(
-                policy::enumerate(
-                    "Builds",
-                    policy::arn("BuildArn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["BuildArn"],
-            )?,
-        ),
-        (
+            "Builds",
+            policy::arn("BuildArn")?,
+            Some(("NextToken", "NextToken")),
+            &["BuildArn"],
+        )?,
+        policy::regional_query(
             "ListScripts",
-            policy::query(
-                policy::enumerate(
-                    "Scripts",
-                    policy::arn("ScriptArn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["ScriptArn", "ScriptId", "StorageLocation"],
-            )?,
-        ),
-        (
+            "Scripts",
+            policy::arn("ScriptArn")?,
+            Some(("NextToken", "NextToken")),
+            &["ScriptArn", "ScriptId", "StorageLocation"],
+        )?,
+        policy::regional_query(
             "ListContainerFleets",
-            policy::query(
-                policy::enumerate(
-                    "ContainerFleets",
-                    policy::arn("FleetArn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &[
-                    "FleetArn",
-                    "FleetId",
-                    "FleetRoleArn",
-                    "GameServerContainerGroupDefinitionArn",
-                    "PerInstanceContainerGroupDefinitionArn",
-                ],
-            )?,
-        ),
+            "ContainerFleets",
+            policy::arn("FleetArn")?,
+            Some(("NextToken", "NextToken")),
+            &[
+                "FleetArn",
+                "FleetId",
+                "FleetRoleArn",
+                "GameServerContainerGroupDefinitionArn",
+                "PerInstanceContainerGroupDefinitionArn",
+            ],
+        )?,
         (
             "ListLocations",
             OperationOverlay {
@@ -72,28 +58,20 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 )?
             },
         ),
-        (
+        policy::regional_query(
             "DescribeFleetAttributes",
-            policy::query(
-                policy::enumerate(
-                    "FleetAttributes",
-                    policy::arn("FleetArn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["FleetArn", "FleetId", "BuildArn"],
-            )?,
-        ),
-        (
+            "FleetAttributes",
+            policy::arn("FleetArn")?,
+            Some(("NextToken", "NextToken")),
+            &["FleetArn", "FleetId", "BuildArn"],
+        )?,
+        policy::regional_query(
             "ListGameServerGroups",
-            policy::query(
-                policy::enumerate(
-                    "GameServerGroups",
-                    policy::arn("GameServerGroupArn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["GameServerGroupArn"],
-            )?,
-        ),
+            "GameServerGroups",
+            policy::arn("GameServerGroupArn")?,
+            Some(("NextToken", "NextToken")),
+            &["GameServerGroupArn", "GameServerGroupName"],
+        )?,
         (
             "DescribeAlias",
             policy::query(
@@ -118,15 +96,140 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 &["BuildArn"],
             )?,
         ),
-        (
+        policy::regional_query(
             "DescribeMatchmakingRuleSets",
+            "RuleSets",
+            policy::arn("RuleSetArn")?,
+            Some(("NextToken", "NextToken")),
+            &["RuleSetArn"],
+        )?,
+        (
+            "DescribeGameServerInstances",
             policy::query(
-                policy::enumerate(
-                    "RuleSets",
-                    policy::arn("RuleSetArn")?,
-                    Some(("NextToken", "NextToken")),
+                policy::bind(
+                    policy::enumerate(
+                        "GameServerInstances",
+                        policy::key("InstanceId")?,
+                        Some(("NextToken", "NextToken")),
+                    )?,
+                    "GameServerGroupName",
+                    "ListGameServerGroups",
+                    "GameServerGroupName",
                 )?,
-                &["RuleSetArn"],
+                &[
+                    "GameServerGroupName",
+                    "GameServerGroupArn",
+                    "InstanceId",
+                    "InstanceStatus",
+                ],
+            )?,
+        ),
+        (
+            "DescribeInstances",
+            policy::query(
+                policy::bind(
+                    policy::enumerate(
+                        "Instances",
+                        policy::key("InstanceId")?,
+                        Some(("NextToken", "NextToken")),
+                    )?,
+                    "FleetId",
+                    "DescribeFleetAttributes",
+                    "FleetId",
+                )?,
+                &[
+                    "FleetId",
+                    "FleetArn",
+                    "InstanceId",
+                    "OperatingSystem",
+                    "Type",
+                    "Status",
+                    "CreationTime",
+                    "Location",
+                ],
+            )?,
+        ),
+        (
+            "DescribeScalingPolicies",
+            policy::query(
+                policy::bind(
+                    policy::enumerate(
+                        "ScalingPolicies",
+                        scaling_policy_identity()?,
+                        Some(("NextToken", "NextToken")),
+                    )?,
+                    "FleetId",
+                    "DescribeFleetAttributes",
+                    "FleetId",
+                )?,
+                &[
+                    "FleetId",
+                    "FleetArn",
+                    "Name",
+                    "Status",
+                    "ScalingAdjustment",
+                    "ScalingAdjustmentType",
+                    "ComparisonOperator",
+                    "Threshold",
+                    "EvaluationPeriods",
+                    "MetricName",
+                    "PolicyType",
+                    "UpdateStatus",
+                    "Location",
+                ],
+            )?,
+        ),
+        (
+            "ListCompute",
+            policy::query(
+                policy::bind(
+                    policy::enumerate(
+                        "ComputeList",
+                        policy::arn("ComputeArn")?,
+                        Some(("NextToken", "NextToken")),
+                    )?,
+                    "FleetId",
+                    "DescribeFleetAttributes",
+                    "FleetId",
+                )?,
+                &[
+                    "ComputeArn",
+                    "FleetArn",
+                    "FleetId",
+                    "ComputeName",
+                    "ComputeStatus",
+                    "InstanceId",
+                    "Location",
+                    "CreationTime",
+                    "OperatingSystem",
+                    "Type",
+                ],
+            )?,
+        ),
+        (
+            "ListGameServers",
+            policy::query(
+                policy::bind(
+                    policy::enumerate(
+                        "GameServers",
+                        game_server_identity()?,
+                        Some(("NextToken", "NextToken")),
+                    )?,
+                    "GameServerGroupName",
+                    "ListGameServerGroups",
+                    "GameServerGroupName",
+                )?,
+                &[
+                    "GameServerGroupName",
+                    "GameServerGroupArn",
+                    "GameServerId",
+                    "InstanceId",
+                    "ClaimStatus",
+                    "UtilizationStatus",
+                    "RegistrationTime",
+                    "LastClaimTime",
+                    "LastHealthCheckTime",
+                ],
             )?,
         ),
     ];
@@ -134,13 +237,26 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "gamelift",
         approved,
         DEFERRED,
-        "Builds, aliases, fleets (including unfiltered owned container fleets), FleetIQ groups, Realtime script metadata and CUSTOM-only locations are approved. ContainerFleet nesting is configuration metadata and references, not definition/log bytes or credentials. Script storage and ping beacons contain references, not bytes or credentials. Provider AWS locations, game-session content, credentials and log URLs are not collected.",
+        "Resource deferrals: DescribeFleetCapacity and DescribeFleetUtilization are metrics rather than resource records; ListContainerGroupDefinitionVersions requires Name but has no callable ListContainerGroupDefinitions parent; ListFleetDeployments is deployment history/status; ListFleets returns bare fleet IDs whose key identity would conflict with the ARN identity that DescribeFleetAttributes already owns for AWS::GameLift::Fleet; SearchGameSessions returns transient session data. Provider AWS locations, credentials and log URLs are not collected.",
         &[
             (policy::DenyReason::Mutating, MUTATING),
             (policy::DenyReason::Content, CONTENT),
             (policy::DenyReason::Secret, SECRET),
         ],
     )
+}
+fn scaling_policy_identity() -> Result<Identity, NameError> {
+    Ok(Identity::CorrelatedKey(vec![
+        IdentityField::Request(MemberPath::new("FleetId")?),
+        IdentityField::Selected(MemberPath::new("Name")?),
+    ]))
+}
+
+fn game_server_identity() -> Result<Identity, NameError> {
+    Ok(Identity::CorrelatedKey(vec![
+        IdentityField::Request(MemberPath::new("GameServerGroupName")?),
+        IdentityField::Selected(MemberPath::new("GameServerId")?),
+    ]))
 }
 
 const DEFERRED: &[&str] = &[
@@ -158,20 +274,15 @@ const DEFERRED: &[&str] = &[
     "DescribeFleetUtilization",
     "DescribeGameServer",
     "DescribeGameServerGroup",
-    "DescribeGameServerInstances",
     "DescribeGameSessionPlacement",
-    "DescribeInstances",
     "DescribeRuntimeConfiguration",
-    "DescribeScalingPolicies",
     "DescribeScript",
     "DescribeVpcPeeringAuthorizations",
     "DescribeVpcPeeringConnections",
     "GetPlayerConnectionDetails",
-    "ListCompute",
     "ListContainerGroupDefinitionVersions",
     "ListFleetDeployments",
     "ListFleets",
-    "ListGameServers",
     "ListTagsForResource",
     "ResolveAlias",
     "SearchGameSessions",

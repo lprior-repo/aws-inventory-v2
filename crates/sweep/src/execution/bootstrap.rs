@@ -33,7 +33,7 @@ pub(crate) fn account_id(
 pub(super) async fn discover_regions(
     context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
 ) -> Result<Vec<Region>, SweepError> {
-    let requested = requested_region(context.bootstrap.config)?;
+    let requested = context.bootstrap.config.requested_region()?;
     let plan = unique_purpose(context.bootstrap.catalog, |purpose| {
         matches!(purpose, PlanPurpose::RegionDiscovery { .. })
     })?;
@@ -41,16 +41,6 @@ pub(super) async fn discover_regions(
     let response = execute(&context.bootstrap, plan, Some(&context.account)).await?;
     let rows = record::item_records(&response.record, &ItemPlan::Path(regions_path.into()))?;
     narrow_regions(parse_regions(&rows, region_name_path)?, requested)
-}
-
-fn requested_region(config: &SweepConfig) -> Result<Option<RegionId>, SweepError> {
-    config
-        .region
-        .as_deref()
-        .map(|value| {
-            RegionId::parse(value).map_err(|_| SweepError::InvalidConfig("region is invalid"))
-        })
-        .transpose()
 }
 
 fn region_paths<'a>(

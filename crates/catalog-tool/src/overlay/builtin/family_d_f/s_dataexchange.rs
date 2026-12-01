@@ -1,4 +1,4 @@
-use super::support::{arn, bound, fixed_value, inventory, queried, reviewed, token};
+use super::support::{arn, bound, excluded, fixed_value, inventory, queried, reviewed, token};
 use crate::classes::DenyReason;
 use crate::overlay::{FixedValue, NameError, ServiceOverlay};
 
@@ -65,11 +65,26 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 )?,
                 &["Arn", "DataSetId", "Id"],
             )?,
+            excluded(
+                bound(
+                    inventory(
+                        "ListRevisionAssets",
+                        "Assets",
+                        arn("Arn")?,
+                        token("NextToken", "NextToken")?,
+                    )?,
+                    &[
+                        ("DataSetId", "ListDataSets", "Id"),
+                        ("RevisionId", "ListDataSetRevisions", "Id"),
+                    ],
+                )?,
+                &[
+                    "Assets.AssetDetails.ApiGatewayApiAsset.ApiKey",
+                    "Assets.AssetDetails.ApiGatewayApiAsset.ApiSpecificationDownloadUrl",
+                ],
+            )?,
         ],
         &[super::s_dataexchange_decisions_0::ENTRIES],
-        &[
-            ("ListJobs", DenyReason::Secret),
-            ("ListRevisionAssets", DenyReason::Secret),
-        ],
+        &[("ListJobs", DenyReason::Secret)],
     )
 }

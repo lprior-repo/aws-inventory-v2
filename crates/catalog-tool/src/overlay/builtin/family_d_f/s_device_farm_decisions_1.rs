@@ -5,10 +5,10 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "ListOfferingTransactions",
-        "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns a list of all historical purchases, renewals, and system renewal transactions for an AWS account.",
+        "Returns purchase and renewal history, which is billing history rather than owned-resource inventory. Pinned operation: Returns a list of all historical purchases, renewals, and system renewal transactions for an AWS account.",
     ),
     (
         "ListOfferings",
-        "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns a list of products or offerings that the user can manage through the API.",
+        "Returns Device Farm offerings, a managed product catalog rather than account-owned inventory. Pinned operation: Returns a list of products or offerings that the user can manage through the API.",
     ),
 ];

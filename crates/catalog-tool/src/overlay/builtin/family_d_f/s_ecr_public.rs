@@ -1,4 +1,4 @@
-use super::support::{arn, bound, inventory, key, queried, reviewed, scoped, token};
+use super::support::{arn, bound, correlated, inventory, key, queried, reviewed, scoped, token};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, Scope, ServiceOverlay};
 
@@ -44,6 +44,21 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                     Scope::Account,
                 ),
                 &["registryId", "repositoryName", "imageDigest"],
+            )?,
+            queried(
+                scoped(
+                    bound(
+                        inventory(
+                            "DescribeImageTags",
+                            "imageTagDetails",
+                            correlated(&["repositoryName"], &["imageTag"])?,
+                            token("nextToken", "nextToken")?,
+                        )?,
+                        &[("repositoryName", "DescribeRepositories", "repositoryName")],
+                    )?,
+                    Scope::Account,
+                ),
+                &["imageTag", "createdAt", "imageDetail.imageDigest"],
             )?,
         ],
         &[super::s_ecr_public_decisions_0::ENTRIES],

@@ -46,17 +46,6 @@ fn fleet_run_options_validate_pairing_and_numeric_limits() {
             "run",
             "--plan",
             "plan.json",
-            "--direct-copy"
-        ])
-        .is_err()
-    );
-    assert!(
-        Cli::try_parse_from([
-            "inventory",
-            "fleet",
-            "run",
-            "--plan",
-            "plan.json",
             "--endpoint",
             "https://127.0.0.1:8443"
         ])

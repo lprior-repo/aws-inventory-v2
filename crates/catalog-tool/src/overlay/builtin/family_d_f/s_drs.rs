@@ -1,5 +1,5 @@
 use super::support::{
-    arn, bound, inventory, queried, reviewed_with_model_deferrals, tagged, token,
+    arn, bound, inventory, key, queried, reviewed_with_model_deferrals, tagged, token,
 };
 use crate::overlay::{NameError, ServiceOverlay};
 
@@ -112,6 +112,23 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
+                bound(
+                    inventory(
+                        "DescribeRecoverySnapshots",
+                        "items",
+                        key(&["snapshotID"])?,
+                        token("nextToken", "nextToken")?,
+                    )?,
+                    &[("sourceServerID", "DescribeSourceServers", "sourceServerID")],
+                )?,
+                &[
+                    "snapshotID",
+                    "sourceServerID",
+                    "timestamp",
+                    "expectedTimestamp",
+                ],
+            )?,
+            queried(
                 inventory(
                     "ListRecoveryPlans",
                     "recoveryPlans",
@@ -167,7 +184,6 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-// Explicit deferrals; use the pinned model only to render their diagnostics.
 pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "AssociateSourceNetworkStack",
     "CancelRecoveryPlanExecution",
@@ -187,7 +203,6 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "DeleteSourceNetwork",
     "DeleteSourceServer",
     "DescribeJobLogItems",
-    "DescribeRecoverySnapshots",
     "DisconnectRecoveryInstance",
     "DisconnectSourceServer",
     "ExportSourceNetworkCfnTemplate",

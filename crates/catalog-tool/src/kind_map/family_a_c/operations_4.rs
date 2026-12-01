@@ -1,104 +1,89 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "applicationcostprofiler",
-        operation: "ListReportDefinitions",
-        kind: "AWS::ApiOnly::ApplicationCostProfilerReportDefinition",
-    },
-    OperationMapping {
-        service: "apprunner",
-        operation: "DescribeAutoScalingConfiguration",
-        kind: "AWS::AppRunner::AutoScalingConfiguration",
-    },
-    OperationMapping {
-        service: "apprunner",
-        operation: "DescribeObservabilityConfiguration",
-        kind: "AWS::AppRunner::ObservabilityConfiguration",
-    },
-    OperationMapping {
-        service: "apprunner",
-        operation: "DescribeVpcConnector",
-        kind: "AWS::AppRunner::VpcConnector",
-    },
-    OperationMapping {
-        service: "apprunner",
-        operation: "DescribeVpcIngressConnection",
-        kind: "AWS::AppRunner::VpcIngressConnection",
-    },
-    OperationMapping {
-        service: "apprunner",
-        operation: "ListAutoScalingConfigurations",
-        kind: "AWS::AppRunner::AutoScalingConfiguration",
-    },
-    OperationMapping {
-        service: "apprunner",
-        operation: "ListConnections",
-        kind: "AWS::ApiOnly::AppRunnerConnection",
-    },
-    OperationMapping {
-        service: "apprunner",
-        operation: "ListObservabilityConfigurations",
-        kind: "AWS::AppRunner::ObservabilityConfiguration",
-    },
-    OperationMapping {
-        service: "apprunner",
-        operation: "ListServices",
-        kind: "AWS::AppRunner::Service",
-    },
-    OperationMapping {
-        service: "apprunner",
-        operation: "ListVpcConnectors",
-        kind: "AWS::AppRunner::VpcConnector",
-    },
-    OperationMapping {
-        service: "apprunner",
-        operation: "ListVpcIngressConnections",
-        kind: "AWS::AppRunner::VpcIngressConnection",
-    },
-    OperationMapping {
-        service: "appstream",
-        operation: "DescribeAppBlockBuilders",
-        kind: "AWS::AppStream::AppBlockBuilder",
-    },
-    OperationMapping {
-        service: "appstream",
-        operation: "DescribeAppBlocks",
-        kind: "AWS::AppStream::AppBlock",
-    },
-    OperationMapping {
-        service: "appstream",
-        operation: "DescribeApplications",
-        kind: "AWS::AppStream::Application",
-    },
-    OperationMapping {
-        service: "appstream",
-        operation: "DescribeEntitlements",
-        kind: "AWS::AppStream::Entitlement",
-    },
-    OperationMapping {
-        service: "appstream",
-        operation: "DescribeFleets",
-        kind: "AWS::AppStream::Fleet",
-    },
-    OperationMapping {
-        service: "appstream",
-        operation: "DescribeImageBuilders",
-        kind: "AWS::AppStream::ImageBuilder",
-    },
-    OperationMapping {
-        service: "appstream",
-        operation: "DescribeImages",
-        kind: "AWS::ApiOnly::AppStreamImage",
-    },
-    OperationMapping {
-        service: "appstream",
-        operation: "DescribeStacks",
-        kind: "AWS::AppStream::Stack",
-    },
-    OperationMapping {
-        service: "appstream",
-        operation: "DescribeUsageReportSubscriptions",
-        kind: "AWS::ApiOnly::AppStreamUsageReportSubscription",
-    },
+    operation(
+        "applicationcostprofiler",
+        "ListReportDefinitions",
+        "AWS::ApiOnly::ApplicationCostProfilerReportDefinition",
+    ),
+    operation(
+        "apprunner",
+        "DescribeAutoScalingConfiguration",
+        "AWS::AppRunner::AutoScalingConfiguration",
+    ),
+    operation(
+        "apprunner",
+        "DescribeObservabilityConfiguration",
+        "AWS::AppRunner::ObservabilityConfiguration",
+    ),
+    operation(
+        "apprunner",
+        "DescribeVpcConnector",
+        "AWS::AppRunner::VpcConnector",
+    ),
+    operation(
+        "apprunner",
+        "DescribeVpcIngressConnection",
+        "AWS::AppRunner::VpcIngressConnection",
+    ),
+    operation(
+        "apprunner",
+        "ListAutoScalingConfigurations",
+        "AWS::AppRunner::AutoScalingConfiguration",
+    ),
+    operation(
+        "apprunner",
+        "ListConnections",
+        "AWS::ApiOnly::AppRunnerConnection",
+    ),
+    operation(
+        "apprunner",
+        "ListObservabilityConfigurations",
+        "AWS::AppRunner::ObservabilityConfiguration",
+    ),
+    operation("apprunner", "ListServices", "AWS::AppRunner::Service"),
+    operation(
+        "apprunner",
+        "ListVpcConnectors",
+        "AWS::AppRunner::VpcConnector",
+    ),
+    operation(
+        "apprunner",
+        "ListVpcIngressConnections",
+        "AWS::AppRunner::VpcIngressConnection",
+    ),
+    operation(
+        "appstream",
+        "DescribeAppBlockBuilders",
+        "AWS::AppStream::AppBlockBuilder",
+    ),
+    operation("appstream", "DescribeAppBlocks", "AWS::AppStream::AppBlock"),
+    operation(
+        "appstream",
+        "DescribeApplications",
+        "AWS::AppStream::Application",
+    ),
+    operation(
+        "appstream",
+        "DescribeEntitlements",
+        "AWS::AppStream::Entitlement",
+    ),
+    operation("appstream", "DescribeFleets", "AWS::AppStream::Fleet"),
+    operation(
+        "appstream",
+        "DescribeImageBuilders",
+        "AWS::AppStream::ImageBuilder",
+    ),
+    operation(
+        "appstream",
+        "DescribeImages",
+        "AWS::ApiOnly::AppStreamImage",
+    ),
+    operation("appstream", "DescribeStacks", "AWS::AppStream::Stack"),
+    operation(
+        "appstream",
+        "DescribeUsageReportSubscriptions",
+        "AWS::ApiOnly::AppStreamUsageReportSubscription",
+    ),
 ];

@@ -1,12 +1,12 @@
 use super::{inventory, path, paths, token};
 use crate::overlay::{FixedValue, Identity, NameError, OperationOverlay, Scope};
 
-pub(super) fn list_regex_match_sets() -> Result<OperationOverlay, NameError> {
+pub(super) fn list_regex_match_sets(scope: Scope) -> Result<OperationOverlay, NameError> {
     let mut operation = inventory(
         "RegexMatchSets",
         Identity::Key(paths(&["RegexMatchSetId"])?),
         token("NextMarker", "NextMarker")?,
-        Scope::Account,
+        scope,
     )?;
     operation.queryable = paths(&["RegexMatchSetId", "Name"])?;
     operation
@@ -15,12 +15,12 @@ pub(super) fn list_regex_match_sets() -> Result<OperationOverlay, NameError> {
     Ok(operation)
 }
 
-pub(super) fn list_regex_pattern_sets() -> Result<OperationOverlay, NameError> {
+pub(super) fn list_regex_pattern_sets(scope: Scope) -> Result<OperationOverlay, NameError> {
     let mut operation = inventory(
         "RegexPatternSets",
         Identity::Key(paths(&["RegexPatternSetId"])?),
         token("NextMarker", "NextMarker")?,
-        Scope::Account,
+        scope,
     )?;
     operation.queryable = paths(&["RegexPatternSetId", "Name"])?;
     operation
@@ -29,12 +29,12 @@ pub(super) fn list_regex_pattern_sets() -> Result<OperationOverlay, NameError> {
     Ok(operation)
 }
 
-pub(super) fn list_rule_groups() -> Result<OperationOverlay, NameError> {
+pub(super) fn list_rule_groups(scope: Scope) -> Result<OperationOverlay, NameError> {
     let mut operation = inventory(
         "RuleGroups",
         Identity::Key(paths(&["RuleGroupId"])?),
         token("NextMarker", "NextMarker")?,
-        Scope::Account,
+        scope,
     )?;
     operation.queryable = paths(&["RuleGroupId", "Name"])?;
     operation
@@ -43,12 +43,12 @@ pub(super) fn list_rule_groups() -> Result<OperationOverlay, NameError> {
     Ok(operation)
 }
 
-pub(super) fn list_rules() -> Result<OperationOverlay, NameError> {
+pub(super) fn list_rules(scope: Scope) -> Result<OperationOverlay, NameError> {
     let mut operation = inventory(
         "Rules",
         Identity::Key(paths(&["RuleId"])?),
         token("NextMarker", "NextMarker")?,
-        Scope::Account,
+        scope,
     )?;
     operation.queryable = paths(&["RuleId", "Name"])?;
     operation
@@ -57,12 +57,12 @@ pub(super) fn list_rules() -> Result<OperationOverlay, NameError> {
     Ok(operation)
 }
 
-pub(super) fn list_size_constraint_sets() -> Result<OperationOverlay, NameError> {
+pub(super) fn list_size_constraint_sets(scope: Scope) -> Result<OperationOverlay, NameError> {
     let mut operation = inventory(
         "SizeConstraintSets",
         Identity::Key(paths(&["SizeConstraintSetId"])?),
         token("NextMarker", "NextMarker")?,
-        Scope::Account,
+        scope,
     )?;
     operation.queryable = paths(&["SizeConstraintSetId", "Name"])?;
     operation
@@ -71,12 +71,12 @@ pub(super) fn list_size_constraint_sets() -> Result<OperationOverlay, NameError>
     Ok(operation)
 }
 
-pub(super) fn list_sql_injection_match_sets() -> Result<OperationOverlay, NameError> {
+pub(super) fn list_sql_injection_match_sets(scope: Scope) -> Result<OperationOverlay, NameError> {
     let mut operation = inventory(
         "SqlInjectionMatchSets",
         Identity::Key(paths(&["SqlInjectionMatchSetId"])?),
         token("NextMarker", "NextMarker")?,
-        Scope::Account,
+        scope,
     )?;
     operation.queryable = paths(&["SqlInjectionMatchSetId", "Name"])?;
     operation
@@ -85,12 +85,12 @@ pub(super) fn list_sql_injection_match_sets() -> Result<OperationOverlay, NameEr
     Ok(operation)
 }
 
-pub(super) fn list_web_ac_ls() -> Result<OperationOverlay, NameError> {
+pub(super) fn list_web_ac_ls(scope: Scope) -> Result<OperationOverlay, NameError> {
     let mut operation = inventory(
         "WebACLs",
         Identity::Key(paths(&["WebACLId"])?),
         token("NextMarker", "NextMarker")?,
-        Scope::Account,
+        scope,
     )?;
     operation.queryable = paths(&["WebACLId", "Name"])?;
     operation
@@ -99,12 +99,12 @@ pub(super) fn list_web_ac_ls() -> Result<OperationOverlay, NameError> {
     Ok(operation)
 }
 
-pub(super) fn list_xss_match_sets() -> Result<OperationOverlay, NameError> {
+pub(super) fn list_xss_match_sets(scope: Scope) -> Result<OperationOverlay, NameError> {
     let mut operation = inventory(
         "XssMatchSets",
         Identity::Key(paths(&["XssMatchSetId"])?),
         token("NextMarker", "NextMarker")?,
-        Scope::Account,
+        scope,
     )?;
     operation.queryable = paths(&["XssMatchSetId", "Name"])?;
     operation

@@ -59,17 +59,13 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 &["arn", "name"],
             )?,
         ),
-        (
+        policy::regional_query(
             "ListIngestConfigurations",
-            policy::query(
-                policy::enumerate(
-                    "ingestConfigurations",
-                    policy::arn("arn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["arn", "name", "stageArn"],
-            )?,
-        ),
+            "ingestConfigurations",
+            policy::arn("arn")?,
+            Some(("nextToken", "nextToken")),
+            &["arn", "name", "stageArn"],
+        )?,
         (
             "ListCompositions",
             policy::query(

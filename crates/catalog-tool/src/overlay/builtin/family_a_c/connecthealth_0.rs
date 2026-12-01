@@ -38,9 +38,17 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         (
+            "GetDataset",
+            deferred_missing_binding(
+                &["domainId", "datasetId"],
+                "Retrieves information about a Dataset, including its status and, after it is built, its results. A dataset whose status is DELETED returns ResourceNotFoundException. Datasets are in preview release and are subject to change.",
+            ),
+        ),
+        (
             "GetDomain",
             deferred_missing_binding(&["domainId"], "Retrieves information about a Domain."),
         ),
+        ("GetMedicalCodingJob", denied(DenyReason::Content)),
         (
             "GetMedicalScribeListeningSession",
             deferred_missing_binding(
@@ -61,6 +69,28 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 &["domainId", "subscriptionId"],
                 "Retrieves information about a Subscription.",
             ),
+        ),
+        (
+            "ListDatasets",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("domainId")?,
+                    Binding::From {
+                        operation: name("ListDomains")?,
+                        path: path("domainId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                queryable: vec![path("arn")?],
+                ..read(
+                    "items",
+                    Identity::Arn(path("arn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
         ),
         (
             "ListDomains",

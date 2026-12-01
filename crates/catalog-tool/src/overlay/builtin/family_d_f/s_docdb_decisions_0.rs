@@ -77,11 +77,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "DescribeCertificates",
-        "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns a list of certificate authority (CA) certificates provided by Amazon DocumentDB for this Amazon Web Services account.",
-    ),
-    (
-        "DescribeDBClusterParameters",
-        "Requires DBClusterParameterGroupName; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns the detailed parameter list for a particular cluster parameter group.",
+        "Returns Amazon DocumentDB-provided CA certificates from an AWS-managed certificate catalog, not account-owned inventory. Pinned operation: Returns a list of certificate authority (CA) certificates provided by Amazon DocumentDB for this Amazon Web Services account.",
     ),
     (
         "DescribeDBClusterSnapshotAttributes",
@@ -89,7 +85,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "DescribeDBEngineVersions",
-        "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns a list of the available engines.",
+        "Returns available DocDB engine versions, an AWS-managed compatibility catalog rather than account-owned inventory. Pinned operation: Returns a list of the available engines.",
     ),
     (
         "DescribeEngineDefaultClusterParameters",
@@ -101,19 +97,15 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "DescribeEvents",
-        "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns events related to instances, security groups, snapshots, and DB parameter groups for the past 14 days.",
+        "Returns a 14-day event history for database resources; event records are excluded from owned-resource inventory. Pinned operation: Returns events related to instances, security groups, snapshots, and DB parameter groups for the past 14 days.",
     ),
     (
         "DescribeOrderableDBInstanceOptions",
-        "Requires Engine; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns a list of orderable instance options for the specified engine.",
-    ),
-    (
-        "DescribePendingMaintenanceActions",
-        "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns a list of resources (for example, instances) that have at least one pending maintenance action.",
+        "Returns orderable instance options from AWS's managed engine/catalog offerings, not account-owned resources; the required Engine does not make this catalog inventory. Pinned operation: Returns a list of orderable instance options for the specified engine.",
     ),
     (
         "DescribeServerlessV2PlatformVersions",
-        "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Describes the properties of specific platform versions for Amazon DocumentDB Serverless v2.",
+        "Returns AWS-managed DocumentDB Serverless platform-version metadata, a reference catalog rather than account-owned inventory. Pinned operation: Describes the properties of specific platform versions for Amazon DocumentDB Serverless v2.",
     ),
     (
         "FailoverDBCluster",

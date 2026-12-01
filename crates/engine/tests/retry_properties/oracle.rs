@@ -19,7 +19,9 @@ pub(super) fn step() -> impl Strategy<Value = Step> {
 }
 
 pub(super) fn oracle(tape: &[Step], budget: usize) -> (usize, Terminal) {
-    tape.iter()
+    let mut timeout_attempts = 0_usize;
+    match tape
+        .iter()
         .take(budget)
         .enumerate()
         .find_map(|(index, step)| {
@@ -28,11 +30,20 @@ pub(super) fn oracle(tape: &[Step], budget: usize) -> (usize, Terminal) {
                 Step::Permanent => Terminal::Permanent,
                 Step::Denied => Terminal::Denied,
                 Step::Cancelled => Terminal::Cancelled,
-                _ => return None,
+                Step::AttemptTimeout => {
+                    timeout_attempts = timeout_attempts.saturating_add(1);
+                    if timeout_attempts < 2 {
+                        return None;
+                    }
+                    Terminal::Exhausted
+                }
+                Step::Transient | Step::Throttled => return None,
             };
             Some((index.saturating_add(1), terminal))
-        })
-        .unwrap_or((budget, Terminal::Exhausted))
+        }) {
+        Some(result) => result,
+        None => (budget, Terminal::Exhausted),
+    }
 }
 
 pub(super) fn terminal(result: &Result<usize, ApiError>) -> Terminal {

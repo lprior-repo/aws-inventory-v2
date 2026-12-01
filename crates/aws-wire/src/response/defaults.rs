@@ -23,7 +23,7 @@ pub(super) fn apply(
     for entry in shape.members()? {
         let member = entry?;
         if !seen.contains(&member.id) && is_document(member.wire()?.binding()?) {
-            apply_member(builder, member, service, limits)?;
+            apply_member(builder, index, member, service, limits)?;
         }
     }
     Ok(())
@@ -41,6 +41,26 @@ pub(super) fn is_document(binding: HttpBinding<'_>) -> bool {
 
 pub(super) fn apply_member(
     builder: &mut RecordBuilder,
+    shape_index: usize,
+    member: Member<'_>,
+    service: Service<'_>,
+    limits: super::DecodeLimits,
+) -> Result<(), DecodeError> {
+    apply_member_with_shape(builder, Some(shape_index), member, service, limits)
+}
+
+pub(super) fn apply_member_unscoped(
+    builder: &mut RecordBuilder,
+    member: Member<'_>,
+    service: Service<'_>,
+    limits: super::DecodeLimits,
+) -> Result<(), DecodeError> {
+    apply_member_with_shape(builder, None, member, service, limits)
+}
+
+fn apply_member_with_shape(
+    builder: &mut RecordBuilder,
+    shape_index: Option<usize>,
     member: Member<'_>,
     service: Service<'_>,
     limits: super::DecodeLimits,
@@ -50,6 +70,9 @@ pub(super) fn apply_member(
     }
     let wire = member.wire()?;
     if wire.client_optional()? || wire.streaming()? || streaming(member.target, service)? {
+        return Ok(());
+    }
+    if synthesizes_false_marker(shape_index, member, service, limits)? {
         return Ok(());
     }
     if let Some(value) = wire.default_value()?
@@ -62,6 +85,25 @@ pub(super) fn apply_member(
         correct(builder, member, service)?;
     }
     Ok(())
+}
+
+fn synthesizes_false_marker(
+    shape_index: Option<usize>,
+    member: Member<'_>,
+    service: Service<'_>,
+    limits: super::DecodeLimits,
+) -> Result<bool, DecodeError> {
+    let Some(shape_index) = shape_index else {
+        return Ok(false);
+    };
+    if !limits.truncation_false_presence(shape_index, member.id) {
+        return Ok(false);
+    }
+    match member.wire()?.default_value()? {
+        Some(ValueRef::Bool(false)) => Ok(true),
+        Some(_) => Ok(false),
+        None => Ok(member.required && target_kind(member.target, service)? == "boolean"),
+    }
 }
 
 fn streaming(target: Target, service: Service<'_>) -> Result<bool, DecodeError> {

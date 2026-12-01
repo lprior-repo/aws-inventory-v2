@@ -1,104 +1,49 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "timestream-influxdb",
-        operation: "GetDbCluster",
-        kind: "AWS::Timestream::InfluxDBCluster",
-    },
-    OperationMapping {
-        service: "timestream-influxdb",
-        operation: "GetDbInstance",
-        kind: "AWS::Timestream::InfluxDBInstance",
-    },
-    OperationMapping {
-        service: "timestream-influxdb",
-        operation: "GetDbParameterGroup",
-        kind: "AWS::ApiOnly::TimestreamInfluxDBParameterGroup",
-    },
-    OperationMapping {
-        service: "transfer",
-        operation: "DescribeCertificate",
-        kind: "AWS::Transfer::Certificate",
-    },
-    OperationMapping {
-        service: "transfer",
-        operation: "DescribeConnector",
-        kind: "AWS::Transfer::Connector",
-    },
-    OperationMapping {
-        service: "transfer",
-        operation: "DescribeProfile",
-        kind: "AWS::Transfer::Profile",
-    },
-    OperationMapping {
-        service: "transfer",
-        operation: "DescribeServer",
-        kind: "AWS::Transfer::Server",
-    },
-    OperationMapping {
-        service: "transfer",
-        operation: "DescribeWebApp",
-        kind: "AWS::Transfer::WebApp",
-    },
-    OperationMapping {
-        service: "transfer",
-        operation: "DescribeWorkflow",
-        kind: "AWS::Transfer::Workflow",
-    },
-    OperationMapping {
-        service: "waf",
-        operation: "GetByteMatchSet",
-        kind: "AWS::WAF::ByteMatchSet",
-    },
-    OperationMapping {
-        service: "waf",
-        operation: "GetGeoMatchSet",
-        kind: "AWS::ApiOnly::WAFGeoMatchSet",
-    },
-    OperationMapping {
-        service: "waf",
-        operation: "GetIPSet",
-        kind: "AWS::WAF::IPSet",
-    },
-    OperationMapping {
-        service: "waf",
-        operation: "GetRateBasedRule",
-        kind: "AWS::ApiOnly::WAFRateBasedRule",
-    },
-    OperationMapping {
-        service: "waf",
-        operation: "GetRegexMatchSet",
-        kind: "AWS::ApiOnly::WAFRegexMatchSet",
-    },
-    OperationMapping {
-        service: "waf",
-        operation: "GetRegexPatternSet",
-        kind: "AWS::ApiOnly::WAFRegexPatternSet",
-    },
-    OperationMapping {
-        service: "waf",
-        operation: "GetRuleGroup",
-        kind: "AWS::ApiOnly::WAFRuleGroup",
-    },
-    OperationMapping {
-        service: "waf",
-        operation: "GetRule",
-        kind: "AWS::WAF::Rule",
-    },
-    OperationMapping {
-        service: "waf",
-        operation: "GetSizeConstraintSet",
-        kind: "AWS::WAF::SizeConstraintSet",
-    },
-    OperationMapping {
-        service: "waf",
-        operation: "GetSqlInjectionMatchSet",
-        kind: "AWS::WAF::SqlInjectionMatchSet",
-    },
-    OperationMapping {
-        service: "waf",
-        operation: "GetWebACL",
-        kind: "AWS::WAF::WebACL",
-    },
+    operation(
+        "timestream-influxdb",
+        "GetDbCluster",
+        "AWS::Timestream::InfluxDBCluster",
+    ),
+    operation(
+        "timestream-influxdb",
+        "GetDbInstance",
+        "AWS::Timestream::InfluxDBInstance",
+    ),
+    operation(
+        "timestream-influxdb",
+        "GetDbParameterGroup",
+        "AWS::ApiOnly::TimestreamInfluxDBParameterGroup",
+    ),
+    operation(
+        "transfer",
+        "DescribeCertificate",
+        "AWS::Transfer::Certificate",
+    ),
+    operation("transfer", "DescribeConnector", "AWS::Transfer::Connector"),
+    operation("transfer", "DescribeProfile", "AWS::Transfer::Profile"),
+    operation("transfer", "DescribeServer", "AWS::Transfer::Server"),
+    operation("transfer", "DescribeWebApp", "AWS::Transfer::WebApp"),
+    operation("transfer", "DescribeWorkflow", "AWS::Transfer::Workflow"),
+    operation("waf", "GetByteMatchSet", "AWS::WAF::ByteMatchSet"),
+    operation("waf", "GetGeoMatchSet", "AWS::ApiOnly::WAFGeoMatchSet"),
+    operation("waf", "GetIPSet", "AWS::WAF::IPSet"),
+    operation("waf", "GetRateBasedRule", "AWS::ApiOnly::WAFRateBasedRule"),
+    operation("waf", "GetRegexMatchSet", "AWS::ApiOnly::WAFRegexMatchSet"),
+    operation(
+        "waf",
+        "GetRegexPatternSet",
+        "AWS::ApiOnly::WAFRegexPatternSet",
+    ),
+    operation("waf", "GetRuleGroup", "AWS::ApiOnly::WAFRuleGroup"),
+    operation("waf", "GetRule", "AWS::WAF::Rule"),
+    operation("waf", "GetSizeConstraintSet", "AWS::WAF::SizeConstraintSet"),
+    operation(
+        "waf",
+        "GetSqlInjectionMatchSet",
+        "AWS::WAF::SqlInjectionMatchSet",
+    ),
+    operation("waf", "GetWebACL", "AWS::WAF::WebACL"),
 ];
