@@ -1,4 +1,4 @@
-use super::support::{arn, inventory, key, queried, reviewed_with_model_deferrals, tagged, token};
+use super::support::{arn_paged, key_paged, queried, reviewed_with_model_deferrals, tagged};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
@@ -7,12 +7,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         vec![
             queried(
                 tagged(
-                    inventory(
-                        "DescribeBackups",
-                        "Backups",
-                        arn("ResourceARN")?,
-                        token("NextToken", "NextToken")?,
-                    )?,
+                    arn_paged("DescribeBackups", "Backups", "ResourceARN", "NextToken")?,
                     "Tags",
                 )?,
                 &[
@@ -27,11 +22,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
             queried(
                 tagged(
-                    inventory(
+                    arn_paged(
                         "DescribeClusterPeers",
                         "ClusterPeers",
-                        arn("ResourceARN")?,
-                        token("NextToken", "NextToken")?,
+                        "ResourceARN",
+                        "NextToken",
                     )?,
                     "Tags",
                 )?,
@@ -44,11 +39,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
             queried(
                 tagged(
-                    inventory(
+                    arn_paged(
                         "DescribeSnapmirrorPolicies",
                         "SnapmirrorPolicies",
-                        arn("ResourceARN")?,
-                        token("NextToken", "NextToken")?,
+                        "ResourceARN",
+                        "NextToken",
                     )?,
                     "Tags",
                 )?,
@@ -56,11 +51,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
             queried(
                 tagged(
-                    inventory(
+                    arn_paged(
                         "DescribeSnapmirrorRelationships",
                         "SnapmirrorRelationships",
-                        arn("ResourceARN")?,
-                        token("NextToken", "NextToken")?,
+                        "ResourceARN",
+                        "NextToken",
                     )?,
                     "Tags",
                 )?,
@@ -73,11 +68,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
             queried(
                 tagged(
-                    inventory(
+                    arn_paged(
                         "DescribeSnapshotPolicies",
                         "SnapshotPolicies",
-                        arn("ResourceARN")?,
-                        token("NextToken", "NextToken")?,
+                        "ResourceARN",
+                        "NextToken",
                     )?,
                     "Tags",
                 )?,
@@ -85,11 +80,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
             queried(
                 tagged(
-                    inventory(
+                    arn_paged(
                         "DescribeStorageVirtualMachinePeers",
                         "StorageVirtualMachinePeers",
-                        arn("ResourceARN")?,
-                        token("NextToken", "NextToken")?,
+                        "ResourceARN",
+                        "NextToken",
                     )?,
                     "Tags",
                 )?,
@@ -102,11 +97,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
             queried(
                 tagged(
-                    inventory(
+                    arn_paged(
                         "DescribeDataRepositoryAssociations",
                         "Associations",
-                        arn("ResourceARN")?,
-                        token("NextToken", "NextToken")?,
+                        "ResourceARN",
+                        "NextToken",
                     )?,
                     "Tags",
                 )?,
@@ -118,11 +113,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "DescribeFileCaches",
                     "FileCaches",
-                    arn("ResourceARN")?,
-                    token("NextToken", "NextToken")?,
+                    "ResourceARN",
+                    "NextToken",
                 )?,
                 &[
                     "ResourceARN",
@@ -137,11 +132,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
             queried(
                 tagged(
-                    inventory(
+                    arn_paged(
                         "DescribeFileSystems",
                         "FileSystems",
-                        arn("ResourceARN")?,
-                        token("NextToken", "NextToken")?,
+                        "ResourceARN",
+                        "NextToken",
                     )?,
                     "Tags",
                 )?,
@@ -159,33 +154,28 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
+                key_paged(
                     "DescribeS3AccessPointAttachments",
                     "S3AccessPointAttachments",
-                    key(&["Name"])?,
-                    token("NextToken", "NextToken")?,
+                    &["Name"],
+                    "NextToken",
                 )?,
                 &["Name", "Type"],
             )?,
             queried(
                 tagged(
-                    inventory(
-                        "DescribeSnapshots",
-                        "Snapshots",
-                        arn("ResourceARN")?,
-                        token("NextToken", "NextToken")?,
-                    )?,
+                    arn_paged("DescribeSnapshots", "Snapshots", "ResourceARN", "NextToken")?,
                     "Tags",
                 )?,
                 &["ResourceARN", "SnapshotId", "Name", "VolumeId"],
             )?,
             queried(
                 tagged(
-                    inventory(
+                    arn_paged(
                         "DescribeStorageVirtualMachines",
                         "StorageVirtualMachines",
-                        arn("ResourceARN")?,
-                        token("NextToken", "NextToken")?,
+                        "ResourceARN",
+                        "NextToken",
                     )?,
                     "Tags",
                 )?,
@@ -200,12 +190,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
             queried(
                 tagged(
-                    inventory(
-                        "DescribeVolumes",
-                        "Volumes",
-                        arn("ResourceARN")?,
-                        token("NextToken", "NextToken")?,
-                    )?,
+                    arn_paged("DescribeVolumes", "Volumes", "ResourceARN", "NextToken")?,
                     "Tags",
                 )?,
                 &[
@@ -218,11 +203,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
             queried(
                 tagged(
-                    inventory(
+                    arn_paged(
                         "DescribeDataRepositoryTasks",
                         "DataRepositoryTasks",
-                        arn("ResourceARN")?,
-                        token("NextToken", "NextToken")?,
+                        "ResourceARN",
+                        "NextToken",
                     )?,
                     "Tags",
                 )?,

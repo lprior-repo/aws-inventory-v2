@@ -1,5 +1,6 @@
 use super::support::{
-    arn, bound, correlated, inventory, key, queried, reviewed_with_model_deferrals, token,
+    arn_paged, bound, correlated, inventory, key_paged, queried, reviewed_with_model_deferrals,
+    token,
 };
 use crate::classes::DenyReason;
 use crate::overlay::{ExecutionBranch, FixedValue, MemberPath, NameError, Scope, ServiceOverlay};
@@ -9,20 +10,20 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "ecr",
         vec![
             queried(
-                inventory(
+                arn_paged(
                     "DescribeRepositories",
                     "repositories",
-                    arn("repositoryArn")?,
-                    token("nextToken", "nextToken")?,
+                    "repositoryArn",
+                    "nextToken",
                 )?,
                 &["repositoryArn", "registryId", "repositoryName"],
             )?,
             queried(
-                inventory(
+                key_paged(
                     "DescribePullThroughCacheRules",
                     "pullThroughCacheRules",
-                    key(&["registryId", "ecrRepositoryPrefix"])?,
-                    token("nextToken", "nextToken")?,
+                    &["registryId", "ecrRepositoryPrefix"],
+                    "nextToken",
                 )?,
                 &[
                     "registryId",
@@ -32,20 +33,20 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
+                key_paged(
                     "DescribeRepositoryCreationTemplates",
                     "repositoryCreationTemplates",
-                    key(&["prefix"])?,
-                    token("nextToken", "nextToken")?,
+                    &["prefix"],
+                    "nextToken",
                 )?,
                 &["prefix", "customRoleArn"],
             )?,
             queried(
-                inventory(
+                key_paged(
                     "ListReplicationBackfills",
                     "backfills",
-                    key(&["replicationBackfillId"])?,
-                    token("nextToken", "nextToken")?,
+                    &["replicationBackfillId"],
+                    "nextToken",
                 )?,
                 &["replicationBackfillId", "status"],
             )?,
@@ -92,11 +93,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
 fn images() -> Result<super::support::Entry, NameError> {
     let mut entry = queried(
         bound(
-            inventory(
+            key_paged(
                 "DescribeImages",
                 "imageDetails",
-                key(&["registryId", "repositoryName", "imageDigest"])?,
-                token("nextToken", "nextToken")?,
+                &["registryId", "repositoryName", "imageDigest"],
+                "nextToken",
             )?,
             &[("repositoryName", "DescribeRepositories", "repositoryName")],
         )?,

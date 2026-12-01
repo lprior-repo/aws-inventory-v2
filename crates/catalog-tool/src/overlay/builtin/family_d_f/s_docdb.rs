@@ -1,6 +1,6 @@
 use super::support::{
-    arn, bound, correlated, excluded, inventory, key, queried, reviewed_with_model_deferrals,
-    scoped, tagged, token,
+    arn_paged, bound, correlated, excluded, inventory, key_paged, queried,
+    reviewed_with_model_deferrals, scoped, tagged, token,
 };
 use crate::overlay::{
     ContextSource, FixedValue, MemberPath, NameError, RowOperand, RowPredicate, RowValueType,
@@ -9,12 +9,7 @@ use crate::overlay::{
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let mut clusters = queried(
-        inventory(
-            "DescribeDBClusters",
-            "DBClusters",
-            arn("DBClusterArn")?,
-            token("Marker", "Marker")?,
-        )?,
+        arn_paged("DescribeDBClusters", "DBClusters", "DBClusterArn", "Marker")?,
         &[
             "DBClusterArn",
             "Status",
@@ -36,11 +31,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     );
     let mut instances = excluded(
         queried(
-            inventory(
+            key_paged(
                 "DescribeDBInstances",
                 "DBInstances",
-                key(&["DbiResourceId"])?,
-                token("Marker", "Marker")?,
+                &["DbiResourceId"],
+                "Marker",
             )?,
             &[
                 "DBInstanceArn",
@@ -75,20 +70,20 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "docdb",
         vec![
             queried(
-                inventory(
+                arn_paged(
                     "DescribeDBClusterParameterGroups",
                     "DBClusterParameterGroups",
-                    arn("DBClusterParameterGroupArn")?,
-                    token("Marker", "Marker")?,
+                    "DBClusterParameterGroupArn",
+                    "Marker",
                 )?,
                 &["DBClusterParameterGroupArn", "DBClusterParameterGroupName"],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "DescribeDBClusterSnapshots",
                     "DBClusterSnapshots",
-                    arn("DBClusterSnapshotArn")?,
-                    token("Marker", "Marker")?,
+                    "DBClusterSnapshotArn",
+                    "Marker",
                 )?,
                 &[
                     "DBClusterSnapshotArn",
@@ -103,11 +98,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             clusters,
             instances,
             queried(
-                inventory(
+                arn_paged(
                     "DescribeDBSubnetGroups",
                     "DBSubnetGroups",
-                    arn("DBSubnetGroupArn")?,
-                    token("Marker", "Marker")?,
+                    "DBSubnetGroupArn",
+                    "Marker",
                 )?,
                 &[
                     "DBSubnetGroupArn",
@@ -117,11 +112,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "DescribeEventSubscriptions",
                     "EventSubscriptionsList",
-                    arn("EventSubscriptionArn")?,
-                    token("Marker", "Marker")?,
+                    "EventSubscriptionArn",
+                    "Marker",
                 )?,
                 &[
                     "EventSubscriptionArn",
@@ -134,11 +129,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             queried(
                 scoped(
                     tagged(
-                        inventory(
+                        arn_paged(
                             "DescribeGlobalClusters",
                             "GlobalClusters",
-                            arn("GlobalClusterArn")?,
-                            token("Marker", "Marker")?,
+                            "GlobalClusterArn",
+                            "Marker",
                         )?,
                         "TagList",
                     )?,
@@ -152,11 +147,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
+                key_paged(
                     "DescribePendingMaintenanceActions",
                     "PendingMaintenanceActions",
-                    key(&["ResourceIdentifier"])?,
-                    token("Marker", "Marker")?,
+                    &["ResourceIdentifier"],
+                    "Marker",
                 )?,
                 &["ResourceIdentifier"],
             )?,

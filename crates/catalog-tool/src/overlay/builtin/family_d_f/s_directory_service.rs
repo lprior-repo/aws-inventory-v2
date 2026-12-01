@@ -1,4 +1,4 @@
-use super::support::{excluded, inventory, key, queried, reviewed_with_model_deferrals, token};
+use super::support::{excluded, inventory, key, key_paged, queried, reviewed_with_model_deferrals};
 use crate::overlay::{NameError, Paginator, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
@@ -7,11 +7,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         vec![
             queried(
                 excluded(
-                    inventory(
+                    key_paged(
                         "DescribeDirectories",
                         "DirectoryDescriptions",
-                        key(&["DirectoryId"])?,
-                        token("NextToken", "NextToken")?,
+                        &["DirectoryId"],
+                        "NextToken",
                     )?,
                     &[
                         "DirectoryDescriptions.ShareNotes",
@@ -22,21 +22,16 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 &["DirectoryId", "Name", "Type", "Stage", "ShortName"],
             )?,
             queried(
-                inventory(
+                key_paged(
                     "DescribeSnapshots",
                     "Snapshots",
-                    key(&["SnapshotId"])?,
-                    token("NextToken", "NextToken")?,
+                    &["SnapshotId"],
+                    "NextToken",
                 )?,
                 &["SnapshotId", "DirectoryId", "Type", "Name", "Status"],
             )?,
             queried(
-                inventory(
-                    "DescribeTrusts",
-                    "Trusts",
-                    key(&["TrustId"])?,
-                    token("NextToken", "NextToken")?,
-                )?,
+                key_paged("DescribeTrusts", "Trusts", &["TrustId"], "NextToken")?,
                 &[
                     "TrustId",
                     "DirectoryId",
@@ -48,11 +43,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
+                key_paged(
                     "ListADAssessments",
                     "Assessments",
-                    key(&["AssessmentId"])?,
-                    token("NextToken", "NextToken")?,
+                    &["AssessmentId"],
+                    "NextToken",
                 )?,
                 &[
                     "AssessmentId",
@@ -63,11 +58,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
+                key_paged(
                     "ListLogSubscriptions",
                     "LogSubscriptions",
-                    key(&["DirectoryId", "LogGroupName"])?,
-                    token("NextToken", "NextToken")?,
+                    &["DirectoryId", "LogGroupName"],
+                    "NextToken",
                 )?,
                 &["DirectoryId", "LogGroupName"],
             )?,

@@ -1,4 +1,4 @@
-use super::support::{arn, inventory, key, queried, reviewed_with_model_deferrals, token};
+use super::support::{arn_paged, key_paged, queried, reviewed_with_model_deferrals};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
@@ -6,12 +6,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "dax",
         vec![
             queried(
-                inventory(
-                    "DescribeClusters",
-                    "Clusters",
-                    arn("ClusterArn")?,
-                    token("NextToken", "NextToken")?,
-                )?,
+                arn_paged("DescribeClusters", "Clusters", "ClusterArn", "NextToken")?,
                 &[
                     "ClusterArn",
                     "IamRoleArn",
@@ -23,20 +18,20 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
+                key_paged(
                     "DescribeParameterGroups",
                     "ParameterGroups",
-                    key(&["ParameterGroupName"])?,
-                    token("NextToken", "NextToken")?,
+                    &["ParameterGroupName"],
+                    "NextToken",
                 )?,
                 &["ParameterGroupName"],
             )?,
             queried(
-                inventory(
+                key_paged(
                     "DescribeSubnetGroups",
                     "SubnetGroups",
-                    key(&["SubnetGroupName"])?,
-                    token("NextToken", "NextToken")?,
+                    &["SubnetGroupName"],
+                    "NextToken",
                 )?,
                 &["SubnetGroupName", "VpcId"],
             )?,

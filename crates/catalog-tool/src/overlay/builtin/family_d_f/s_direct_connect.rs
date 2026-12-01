@@ -1,6 +1,5 @@
 use super::support::{
-    arn, bound, excluded, inventory, key, queried, reviewed_with_model_deferrals, scoped, tagged,
-    token,
+    arn_paged, bound, excluded, key_paged, queried, reviewed_with_model_deferrals, scoped, tagged,
 };
 use crate::overlay::{NameError, Scope, ServiceOverlay};
 
@@ -10,11 +9,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         vec![
             queried(
                 tagged(
-                    inventory(
+                    key_paged(
                         "DescribeConnections",
                         "connections",
-                        key(&["connectionId"])?,
-                        token("nextToken", "nextToken")?,
+                        &["connectionId"],
+                        "nextToken",
                     )?,
                     "tags",
                 )?,
@@ -32,11 +31,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             queried(
                 scoped(
                     tagged(
-                        inventory(
+                        key_paged(
                             "DescribeDirectConnectGateways",
                             "directConnectGateways",
-                            key(&["directConnectGatewayId"])?,
-                            token("nextToken", "nextToken")?,
+                            &["directConnectGatewayId"],
+                            "nextToken",
                         )?,
                         "tags",
                     )?,
@@ -51,11 +50,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
             queried(
                 tagged(
-                    inventory(
+                    key_paged(
                         "DescribeInterconnects",
                         "interconnects",
-                        key(&["interconnectId"])?,
-                        token("nextToken", "nextToken")?,
+                        &["interconnectId"],
+                        "nextToken",
                     )?,
                     "tags",
                 )?,
@@ -71,12 +70,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
             queried(
                 tagged(
-                    inventory(
-                        "DescribeLags",
-                        "lags",
-                        key(&["lagId"])?,
-                        token("nextToken", "nextToken")?,
-                    )?,
+                    key_paged("DescribeLags", "lags", &["lagId"], "nextToken")?,
                     "tags",
                 )?,
                 &[
@@ -88,11 +82,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "ListResiliencyGroups",
                     "items",
-                    arn("resiliencyGroupArn")?,
-                    token("nextToken", "nextToken")?,
+                    "resiliencyGroupArn",
+                    "nextToken",
                 )?,
                 &[
                     "resiliencyGroupArn",
@@ -105,11 +99,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             queried(
                 scoped(
                     bound(
-                        inventory(
+                        key_paged(
                             "DescribeDirectConnectGatewayAssociationProposals",
                             "directConnectGatewayAssociationProposals",
-                            key(&["directConnectGatewayId", "proposalId"])?,
-                            token("nextToken", "nextToken")?,
+                            &["directConnectGatewayId", "proposalId"],
+                            "nextToken",
                         )?,
                         &[(
                             "directConnectGatewayId",
@@ -124,11 +118,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             queried(
                 scoped(
                     bound(
-                        inventory(
+                        key_paged(
                             "DescribeDirectConnectGatewayAssociations",
                             "directConnectGatewayAssociations",
-                            key(&["directConnectGatewayId", "associationId"])?,
-                            token("nextToken", "nextToken")?,
+                            &["directConnectGatewayId", "associationId"],
+                            "nextToken",
                         )?,
                         &[(
                             "directConnectGatewayId",
@@ -143,11 +137,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             queried(
                 scoped(
                     bound(
-                        inventory(
+                        key_paged(
                             "DescribeDirectConnectGatewayAttachments",
                             "directConnectGatewayAttachments",
-                            key(&["directConnectGatewayId", "virtualInterfaceId"])?,
-                            token("nextToken", "nextToken")?,
+                            &["directConnectGatewayId", "virtualInterfaceId"],
+                            "nextToken",
                         )?,
                         &[(
                             "directConnectGatewayId",
@@ -161,11 +155,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
             queried(
                 excluded(
-                    inventory(
+                    key_paged(
                         "DescribeVirtualInterfaces",
                         "virtualInterfaces",
-                        key(&["virtualInterfaceId"])?,
-                        token("nextToken", "nextToken")?,
+                        &["virtualInterfaceId"],
+                        "nextToken",
                     )?,
                     &[
                         "virtualInterfaces.authKey",

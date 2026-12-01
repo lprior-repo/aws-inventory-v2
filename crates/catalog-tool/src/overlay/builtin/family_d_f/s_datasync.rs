@@ -1,4 +1,4 @@
-use super::support::{arn, bound, inventory, queried, reviewed, token};
+use super::support::{arn_paged, bound, queried, reviewed};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
@@ -6,39 +6,24 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "datasync",
         vec![
             queried(
-                inventory(
-                    "ListAgents",
-                    "Agents",
-                    arn("AgentArn")?,
-                    token("NextToken", "NextToken")?,
-                )?,
+                arn_paged("ListAgents", "Agents", "AgentArn", "NextToken")?,
                 &["AgentArn", "Name", "Status"],
             )?,
             queried(
-                inventory(
-                    "ListLocations",
-                    "Locations",
-                    arn("LocationArn")?,
-                    token("NextToken", "NextToken")?,
-                )?,
+                arn_paged("ListLocations", "Locations", "LocationArn", "NextToken")?,
                 &["LocationArn"],
             )?,
             queried(
-                inventory(
-                    "ListTasks",
-                    "Tasks",
-                    arn("TaskArn")?,
-                    token("NextToken", "NextToken")?,
-                )?,
+                arn_paged("ListTasks", "Tasks", "TaskArn", "NextToken")?,
                 &["TaskArn", "Status", "Name"],
             )?,
             queried(
                 bound(
-                    inventory(
+                    arn_paged(
                         "ListTaskExecutions",
                         "TaskExecutions",
-                        arn("TaskExecutionArn")?,
-                        token("NextToken", "NextToken")?,
+                        "TaskExecutionArn",
+                        "NextToken",
                     )?,
                     &[("TaskArn", "ListTasks", "TaskArn")],
                 )?,

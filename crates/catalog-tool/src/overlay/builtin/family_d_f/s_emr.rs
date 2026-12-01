@@ -1,6 +1,6 @@
 use super::support::{
-    arn, bound, correlated, fixed_value, inventory, key, queried, reviewed_with_model_deferrals,
-    token,
+    arn_paged, bound, correlated, fixed_value, inventory, key_paged, queried,
+    reviewed_with_model_deferrals, token,
 };
 use crate::classes::DenyReason;
 use crate::overlay::{FixedValue, NameError, ServiceOverlay};
@@ -10,39 +10,29 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "emr",
         vec![
             queried(
-                inventory(
-                    "ListClusters",
-                    "Clusters",
-                    arn("ClusterArn")?,
-                    token("Marker", "Marker")?,
-                )?,
+                arn_paged("ListClusters", "Clusters", "ClusterArn", "Marker")?,
                 &["ClusterArn", "Id", "Name"],
             )?,
             queried(
-                inventory(
+                key_paged(
                     "ListSecurityConfigurations",
                     "SecurityConfigurations",
-                    key(&["Name"])?,
-                    token("Marker", "Marker")?,
+                    &["Name"],
+                    "Marker",
                 )?,
                 &["Name"],
             )?,
             queried(
-                inventory(
-                    "ListStudios",
-                    "Studios",
-                    key(&["StudioId"])?,
-                    token("Marker", "Marker")?,
-                )?,
+                key_paged("ListStudios", "Studios", &["StudioId"], "Marker")?,
                 &["StudioId", "Name", "VpcId"],
             )?,
             fixed_value(
                 queried(
-                    inventory(
+                    key_paged(
                         "ListNotebookExecutions",
                         "NotebookExecutions",
-                        key(&["NotebookExecutionId"])?,
-                        token("Marker", "Marker")?,
+                        &["NotebookExecutionId"],
+                        "Marker",
                     )?,
                     &[
                         "NotebookExecutionId",
@@ -60,11 +50,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
             bound(
                 queried(
-                    inventory(
+                    key_paged(
                         "ListStudioSessionMappings",
                         "SessionMappings",
-                        key(&["StudioId", "IdentityType", "IdentityId"])?,
-                        token("Marker", "Marker")?,
+                        &["StudioId", "IdentityType", "IdentityId"],
+                        "Marker",
                     )?,
                     &["StudioId", "IdentityType", "IdentityId", "SessionPolicyArn"],
                 )?,

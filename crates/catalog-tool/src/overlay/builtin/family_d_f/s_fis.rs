@@ -1,5 +1,5 @@
 use super::support::{
-    arn, bound, correlated, inventory, queried, reviewed_with_model_deferrals, tagged, token,
+    arn_paged, bound, correlated, inventory, queried, reviewed_with_model_deferrals, tagged, token,
 };
 use crate::overlay::{NameError, ServiceOverlay};
 
@@ -9,11 +9,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         vec![
             queried(
                 tagged(
-                    inventory(
+                    arn_paged(
                         "ListExperimentTemplates",
                         "experimentTemplates",
-                        arn("arn")?,
-                        token("nextToken", "nextToken")?,
+                        "arn",
+                        "nextToken",
                     )?,
                     "tags",
                 )?,
@@ -21,12 +21,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
             queried(
                 tagged(
-                    inventory(
-                        "ListExperiments",
-                        "experiments",
-                        arn("arn")?,
-                        token("nextToken", "nextToken")?,
-                    )?,
+                    arn_paged("ListExperiments", "experiments", "arn", "nextToken")?,
                     "tags",
                 )?,
                 &["arn", "id", "experimentTemplateId"],

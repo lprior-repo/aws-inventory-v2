@@ -1,5 +1,5 @@
 use super::support::{
-    arn, bound, correlated, inventory, queried, reviewed_with_model_deferrals, token,
+    arn_paged, bound, correlated, inventory, queried, reviewed_with_model_deferrals, token,
 };
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
@@ -9,83 +9,43 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "frauddetector",
         vec![
             queried(
-                inventory(
-                    "GetDetectors",
-                    "detectors",
-                    arn("arn")?,
-                    token("nextToken", "nextToken")?,
-                )?,
+                arn_paged("GetDetectors", "detectors", "arn", "nextToken")?,
                 &["arn", "detectorId", "eventTypeName"],
             )?,
             queried(
-                inventory(
-                    "GetEntityTypes",
-                    "entityTypes",
-                    arn("arn")?,
-                    token("nextToken", "nextToken")?,
-                )?,
+                arn_paged("GetEntityTypes", "entityTypes", "arn", "nextToken")?,
                 &["arn", "name"],
             )?,
             queried(
-                inventory(
-                    "GetEventTypes",
-                    "eventTypes",
-                    arn("arn")?,
-                    token("nextToken", "nextToken")?,
-                )?,
+                arn_paged("GetEventTypes", "eventTypes", "arn", "nextToken")?,
                 &["arn", "name"],
             )?,
             queried(
-                inventory(
-                    "GetLabels",
-                    "labels",
-                    arn("arn")?,
-                    token("nextToken", "nextToken")?,
-                )?,
+                arn_paged("GetLabels", "labels", "arn", "nextToken")?,
                 &["arn", "name"],
             )?,
             queried(
-                inventory(
-                    "GetModels",
-                    "models",
-                    arn("arn")?,
-                    token("nextToken", "nextToken")?,
-                )?,
+                arn_paged("GetModels", "models", "arn", "nextToken")?,
                 &["arn", "modelId", "modelType", "eventTypeName"],
             )?,
             queried(
-                inventory(
-                    "GetOutcomes",
-                    "outcomes",
-                    arn("arn")?,
-                    token("nextToken", "nextToken")?,
-                )?,
+                arn_paged("GetOutcomes", "outcomes", "arn", "nextToken")?,
                 &["arn", "name"],
             )?,
             queried(
-                inventory(
-                    "GetListsMetadata",
-                    "lists",
-                    arn("arn")?,
-                    token("nextToken", "nextToken")?,
-                )?,
+                arn_paged("GetListsMetadata", "lists", "arn", "nextToken")?,
                 &["arn", "name", "variableType"],
             )?,
             queried(
-                inventory(
-                    "GetBatchImportJobs",
-                    "batchImports",
-                    arn("arn")?,
-                    token("nextToken", "nextToken")?,
-                )?,
+                arn_paged("GetBatchImportJobs", "batchImports", "arn", "nextToken")?,
                 &["arn", "jobId", "status", "iamRoleArn"],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "GetBatchPredictionJobs",
                     "batchPredictions",
-                    arn("arn")?,
-                    token("nextToken", "nextToken")?,
+                    "arn",
+                    "nextToken",
                 )?,
                 &["arn", "jobId", "status", "iamRoleArn"],
             )?,

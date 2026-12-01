@@ -1,6 +1,6 @@
 use super::support::{
-    arn, bound, correlated, fixed_integer, inventory, key, queried, reviewed_with_model_deferrals,
-    token,
+    arn_paged, bound, correlated, fixed_integer, inventory, key, key_paged, queried,
+    reviewed_with_model_deferrals, token,
 };
 use crate::overlay::Paginator;
 use crate::overlay::{NameError, ServiceOverlay};
@@ -10,12 +10,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "fms",
         vec![
             queried(
-                inventory(
-                    "ListPolicies",
-                    "PolicyList",
-                    arn("PolicyArn")?,
-                    token("NextToken", "NextToken")?,
-                )?,
+                arn_paged("ListPolicies", "PolicyList", "PolicyArn", "NextToken")?,
                 &[
                     "PolicyArn",
                     "PolicyId",
@@ -26,22 +21,12 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
-                    "ListResourceSets",
-                    "ResourceSets",
-                    key(&["Id"])?,
-                    token("NextToken", "NextToken")?,
-                )?,
+                key_paged("ListResourceSets", "ResourceSets", &["Id"], "NextToken")?,
                 &["Id", "Name", "ResourceSetStatus"],
             )?,
             queried(
                 fixed_integer(
-                    inventory(
-                        "ListAppsLists",
-                        "AppsLists",
-                        arn("ListArn")?,
-                        token("NextToken", "NextToken")?,
-                    )?,
+                    arn_paged("ListAppsLists", "AppsLists", "ListArn", "NextToken")?,
                     "MaxResults",
                     100,
                 )?,
@@ -49,11 +34,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
             queried(
                 fixed_integer(
-                    inventory(
+                    arn_paged(
                         "ListProtocolsLists",
                         "ProtocolsLists",
-                        arn("ListArn")?,
-                        token("NextToken", "NextToken")?,
+                        "ListArn",
+                        "NextToken",
                     )?,
                     "MaxResults",
                     100,
