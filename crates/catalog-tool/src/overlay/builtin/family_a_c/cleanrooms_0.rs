@@ -362,7 +362,6 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "ListCollaborationPrivacyBudgetTemplates",
     "ListCollaborationPrivacyBudgets",
     "ListIntermediateTableVersions",
-    "ListMembers",
     "ListPrivacyBudgets",
     "ListProtectedJobs",
     "ListProtectedQueries",

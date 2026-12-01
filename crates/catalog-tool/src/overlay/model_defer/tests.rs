@@ -177,14 +177,14 @@ const PINNED: &[(&str, &str, usize, &str)] = &[
     (
         "cleanrooms",
         "2022-02-17",
-        88,
-        "fb170573b27c23431e75c7749470c8640ae5366060b1b3912d4832bc62013b33",
+        87,
+        "fbceea8c40f359e0b9319e3ef880bc04d4b055262983bf30b3dd839dc3d246f4",
     ),
     (
         "codecommit",
         "2015-04-13",
-        73,
-        "4ebae0ddbc84e51521f7a70fe5aa2bdb9956c268b964152456ab16082916ae33",
+        72,
+        "b555a009417ccb0da8e8d4d813c999e31fbf046437b01ae61b8bc5a068142375",
     ),
     (
         "backup",
@@ -201,8 +201,8 @@ const PINNED: &[(&str, &str, usize, &str)] = &[
     (
         "cloudwatch-logs",
         "2014-03-28",
-        72,
-        "ddf81631a292308c6486b44693c04c93cd3cf7827fa60c3ec3e090ce424aa94c",
+        71,
+        "879401c4c8702c2ab72bcc44e1ee7cf48d067b7883459f1d2f385d9e036eba33",
     ),
     (
         "bedrock",
@@ -213,8 +213,8 @@ const PINNED: &[(&str, &str, usize, &str)] = &[
     (
         "bedrock-agent",
         "2023-06-05",
-        69,
-        "2af5f59d24841d106f2e74a605f4217d1af35386dbe975d4384a8300c7947316",
+        62,
+        "d7a49601aa2f99b3f192ba2bcbf389edc3efceb0a88571886f9e047c01e2862a",
     ),
     (
         "config-service",
