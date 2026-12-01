@@ -1,3 +1,5 @@
+mod hosted_zones;
+
 use super::{cursor, request_fields};
 use crate::{consumer_fixture, input, request};
 use inventory_core::catalog::runtime::{CallablePlan, RuntimeCatalog};

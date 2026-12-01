@@ -12,7 +12,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         class: Some(OverlayClass::Enumerate),
         scope: Some(Scope::Account),
         items: Some(ItemSelector::parse("HostedZones")?),
-        page_size: Some(5),
+        page_size: Some(100),
         quota_group: Some("route53".to_owned()),
         queryable: vec![path("Id")?, path("Name")?, path("Config.PrivateZone")?, path("LinkedService.ServicePrincipal")?],
         identity: Some(Identity::Key(vec![path("Id")?])),
