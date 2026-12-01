@@ -1,64 +1,34 @@
-use super::super::empty;
+use super::super::lowering;
 use crate::classes::DenyReason;
-use crate::overlay::{NameError, OperationOverlay, OverlayClass};
+use crate::overlay::{NameError, OperationOverlay};
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
-            "UpdateAlias",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("UpdateAlias", lowering::denied(DenyReason::Mutating)),
         (
             "UpdateCapacityProvider",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
         (
             "UpdateCodeSigningConfig",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
         (
             "UpdateEventSourceMapping",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
-        (
-            "UpdateFunctionCode",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("UpdateFunctionCode", lowering::denied(DenyReason::Mutating)),
         (
             "UpdateFunctionConfiguration",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
         (
             "UpdateFunctionEventInvokeConfig",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
         (
             "UpdateFunctionUrlConfig",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
     ])
 }

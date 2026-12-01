@@ -1,120 +1,33 @@
-use super::super::empty;
+use super::super::lowering;
 use crate::classes::DenyReason;
-use crate::overlay::{NameError, OperationOverlay, OverlayClass};
+use crate::overlay::{NameError, OperationOverlay};
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
         (
             "UpdatePrimaryRegion",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
-        (
-            "Decapsulate",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Secret)),
-                ..empty()
-            },
-        ),
-        (
-            "Decrypt",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Content)),
-                ..empty()
-            },
-        ),
-        (
-            "DeriveSharedSecret",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Secret)),
-                ..empty()
-            },
-        ),
-        (
-            "Encapsulate",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Secret)),
-                ..empty()
-            },
-        ),
-        (
-            "GenerateDataKey",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Secret)),
-                ..empty()
-            },
-        ),
-        (
-            "GenerateDataKeyPair",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Secret)),
-                ..empty()
-            },
-        ),
-        (
-            "GenerateRandom",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Secret)),
-                ..empty()
-            },
-        ),
-        (
-            "Encrypt",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Paid)),
-                ..empty()
-            },
-        ),
+        ("Decapsulate", lowering::denied(DenyReason::Secret)),
+        ("Decrypt", lowering::denied(DenyReason::Content)),
+        ("DeriveSharedSecret", lowering::denied(DenyReason::Secret)),
+        ("Encapsulate", lowering::denied(DenyReason::Secret)),
+        ("GenerateDataKey", lowering::denied(DenyReason::Secret)),
+        ("GenerateDataKeyPair", lowering::denied(DenyReason::Secret)),
+        ("GenerateRandom", lowering::denied(DenyReason::Secret)),
+        ("Encrypt", lowering::denied(DenyReason::Paid)),
         (
             "GenerateDataKeyPairWithoutPlaintext",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Paid)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Paid),
         ),
         (
             "GenerateDataKeyWithoutPlaintext",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Paid)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Paid),
         ),
-        (
-            "GenerateMac",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Paid)),
-                ..empty()
-            },
-        ),
-        (
-            "ReEncrypt",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Paid)),
-                ..empty()
-            },
-        ),
-        (
-            "Sign",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Paid)),
-                ..empty()
-            },
-        ),
-        (
-            "Verify",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Paid)),
-                ..empty()
-            },
-        ),
-        (
-            "VerifyMac",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Paid)),
-                ..empty()
-            },
-        ),
+        ("GenerateMac", lowering::denied(DenyReason::Paid)),
+        ("ReEncrypt", lowering::denied(DenyReason::Paid)),
+        ("Sign", lowering::denied(DenyReason::Paid)),
+        ("Verify", lowering::denied(DenyReason::Paid)),
+        ("VerifyMac", lowering::denied(DenyReason::Paid)),
     ])
 }
