@@ -3,34 +3,6 @@ use super::support::*;
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
         (
-            "AssociateBackupVaultMpaApprovalTeam",
-            deferred_missing_binding(
-                &["BackupVaultName", "MpaApprovalTeamArn"],
-                "Associates an MPA approval team with a backup vault.",
-            ),
-        ),
-        (
-            "CancelLegalHold",
-            deferred_missing_binding(
-                &["LegalHoldId", "CancelDescription"],
-                "Removes the specified legal hold on a recovery point. This action can only be performed by a user with sufficient permissions.",
-            ),
-        ),
-        (
-            "CreateBackupAccessPoint",
-            deferred_missing_binding(
-                &["Name", "RecoveryPointArn"],
-                "Creates a backup access point for an Amazon S3 recovery point. A backup access point provides on-demand, read-only access to the backup data in a recovery point through an Amazon S3 access point, without initiating a restore.…",
-            ),
-        ),
-        (
-            "CreateBackupPlan",
-            deferred_missing_binding(
-                &["BackupPlan"],
-                "Creates a backup plan using a backup plan name and backup rules. A backup plan is a document that contains information that Backup uses to schedule tasks that create recovery points for resources. If you call CreateBackupPlan…",
-            ),
-        ),
-        (
             "CreateBackupSelection",
             deferred_missing_binding(
                 &["BackupPlanId", "BackupSelection"],
@@ -38,164 +10,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         (
-            "CreateBackupVault",
-            deferred_missing_binding(
-                &["BackupVaultName"],
-                "Creates a logical container where backups are stored. A CreateBackupVault request includes a name, optionally one or more resource tags, an encryption key, and a request ID. Do not include sensitive data, such as passport…",
-            ),
-        ),
-        (
-            "CreateFramework",
-            deferred_missing_binding(
-                &["FrameworkName", "FrameworkControls"],
-                "Creates a framework with one or more controls. A framework is a collection of controls that you can use to evaluate your backup practices. By using pre-built customizable controls to define your policies, you can evaluate whether…",
-            ),
-        ),
-        (
-            "CreateLegalHold",
-            deferred_missing_binding(
-                &["Title", "Description"],
-                "Creates a legal hold on a recovery point (backup). A legal hold is a restraint on altering or deleting a backup until an authorized user cancels the legal hold. Any actions to delete or disassociate a recovery point will fail…",
-            ),
-        ),
-        (
-            "CreateLogicallyAirGappedBackupVault",
-            deferred_missing_binding(
-                &["BackupVaultName", "MinRetentionDays", "MaxRetentionDays"],
-                "Creates a logical container to where backups may be copied. This request includes a name, the Region, the maximum number of retention days, the minimum number of retention days, and optionally can include tags and a creator…",
-            ),
-        ),
-        (
-            "CreateReportPlan",
-            deferred_missing_binding(
-                &["ReportPlanName", "ReportDeliveryChannel", "ReportSetting"],
-                "Creates a report plan. A report plan is a document that contains information about the contents of the report and where Backup will deliver it. If you call CreateReportPlan with a plan that already exists, you receive an…",
-            ),
-        ),
-        (
-            "CreateRestoreAccessBackupVault",
-            deferred_missing_binding(
-                &["SourceBackupVaultArn"],
-                "Creates a restore access backup vault that provides temporary access to recovery points in a logically air-gapped backup vault, subject to MPA approval.",
-            ),
-        ),
-        (
-            "CreateRestoreTestingPlan",
-            deferred_missing_binding(
-                &["RestoreTestingPlan"],
-                "Creates a restore testing plan. The first of two steps to create a restore testing plan. After this request is successful, finish the procedure using CreateRestoreTestingSelection.",
-            ),
-        ),
-        (
-            "CreateRestoreTestingSelection",
-            deferred_missing_binding(
-                &["RestoreTestingPlanName", "RestoreTestingSelection"],
-                "This request can be sent after CreateRestoreTestingPlan request returns successfully. This is the second part of creating a resource testing plan, and it must be completed sequentially. This consists of…",
-            ),
-        ),
-        (
-            "CreateTieringConfiguration",
-            deferred_missing_binding(
-                &["TieringConfiguration"],
-                "Creates a tiering configuration. A tiering configuration enables automatic movement of backup data to a lower-cost storage tier based on the age of backed-up objects in the backup vault. Each vault can only have one…",
-            ),
-        ),
-        (
-            "DeleteBackupAccessPoint",
-            deferred_missing_binding(
-                &["AccessPointArn"],
-                "Deletes a backup access point. This deletes the underlying Amazon S3 access point and, if no other backup access points remain for the recovery point, resumes lifecycle transitions for that recovery point. Always delete backup…",
-            ),
-        ),
-        (
-            "DeleteBackupPlan",
-            deferred_missing_binding(
-                &["BackupPlanId"],
-                "Deletes a backup plan. A backup plan can only be deleted after all associated selections of resources have been deleted. Deleting a backup plan deletes the current version of a backup plan. Previous versions, if any, will still…",
-            ),
-        ),
-        (
             "DeleteBackupSelection",
             deferred_missing_binding(
                 &["BackupPlanId", "SelectionId"],
                 "Deletes the resource selection associated with a backup plan that is specified by the SelectionId .",
-            ),
-        ),
-        (
-            "DeleteBackupVault",
-            deferred_missing_binding(
-                &["BackupVaultName"],
-                "Deletes the backup vault identified by its name. A vault can be deleted only if it is empty.",
-            ),
-        ),
-        (
-            "DeleteBackupVaultAccessPolicy",
-            deferred_missing_binding(
-                &["BackupVaultName"],
-                "Deletes the policy document that manages permissions on a backup vault.",
-            ),
-        ),
-        (
-            "DeleteBackupVaultLockConfiguration",
-            deferred_missing_binding(
-                &["BackupVaultName"],
-                "Deletes Backup Vault Lock from a backup vault specified by a backup vault name. If the Vault Lock configuration is immutable, then you cannot delete Vault Lock using API operations, and you will receive an InvalidRequestException…",
-            ),
-        ),
-        (
-            "DeleteBackupVaultNotifications",
-            deferred_missing_binding(
-                &["BackupVaultName"],
-                "Deletes event notifications for the specified backup vault.",
-            ),
-        ),
-        (
-            "DeleteFramework",
-            deferred_missing_binding(
-                &["FrameworkName"],
-                "Deletes the framework specified by a framework name.",
-            ),
-        ),
-        (
-            "DeleteRecoveryPoint",
-            deferred_missing_binding(
-                &["BackupVaultName", "RecoveryPointArn"],
-                "Deletes the recovery point specified by a recovery point ID. If the recovery point ID belongs to a continuous backup, calling this endpoint deletes the existing continuous backup and stops future continuous backup. When an IAM…",
-            ),
-        ),
-        (
-            "DeleteReportPlan",
-            deferred_missing_binding(
-                &["ReportPlanName"],
-                "Deletes the report plan specified by a report plan name.",
-            ),
-        ),
-        (
-            "DeleteRestoreTestingPlan",
-            deferred_missing_binding(
-                &["RestoreTestingPlanName"],
-                "This request deletes the specified restore testing plan. Deletion can only successfully occur if all associated restore testing selections are deleted first.",
-            ),
-        ),
-        (
-            "DeleteRestoreTestingSelection",
-            deferred_missing_binding(
-                &["RestoreTestingPlanName", "RestoreTestingSelectionName"],
-                "Input the Restore Testing Plan name and Restore Testing Selection name. All testing selections associated with a restore testing plan must be deleted before the restore testing plan can be deleted.",
-            ),
-        ),
-        (
-            "DeleteTieringConfiguration",
-            deferred_missing_binding(
-                &["TieringConfigurationName"],
-                "Deletes the tiering configuration specified by a tiering configuration name.",
-            ),
-        ),
-        (
-            "DescribeBackupAccessPoint",
-            deferred_missing_binding(
-                &["AccessPointArn"],
-                "Returns metadata about a backup access point, including its status and the details of the underlying Amazon S3 access point. After a backup access point reaches the AVAILABLE status, use this operation to retrieve the Amazon S3…",
             ),
         ),
         (
@@ -226,13 +44,6 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     Paginator::None,
                 )?
             },
-        ),
-        (
-            "DescribeCopyJob",
-            deferred_missing_binding(
-                &["CopyJobId"],
-                "Returns metadata associated with creating a copy of a resource.",
-            ),
         ),
     ])
 }
@@ -265,20 +76,6 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "DescribeGlobalSettings",
             deferred(
                 "No safe resource collection plan is approved for this modeled operation. Its output is GlobalSettings, LastUpdateTime; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Describes whether the Amazon Web Services account has enabled different cross-account management options, including cross-account backup, multi-party approval, and delegated administrator. Returns an error if the account is not a…",
-            ),
-        ),
-        (
-            "DescribeProtectedResource",
-            deferred_missing_binding(
-                &["ResourceArn"],
-                "Returns information about a saved resource, including the last time it was backed up, its Amazon Resource Name (ARN), and the Amazon Web Services service type of the saved resource.",
-            ),
-        ),
-        (
-            "DescribeRecoveryPoint",
-            deferred_missing_binding(
-                &["BackupVaultName", "RecoveryPointArn"],
-                "Returns metadata associated with a recovery point, including ID, status, encryption, and lifecycle.",
             ),
         ),
         (
@@ -317,48 +114,6 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             },
         ),
         (
-            "DescribeRestoreJob",
-            deferred_missing_binding(
-                &["RestoreJobId"],
-                "Returns metadata associated with a restore job that is specified by a job ID.",
-            ),
-        ),
-        (
-            "DescribeScanJob",
-            deferred_missing_binding(
-                &["ScanJobId"],
-                "Returns scan job details for the specified ScanJobID.",
-            ),
-        ),
-        (
-            "DisassociateBackupVaultMpaApprovalTeam",
-            deferred_missing_binding(
-                &["BackupVaultName"],
-                "Removes the association between an MPA approval team and a backup vault, disabling the MPA approval workflow for restore operations.",
-            ),
-        ),
-        (
-            "DisassociateRecoveryPoint",
-            deferred_missing_binding(
-                &["BackupVaultName", "RecoveryPointArn"],
-                "Deletes the specified continuous backup recovery point from Backup and releases control of that continuous backup to the source service, such as Amazon RDS. The source service will continue to create and retain continuous backups…",
-            ),
-        ),
-        (
-            "DisassociateRecoveryPointFromParent",
-            deferred_missing_binding(
-                &["BackupVaultName", "RecoveryPointArn"],
-                "This action to a specific child (nested) recovery point removes the relationship between the specified recovery point and its parent (composite) recovery point.",
-            ),
-        ),
-        (
-            "ExportBackupPlanTemplate",
-            deferred_missing_binding(
-                &["BackupPlanId"],
-                "Returns the backup plan that is specified by the plan ID as a backup template.",
-            ),
-        ),
-        (
             "GetBackupPlan",
             deferred_missing_binding(
                 &["BackupPlanId"],
@@ -366,99 +121,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         (
-            "GetBackupPlanFromJSON",
-            deferred_missing_binding(
-                &["BackupPlanTemplateJson"],
-                "Returns a valid JSON document specifying a backup plan or an error.",
-            ),
-        ),
-        (
-            "GetBackupPlanFromTemplate",
-            deferred_missing_binding(
-                &["BackupPlanTemplateId"],
-                "Returns the template specified by its templateId as a backup plan.",
-            ),
-        ),
-        (
-            "GetBackupSelection",
-            deferred_missing_binding(
-                &["BackupPlanId", "SelectionId"],
-                "Returns selection metadata and a document in JSON format that specifies a list of resources that are associated with a backup plan.",
-            ),
-        ),
-        (
-            "GetBackupVaultAccessPolicy",
-            deferred_missing_binding(
-                &["BackupVaultName"],
-                "Returns the access policy document that is associated with the named backup vault.",
-            ),
-        ),
-        (
-            "GetBackupVaultNotifications",
-            deferred_missing_binding(
-                &["BackupVaultName"],
-                "Returns event notifications for the specified backup vault.",
-            ),
-        ),
-        (
-            "GetLegalHold",
-            deferred_missing_binding(
-                &["LegalHoldId"],
-                "This action returns details for a specified legal hold. The details are the body of a legal hold in JSON format, in addition to metadata.",
-            ),
-        ),
-        (
-            "GetPITRMalwareScanResults",
-            deferred_missing_binding(
-                &[
-                    "RecoveryPointArn",
-                    "BackupVaultName",
-                    "ScanEndTime",
-                    "MalwareScanner",
-                ],
-                "Returns the malware scan results for a specified point in time within a continuous (point-in-time recovery) backup.",
-            ),
-        ),
-        (
-            "GetRecoveryPointIndexDetails",
-            deferred_missing_binding(
-                &["BackupVaultName", "RecoveryPointArn"],
-                "This operation returns the metadata and details specific to the backup index associated with the specified recovery point.",
-            ),
-        ),
-        (
-            "GetRecoveryPointRestoreMetadata",
-            deferred_missing_binding(
-                &["BackupVaultName", "RecoveryPointArn"],
-                "Returns a set of metadata key-value pairs that were used to create the backup.",
-            ),
-        ),
-        (
-            "GetRestoreJobMetadata",
-            deferred_missing_binding(
-                &["RestoreJobId"],
-                "This request returns the metadata for the specified restore job.",
-            ),
-        ),
-        (
-            "GetRestoreTestingInferredMetadata",
-            deferred_missing_binding(
-                &["BackupVaultName", "RecoveryPointArn"],
-                "This request returns the minimal required set of metadata needed to start a restore job with secure default settings. BackupVaultName and RecoveryPointArn are required parameters. BackupVaultAccountId is an optional parameter.",
-            ),
-        ),
-        (
             "GetRestoreTestingPlan",
             deferred_missing_binding(
                 &["RestoreTestingPlanName"],
                 "Returns RestoreTestingPlan details for the specified RestoreTestingPlanName . The details are the body of a restore testing plan in JSON format, in addition to plan metadata.",
-            ),
-        ),
-        (
-            "GetRestoreTestingSelection",
-            deferred_missing_binding(
-                &["RestoreTestingPlanName", "RestoreTestingSelectionName"],
-                "Returns RestoreTestingSelection, which displays resources and elements of the restore testing plan.",
             ),
         ),
         (
@@ -492,20 +158,6 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             },
         ),
         (
-            "ListBackupAccessPointsByRecoveryPoint",
-            deferred_missing_binding(
-                &["RecoveryPointArn"],
-                "Returns the backup access points associated with the specified recovery point. If you own the recovery point and have shared it with other accounts, the response includes backup access points created by those accounts.",
-            ),
-        ),
-        (
-            "ListBackupAccessPointsByResource",
-            deferred_missing_binding(
-                &["ResourceArn"],
-                "Returns the backup access points associated with the specified resource, such as an Amazon S3 bucket.",
-            ),
-        ),
-        (
             "ListBackupJobSummaries",
             deferred(
                 "No safe resource collection plan is approved for this modeled operation. Its output is BackupJobSummaries, AggregationPeriod; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: This is a request for a summary of backup jobs created or running within the most recent 14 days. You can include parameters AccountID, State, ResourceType, MessageCategory, AggregationPeriod, MaxResults, or NextToken to filter…",
@@ -527,13 +179,6 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListBackupPlanTemplates",
             deferred(
                 "No safe resource collection plan is approved for this modeled operation. Its output is BackupPlanTemplatesList; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists the backup plan templates.",
-            ),
-        ),
-        (
-            "ListBackupPlanVersions",
-            deferred_missing_binding(
-                &["BackupPlanId"],
-                "Returns version metadata of your backup plans, including Amazon Resource Names (ARNs), backup plan IDs, creation and deletion dates, plan names, and version IDs.",
             ),
         ),
         (
@@ -654,13 +299,6 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             },
         ),
         (
-            "ListProtectedResourcesByBackupVault",
-            deferred_missing_binding(
-                &["BackupVaultName"],
-                "This request lists the protected resources corresponding to each backup vault.",
-            ),
-        ),
-        (
             "ListRecoveryPointsByBackupVault",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
@@ -681,20 +319,6 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     token("NextToken", "NextToken")?,
                 )?
             },
-        ),
-        (
-            "ListRecoveryPointsByLegalHold",
-            deferred_missing_binding(
-                &["LegalHoldId"],
-                "This action returns recovery point ARNs (Amazon Resource Names) of the specified legal hold.",
-            ),
-        ),
-        (
-            "ListRecoveryPointsByResource",
-            deferred_missing_binding(
-                &["ResourceArn"],
-                "The information about the recovery points of the type specified by a resource Amazon Resource Name (ARN). For Amazon EFS and Amazon EC2, this action only lists recovery points created by Backup.",
-            ),
         ),
         (
             "ListReportJobs",
@@ -719,13 +343,6 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     token("NextToken", "NextToken")?,
                 )?
             },
-        ),
-        (
-            "ListRestoreAccessBackupVaults",
-            deferred_missing_binding(
-                &["BackupVaultName"],
-                "Returns a list of restore access backup vaults associated with a specified backup vault.",
-            ),
         ),
         (
             "ListRestoreJobSummaries",
@@ -835,118 +452,11 @@ pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             },
         ),
         (
-            "PutBackupVaultAccessPolicy",
-            deferred_missing_binding(
-                &["BackupVaultName"],
-                "Sets a resource-based policy that is used to manage access permissions on the target backup vault. Requires a backup vault name and an access policy document in JSON format.",
-            ),
-        ),
-        (
-            "PutBackupVaultLockConfiguration",
-            deferred_missing_binding(
-                &["BackupVaultName"],
-                "Applies Backup Vault Lock to a backup vault, preventing attempts to delete any recovery point stored in or created in a backup vault. Vault Lock also prevents attempts to update the lifecycle policy that controls the retention…",
-            ),
-        ),
-        (
-            "PutBackupVaultNotifications",
-            deferred_missing_binding(
-                &["BackupVaultName", "SNSTopicArn", "BackupVaultEvents"],
-                "Turns on notifications on a backup vault for the specified topic and events.",
-            ),
-        ),
-        (
             "PutRestoreValidationResult",
             deferred_missing_binding(
                 &["RestoreJobId", "ValidationStatus"],
                 "This request allows you to send your independent self-run restore test validation results. RestoreJobId and ValidationStatus are required. Optionally, you can input a ValidationStatusMessage .",
             ),
-        ),
-        (
-            "RevokeRestoreAccessBackupVault",
-            deferred_missing_binding(
-                &["BackupVaultName", "RestoreAccessBackupVaultArn"],
-                "Revokes access to a restore access backup vault, removing the ability to restore from its recovery points and permanently deleting the vault.",
-            ),
-        ),
-        (
-            "StartBackupJob",
-            deferred_missing_binding(
-                &["BackupVaultName", "ResourceArn", "IamRoleArn"],
-                "Starts an on-demand backup job for the specified resource.",
-            ),
-        ),
-        (
-            "StartCopyJob",
-            deferred_missing_binding(
-                &[
-                    "RecoveryPointArn",
-                    "SourceBackupVaultName",
-                    "DestinationBackupVaultArn",
-                    "IamRoleArn",
-                ],
-                "Starts a job to create a one-time copy of the specified resource. Does not support continuous backups. See Copy job retry for information on how Backup retries copy job operations.",
-            ),
-        ),
-        (
-            "StartReportJob",
-            deferred_missing_binding(
-                &["ReportPlanName"],
-                "Starts an on-demand report job for the specified report plan.",
-            ),
-        ),
-        (
-            "StartRestoreJob",
-            deferred_missing_binding(
-                &["RecoveryPointArn", "Metadata"],
-                "Recovers the saved resource identified by an Amazon Resource Name (ARN).",
-            ),
-        ),
-        (
-            "StartScanJob",
-            deferred_missing_binding(
-                &[
-                    "BackupVaultName",
-                    "IamRoleArn",
-                    "MalwareScanner",
-                    "RecoveryPointArn",
-                    "ScanMode",
-                    "ScannerRoleArn",
-                ],
-                "Starts scanning jobs for specific resources.",
-            ),
-        ),
-        (
-            "StopBackupJob",
-            deferred_missing_binding(
-                &["BackupJobId"],
-                "Attempts to cancel a job to create a one-time backup of a resource. This action is not supported for the following services: Amazon Aurora Amazon DocumentDB (with MongoDB compatibility) Amazon FSx for Lustre Amazon FSx for NetApp…",
-            ),
-        ),
-        (
-            "TagResource",
-            deferred_missing_binding(
-                &["ResourceArn", "Tags"],
-                "Assigns a set of key-value pairs to a resource.",
-            ),
-        ),
-        (
-            "UntagResource",
-            deferred_missing_binding(
-                &["ResourceArn", "TagKeyList"],
-                "Removes a set of key-value pairs from a recovery point, backup plan, or backup vault identified by an Amazon Resource Name (ARN) This API is not supported for recovery points for resource types including Aurora, Amazon…",
-            ),
-        ),
-        (
-            "UpdateBackupPlan",
-            deferred_missing_binding(
-                &["BackupPlanId", "BackupPlan"],
-                "Updates the specified backup plan. The new version is uniquely identified by its ID.",
-            ),
-        ),
-        (
-            "UpdateFramework",
-            deferred_missing_binding(&["FrameworkName"], "Updates the specified framework."),
         ),
         (
             "UpdateGlobalSettings",
@@ -955,53 +465,88 @@ pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         (
-            "UpdateRecoveryPointIndexSettings",
-            deferred_missing_binding(
-                &["BackupVaultName", "RecoveryPointArn", "Index"],
-                "This operation updates the settings of a recovery point index. Required: BackupVaultName, RecoveryPointArn, and IAMRoleArn",
-            ),
-        ),
-        (
-            "UpdateRecoveryPointLifecycle",
-            deferred_missing_binding(
-                &["BackupVaultName", "RecoveryPointArn"],
-                "Sets the transition lifecycle of a recovery point. The lifecycle defines when a protected resource is transitioned to cold storage and when it expires. Backup transitions and expires backups automatically according to the…",
-            ),
-        ),
-        (
             "UpdateRegionSettings",
             deferred(
                 "No safe resource collection plan is approved for this modeled operation. Its output is not an inventory record; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Updates the current service opt-in settings for the Region. Use the DescribeRegionSettings API to determine the resource types that are supported.",
             ),
         ),
-        (
-            "UpdateReportPlan",
-            deferred_missing_binding(&["ReportPlanName"], "Updates the specified report plan."),
-        ),
-        (
-            "UpdateRestoreTestingPlan",
-            deferred_missing_binding(
-                &["RestoreTestingPlan", "RestoreTestingPlanName"],
-                "This request will send changes to your specified restore testing plan. RestoreTestingPlanName cannot be updated after it is created. RecoveryPointSelection can contain: Algorithm ExcludeVaults IncludeVaults RecoveryPointTypes…",
-            ),
-        ),
-        (
-            "UpdateRestoreTestingSelection",
-            deferred_missing_binding(
-                &[
-                    "RestoreTestingPlanName",
-                    "RestoreTestingSelection",
-                    "RestoreTestingSelectionName",
-                ],
-                "Updates the specified restore testing selection. Most elements except the RestoreTestingSelectionName can be updated with this request. You can use either protected resource ARNs or conditions, but not both.",
-            ),
-        ),
-        (
-            "UpdateTieringConfiguration",
-            deferred_missing_binding(
-                &["TieringConfigurationName", "TieringConfiguration"],
-                "This request will send changes to your specified tiering configuration. TieringConfigurationName cannot be updated after it is created. ResourceSelection can contain: Resources TieringDownSettingsInDays ResourceType",
-            ),
-        ),
     ])
 }
+
+// Explicit review decisions; Smithy supplies diagnostic text only.
+pub(super) const MODEL_DEFERRALS: &[&str] = &[
+    "AssociateBackupVaultMpaApprovalTeam",
+    "CancelLegalHold",
+    "CreateBackupAccessPoint",
+    "CreateBackupPlan",
+    "CreateBackupVault",
+    "CreateFramework",
+    "CreateLegalHold",
+    "CreateLogicallyAirGappedBackupVault",
+    "CreateReportPlan",
+    "CreateRestoreAccessBackupVault",
+    "CreateRestoreTestingPlan",
+    "CreateRestoreTestingSelection",
+    "CreateTieringConfiguration",
+    "DeleteBackupAccessPoint",
+    "DeleteBackupPlan",
+    "DeleteBackupVault",
+    "DeleteBackupVaultAccessPolicy",
+    "DeleteBackupVaultLockConfiguration",
+    "DeleteBackupVaultNotifications",
+    "DeleteFramework",
+    "DeleteRecoveryPoint",
+    "DeleteReportPlan",
+    "DeleteRestoreTestingPlan",
+    "DeleteRestoreTestingSelection",
+    "DeleteTieringConfiguration",
+    "DescribeBackupAccessPoint",
+    "DescribeCopyJob",
+    "DescribeProtectedResource",
+    "DescribeRecoveryPoint",
+    "DescribeRestoreJob",
+    "DescribeScanJob",
+    "DisassociateBackupVaultMpaApprovalTeam",
+    "DisassociateRecoveryPoint",
+    "DisassociateRecoveryPointFromParent",
+    "ExportBackupPlanTemplate",
+    "GetBackupPlanFromJSON",
+    "GetBackupPlanFromTemplate",
+    "GetBackupSelection",
+    "GetBackupVaultAccessPolicy",
+    "GetBackupVaultNotifications",
+    "GetLegalHold",
+    "GetPITRMalwareScanResults",
+    "GetRecoveryPointIndexDetails",
+    "GetRecoveryPointRestoreMetadata",
+    "GetRestoreJobMetadata",
+    "GetRestoreTestingInferredMetadata",
+    "GetRestoreTestingSelection",
+    "ListBackupAccessPointsByRecoveryPoint",
+    "ListBackupAccessPointsByResource",
+    "ListBackupPlanVersions",
+    "ListProtectedResourcesByBackupVault",
+    "ListRecoveryPointsByLegalHold",
+    "ListRecoveryPointsByResource",
+    "ListRestoreAccessBackupVaults",
+    "PutBackupVaultAccessPolicy",
+    "PutBackupVaultLockConfiguration",
+    "PutBackupVaultNotifications",
+    "RevokeRestoreAccessBackupVault",
+    "StartBackupJob",
+    "StartCopyJob",
+    "StartReportJob",
+    "StartRestoreJob",
+    "StartScanJob",
+    "StopBackupJob",
+    "TagResource",
+    "UntagResource",
+    "UpdateBackupPlan",
+    "UpdateFramework",
+    "UpdateRecoveryPointIndexSettings",
+    "UpdateRecoveryPointLifecycle",
+    "UpdateReportPlan",
+    "UpdateRestoreTestingPlan",
+    "UpdateRestoreTestingSelection",
+    "UpdateTieringConfiguration",
+];
