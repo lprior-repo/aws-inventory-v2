@@ -1,3 +1,4 @@
+use super::graph_live::finish_test;
 use super::postgres_support::{self as pg, TestResult};
 use cmdb_view::{Database, GraphConnection, GraphLimits, ScopedTag, TagAffiliation};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
@@ -205,12 +206,5 @@ async fn given_real_native_tags_when_reading_then_affiliations_are_scoped_bounde
         .query_async::<redis::Value>(&mut connection)
         .await;
     let finished = fixture.finish().await;
-    match (result.and(finished), cleanup) {
-        (Ok(()), Ok(_)) => Ok(()),
-        (Err(error), Ok(_)) => Err(error),
-        (Ok(()), Err(error)) => Err(error.into()),
-        (Err(error), Err(cleanup)) => {
-            Err(format!("{error}; graph cleanup failed: {cleanup}").into())
-        }
-    }
+    finish_test(result.and(finished), cleanup)
 }

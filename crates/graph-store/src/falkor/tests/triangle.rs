@@ -1,20 +1,13 @@
 use super::cycle::edge_rows;
-use super::{TestResult, owner, peer};
+use super::{TestResult, fixture_node, peer, referred_edges};
 use crate::cypher::Direction;
 use crate::falkor::FalkorDb;
-use crate::{
-    EdgeRow, GraphBackend, GraphLimits, NodeKey, PathResult, Provenance, Truncation, cypher,
-};
-use inventory_core::inventory::{Relation, ResourceId};
+use crate::{EdgeRow, GraphBackend, GraphLimits, NodeKey, PathResult, Truncation, cypher};
+use inventory_core::inventory::ResourceId;
 use std::collections::VecDeque;
 
 fn fixture() -> Result<([NodeKey; 3], [EdgeRow; 3]), Box<dyn std::error::Error>> {
-    let key = |id| {
-        let mut key = owner()?;
-        key.id = ResourceId::parse(id)?;
-        Ok::<_, Box<dyn std::error::Error>>(key)
-    };
-    let (a, r, s) = (key("A")?, key("R")?, key("s")?);
+    let (a, r, s) = (fixture_node("A")?, fixture_node("R")?, fixture_node("s")?);
     let mut ranked = [
         (crate::encoding::digest(&a)?, a),
         (crate::encoding::digest(&r)?, r),
@@ -22,15 +15,7 @@ fn fixture() -> Result<([NodeKey; 3], [EdgeRow; 3]), Box<dyn std::error::Error>>
     ];
     ranked.sort_by(|left, right| left.0.cmp(&right.0));
     let [(_, a), (_, s), (_, root)] = ranked;
-    let relation = Relation::parse("refers")?;
-    let provenance = Provenance::parse("fixture")?;
-    let edge = |from: &NodeKey, to: &NodeKey| EdgeRow {
-        from: from.clone(),
-        to: to.clone(),
-        relation: relation.clone(),
-        provenance: provenance.clone(),
-    };
-    let edges = [edge(&a, &s), edge(&root, &a), edge(&root, &s)];
+    let edges = referred_edges([(&a, &s), (&root, &a), (&root, &s)], "fixture")?;
     Ok(([root, a, s], edges))
 }
 
@@ -70,18 +55,8 @@ fn script(
 
 async fn triangle_case(path: bool, additional: bool, edge_budget: usize) -> TestResult {
     let (keys, edges) = fixture()?;
-    let mut script = script(&keys, &edges, additional, edge_budget)?;
-    let expected_queries = script
-        .iter()
-        .map(|(query, _)| query.clone())
-        .collect::<Vec<_>>();
-    let peer = peer::Peer::start(move |query| {
-        let (expected, response) = script.pop_front().ok_or("unexpected extra query")?;
-        if query != expected {
-            return Err(format!("expected {expected}, got {query}"));
-        }
-        Ok(response)
-    })?;
+    let script = script(&keys, &edges, additional, edge_budget)?;
+    let (peer, expected_queries) = peer::scripted(script)?;
     let graph = FalkorDb::connect(&peer.endpoint, "triangle")?;
     let [root, _, target] = keys;
     let [cross, ra, rs] = edges;
@@ -137,17 +112,7 @@ async fn a_depth_boundary_reports_a_node_outside_the_visited_triangle() -> TestR
     cutoff.to = outside;
     let mut script = script(&keys, &edges, true, 3)?;
     script.get_mut(1).ok_or("missing depth probe")?.1 = edge_rows(&[cutoff]);
-    let expected_queries = script
-        .iter()
-        .map(|(query, _)| query.clone())
-        .collect::<Vec<_>>();
-    let peer = peer::Peer::start(move |query| {
-        let (expected, response) = script.pop_front().ok_or("unexpected extra query")?;
-        if query != expected {
-            return Err(format!("expected {expected}, got {query}"));
-        }
-        Ok(response)
-    })?;
+    let (peer, expected_queries) = peer::scripted(script)?;
     let graph = FalkorDb::connect(&peer.endpoint, "depth-cutoff")?;
     let result = graph.neighbors(root, GraphLimits::new(1, 3, 3)?).await?;
     let [cross, ra, rs] = edges;
