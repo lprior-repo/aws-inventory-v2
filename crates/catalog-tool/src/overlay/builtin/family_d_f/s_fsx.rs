@@ -1,8 +1,8 @@
-use super::support::{arn, inventory, key, queried, reviewed, tagged, token};
+use super::support::{arn, inventory, key, queried, reviewed_with_model_deferrals, tagged, token};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed(
+    reviewed_with_model_deferrals(
         "fsx",
         vec![
             queried(
@@ -241,5 +241,46 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             super::s_fsx_decisions_1::ENTRIES,
         ],
         &[],
+        MODEL_DEFERRALS,
     )
 }
+
+// Explicit deferrals; use the pinned model only to render their diagnostics.
+pub(super) const MODEL_DEFERRALS: &[&str] = &[
+    "AssociateFileSystemAliases",
+    "CancelDataRepositoryTask",
+    "CopyBackup",
+    "CopySnapshotAndUpdateVolume",
+    "CreateAndAttachS3AccessPoint",
+    "CreateDataRepositoryAssociation",
+    "CreateDataRepositoryTask",
+    "CreateFileCache",
+    "CreateFileSystem",
+    "CreateFileSystemFromBackup",
+    "CreateSnapshot",
+    "CreateStorageVirtualMachine",
+    "CreateVolume",
+    "CreateVolumeFromBackup",
+    "DeleteBackup",
+    "DeleteDataRepositoryAssociation",
+    "DeleteFileCache",
+    "DeleteFileSystem",
+    "DeleteSnapshot",
+    "DeleteStorageVirtualMachine",
+    "DeleteVolume",
+    "DescribeFileSystemAliases",
+    "DetachAndDeleteS3AccessPoint",
+    "DisassociateFileSystemAliases",
+    "ListTagsForResource",
+    "ReleaseFileSystemNfsV3Locks",
+    "RestoreVolumeFromSnapshot",
+    "StartMisconfiguredStateRecovery",
+    "TagResource",
+    "UntagResource",
+    "UpdateDataRepositoryAssociation",
+    "UpdateFileCache",
+    "UpdateFileSystem",
+    "UpdateSnapshot",
+    "UpdateStorageVirtualMachine",
+    "UpdateVolume",
+];

@@ -1,5 +1,4 @@
 mod s_data_pipeline;
-mod s_data_pipeline_decisions_0;
 mod s_database_migration_service;
 mod s_database_migration_service_decisions_0;
 mod s_database_migration_service_decisions_1;
@@ -39,9 +38,7 @@ mod s_dlm;
 mod s_dlm_decisions_0;
 mod s_docdb;
 mod s_docdb_decisions_0;
-mod s_docdb_decisions_1;
 mod s_docdb_elastic;
-mod s_docdb_elastic_decisions_0;
 mod s_drs;
 mod s_drs_decisions_0;
 mod s_drs_decisions_1;
@@ -73,20 +70,17 @@ mod s_elementalinference;
 mod s_elementalinference_decisions_0;
 mod s_emr;
 mod s_emr_containers;
-mod s_emr_containers_decisions_0;
 mod s_emr_decisions_0;
 mod s_emr_decisions_1;
 mod s_emr_serverless;
 mod s_emr_serverless_decisions_0;
 mod s_endusermessaging;
-mod s_endusermessaging_decisions_0;
 mod s_entityresolution;
 mod s_entityresolution_decisions_0;
 mod s_eventbridge;
 mod s_eventbridge_decisions_0;
 mod s_eventbridge_decisions_1;
 mod s_eventbridgev2;
-mod s_eventbridgev2_decisions_0;
 mod s_evs;
 mod s_evs_decisions_0;
 mod s_firehose;
@@ -95,7 +89,6 @@ mod s_fis;
 mod s_fis_decisions_0;
 mod s_fms;
 mod s_fms_decisions_0;
-mod s_fms_decisions_1;
 mod s_forecast;
 mod s_forecast_decisions_0;
 mod s_forecast_decisions_1;
@@ -197,4 +190,30 @@ pub(in crate::overlay) const MODEL_DEFERRALS: &[(&str, &[&str])] = &[
         "elasticsearch-service",
         s_elasticsearch_service::MODEL_DEFERRALS,
     ),
+    ("ecr", s_ecr::MODEL_DEFERRALS),
+    ("docdb", s_docdb::MODEL_DEFERRALS),
+    ("eventbridge", s_eventbridge::MODEL_DEFERRALS),
+    ("fsx", s_fsx::MODEL_DEFERRALS),
+    ("entityresolution", s_entityresolution::MODEL_DEFERRALS),
+    ("fms", s_fms::MODEL_DEFERRALS),
+    ("efs", s_efs::MODEL_DEFERRALS),
+    (
+        "elastic-load-balancing",
+        s_elastic_load_balancing::MODEL_DEFERRALS,
+    ),
+    ("detective", s_detective::MODEL_DEFERRALS),
+    ("elastic-beanstalk", s_elastic_beanstalk::MODEL_DEFERRALS),
+    ("endusermessaging", s_endusermessaging::MODEL_DEFERRALS),
+    ("devops-guru", s_devops_guru::MODEL_DEFERRALS),
+    ("elementalinference", s_elementalinference::MODEL_DEFERRALS),
+    ("emr-containers", s_emr_containers::MODEL_DEFERRALS),
+    ("fis", s_fis::MODEL_DEFERRALS),
+    ("eventbridgev2", s_eventbridgev2::MODEL_DEFERRALS),
+    ("evs", s_evs::MODEL_DEFERRALS),
+    ("emr-serverless", s_emr_serverless::MODEL_DEFERRALS),
+    ("data-pipeline", s_data_pipeline::MODEL_DEFERRALS),
+    ("docdb-elastic", s_docdb_elastic::MODEL_DEFERRALS),
+    ("ecr-public", s_ecr_public::MODEL_DEFERRALS),
+    ("dax", s_dax::MODEL_DEFERRALS),
+    ("dlm", s_dlm::MODEL_DEFERRALS),
 ];
