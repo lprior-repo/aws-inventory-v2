@@ -7,22 +7,27 @@ async fn given_all_source_access_points_on_two_pages_when_wire_decoded_then_ever
     let plan = catalog
         .lookup("s3-control", "ListAccessPoints")
         .ok_or("access-point plan absent")?;
+    let endpoint = super::super::super::execution::routing::resolve(
+        plan,
+        &RegionId::parse("us-east-1")?,
+    )?;
+    assert_eq!(
+        endpoint.url.host_str(),
+        Some("123456789012.s3-control.us-east-1.amazonaws.com")
+    );
     let first_request = request(plan, &[])?;
     assert!(
         first_request
-            .uri()
+            .uri
             .query()
             .ok_or("query absent")?
             .split('&')
             .any(|pair| pair == "dataSourceType=ALL")
     );
-    assert_eq!(
-        first_request.uri().host(),
-        Some("123456789012.s3-control.us-east-1.amazonaws.com")
-    );
+    assert_eq!(first_request.method, http::Method::GET);
     assert_eq!(
         first_request
-            .headers()
+            .headers
             .get("x-amz-account-id")
             .ok_or("account header absent")?,
         "123456789012"
@@ -45,7 +50,7 @@ async fn given_all_source_access_points_on_two_pages_when_wire_decoded_then_ever
     )?;
     assert!(
         next_request
-            .uri()
+            .uri
             .query()
             .ok_or("next query absent")?
             .split('&')
@@ -108,7 +113,7 @@ async fn given_agreements_on_two_servers_when_details_bind_then_exact_pairs_safe
         if first_bindings.is_none() {
             first_bindings = Some(request_bindings(detail, &fields)?);
         }
-        let body: serde_json::Value = serde_json::from_slice(encoded.body())?;
+        let body: serde_json::Value = serde_json::from_slice(encoded.body.as_ref())?;
         pairs.push((
             body.get("ServerId")
                 .and_then(serde_json::Value::as_str)
@@ -127,10 +132,14 @@ async fn given_agreements_on_two_servers_when_details_bind_then_exact_pairs_safe
             ("s-two".to_owned(), "a-two".to_owned())
         ]
     );
-    let response = decode(detail, br#"{"Agreement":{"Arn":"arn:aws:transfer:us-east-1:123456789012:agreement/s-one/a-one","AgreementId":"a-one","ServerId":"s-one","BaseDirectory":"/bucket/inbound","AccessRole":"arn:aws:iam::123456789012:role/transfer","Tags":[{"Key":"team","Value":"inventory"}]}}"#)?;
+    let bindings = first_bindings.ok_or("detail request absent")?;
+    let response = decode_with(
+        detail,
+        &bindings,
+        br#"{"Agreement":{"Arn":"arn:aws:transfer:us-east-1:123456789012:agreement/s-one/a-one","AgreementId":"a-one","ServerId":"s-one","BaseDirectory":"/bucket/inbound","AccessRole":"arn:aws:iam::123456789012:role/transfer","Tags":[{"Key":"team","Value":"inventory"}]}}"#,
+    )?;
     let rows = item_records(&response, detail.items())?;
     let expected = rows.first().ok_or("detail row absent")?.as_bytes().to_vec();
-    let bindings = first_bindings.ok_or("detail request absent")?;
     let observations = observations_with_request(detail, rows, &bindings)?;
     let (persisted, tags) = persist(detail, vec![(detail, None, bindings, observations)]).await?;
     let (kind, id, record) = persisted.first().ok_or("detail not persisted")?;

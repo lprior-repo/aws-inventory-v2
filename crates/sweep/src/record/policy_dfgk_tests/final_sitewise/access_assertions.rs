@@ -41,7 +41,7 @@ async fn target_lease(
             return Ok(lease);
         }
         let current = plan(catalog, "iotsitewise", operation)?;
-        let (request, _) = scenario.request(current, &lease)?;
+        let request = scenario.request(current, &lease)?;
         let body = match operation {
             "ListProjects" => {
                 json!({"projectSummaries":[{"id":PROJECT,"name":"owned project","creationDate":1.0,"lastUpdateDate":2.0}]})
@@ -86,7 +86,7 @@ async fn given_portal_and_project_bound_policies_when_native_resource_contradict
                 .claim(&scenario.sweep, 1001, 10000)
                 .await?
                 .ok_or("portal lease absent")?;
-            let (request, _) = scenario.request(portals, &lease)?;
+            let request = scenario.request(portals, &lease)?;
             scenario.apply(&catalog, portals, lease, &request, json!({"portalSummaries":[{"id":PORTAL,"name":"owned portal","status":{"state":"ACTIVE"}}]})).await?;
             let lease = target_lease(&mut scenario, &catalog, branch).await?;
             let bound_parent = lease
@@ -94,10 +94,17 @@ async fn given_portal_and_project_bound_policies_when_native_resource_contradict
                 .parent()
                 .ok_or("access policy lost bound canonical parent")?
                 .clone();
-            let (request, wire) = scenario.request(policies, &lease)?;
-            assert_eq!(wire.method(), http::Method::GET);
-            assert_eq!(query(&wire, "resourceType")?, branch);
-            let owner = query(&wire, "resourceId")?;
+            let request = scenario.request(policies, &lease)?;
+            let owner = if branch == "PORTAL" {
+                bound_parent.id.as_str()
+            } else {
+                bound_parent
+                    .id
+                    .as_str()
+                    .rsplit(':')
+                    .next()
+                    .ok_or("project identity absent")?
+            };
             assert_eq!(owner, if branch == "PORTAL" { PORTAL } else { PROJECT });
             let resource = if branch == "PORTAL" {
                 "portal"
@@ -138,8 +145,19 @@ async fn given_portal_and_project_bound_policies_when_native_resource_contradict
             if let Some(replacement) = replacement {
                 object.insert("resource".to_owned(), replacement);
             }
-            let result = scenario.apply(&catalog, policies, lease, &request,
-                json!({"accessPolicySummaries":[summary(FIRST_POLICY, resource, owner),second]})).await;
+            let result = scenario
+                .apply(
+                    &catalog,
+                    policies,
+                    lease,
+                    &request,
+                    json!({"accessPolicySummaries":[summary(FIRST_POLICY, resource, owner),second]}),
+                )
+                .await;
+            let wire = scenario.last_request()?;
+            assert_eq!(wire.method, http::Method::GET);
+            assert_eq!(query(&wire, "resourceType")?, branch);
+            assert_eq!(query(&wire, "resourceId")?, owner);
             let accepted = matches!(
                 variant,
                 ReturnedResource::Equal | ReturnedResource::NullOpposite

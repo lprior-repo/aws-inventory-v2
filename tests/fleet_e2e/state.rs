@@ -25,7 +25,7 @@ impl Session {
         rows: u16,
         behavior: Behavior,
     ) -> Result<Self> {
-        Self::new_probe(accounts, pages, rows, behavior, 1, 0, 0).await
+        Self::new_inner(accounts, pages, rows, behavior, None).await
     }
 
     pub(super) async fn new_probe(
@@ -37,18 +37,37 @@ impl Session {
         delay_ms: u16,
         payload_bytes: u16,
     ) -> Result<Self> {
-        let fixture = Fixture::create(accounts)?;
+        Self::new_inner(
+            accounts,
+            pages,
+            rows,
+            behavior,
+            Some((roots, delay_ms, payload_bytes)),
+        )
+        .await
+    }
+
+    async fn new_inner(
+        accounts: &[String],
+        pages: u16,
+        rows: u16,
+        behavior: Behavior,
+        probe: Option<(u16, u16, u16)>,
+    ) -> Result<Self> {
+        let fixture = Fixture::create(accounts, 2)?;
         let database = TestDatabase::create(&admin_url()?).await?;
         let pool = PgPoolOptions::new()
             .max_connections(2)
             .acquire_timeout(Duration::from_secs(5))
             .connect(database.url())
             .await?;
-        let scenario = Scenario::new(accounts, pages, rows, behavior)?.probe(
-            roots,
-            delay_ms,
-            payload_bytes,
-        )?;
+        let scenario = Scenario::new(accounts, pages, rows, behavior)?;
+        let scenario = match probe {
+            Some((roots, delay_ms, payload_bytes)) => {
+                scenario.probe(roots, delay_ms, payload_bytes)?
+            }
+            None => scenario,
+        };
         let peer = Peer::start(fixture.root.path(), scenario).await?;
         Ok(Self {
             fixture,
@@ -74,6 +93,16 @@ impl Session {
         )
         .bind(account)
         .bind(KIND)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    pub(super) async fn bucket_rows(&self, account: &str) -> Result<i64> {
+        Ok(sqlx::query_scalar(
+            "SELECT count(*) FROM inventory.resources WHERE account=$1 AND region='global' AND kind=$2",
+        )
+        .bind(account)
+        .bind(crate::catalog::BUCKET_KIND)
         .fetch_one(&self.pool)
         .await?)
     }
@@ -106,6 +135,9 @@ impl Session {
         &self,
         accounts: &[String],
         per_account: u64,
+        instance_rows: u64,
+        volume_rows: u64,
+        bucket_rows: u64,
     ) -> Result<SqlResourceCounts> {
         ensure!(
             (1..=128).contains(&accounts.len()) && per_account > 0,
@@ -114,10 +146,17 @@ impl Session {
         let started = Instant::now();
         let observed: Vec<ResourceCountRow> = tokio::time::timeout(
             DEADLINE,
-            sqlx::query_as("SELECT account,count(*),count(*) FILTER(WHERE kind=$1 AND region='global') FROM inventory.resources GROUP BY account ORDER BY account LIMIT 129")
-                .bind(KIND).fetch_all(&self.pool),
+            sqlx::query_as("SELECT account,count(*),count(*) FILTER(WHERE kind=$1 AND region<>'global'),count(*) FILTER(WHERE kind=$2 AND region<>'global'),count(*) FILTER(WHERE kind=$3 AND region='global') FROM inventory.resources GROUP BY account ORDER BY account LIMIT 129")
+                .bind(KIND).bind(crate::catalog::VOLUME_KIND).bind(crate::catalog::BUCKET_KIND).fetch_all(&self.pool),
         ).await.context("SQL cardinality query exceeded fixture deadline")??;
-        let mut counts = checked_counts(observed, accounts, per_account)?;
+        let mut counts = checked_counts(
+            observed,
+            accounts,
+            per_account,
+            instance_rows,
+            volume_rows,
+            bucket_rows,
+        )?;
         counts.verification_us = started.elapsed().as_micros();
         Ok(counts)
     }
@@ -149,7 +188,7 @@ impl Session {
 
 pub(super) type Snapshot = (String, String, String, Vec<u8>, i64, i64);
 
-type ResourceCountRow = (String, i64, i64);
+type ResourceCountRow = (String, i64, i64, i64, i64);
 
 #[derive(serde::Serialize)]
 pub(super) struct SqlResourceCounts {
@@ -169,6 +208,9 @@ fn checked_counts(
     observed: Vec<ResourceCountRow>,
     accounts: &[String],
     per_account: u64,
+    instance_rows: u64,
+    volume_rows: u64,
+    bucket_rows: u64,
 ) -> Result<SqlResourceCounts> {
     ensure!(
         observed.len() == accounts.len(),
@@ -182,16 +224,23 @@ fn checked_counts(
         per_account: Vec::with_capacity(observed.len()),
         verification_us: 0,
     };
-    for ((account, rows, matching_scope), expected) in observed.into_iter().zip(expected) {
+    for ((account, rows, instances, volumes, buckets), expected) in observed.into_iter().zip(expected) {
         ensure!(account == expected, "SQL resource account identity differs");
-        ensure!(
-            rows == matching_scope,
-            "SQL resource escaped fixture kind/region"
-        );
         let rows = u64::try_from(rows)?;
+        let instances = u64::try_from(instances)?;
+        let volumes = u64::try_from(volumes)?;
+        let buckets = u64::try_from(buckets)?;
+        let category_rows = instances
+            .checked_add(volumes)
+            .and_then(|value| value.checked_add(buckets))
+            .context("SQL category row count overflow")?;
         ensure!(
-            rows == per_account,
-            "SQL unique stored row count differs for {account}"
+            rows == per_account
+                && instances == instance_rows
+                && volumes == volume_rows
+                && buckets == bucket_rows
+                && category_rows == rows,
+            "SQL resource cardinality differs for {account}"
         );
         counts.unique_stored_rows = counts
             .unique_stored_rows

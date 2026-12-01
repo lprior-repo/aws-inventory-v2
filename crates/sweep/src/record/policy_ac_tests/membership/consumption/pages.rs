@@ -73,11 +73,12 @@ impl PageContext<'_, '_> {
             let cursor = Cursor::decode(lease.token())?;
             let fields = cursor.request_fields(plan.pagination())?;
             let actual_request = input::merge_input(&base, &fields)?;
-            let wire = request::encode(plan, "https://fixture.example.test", &base, &fields)?;
+            let wire =
+                super::super::super::sdk_request(plan, &actual_request, &page.body).await?;
             if service == "cognito-identity-provider" {
                 let target = format!("AWSCognitoIdentityProviderService.{}", case.operation);
                 assert_eq!(
-                    wire.headers()
+                    wire.headers
                         .get("x-amz-target")
                         .and_then(|value| value.to_str().ok()),
                     Some(target.as_str())

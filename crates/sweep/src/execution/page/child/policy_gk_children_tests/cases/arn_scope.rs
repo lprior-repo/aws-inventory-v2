@@ -45,7 +45,7 @@ async fn given_bound_definition_work_when_a_version_arn_has_wrong_scope_or_is_ma
             .claim(&scenario.sweep, 1000, 10000)
             .await?
             .ok_or("root lease absent")?;
-        let (request, _) = scenario.request(root, &lease)?;
+        let (request, _) = scenario.request(root, &lease).await?;
         scenario
             .apply(
                 &catalog,
@@ -61,7 +61,7 @@ async fn given_bound_definition_work_when_a_version_arn_has_wrong_scope_or_is_ma
             .claim(&scenario.sweep, 1000, 10000)
             .await?
             .ok_or("bound version lease absent")?;
-        let (request, _) = scenario.request(child, &lease)?;
+        let (request, wire) = scenario.request(child, &lease).await?;
         let field = compiled
             .fields
             .id("CoreDefinitionId")

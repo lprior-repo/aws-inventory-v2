@@ -11,7 +11,7 @@ async fn given_account_alias_observed_from_two_home_regions_when_collected_then_
         scenario.sweep = inventory_engine::inventory::SweepId::new(sweep.to_owned())?;
         scenario.seed(plan).await?;
         let lease = scenario.claim("ListAccountAliases").await?;
-        let (request, _) = scenario.request(plan, &lease)?;
+        let request = scenario.request(plan, &lease)?;
         scenario
             .apply(
                 &catalog,
@@ -25,11 +25,14 @@ async fn given_account_alias_observed_from_two_home_regions_when_collected_then_
             )
             .await?;
         scenario = scenario.reopen().await?;
-        let lease = scenario.claim("ListAccountAliases").await?;
-        let (request, wire) = scenario.request(plan, &lease)?;
+        let request = scenario.request(plan, &lease)?;
+        let wire = scenario
+            .apply(&catalog, plan, lease, &request, &xml(
+                "ListAccountAliases",
+                "<AccountAliases><member>example-corporation</member></AccountAliases><IsTruncated>false</IsTruncated>",
+            ))
+            .await?;
         request_contains(&wire, "Marker=resume2")?;
-        scenario.apply(&catalog, plan, lease, &request, &xml("ListAccountAliases",
-            "<AccountAliases><member>example-corporation</member></AccountAliases><IsTruncated>false</IsTruncated>")).await?;
         assert!(
             scenario
                 .store
@@ -61,19 +64,27 @@ async fn given_credential_only_for_another_user_when_all_users_pages_resume_then
     let mut scenario = Scenario::new(&catalog, "service-credential-metadata").await?;
     scenario.seed(plan).await?;
     let lease = scenario.claim("ListServiceSpecificCredentials").await?;
-    let (request, wire) = scenario.request(plan, &lease)?;
+    let request = scenario.request(plan, &lease)?;
+    let wire = scenario
+        .apply(&catalog, plan, lease, &request, &xml(
+            "ListServiceSpecificCredentials",
+            "<ServiceSpecificCredentials/><IsTruncated>true</IsTruncated><Marker>resume2</Marker>",
+        ))
+        .await?;
     request_contains(&wire, "AllUsers=true")?;
-    let body = std::str::from_utf8(wire.body())?;
+    let body = std::str::from_utf8(&wire.body)?;
     assert!(!body.contains("UserName=") && !body.contains("ServiceName="));
-    scenario.apply(&catalog, plan, lease, &request, &xml("ListServiceSpecificCredentials",
-        "<ServiceSpecificCredentials/><IsTruncated>true</IsTruncated><Marker>resume2</Marker>")).await?;
     scenario = scenario.reopen().await?;
     let lease = scenario.claim("ListServiceSpecificCredentials").await?;
-    let (request, wire) = scenario.request(plan, &lease)?;
+    let request = scenario.request(plan, &lease)?;
+    let wire = scenario
+        .apply(&catalog, plan, lease, &request, &xml(
+            "ListServiceSpecificCredentials",
+            "<ServiceSpecificCredentials><member><UserName>other-user</UserName><Status>Inactive</Status><ServiceUserName>other-user-at-123456789012</ServiceUserName><CreateDate>2026-01-01T00:00:00Z</CreateDate><ServiceSpecificCredentialId>ACCA1234567890EXAMPLE</ServiceSpecificCredentialId><ServiceName>codecommit.amazonaws.com</ServiceName></member></ServiceSpecificCredentials><IsTruncated>false</IsTruncated>",
+        ))
+        .await?;
     request_contains(&wire, "AllUsers=true")?;
     request_contains(&wire, "Marker=resume2")?;
-    scenario.apply(&catalog, plan, lease, &request, &xml("ListServiceSpecificCredentials",
-        "<ServiceSpecificCredentials><member><UserName>other-user</UserName><Status>Inactive</Status><ServiceUserName>other-user-at-123456789012</ServiceUserName><CreateDate>2026-01-01T00:00:00Z</CreateDate><ServiceSpecificCredentialId>ACCA1234567890EXAMPLE</ServiceSpecificCredentialId><ServiceName>codecommit.amazonaws.com</ServiceName></member></ServiceSpecificCredentials><IsTruncated>false</IsTruncated>")).await?;
     let nodes = scenario
         .assert_nodes("AWS::ApiOnly::IAMServiceSpecificCredential", 1)
         .await?;

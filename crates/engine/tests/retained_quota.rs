@@ -17,8 +17,8 @@ type TestResult = Result<(), Box<dyn Error>>;
 fn config(rate: u32) -> ExecutorConfig {
     ExecutorConfig {
         global_concurrency: 4,
-        per_bucket_concurrency: 2,
-        requests_per_second: rate,
+        per_bucket_concurrency: Some(2),
+        requests_per_second: Some(rate),
         max_attempts: 1,
         attempt_timeout_ms: 5_000,
         max_backoff_ms: 1,

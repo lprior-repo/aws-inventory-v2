@@ -48,22 +48,20 @@ async fn given_native_proton_stages_when_rooted_projected_and_reopened_per_page_
                 lease.scope().operation().as_str(),
             )
             .ok_or("persisted reviewed plan absent")?;
-        let (request, wire) = wire_request(plan, &lease, &home)?;
+        let request = wire_request(plan, &lease, &home)?;
+        let request_name = field_text(&request.record, "TemplateName")?.map(str::to_owned);
+        let major = field_text(&request.record, "MajorVersion")?.map(str::to_owned);
         assert!(
             seen.insert((
                 plan.operation_name().to_owned(),
                 lease.scope().branch().map(str::to_owned),
-                wire.get("templateName")
-                    .and_then(Json::as_str)
-                    .map(str::to_owned),
-                wire.get("majorVersion")
-                    .and_then(Json::as_str)
-                    .map(str::to_owned),
+                request_name,
+                major,
                 lease.token().is_some()
             )),
             "duplicate or cross-stage work admitted"
         );
-        let body = native_page(plan, &lease, &wire)?;
+        let body = native_page(plan, &lease, &request.record)?;
         apply_page(&store, &context, plan, lease, request, body).await?;
     }
     assert_eq!(seen.len(), 14);

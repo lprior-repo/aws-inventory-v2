@@ -53,27 +53,35 @@ pub struct AdmissionReport {
     pub effective_global_calls: u16,
     pub effective_per_bucket_concurrency: u16,
     pub effective_account_execution_workers: usize,
-    /// None selects the separate below-one-RPS period policy.
+    /// None indicates feedback-only or fractional-period rate admission.
     pub initial_adaptive_rps: Option<u32>,
 }
 
 impl AdmissionReport {
     pub(crate) fn new(budget: &Budget, selected_accounts: usize) -> Self {
         let spec = budget.spec();
-        let initial_adaptive_rps = match spec.max_rps_milli {
-            Some(rate) if rate < 1_000 => None,
-            ceiling => Some(
-                spec.initial_rps
-                    .unwrap_or(10)
-                    .min(ceiling.unwrap_or(100_000_000).saturating_div(1_000)),
-            ),
+        let initial_adaptive_rps = match (spec.max_rps_milli, spec.initial_rps) {
+            (None, None) => None,
+            (Some(rate), None) if rate < 1_000 => None,
+            (ceiling, initial) => {
+                let initial = match initial {
+                    Some(value) => value,
+                    None => 10,
+                };
+                let ceiling = match ceiling {
+                    Some(value) => value,
+                    None => 100_000_000,
+                };
+                Some(initial.min(ceiling.saturating_div(1_000)))
+            }
         };
         Self {
             configured: spec.clone(),
             effective_global_calls: budget.effective_global_calls(),
             effective_per_bucket_concurrency: spec
                 .per_bucket_concurrency
-                .unwrap_or_else(|| spec.calls_per_account.min(8)),
+                .unwrap_or(spec.calls_per_account)
+                .min(budget.effective_global_calls()),
             effective_account_execution_workers: budget
                 .effective_account_execution_workers(selected_accounts),
             initial_adaptive_rps,
@@ -95,23 +103,12 @@ pub struct ProjectionReport {
     pub rebuild_required: bool,
 }
 
-/// These counters belong to the shared pool, so they are reported once for the
-/// fleet. Subtracting overlapping account snapshots would double-count them.
+/// Fleet-wide observations; the official SDK transport does not expose socket handshakes or reuse.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct TransportReport {
-    pub connections_opened: usize,
-    pub connections_open: usize,
-    pub requests_sent: usize,
-    pub requests_reused: usize,
-    pub timeouts: usize,
-    pub http2_requests: usize,
-    pub bytes_read: usize,
-    pub handshake_ns: u64,
-    pub handshake_p99_ns: u64,
-    pub handshake_max_ns: u64,
-    pub hosts: usize,
-    pub idle_pool_evictions: usize,
-    pub connection_admission_wait_ns: u64,
+    pub requests_sent: u64,
+    pub bytes_read: u64,
+    pub request_errors: u64,
     pub successful_api_latency: SuccessfulApiLatencyReport,
 }
 
@@ -137,22 +134,12 @@ pub struct ServiceLatencyReport {
     pub max_ns: u64,
 }
 
-impl From<aws_wire::transport::Statistics> for TransportReport {
-    fn from(value: aws_wire::transport::Statistics) -> Self {
+impl From<inventory_sdk_runtime::Statistics> for TransportReport {
+    fn from(value: inventory_sdk_runtime::Statistics) -> Self {
         Self {
-            connections_opened: value.connections_opened,
-            connections_open: value.connections_open,
             requests_sent: value.requests_sent,
-            requests_reused: value.requests_reused,
-            timeouts: value.timeouts,
-            http2_requests: value.http2_requests,
             bytes_read: value.bytes_read,
-            handshake_ns: value.handshake_ns,
-            handshake_p99_ns: value.handshake_p99_ns,
-            handshake_max_ns: value.handshake_max_ns,
-            hosts: value.hosts,
-            idle_pool_evictions: value.idle_pool_evictions,
-            connection_admission_wait_ns: value.connection_admission_wait_ns,
+            request_errors: value.request_errors,
             successful_api_latency: SuccessfulApiLatencyReport::default(),
         }
     }
@@ -160,14 +147,14 @@ impl From<aws_wire::transport::Statistics> for TransportReport {
 
 impl
     From<(
-        aws_wire::transport::Statistics,
-        aws_wire::transport::ApiLatencySummary,
+        inventory_sdk_runtime::Statistics,
+        inventory_sdk_runtime::ApiLatencySummary,
     )> for TransportReport
 {
     fn from(
         (statistics, latency): (
-            aws_wire::transport::Statistics,
-            aws_wire::transport::ApiLatencySummary,
+            inventory_sdk_runtime::Statistics,
+            inventory_sdk_runtime::ApiLatencySummary,
         ),
     ) -> Self {
         let mut report = Self::from(statistics);
@@ -176,8 +163,8 @@ impl
     }
 }
 
-impl From<aws_wire::transport::ApiLatencySummary> for SuccessfulApiLatencyReport {
-    fn from(value: aws_wire::transport::ApiLatencySummary) -> Self {
+impl From<inventory_sdk_runtime::ApiLatencySummary> for SuccessfulApiLatencyReport {
+    fn from(value: inventory_sdk_runtime::ApiLatencySummary) -> Self {
         Self {
             overall: value.overall.into(),
             top_services_by_max: value
@@ -193,8 +180,8 @@ impl From<aws_wire::transport::ApiLatencySummary> for SuccessfulApiLatencyReport
     }
 }
 
-impl From<aws_wire::transport::LatencySummary> for ApiLatencyPercentiles {
-    fn from(value: aws_wire::transport::LatencySummary) -> Self {
+impl From<inventory_sdk_runtime::LatencySummary> for ApiLatencyPercentiles {
+    fn from(value: inventory_sdk_runtime::LatencySummary) -> Self {
         Self {
             samples: value.samples,
             p50_ns: value.p50_ns,
@@ -214,24 +201,43 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reported_default_start_respects_lower_whole_rate_ceilings()
-    -> Result<(), Box<dyn std::error::Error>> {
-        for (ceiling, expected) in [(None, 10), (Some(3_000), 3), (Some(50_000), 10)] {
+    fn feedback_only_defaults_report_no_rate_or_bucket_cap(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        // Given: a default budget with no rate or bucket override.
+        // When: admission settings are reported for one selected account.
+        // Then: reporting shows no adaptive start and the complete account window.
+        let budget = Budget::new(BudgetSpec::default())?;
+        let report = AdmissionReport::new(&budget, 1);
+        assert_eq!(report.initial_adaptive_rps, None);
+        assert_eq!(
+            report.effective_per_bucket_concurrency,
+            budget.effective_global_calls()
+        );
+        assert_eq!(report.effective_account_execution_workers, 8);
+        Ok(())
+    }
+
+    #[test]
+    fn explicit_bucket_and_rate_limits_remain_reported() -> Result<(), Box<dyn std::error::Error>> {
+        // Given: explicit bucket concurrency and whole-number rate ceilings.
+        // When: those settings are reported.
+        // Then: the configured bucket cap and adaptive start are visible.
+        for (ceiling, expected) in [(Some(3_000), 3), (Some(50_000), 10)] {
             let budget = Budget::new(BudgetSpec {
                 max_rps_milli: ceiling,
+                per_bucket_concurrency: Some(8),
                 ..BudgetSpec::default()
             })?;
             let report = AdmissionReport::new(&budget, 1);
             assert_eq!(report.initial_adaptive_rps, Some(expected));
             assert_eq!(report.effective_per_bucket_concurrency, 8);
-            assert_eq!(report.effective_account_execution_workers, 1);
         }
         Ok(())
     }
 
     #[test]
-    fn fractional_period_policies_do_not_report_an_adaptive_start()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn fractional_period_policies_do_not_report_an_adaptive_start(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         for rate in [4, 500, 999] {
             let budget = Budget::new(BudgetSpec {
                 max_rps_milli: Some(rate),
@@ -247,8 +253,8 @@ mod tests {
     }
 
     #[test]
-    fn reports_independent_global_bucket_and_worker_limits()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn reports_independent_global_bucket_and_worker_limits(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let budget = Budget::new(BudgetSpec {
             execution_workers: 8,
             account_execution_workers: Some(8),
@@ -263,18 +269,18 @@ mod tests {
         let report = AdmissionReport::new(&budget, 4);
         assert_eq!(report.configured, *budget.spec());
         assert_eq!(report.effective_global_calls, 4);
-        assert_eq!(report.effective_per_bucket_concurrency, 64);
+        assert_eq!(report.effective_per_bucket_concurrency, 4);
         assert_eq!(report.effective_account_execution_workers, 2);
         assert_eq!(report.initial_adaptive_rps, Some(50));
         Ok(())
     }
 
     #[test]
-    fn fleet_summary_serializes_latency_percentiles_and_top_services()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn fleet_summary_serializes_latency_percentiles_and_top_services(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let value = serde_json::to_value(report_with_telemetry()?)?;
-        assert_eq!(report_number(&value, "/transport/handshake_p99_ns")?, 41);
-        assert_eq!(report_number(&value, "/transport/handshake_max_ns")?, 52);
+        assert_eq!(report_number(&value, "/transport/requests_sent")?, 100);
+        assert_eq!(report_number(&value, "/transport/request_errors")?, 3);
         assert_eq!(
             report_number(&value, "/transport/successful_api_latency/overall/p999_ns")?,
             38
@@ -304,20 +310,20 @@ mod tests {
     fn report_with_telemetry() -> Result<FleetReport, Box<dyn std::error::Error>> {
         let budget = Budget::new(BudgetSpec::default())?;
         let transport = TransportReport::from((
-            aws_wire::transport::Statistics {
-                handshake_p99_ns: 41,
-                handshake_max_ns: 52,
+            inventory_sdk_runtime::Statistics {
+                requests_sent: 100,
+                request_errors: 3,
                 ..Default::default()
             },
-            aws_wire::transport::ApiLatencySummary {
-                overall: aws_wire::transport::LatencySummary {
+            inventory_sdk_runtime::ApiLatencySummary {
+                overall: inventory_sdk_runtime::LatencySummary {
                     samples: 100,
                     p50_ns: 11,
                     p99_ns: 32,
                     p999_ns: 38,
                     max_ns: 44,
                 },
-                top_services_by_max: vec![aws_wire::transport::ServiceLatencySummary {
+                top_services_by_max: vec![inventory_sdk_runtime::ServiceLatencySummary {
                     service: "s3".into(),
                     samples: 10,
                     max_ns: 44,

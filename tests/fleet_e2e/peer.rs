@@ -3,7 +3,7 @@ mod protocol;
 #[path = "peer/script.rs"]
 mod script;
 
-pub(super) use script::{Phase, Script, changed_value};
+pub(super) use script::{Phase, Script};
 
 use std::{
     collections::BTreeSet,
@@ -21,10 +21,10 @@ use tokio::{
 use tokio_rustls::TlsAcceptor;
 use tokio_util::sync::CancellationToken;
 
-use super::DEADLINE;
+use super::{DEADLINE, REGION};
 
 const MAX_CONNECTIONS: usize = 128;
-const MAX_REQUESTS: usize = 16_384;
+const MAX_REQUESTS: usize = 262_656;
 
 #[derive(Clone, Debug)]
 pub(super) enum Behavior {
@@ -40,17 +40,22 @@ pub(super) struct Scenario {
     rows: u16,
     behavior: Behavior,
     requests: Mutex<Vec<Request>>,
-    roots: u16,
+    regions: Vec<String>,
+    probe_plan: Option<super::catalog::ProbePlan>,
     delay: std::time::Duration,
     payload: String,
     active: std::sync::atomic::AtomicUsize,
+    connections: std::sync::atomic::AtomicUsize,
     peak_active: std::sync::atomic::AtomicUsize,
 }
 
 #[derive(Clone, Debug)]
 pub(super) struct Request {
     pub(super) account: String,
-    pub(super) path: String,
+    pub(super) region: String,
+    pub(super) service: String,
+    pub(super) operation: String,
+    pub(super) connection_id: usize,
     pub(super) page: Option<u16>,
     pub(super) root: Option<u16>,
 }
@@ -71,10 +76,12 @@ impl Scenario {
             rows,
             behavior,
             requests: Mutex::new(Vec::new()),
-            roots: 1,
+            regions: vec![REGION.to_owned()],
+            probe_plan: None,
             delay: std::time::Duration::ZERO,
             payload: String::new(),
             active: std::sync::atomic::AtomicUsize::new(0),
+            connections: std::sync::atomic::AtomicUsize::new(0),
             peak_active: std::sync::atomic::AtomicUsize::new(0),
         })
     }
@@ -84,22 +91,41 @@ impl Scenario {
             (1..=64).contains(&roots) && delay_ms <= 250,
             "probe root/delay bound"
         );
+        let plan = super::catalog::probe_plan(roots)?;
+        let per_account = usize::from(roots)
+            .checked_mul(usize::from(self.pages))
+            .and_then(|value| value.checked_add(2))
+            .context("probe request budget overflow")?;
         let requests = self
             .accounts
             .len()
-            .checked_mul(usize::from(roots))
-            .and_then(|value| value.checked_mul(usize::from(self.pages)))
-            .and_then(|value| value.checked_add(self.accounts.len()))
+            .checked_mul(per_account)
             .and_then(|value| value.checked_mul(2))
             .context("probe request budget overflow")?;
         ensure!(requests <= MAX_REQUESTS, "probe exceeds request log budget");
-        self.roots = roots;
+        self.regions = plan.regions.clone();
+        self.probe_plan = Some(plan);
         self.delay = std::time::Duration::from_millis(u64::from(delay_ms));
         ensure!(payload_bytes <= 2048, "probe payload bound");
         self.payload = (0..payload_bytes)
-            .map(|index| char::from(b'a'.saturating_add(u8::try_from(index % 26).unwrap_or(0))))
-            .collect();
+            .map(|index| {
+                let code = u32::from(b'a')
+                    .checked_add(u32::from(index % 26))
+                    .context("probe payload code point overflow")?;
+                char::from_u32(code).context("probe payload code point invalid")
+            })
+            .collect::<Result<String>>()?;
         Ok(self)
+    }
+    fn root_index(&self, operation: &str, region: &str) -> Option<u16> {
+        match &self.probe_plan {
+            Some(plan) => plan.root_index(operation, region),
+            None => match operation {
+                "DescribeInstances" => Some(0),
+                "ListBuckets" => Some(1),
+                _ => None,
+            },
+        }
     }
 
     pub(super) fn peak_active(&self) -> usize {
@@ -243,8 +269,11 @@ async fn connection(
 
     stream.set_nodelay(true)?;
     let mut tls = acceptor.accept(stream).await?;
+    let connection_id = scenario
+        .connections
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     for _ in 0..256 {
-        let Some(request) = protocol::read(&mut tls, &scenario).await? else {
+        let Some(request) = protocol::read(&mut tls, &scenario, connection_id).await? else {
             return Ok(());
         };
         let flight = request.root.map(|_| InFlight::new(&scenario));

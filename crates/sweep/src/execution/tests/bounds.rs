@@ -118,7 +118,7 @@ async fn given_the_largest_concurrency_when_resources_are_built_then_every_layer
     let transport = transport_config(&config, Some(SoftLimit::Unlimited))?;
     let settings = executor_config(config.concurrency, config.per_bucket_concurrency)?;
     assert_eq!(transport.max_connections, 4_096);
-    let _client = Client::new(transport)?;
+    let _client = shared_http_client(transport)?;
     let _executor = ApiExecutor::new(settings)?;
     assert!(lease_budget(settings)? > 0);
     Ok(())
@@ -154,7 +154,7 @@ fn given_transport_overrides_when_configured_then_the_pool_uses_them() -> TestRe
     let transport = transport_config(&config, Some(SoftLimit::Unlimited))?;
     assert_eq!(transport.idle_timeout, Duration::from_secs(10));
     assert_eq!(transport.pool_idle_per_host, 64);
-    assert_eq!(Client::new(transport)?.statistics(), Default::default());
+    let _client = shared_http_client(transport)?;
     Ok(())
 }
 

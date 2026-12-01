@@ -64,8 +64,7 @@ pub enum ChildProbeOutcome {
 
 pub async fn probe_children<'a, 'catalog>(
     catalog: &'a RuntimeCatalog<'catalog>,
-    credentials: &impl CredentialSource,
-    client: &Client,
+    context: &Context,
     executor: &ApiExecutor,
     scope: ProbeScope<'_>,
     children: ProbeChildren<'a, 'catalog>,
@@ -75,6 +74,7 @@ pub async fn probe_children<'a, 'catalog>(
         mut parents,
         samples,
     } = children;
+    crate::execution::validate_sdk_plans(catalog, plans.iter().copied())?;
     if plans.iter().any(|plan| !belongs(catalog, plan))
         || parents
             .iter()
@@ -90,8 +90,7 @@ pub async fn probe_children<'a, 'catalog>(
         let plan = task.plan;
         let probe = Probe {
             catalog,
-            credentials,
-            client,
+            context,
             executor,
             plan,
             scope,
@@ -446,7 +445,7 @@ struct Bound<'a, 'catalog> {
 impl Bound<'_, '_> {
     async fn send(
         self,
-        probe: Probe<'_, '_, impl CredentialSource>,
+        probe: Probe<'_, '_>,
     ) -> Result<ProbeAnswer, SweepError> {
         let endpoint = routing::resolve(self.plan, &self.request_region)?;
         probe

@@ -1,63 +1,38 @@
-use super::{Server, TestResult, fixture};
-use aws_wire::{
-    sign::Credentials,
-    transport::{Client, Config},
-};
+use super::{context::Context, fixture, server::Server, TestResult};
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
-    inventory::{AccountId, RegionId},
+    inventory::AccountId,
     record::{Value, ValueRef},
 };
-use inventory_engine::limiter::{ApiExecutor, ExecutorConfig};
-use inventory_sweep::{CredentialFailure, CredentialSource, ProbeScope, ProbeSession, probe_pair};
+use inventory_sweep::{ProbeScope, ProbeSession, probe_pair};
 use std::time::Duration;
 
-struct TestCredentials;
-impl CredentialSource for TestCredentials {
-    fn region(&self) -> &str {
-        "us-east-1"
-    }
-    async fn resolve(&self) -> Result<Credentials, CredentialFailure> {
-        Credentials::new("TEST", "TEST", None).map_err(|error| CredentialFailure {
-            retryable: false,
-            message: error.to_string(),
-        })
-    }
-}
 
 #[tokio::test]
 async fn given_bound_parent_row_when_pair_is_probed_then_raw_null_and_filled_values_survive()
 -> TestResult {
-    let bytes = fixture::compiled(1, |_| {})?;
+    let bytes = super::catalog::apprunner_compare_catalog()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    inventory_sweep::validate_sdk_catalog(&catalog)?;
     let server = Server::new().await?;
-    let client = Client::new(Config {
-        extra_ca_bundle: Some(server.ca.clone()),
-        ..Config::default()
-    })?;
-    let executor = ApiExecutor::new(ExecutorConfig {
-        max_attempts: 1,
-        ..ExecutorConfig::default()
-    })?;
-    let region = RegionId::parse("us-east-1")?;
-    let endpoint = server.endpoint()?;
+    let test_context = Context::new(&server)?;
+    let sdk_context = test_context.sdk_context().await?;
     let account = AccountId::parse("123456789012")?;
     let parent = catalog
-        .lookup("bindings", "ListParents0")
+        .lookup("apprunner", "ListVpcConnectors")
         .ok_or("parent missing")?;
     let child = catalog
-        .lookup("bindings", "ListChildren")
+        .lookup("apprunner", "DescribeVpcConnector")
         .ok_or("child missing")?;
     let session = ProbeSession::new(
         &catalog,
-        &TestCredentials,
-        &client,
-        &executor,
+        &sdk_context,
+        test_context.executor(),
         parent,
         ProbeScope {
-            region: &region,
+            region: test_context.region(),
             account: Some(&account),
-            endpoint_override: Some(&endpoint),
+            endpoint_override: Some(test_context.endpoint()),
         },
     )?;
     let (completed, completion) = tokio::sync::oneshot::channel();
@@ -67,8 +42,8 @@ async fn given_bound_parent_row_when_pair_is_probed_then_raw_null_and_filled_val
         result
     };
     let bodies = [
-        r#"{"Items":[{"Id":"one","Count":null}]}"#,
-        r#"{"Items":[{"Id":"one","Count":7}]}"#,
+        r#"{"VpcConnectors":[{"VpcConnectorArn":"arn-1","VpcConnectorName":null}]}"#,
+        r#"{"VpcConnector":{"VpcConnectorArn":"arn-1","VpcConnectorName":"filled"}}"#,
     ];
     let (_, requests) = tokio::time::timeout(Duration::from_secs(10), async {
         tokio::try_join!(probe, server.serve_until(&bodies, completion))
@@ -79,7 +54,7 @@ async fn given_bound_parent_row_when_pair_is_probed_then_raw_null_and_filled_val
 }
 
 async fn assert_raw_values<'catalog>(
-    session: &ProbeSession<'_, 'catalog, TestCredentials>,
+    session: &ProbeSession<'_, 'catalog>,
     child: &inventory_core::catalog::runtime::CallablePlan<'catalog>,
 ) -> TestResult {
     let page = session.root_page().await?;
@@ -95,7 +70,7 @@ async fn assert_raw_values<'catalog>(
     assert!(
         describe
             .values()
-            .any(|value| matches!(value, Value::Int(7)))
+            .any(|value| matches!(value, Value::Text(text) if text == "filled"))
     );
     Ok(())
 }

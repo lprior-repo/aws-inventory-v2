@@ -6,8 +6,8 @@ pub(super) async fn rejected_hint_wakes_existing_cooldown_and_local_capacity_wai
     let executor = ApiExecutor::with_seed(
         ExecutorConfig {
             global_concurrency: 3,
-            per_bucket_concurrency: 3,
-            requests_per_second: 1_000,
+            per_bucket_concurrency: Some(3),
+            requests_per_second: Some(1_000),
             ..config()
         },
         42,

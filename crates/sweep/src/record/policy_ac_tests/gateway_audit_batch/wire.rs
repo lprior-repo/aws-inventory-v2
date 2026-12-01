@@ -3,12 +3,12 @@ use super::*;
 pub(super) fn assert_wire(
     family: &Family,
     case: &ChildCase,
-    wire: &http::Request<bytes::Bytes>,
+    wire: &crate::sdk_test_support::CapturedRequest,
     parent_value: &str,
     resumed: bool,
 ) -> TestResult {
     if family.service == "batch" {
-        let body: Value = serde_json::from_slice(wire.body())?;
+        let body: Value = serde_json::from_slice(&wire.body)?;
         assert_eq!(
             body.get("jobQueue").and_then(Value::as_str),
             Some(parent_value)
@@ -28,15 +28,13 @@ pub(super) fn assert_wire(
         );
     } else {
         assert!(
-            wire.uri()
-                .path()
-                .contains(&format!("/apis/{parent_value}/"))
+            wire.uri.path().contains(&format!("/apis/{parent_value}/"))
                 || wire
-                    .uri()
+                    .uri
                     .path()
                     .contains(&format!("/restapis/{parent_value}/"))
         );
-        let query = wire.uri().query().unwrap_or("");
+        let query = wire.uri.query().unwrap_or("");
         assert!(!query.contains("embed"));
         assert_eq!(query.contains("later"), resumed);
     }

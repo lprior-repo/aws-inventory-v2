@@ -1,5 +1,4 @@
 use super::Verdict;
-use aws_wire::response::{ResponseContext, errors};
 
 enum Rule {
     GovCloud,
@@ -75,15 +74,13 @@ pub(super) fn verdict(
     service: &str,
     operation: &str,
     code: &str,
-    context: ResponseContext<'_>,
+    message: &str,
     account: &str,
     region: &str,
 ) -> Option<Verdict> {
     let (verdict, rule) = rule(service, operation, code)?;
-    match errors::message(context) {
-        Ok(Some(message)) if rule.matches(operation, account, region, &message) => Some(verdict),
-        _ => None,
-    }
+    rule.matches(operation, account, region, message)
+        .then_some(verdict)
 }
 
 const SECURITY_LAKE_DISABLED: &str = "The request failed because Security Lake isn't enabled for your account in any Regions. Enable Security Lake for your account and then try again.";

@@ -1,8 +1,10 @@
+use crate::sdk_test_support::production_fields;
+
 use super::*;
 use crate::record::policy_dfgk_tests::fixture;
 use inventory_core::{
     inventory::{AccountId, Kind},
-    record::Value,
+    record::{Key, Time, Value},
 };
 use std::collections::BTreeMap;
 
@@ -88,14 +90,69 @@ impl Scope {
 }
 
 fn page_rows(plan: &CallablePlan<'_>) -> TestResult<Vec<Record>> {
-    let body = serde_json::json!({"workspaceSummaries":[
-        {"workspaceId":"one","arn":"arn:aws:iottwinmaker:us-east-1:123456789012:workspace/one",
-         "creationDateTime":0,"updateDateTime":1},
-        {"workspaceId":"two","arn":"arn:aws:iottwinmaker:us-east-1:123456789012:workspace/two",
-         "creationDateTime":2,"updateDateTime":3}
-    ]});
-    let response = fixture::decode_as_sweep(plan, &serde_json::to_vec(&body)?)?;
+    let fields = production_fields()?;
+    let rows = vec![
+        value_map(
+            &fields,
+            &[
+                ("workspaceId", Value::Text("one".to_owned())),
+                (
+                    "arn",
+                    Value::Text(
+                        "arn:aws:iottwinmaker:us-east-1:123456789012:workspace/one".to_owned(),
+                    ),
+                ),
+                ("creationDateTime", Value::Time(Time::new(0, 0)?)),
+                ("updateDateTime", Value::Time(Time::new(1, 0)?)),
+            ],
+        )?,
+        value_map(
+            &fields,
+            &[
+                ("workspaceId", Value::Text("two".to_owned())),
+                (
+                    "arn",
+                    Value::Text(
+                        "arn:aws:iottwinmaker:us-east-1:123456789012:workspace/two".to_owned(),
+                    ),
+                ),
+                ("creationDateTime", Value::Time(Time::new(2, 0)?)),
+                ("updateDateTime", Value::Time(Time::new(3, 0)?)),
+            ],
+        )?,
+    ];
+    page_records(&fields, "workspaceSummaries", rows, plan)
+}
+
+fn page_records(
+    fields: &catalog_tool::smithy::Registry,
+    items: &str,
+    rows: Vec<Value>,
+    plan: &CallablePlan<'_>,
+) -> TestResult<Vec<Record>> {
+    let response = Record::encode(&Value::Map(BTreeMap::from([(
+        catalog_key(fields, items)?,
+        Value::List(rows),
+    )])))?;
     Ok(record::item_records(&response, plan.items())?)
+}
+
+fn value_map(
+    fields: &catalog_tool::smithy::Registry,
+    values: &[(&str, Value)],
+) -> TestResult<Value> {
+    values
+        .iter()
+        .map(|(name, value)| Ok((catalog_key(fields, name)?, value.clone())))
+        .collect::<TestResult<BTreeMap<_, _>>>()
+        .map(Value::Map)
+}
+
+fn catalog_key(fields: &catalog_tool::smithy::Registry, name: &str) -> TestResult<Key> {
+    fields
+        .id(name)
+        .map(Key::Field)
+        .ok_or_else(|| format!("catalog field {name} absent").into())
 }
 
 const BASELINE: [(&str, &str, &str); 2] = [
@@ -116,8 +173,8 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 #[test]
-fn given_fixture_page_when_rows_move_into_observations_then_pre_change_bytes_and_hashes_are_exact()
--> TestResult {
+fn given_fixture_page_when_rows_move_into_observations_then_pre_change_bytes_and_hashes_are_exact(
+) -> TestResult {
     let catalog = fixture::catalog()?;
     let plan = fixture::plan(&catalog, "iottwinmaker", "ListWorkspaces")?;
     let rows = page_rows(plan)?;
@@ -245,8 +302,8 @@ fn assert_references_match(actual: &[UnresolvedReference], expected: &[Unresolve
 }
 
 #[test]
-fn given_scene_page_and_workspace_request_when_prepared_then_nonempty_references_match_legacy()
--> TestResult {
+fn given_scene_page_and_workspace_request_when_prepared_then_nonempty_references_match_legacy(
+) -> TestResult {
     let bytes = crate::execution::test_catalog::compile(
         "iottwinmaker",
         "2021-11-29",
@@ -256,14 +313,40 @@ fn given_scene_page_and_workspace_request_when_prepared_then_nonempty_references
     )?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let plan = fixture::plan(&catalog, "iottwinmaker", "ListScenes")?;
-    let body = serde_json::json!({"sceneSummaries":[
-        {"sceneId":"one","arn":"arn:aws:iottwinmaker:us-east-1:123456789012:workspace/factory/scene/one",
-         "creationDateTime":0,"updateDateTime":1},
-        {"sceneId":"two","arn":"arn:aws:iottwinmaker:us-east-1:123456789012:workspace/factory/scene/two",
-         "creationDateTime":2,"updateDateTime":3}
-    ]});
-    let response = fixture::decode_as_sweep(plan, &serde_json::to_vec(&body)?)?;
-    let rows = record::item_records(&response, plan.items())?;
+    let fields = production_fields()?;
+    let rows = vec![
+        value_map(
+            &fields,
+            &[
+                ("sceneId", Value::Text("one".to_owned())),
+                (
+                    "arn",
+                    Value::Text(
+                        "arn:aws:iottwinmaker:us-east-1:123456789012:workspace/factory/scene/one"
+                            .to_owned(),
+                    ),
+                ),
+                ("creationDateTime", Value::Time(Time::new(0, 0)?)),
+                ("updateDateTime", Value::Time(Time::new(1, 0)?)),
+            ],
+        )?,
+        value_map(
+            &fields,
+            &[
+                ("sceneId", Value::Text("two".to_owned())),
+                (
+                    "arn",
+                    Value::Text(
+                        "arn:aws:iottwinmaker:us-east-1:123456789012:workspace/factory/scene/two"
+                            .to_owned(),
+                    ),
+                ),
+                ("creationDateTime", Value::Time(Time::new(2, 0)?)),
+                ("updateDateTime", Value::Time(Time::new(3, 0)?)),
+            ],
+        )?,
+    ];
+    let rows = page_records(&fields, "sceneSummaries", rows, plan)?;
     let kind = plan.kind();
     let relation = catalog
         .relationships_from(kind)
@@ -322,12 +405,7 @@ fn given_request_correlated_identity_when_request_changes_then_prepared_keys_cha
     };
     let field = *path.first().ok_or("request identity path absent")?;
     assert_eq!(catalog.catalog().field_name(field)?, "UserPoolId");
-    let response = fixture::decode_as_sweep(
-        plan,
-        br#"{"Providers":[{"ProviderName":"provider","ProviderType":"SAML"}]}"#,
-    )?;
-    let rows = record::item_records(&response, plan.items())?;
-    assert_eq!(rows.len(), 1);
+    let rows = provider_rows(plan)?;
     let mut scope = Scope::new()?;
     scope.home = RegionId::parse("us-west-2")?;
     for (pool, expected) in [
@@ -351,4 +429,19 @@ fn given_request_correlated_identity_when_request_changes_then_prepared_keys_cha
         );
     }
     Ok(())
+}
+
+fn provider_rows(plan: &CallablePlan<'_>) -> TestResult<Vec<Record>> {
+    let fields = production_fields()?;
+    let response = Record::encode(&Value::Map(BTreeMap::from([(
+        catalog_key(&fields, "Providers")?,
+        Value::List(vec![value_map(
+            &fields,
+            &[
+                ("ProviderName", Value::Text("provider".to_owned())),
+                ("ProviderType", Value::Text("SAML".to_owned())),
+            ],
+        )?]),
+    )])))?;
+    Ok(record::item_records(&response, plan.items())?)
 }

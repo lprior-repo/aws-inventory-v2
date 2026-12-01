@@ -4,8 +4,8 @@ use super::*;
 pub(super) async fn local_concurrency_is_independent_of_the_larger_global_limit() -> TestResult {
     let executor = ApiExecutor::with_seed(
         ExecutorConfig {
-            per_bucket_concurrency: 2,
-            requests_per_second: 1_000,
+            per_bucket_concurrency: Some(2),
+            requests_per_second: Some(1_000),
             ..config()
         },
         42,

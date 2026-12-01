@@ -81,9 +81,9 @@ pub(super) async fn check_permits(
     let executor = ApiExecutor::with_seed(
         ExecutorConfig {
             global_concurrency: global,
-            per_bucket_concurrency: local,
+            per_bucket_concurrency: Some(local),
             attempt_timeout_ms: 5_000,
-            requests_per_second: 100_000,
+            requests_per_second: Some(100_000),
             ..config(1)
         },
         19,

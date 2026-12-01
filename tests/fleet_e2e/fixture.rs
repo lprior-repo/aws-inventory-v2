@@ -93,7 +93,7 @@ impl Fixture {
         std::fs::remove_file(&self.credentials)?;
         Ok(())
     }
-    pub(super) fn create(accounts: &[String]) -> Result<Self> {
+    pub(super) fn create(accounts: &[String], operations: u16) -> Result<Self> {
         ensure!(
             !accounts.is_empty() && accounts.len() <= 128,
             "fixture account bound"
@@ -101,6 +101,7 @@ impl Fixture {
         let root = tempfile::tempdir()?;
         let catalog = root.path().join("fixture.catalog");
         std::fs::write(&catalog, catalog::build(&root.path().join("source"))?)?;
+        let plan = root.path().join("plan.json");
         let credentials = root.path().join("credentials");
         let config = root.path().join("config");
         let mut keys = String::new();
@@ -122,16 +123,15 @@ impl Fixture {
             .iter()
             .map(|account| {
                 json!({
-                    "account":account,"home_region":REGION,
+                    "account":account,"home_region":REGION,"regions":[REGION],
                     "credentials":{"kind":"profile","name":format!("account-{account}")}
                 })
             })
             .collect::<Vec<_>>();
-        let plan = root.path().join("plan.json");
         let spec = json!({
-            "version":1,"services":["fleetfixture:ListItems"],"targets":targets,
+            "version":1,"services":catalog::selectors(operations),"targets":targets,
             "budget":{
-                "execution_workers":4,"active_accounts":8,"calls_per_account":2,
+                "execution_workers":4,"active_accounts":8,"calls_per_account":4,
                 "global_calls":16,"credential_resolutions":8,
                 "sts_milli_requests_per_second":1000000,
                 "page_memory_bytes":134217728,"response_bytes":1048576,
@@ -193,11 +193,22 @@ impl Fixture {
     ) -> Result<Value> {
         std::fs::write(
             &self.catalog,
-            catalog::build_roots(&self.root.path().join("source"), roots)?,
+            catalog::build(&self.root.path().join("source"))?,
         )?;
+        let probe = catalog::probe_plan(roots)?;
         let mut plan: Value = serde_json::from_slice(&std::fs::read(&self.plan)?)?;
         *plan.get_mut("services").context("probe services")? =
-            serde_json::to_value(catalog::selectors(roots))?;
+            serde_json::to_value(&probe.selectors)?;
+        let targets = plan
+            .get_mut("targets")
+            .and_then(Value::as_array_mut)
+            .context("probe targets")?;
+        for target in targets {
+            target
+                .as_object_mut()
+                .context("probe target")?
+                .insert("regions".to_owned(), json!(&probe.regions));
+        }
         let target = plan
             .get_mut("budget")
             .and_then(Value::as_object_mut)

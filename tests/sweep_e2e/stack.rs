@@ -1,6 +1,6 @@
 use super::guard::{Environment, static_keys};
 use anyhow::{Context, Result, ensure};
-use aws_wire::sign::Credentials;
+use aws_credential_types::Credentials;
 use inventory_harness::e2e::graph::GraphServer;
 use inventory_harness::emulator::Emulator;
 use inventory_harness::postgres::admin_url;
@@ -93,7 +93,7 @@ fn write_profile(root: &Path, emulator: &Emulator) -> Result<Profile> {
     Ok(Profile {
         config,
         credentials,
-        keys: Credentials::new(&id, &secret, None)?,
+        keys: Credentials::new(id, secret, None, None, "inventory-e2e"),
     })
 }
 

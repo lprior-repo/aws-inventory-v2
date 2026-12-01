@@ -8,7 +8,7 @@ impl ApiExecutor {
     pub fn with_seed(config: ExecutorConfig, jitter_seed: u64) -> Result<Self, ApiError> {
         Self::build(
             config,
-            BucketPolicy::from(BucketLimits::defaults(config)),
+            config.default_policy(),
             BTreeMap::new(),
             jitter_seed,
         )
@@ -39,7 +39,7 @@ impl ApiExecutor {
     ) -> Result<Self, ApiError> {
         Self::build(
             config,
-            BucketPolicy::from(BucketLimits::defaults(config)),
+            config.default_policy(),
             policies,
             RandomState::new().hash_one("inventory-api-jitter"),
         )

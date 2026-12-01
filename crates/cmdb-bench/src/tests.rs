@@ -80,7 +80,7 @@ fn bench_catalog_bytes() -> FixtureResult<Vec<u8>> {
     let Value::Map(mut root) =
         ValueRef::Map(MapRef::from_container_bytes(base, MAX_CATALOG_BYTES)?).to_value()?
     else {
-        return Err("wire catalog is not a map".into());
+        return Err("catalog is not a map".into());
     };
     let extension = Key::Field(FieldId::new(60_000)?);
     root.remove(&extension);

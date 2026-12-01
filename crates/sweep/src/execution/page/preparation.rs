@@ -88,13 +88,11 @@ impl Prepared {
         plan: &CallablePlan<'_>,
     ) -> Result<crate::call::DecodedResponse, SweepError> {
         crate::call::Call {
-            client: context.bootstrap.client,
+            context: context.bootstrap.client,
             executor: context.bootstrap.executor,
-            credentials: context.bootstrap.credentials,
             plan,
             endpoint: &self.endpoint.modeled,
-            url: super::super::endpoint_url(context.bootstrap.config, self.endpoint.url())?,
-            emulator_endpoint_override: context.bootstrap.config.endpoint_override()?.is_some(),
+            endpoint_override: context.bootstrap.config.endpoint_override()?,
             base: &self.base,
             fields: &self.fields,
             metrics: context.bootstrap.metrics,

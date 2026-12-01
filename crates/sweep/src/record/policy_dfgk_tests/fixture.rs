@@ -1,14 +1,12 @@
 use super::*;
 mod persistence;
-use aws_wire::response::{DecodeLimits, ResponseContext};
 use catalog_tool::{endpoints, kind_map, overlay, runtime_catalog, smithy};
 use inventory_core::{
     catalog::runtime::{BindingSource, PlanScope},
     inventory::{Observation, ResourceKey},
-    record::Value,
 };
 pub(super) use persistence::persist;
-use std::{collections::BTreeMap, sync::LazyLock};
+use std::sync::LazyLock;
 
 const SERVICES: &[(&str, &str, &[&str])] = &[
     ("elasticsearch-service", "2015-01-01", &["ListDomainNames"]),
@@ -142,70 +140,14 @@ pub(crate) fn plan<'r, 'a>(
         .ok_or_else(|| format!("missing production plan {service}.{operation}").into())
 }
 
-pub(crate) fn decode(plan: &CallablePlan<'_>, body: &[u8]) -> TestResult<Record> {
-    decode_with(plan, body, DecodeLimits::default())
-}
-
-pub(crate) fn decode_as_sweep(plan: &CallablePlan<'_>, body: &[u8]) -> TestResult<Record> {
-    decode_with(
-        plan,
-        body,
-        DecodeLimits::default().preserve_field_presence(),
-    )
-}
-
-fn decode_with(plan: &CallablePlan<'_>, body: &[u8], limits: DecodeLimits) -> TestResult<Record> {
-    use aws_wire::request::Protocol;
-    use inventory_core::catalog::runtime::RuntimeProtocol;
-    let protocol = match plan.protocol() {
-        RuntimeProtocol::RestJson1 => Protocol::RestJson1,
-        RuntimeProtocol::AwsJson10 => Protocol::AwsJson10,
-        RuntimeProtocol::AwsJson11 => Protocol::AwsJson11,
-        RuntimeProtocol::AwsQuery => Protocol::AwsQuery,
-        RuntimeProtocol::RpcV2Cbor => Protocol::RpcV2Cbor,
-        _ => return Err("unexpected policy fixture protocol".into()),
-    };
-    let headers = http::HeaderMap::new();
-    let context = ResponseContext {
-        service: plan.service(),
-        operation: plan.operation(),
-        protocol,
-        body,
-        headers: &headers,
-        status: http::StatusCode::OK,
-        limits,
-    };
-    Ok(if matches!(protocol, Protocol::AwsQuery) {
-        aws_wire::response::xml::decode(context)?
-    } else if matches!(protocol, Protocol::RpcV2Cbor) {
-        aws_wire::response::cbor::decode(context)?
-    } else {
-        aws_wire::response::json::decode(context)?
-    })
+pub(crate) fn decode(_plan: &CallablePlan<'_>, body: &[u8]) -> TestResult<Record> {
+    let source: serde_json::Value = serde_json::from_slice(body)?;
+    let fields = crate::sdk_test_support::production_fields()?;
+    crate::sdk_test_support::record_from_json(&fields, &source)
 }
 
 pub(crate) fn rows(plan: &CallablePlan<'_>, body: &[u8]) -> TestResult<Vec<Record>> {
     Ok(item_records(&decode(plan, body)?, plan.items())?)
-}
-
-pub(super) fn request(
-    plan: &CallablePlan<'_>,
-    fields: &[input::InputField],
-) -> TestResult<http::Request<bytes::Bytes>> {
-    let account = AccountId::parse("123456789012")?;
-    let region = Region::Regional(RegionId::parse("us-east-1")?);
-    let base = if input::requires_parent(plan) {
-        Record::encode(&Value::Map(BTreeMap::new()))?
-    } else {
-        input::root_bindings(plan, Some(&account), Some(&region))?
-    };
-    let endpoint = plan.endpoint(&RegionId::parse("us-east-1")?, &region)?;
-    Ok(super::super::super::request::encode(
-        plan,
-        &endpoint.url,
-        &base,
-        fields,
-    )?)
 }
 
 pub(super) fn parent_fields(

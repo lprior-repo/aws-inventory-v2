@@ -1,42 +1,13 @@
 use super::*;
-use crate::credentials::TestCredentials;
-use crate::{
-    ScopeOutcomes, SweepConfig, SweepSummary,
-    execution::{self, BootstrapContext, RuntimeContext, page},
-};
-use aws_wire::transport::{Client, Config};
+use crate::{ScopeOutcomes, SweepSummary, execution::page};
+use crate::sdk_test_support::{ReplayResponse, SdkReplay};
 use sqlx::Row;
 
-pub(super) struct Driver {
-    client: Client,
-    credentials: TestCredentials,
-    config: SweepConfig,
-}
+pub(super) struct Driver;
 
 impl Driver {
-    pub(super) async fn new(home: &RegionId) -> TestResult<Self> {
-        let credentials = TestCredentials::new(home.as_str());
-        Ok(Self {
-            client: Client::new(Config::default())?,
-            credentials,
-            config: SweepConfig {
-                region: Some(home.as_str().to_owned()),
-                max_pages: 10,
-                concurrency: 1,
-                account_execution_workers: 1,
-                resume: false,
-                endpoint: None,
-                ca_bundle: None,
-                idle_timeout: None,
-                pool_idle_per_host: None,
-                slice_timeout_secs: None,
-                max_rps: None,
-                max_rps_milli: None,
-                initial_rps: None,
-                per_bucket_concurrency: None,
-                max_page_size: None,
-            },
-        })
+    pub(super) async fn new(_home: &RegionId) -> TestResult<Self> {
+        Ok(Self)
     }
 
     pub(super) async fn commit(
@@ -49,58 +20,52 @@ impl Driver {
     ) -> TestResult<SweepSummary> {
         assert_eq!(lease.scope().operation().as_str(), "GetDNSSEC");
         let plan = fixture::plan(catalog, "route-53", "GetDNSSEC")?;
-        let (record, wire) = scenario.request(plan, &lease)?;
-        assert_eq!(wire.method(), http::Method::GET);
-        assert!(wire.uri().path().ends_with("/dnssec"));
-        let response = call::DecodedResponse {
-            http_version: http::Version::HTTP_11,
-            record: fixture::decode(
-                plan,
-                format!("<GetDNSSECResponse>{status}{keys}</GetDNSSECResponse>").as_bytes(),
-            )?,
-            headers: http::HeaderMap::new(),
-        };
-        let request = PageRequest {
-            record,
-            region: routing::request_region(
-                plan,
-                lease.scope().region(),
-                &scenario.home,
-                lease.scope().branch(),
-            )?,
-        };
-        let ancestry = page::preparation::ancestry(lease.context(), lease.scope().context())?;
-        let cursor = cursor::Cursor::decode(lease.token())?;
+        let mut headers = http::HeaderMap::new();
+        headers.insert(
+            http::header::CONTENT_TYPE,
+            http::HeaderValue::from_static("text/xml"),
+        );
+        let response_body =
+            format!("<GetDNSSECResponse>{status}{keys}</GetDNSSECResponse>").into_bytes();
+        let replay = SdkReplay::new([ReplayResponse::new(
+            http::StatusCode::OK,
+            headers,
+            response_body,
+        )])
+        .await?;
+        let resources = crate::execution::test_transport::Resources::with_endpoint(
+            scenario.home.as_str(),
+            replay.endpoint(),
+            replay.ca_pem(),
+        )
+        .await?;
         let progress = crate::control::Progress::new(None);
-        let context = RuntimeContext {
-            bootstrap: BootstrapContext {
-                catalog,
-                client: &self.client,
-                executor: &scenario.executor,
-                credentials: &self.credentials,
-                home: &scenario.home,
-                config: &self.config,
-                metrics: &Default::default(),
-                resolved_endpoints: &Default::default(),
-                shutdown_grace: std::time::Duration::from_secs(30),
-            },
-            store: &scenario.store,
-            account: scenario.account.clone(),
-            lease_ms: 60_000,
-            endpoints: execution::discovery::EndpointCache::default(),
-            consumers: ConsumerIndex::build(catalog)?.into(),
-            page_slots: None,
-            progress: &progress,
-        };
+        let context = resources.runtime(catalog, &scenario.store, &progress)?;
+        let prepared =
+            page::preparation::prepare(&context, &lease, plan, &cursor::Cursor::default()).await?;
+        let record = input::merge_input(&prepared.base, &prepared.fields)?;
+        let region = prepared.region.clone();
+        let response = prepared.send(&context, plan).await?;
+        let captured = replay
+            .captured_requests()?
+            .into_iter()
+            .next()
+            .ok_or("SDK replay captured no request")?;
+        assert_eq!(captured.method, http::Method::GET);
+        assert!(captured.uri.path().ends_with("/dnssec"));
+        let request = PageRequest { record, region };
+        let ancestry = page::preparation::ancestry(lease.context(), lease.scope().context())?;
         let setup = page::PageSetup {
             plan,
             ancestry,
-            cursor,
+            cursor: cursor::Cursor::decode(lease.token())?,
         };
         let paged = page::commit_response(&context, lease, false, setup, response, request).await?;
         Ok(paged.summary)
     }
 }
+
+
 
 pub(super) fn failed() -> SweepSummary {
     SweepSummary {

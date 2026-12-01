@@ -1,14 +1,8 @@
-use aws_wire::sign::Credentials;
+use aws_credential_types::provider::SharedCredentialsProvider;
 
 pub trait CredentialSource: Send + Sync {
     fn region(&self) -> &str;
-    fn resolve(&self) -> impl Future<Output = Result<Credentials, CredentialFailure>> + Send;
-}
-
-#[derive(Debug)]
-pub struct CredentialFailure {
-    pub retryable: bool,
-    pub message: String,
+    fn credentials_provider(&self) -> SharedCredentialsProvider;
 }
 
 #[cfg(test)]
@@ -27,14 +21,13 @@ impl CredentialSource for TestCredentials {
         &self.0
     }
 
-    fn resolve(&self) -> impl Future<Output = Result<Credentials, CredentialFailure>> + Send {
-        std::future::ready(
-            Credentials::new("FIXTUREKEY", "fixture-secret", None).map_err(|error| {
-                CredentialFailure {
-                    retryable: false,
-                    message: error.to_string(),
-                }
-            }),
-        )
+    fn credentials_provider(&self) -> SharedCredentialsProvider {
+        SharedCredentialsProvider::new(aws_credential_types::Credentials::new(
+            "FIXTUREKEY",
+            "fixture-secret",
+            None,
+            None,
+            "inventory-sweep-test",
+        ))
     }
 }

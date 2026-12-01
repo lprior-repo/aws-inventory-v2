@@ -1,4 +1,4 @@
-use super::{CredentialCacheOptions, CredentialError, error::Failure};
+use super::{error::Failure, CredentialCacheOptions, CredentialError};
 use std::sync::RwLock;
 use std::time::{Duration, SystemTime};
 use tokio::time::Instant;
@@ -20,7 +20,6 @@ impl Now {
 
 pub(super) struct Cached {
     pub raw: aws_credential_types::Credentials,
-    pub wire: aws_wire::sign::Credentials,
     refresh_at: Instant,
     wall_refresh_at: Option<SystemTime>,
 }
@@ -52,15 +51,11 @@ impl Cached {
             .monotonic
             .checked_add(ttl)
             .ok_or(CredentialError::Expired)?;
-        let wire = aws_wire::sign::Credentials::new(
-            raw.access_key_id(),
-            raw.secret_access_key(),
-            raw.session_token(),
-        )
-        .map_err(CredentialError::Wire)?;
+        if raw.access_key_id().is_empty() || raw.secret_access_key().is_empty() {
+            return Err(CredentialError::InvalidCredentials);
+        }
         Ok(Self {
             raw,
-            wire,
             refresh_at,
             wall_refresh_at,
         })

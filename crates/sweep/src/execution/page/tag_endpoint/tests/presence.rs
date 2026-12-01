@@ -1,25 +1,40 @@
 use super::*;
 
-fn decode(
-    plan: &CallablePlan<'_>,
-    body: &str,
-    limits: aws_wire::response::DecodeLimits,
-) -> TestResult<Record> {
-    Ok(aws_wire::response::decode(
-        aws_wire::response::ResponseContext {
-            service: plan.service(),
-            operation: plan.operation(),
-            protocol: aws_wire::request::Protocol::AwsQuery,
-            body: body.as_bytes(),
-            headers: &http::HeaderMap::new(),
-            status: http::StatusCode::OK,
-            limits,
-        },
-    )?)
+async fn sdk_decode(plan: &CallablePlan<'_>, body: &str) -> TestResult<Record> {
+    let fields = crate::sdk_test_support::production_fields()?;
+    let role_name = fields.id("RoleName").ok_or("RoleName field missing")?;
+    let input = Record::encode(&Value::Map(std::collections::BTreeMap::from([(
+        Key::Field(role_name),
+        Value::Text("owner".to_owned()),
+    )])))?;
+    let mut headers = http::HeaderMap::new();
+    headers.insert(
+        http::header::CONTENT_TYPE,
+        http::HeaderValue::from_static("text/xml"),
+    );
+    let replay = crate::sdk_test_support::SdkReplay::new([
+        crate::sdk_test_support::ReplayResponse::new(
+            http::StatusCode::OK,
+            headers,
+            bytes::Bytes::copy_from_slice(body.as_bytes()),
+        ),
+    ])
+    .await?;
+    let context = replay
+        .context("us-east-1", plan.service_name(), plan.operation_name())
+        .await?;
+    Ok(crate::sdk_test_support::invoke(
+        &context,
+        plan.service_name(),
+        plan.operation_name(),
+        crate::sdk_test_support::value_from_record(&input)?,
+    )
+    .await?
+    .record)
 }
 
-#[test]
-fn given_required_tag_collection_when_absent_then_snapshot_mode_preserves_absence_without_changing_sdk_defaults()
+#[tokio::test]
+async fn given_required_tag_collection_when_sdk_decodes_absent_tags_then_defaults_are_preserved()
 -> TestResult {
     let compiled = iam()?;
     let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
@@ -32,27 +47,20 @@ fn given_required_tag_collection_when_absent_then_snapshot_mode_preserves_absenc
         .id("IsTruncated")
         .ok_or("IsTruncated field missing")?;
     let absent = "<ListRoleTagsResponse><ListRoleTagsResult/></ListRoleTagsResponse>";
-    let sdk = decode(plan, absent, aws_wire::response::DecodeLimits::default())?;
+    let sdk = sdk_decode(plan, absent).await?;
     let Some(ValueRef::List(sdk_tags)) = sdk.root().get_field(tags)? else {
         return Err("normal SDK collection correction changed".into());
     };
     assert_eq!(sdk_tags.count()?, 0);
-    let strict = decode(
-        plan,
-        absent,
-        aws_wire::response::DecodeLimits::new(65_536, 1024, 16)?.preserve_field_presence(),
-    )?;
-    assert!(strict.root().get_field(tags)?.is_none());
-    assert!(strict.root().get_field(truncated)?.is_none());
     assert!(matches!(
         sdk.root().get_field(truncated)?,
         Some(ValueRef::Bool(false))
     ));
-    let present = decode(
+    let present = sdk_decode(
         plan,
         "<ListRoleTagsResponse><ListRoleTagsResult><Tags/></ListRoleTagsResult></ListRoleTagsResponse>",
-        aws_wire::response::DecodeLimits::default().preserve_field_presence(),
-    )?;
+    )
+    .await?;
     let Some(ValueRef::List(explicit_empty)) = present.root().get_field(tags)? else {
         return Err("explicit empty Tags was lost".into());
     };
@@ -66,32 +74,16 @@ async fn given_missing_required_tag_scalars_or_completion_flag_when_decoded_then
 -> TestResult {
     let compiled = iam()?;
     let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
-    let plan = catalog
-        .lookup("iam", "ListRoleTags")
-        .ok_or("tag endpoint missing")?;
     let skip = [
-        (
-            "value",
-            "<Tags><member><Key>Owner</Key></member></Tags><IsTruncated>false</IsTruncated>",
-        ),
-        (
-            "key",
-            "<Tags><member><Value>value</Value></member></Tags><IsTruncated>false</IsTruncated>",
-        ),
+        ("value", json!({"Tags":[{"Key":"Owner"}],"IsTruncated":false})),
+        ("key", json!({"Tags":[{"Value":"value"}],"IsTruncated":false})),
     ];
     for (name, body) in skip {
         let (database, store, owner, sweep) = seeded(&compiled, &format!("missing-{name}")).await?;
         let lease = claim(&store, &sweep, 2).await?;
-        let body = format!(
-            "<ListRoleTagsResponse><ListRoleTagsResult>{body}</ListRoleTagsResult></ListRoleTagsResponse>"
-        );
-        let record = decode(
-            plan,
-            &body,
-            aws_wire::response::DecodeLimits::default().preserve_field_presence(),
-        )?;
+        let record = crate::sdk_test_support::record_from_json(&compiled.fields, &body)?;
         let response = call::DecodedResponse {
-            http_version: http::Version::HTTP_11,
+            http_version: None,
             record,
             headers: http::HeaderMap::new(),
         };
@@ -113,15 +105,10 @@ async fn given_missing_required_tag_scalars_or_completion_flag_when_decoded_then
     }
     let (database, store, owner, sweep) = seeded(&compiled, "missing-completion").await?;
     let lease = claim(&store, &sweep, 2).await?;
-    let body =
-        "<ListRoleTagsResponse><ListRoleTagsResult><Tags/></ListRoleTagsResult></ListRoleTagsResponse>".to_owned();
-    let record = decode(
-        plan,
-        &body,
-        aws_wire::response::DecodeLimits::default().preserve_field_presence(),
-    )?;
+    let body = json!({"Tags":[]});
+    let record = crate::sdk_test_support::record_from_json(&compiled.fields, &body)?;
     let response = call::DecodedResponse {
-        http_version: http::Version::HTTP_11,
+        http_version: None,
         record,
         headers: http::HeaderMap::new(),
     };

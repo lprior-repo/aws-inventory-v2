@@ -101,4 +101,24 @@ mod tests {
         let report = "# title\nforecast\tforecast\tus-east-1\nbroken-row\nunmapped\t-\t-\n";
         assert!(parse_report(report).is_none());
     }
+
+    #[test]
+    fn union_of_sources_gates_scope_service_keys() {
+        // SSM devicefarm=[us-west-2]; docs and Botocore agree.
+        assert!(unavailable("device-farm", "eu-west-1"));
+        assert!(!unavailable("device-farm", "us-west-2"));
+        // SSM frauddetector=[ap-southeast-1,ap-southeast-2,eu-west-1,us-east-1,us-east-2,us-west-2]
+        assert!(unavailable("frauddetector", "ap-northeast-1"));
+        assert!(!unavailable("frauddetector", "us-east-1"));
+        // SSM iotwireless=[ap-northeast-1,ap-southeast-2,eu-central-1,eu-west-1,sa-east-1,us-east-1,us-west-2]
+        assert!(unavailable("iot-wireless", "us-east-2"));
+        assert!(!unavailable("iot-wireless", "us-west-2"));
+        assert!(!unavailable("iot-wireless", "eu-central-1"));
+        assert!(!unavailable("iot-wireless", "sa-east-1"));
+        // The global report covers regions beyond the original commercial sweep.
+        assert!(unavailable("device-farm", "me-central-1"));
+        assert!(unavailable("frauddetector", "il-central-1"));
+        assert!(unavailable("iot-wireless", "us-gov-west-1"));
+        assert!(!unavailable("xray", "us-gov-west-1"));
+    }
 }

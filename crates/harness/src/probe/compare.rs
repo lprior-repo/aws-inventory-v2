@@ -6,7 +6,8 @@ mod values;
 use super::*;
 use catalog_tool::overlay::{OperationName, OperationOverlay, ServiceOverlay, SkipEvidence};
 use futures_util::TryStreamExt;
-use inventory_sweep::{ProbeScope, ProbeSession, probe_pair};
+use inventory_core::{catalog::runtime::ExecutionBranch, record::Record};
+use inventory_sweep::{ProbePage, ProbeScope, ProbeSession, probe_pair};
 use std::collections::{BTreeMap, BTreeSet};
 
 struct Evidence {
@@ -29,7 +30,7 @@ enum UnverifiedReason {
     Unbound,
 }
 
-impl<'catalog, C: CredentialSource> Probe<'_, 'catalog, C> {
+impl<'catalog> Probe<'_, 'catalog> {
     pub(super) async fn compare(
         &self,
         pairs: &[String],
@@ -83,54 +84,41 @@ impl<'catalog, C: CredentialSource> Probe<'_, 'catalog, C> {
             .catalog
             .lookup(service, child)
             .ok_or(ProbeError::Invalid("comparison child is not callable"))?;
-        if let Some(path) = shapes::missing(parent, child)? {
-            return Ok((format!("{pair}\tdifferent\t{path}\n"), None));
-        }
-        let result = self.compare_variants(parent, child, account).await?;
-        result_row(self.catalog, parent, child, result)
+        let scope = ProbeScope {
+            region: self.region,
+            account: Some(account),
+            endpoint_override: Some(self.endpoint),
+        };
+        compare_plans(self.catalog, pair, parent, child, |parent_branch, child_branch| {
+            Ok(ProbeSession::new(self.catalog, self.context, self.executor, parent, scope)?
+                .for_branches(parent_branch, child_branch))
+        })
+        .await
     }
+ }
 
-    async fn compare_variants(
-        &self,
-        parent: &CallablePlan<'catalog>,
-        child: &CallablePlan<'catalog>,
-        account: &AccountId,
-    ) -> Result<Comparison, ProbeError> {
-        let mut count = 0u32;
-        for parent_branch in branches(parent) {
-            for child_branch in branches(child) {
-                let session = ProbeSession::new(
-                    self.catalog,
-                    self.credentials,
-                    self.client,
-                    self.executor,
-                    parent,
-                    ProbeScope {
-                        region: self.region,
-                        account: Some(account),
-                        endpoint_override: Some(self.endpoint),
-                    },
-                )?
-                .for_branches(parent_branch, child_branch);
-                if !session.is_bound_child(child) {
-                    return Ok(Comparison::Unverified(count, UnverifiedReason::Unbound));
-                }
-                let (resources, difference) = compare_resources(&session, parent, child).await?;
-                if resources == 0 {
-                    return Ok(Comparison::Unverified(count, UnverifiedReason::Empty));
-                }
-                count = count
-                    .checked_add(resources)
-                    .ok_or(ProbeError::TotalOverflow)?;
-                if let Some(path) = difference {
-                    return Ok(Comparison::Different(path));
-                }
-            }
-        }
-        Ok(Comparison::Equal(count))
+/// Compares one parent/child pair over the source that `make_source` builds per branch pair.
+async fn compare_plans<'p, 'catalog, S, F>(
+    catalog: &RuntimeCatalog<'catalog>,
+    pair: &str,
+    parent: &'p CallablePlan<'catalog>,
+    child: &'p CallablePlan<'catalog>,
+    make_source: F,
+) -> Result<(String, Option<Evidence>), ProbeError>
+where
+    S: ResourceSource<'catalog>,
+    F: Fn(
+        Option<&'p ExecutionBranch>,
+        Option<&'p ExecutionBranch>,
+    ) -> Result<S, ProbeError>,
+{
+    if let Some(path) = shapes::missing(parent, child)? {
+        return Ok((format!("{pair}\tdifferent\t{path}\n"), None));
     }
+    let result = compare_branches(parent, child, make_source).await?;
+    result_row(catalog, parent, child, result)
 }
-
+ 
 fn branches<'a>(
     plan: &'a CallablePlan<'_>,
 ) -> impl Iterator<Item = Option<&'a inventory_core::catalog::runtime::ExecutionBranch>> {
@@ -139,22 +127,105 @@ fn branches<'a>(
         .chain(plan.branches().iter().map(Some))
 }
 
-async fn compare_resources<'catalog, C: CredentialSource>(
-    session: &ProbeSession<'_, 'catalog, C>,
+/// Source of list pages and describe responses for one comparison branch pair.
+/// `ProbeSession` supplies them over SDK dispatch; tests supply scripted responses.
+trait ResourceSource<'catalog> {
+    type Page;
+
+    fn is_bound_child(&self, child: &CallablePlan<'catalog>) -> bool;
+    async fn root_page(&self) -> Result<Self::Page, SweepError>;
+    async fn next_page(&self, page: &Self::Page) -> Result<Option<Self::Page>, SweepError>;
+    fn items(page: &Self::Page) -> &[Record];
+    async fn describe(
+        &self,
+        child: &CallablePlan<'catalog>,
+        page: &Self::Page,
+        row: &Record,
+    ) -> Result<Record, SweepError>;
+}
+
+impl<'a, 'catalog> ResourceSource<'catalog> for ProbeSession<'a, 'catalog> {
+    type Page = ProbePage;
+
+    fn is_bound_child(&self, child: &CallablePlan<'catalog>) -> bool {
+        ProbeSession::is_bound_child(self, child)
+    }
+
+    async fn root_page(&self) -> Result<ProbePage, SweepError> {
+        ProbeSession::root_page(self).await
+    }
+
+    async fn next_page(&self, page: &ProbePage) -> Result<Option<ProbePage>, SweepError> {
+        ProbeSession::next_page(self, page).await
+    }
+
+    fn items(page: &ProbePage) -> &[Record] {
+        &page.items
+    }
+
+    async fn describe(
+        &self,
+        child: &CallablePlan<'catalog>,
+        page: &ProbePage,
+        row: &Record,
+    ) -> Result<Record, SweepError> {
+        let (_, described) = probe_pair(self, child, page, row).await?;
+        Ok(described)
+    }
+}
+
+/// Walks every parent/child branch pair in order, stopping at the first unbound child,
+/// empty branch, or difference. `make_source` builds the response source for one pair.
+async fn compare_branches<'p, 'catalog, S, F>(
+    parent: &'p CallablePlan<'catalog>,
+    child: &'p CallablePlan<'catalog>,
+    make_source: F,
+) -> Result<Comparison, ProbeError>
+where
+    S: ResourceSource<'catalog>,
+    F: Fn(
+        Option<&'p ExecutionBranch>,
+        Option<&'p ExecutionBranch>,
+    ) -> Result<S, ProbeError>,
+{
+    let mut count = 0u32;
+    for parent_branch in branches(parent) {
+        for child_branch in branches(child) {
+            let source = make_source(parent_branch, child_branch)?;
+            if !source.is_bound_child(child) {
+                return Ok(Comparison::Unverified(count, UnverifiedReason::Unbound));
+            }
+            let (resources, difference) = compare_resources(&source, parent, child).await?;
+            if resources == 0 {
+                return Ok(Comparison::Unverified(count, UnverifiedReason::Empty));
+            }
+            count = count
+                .checked_add(resources)
+                .ok_or(ProbeError::TotalOverflow)?;
+            if let Some(path) = difference {
+                return Ok(Comparison::Different(path));
+            }
+        }
+    }
+    Ok(Comparison::Equal(count))
+}
+
+async fn compare_resources<'catalog, S: ResourceSource<'catalog>>(
+    source: &S,
     parent: &CallablePlan<'catalog>,
     child: &CallablePlan<'catalog>,
 ) -> Result<(u32, Option<String>), ProbeError> {
-    let mut page = Some(session.root_page().await?);
+    let mut page = Some(source.root_page().await?);
     let mut count = 0u32;
     while let Some(current) = page {
-        for row in &current.items {
-            let (list, describe) = probe_pair(session, child, &current, row).await?;
+        for row in S::items(&current) {
+            let described = source.describe(child, &current, row).await?;
             count = count.checked_add(1).ok_or(ProbeError::TotalOverflow)?;
-            if let Some(path) = values::difference(parent.service(), list, &describe)? {
+            if let Some(path) = values::difference(parent.service(), row, &described)? {
                 return Ok((count, Some(path)));
             }
         }
-        page = session.next_page(&current).await?;
+        page = source.next_page(&current).await?;
     }
     Ok((count, None))
 }

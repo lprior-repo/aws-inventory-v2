@@ -1,6 +1,6 @@
 use super::TestResult;
 use inventory_core::catalog::runtime::{CallablePlan, RuntimeProtocol};
-use minicbor::{Decoder, Encoder, data::Type};
+use minicbor::{data::Type, Decoder, Encoder};
 use serde_json::{Map, Number, Value as Json};
 
 const TIMESTAMP_MEMBERS: &[&str] = &["CreationTime"];
@@ -16,42 +16,42 @@ pub(in crate::record) fn response(plan: &CallablePlan<'_>, body: &Json) -> TestR
 }
 
 pub(in crate::record) fn request(
-    wire: &http::Request<bytes::Bytes>,
+    wire: &crate::sdk_test_support::CapturedRequest,
     service: &str,
     operation: &str,
 ) -> TestResult<Json> {
-    assert_eq!(wire.method(), http::Method::POST);
+    assert_eq!(wire.method, http::Method::POST);
     assert_eq!(
-        wire.uri().path(),
+        wire.uri.path(),
         format!("/service/{service}/operation/{operation}")
     );
-    assert_eq!(wire.uri().query(), None);
+    assert_eq!(wire.uri.query(), None);
     assert!(
-        wire.headers().get("x-amz-target").is_none(),
+        wire.headers.get("x-amz-target").is_none(),
         "RPC v2 CBOR must not use x-amz-target"
     );
     assert_eq!(
-        wire.headers()
+        wire.headers
             .get("content-type")
             .map(http::HeaderValue::to_str)
             .transpose()?,
         Some("application/cbor")
     );
     assert_eq!(
-        wire.headers()
+        wire.headers
             .get("smithy-protocol")
             .map(http::HeaderValue::to_str)
             .transpose()?,
         Some("rpc-v2-cbor")
     );
-    if wire.body().is_empty() {
+    if wire.body.is_empty() {
         return Ok(Json::Object(Map::new()));
     }
-    let mut decoder = Decoder::new(wire.body());
+    let mut decoder = Decoder::new(&wire.body);
     let value = decode(&mut decoder)?;
     assert_eq!(
         decoder.position(),
-        wire.body().len(),
+        wire.body.len(),
         "trailing CBOR data in {operation} request"
     );
     Ok(value)

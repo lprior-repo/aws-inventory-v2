@@ -129,7 +129,6 @@ impl Session<'_> {
             "collector.success".into(),
             if success { "yes" } else { "no" }.into(),
         ));
-        headers.push(("protocol".into(), table::protocol(&samples)?.into()));
         let publishable = server::publishable(&headers);
         headers.push((
             "publishable".into(),

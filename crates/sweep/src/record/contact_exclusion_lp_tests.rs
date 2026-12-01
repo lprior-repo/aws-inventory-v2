@@ -1,6 +1,6 @@
-use super::contact_exclusion_support::{ADDRESS, Case, PHONE, TestResult, assert_contact_dropped};
-use aws_wire::request::Protocol;
-use serde_json::{Value, json};
+use super::contact_exclusion_support::{assert_contact_dropped, Case, TestResult, ADDRESS, PHONE};
+use inventory_core::catalog::runtime::RuntimeProtocol as Protocol;
+use serde_json::{json, Value};
 
 #[test]
 fn given_odb_autonomous_databases_when_stored_then_customer_emails_are_dropped() -> TestResult {

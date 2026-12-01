@@ -11,7 +11,7 @@ pub enum CredentialError {
     MissingProvider,
     MissingTimeSource,
     Provider(CredentialsError),
-    Wire(aws_wire::sign::Error),
+    InvalidCredentials,
     Timeout,
     Busy,
     Expired,
@@ -48,7 +48,7 @@ impl CredentialError {
             Self::MissingProvider => "MissingProvider",
             Self::MissingTimeSource => "MissingTimeSource",
             Self::Provider(_) => "Provider",
-            Self::Wire(_) => "Wire",
+            Self::InvalidCredentials => "InvalidCredentials",
             Self::Timeout => "Timeout",
             Self::Busy => "Busy",
             Self::Expired => "Expired",
@@ -77,7 +77,7 @@ impl fmt::Display for CredentialError {
             Self::MissingProvider => "AWS credential provider is unavailable",
             Self::MissingTimeSource => "AWS role configuration requires a time source",
             Self::Provider(_) => "AWS credential provider failed",
-            Self::Wire(_) => "AWS credentials could not be adapted for signing",
+            Self::InvalidCredentials => "AWS credential provider returned invalid credentials",
             Self::Timeout => "AWS credential resolution exceeded its deadline",
             Self::Busy => "AWS credential refresh admission limit was reached",
             Self::Expired => "AWS credential provider returned expired or expiring credentials",
@@ -86,21 +86,14 @@ impl fmt::Display for CredentialError {
     }
 }
 
-impl Error for CredentialError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Self::Wire(error) => Some(error),
-            _ => None,
-        }
-    }
-}
+impl Error for CredentialError {}
 
 #[derive(Clone, Copy)]
 pub(super) enum Failure {
     Provider { retryable: bool },
-    Wire,
     Timeout,
     Expired,
+    InvalidCredentials,
     Cache,
 }
 
@@ -110,9 +103,9 @@ impl Failure {
             CredentialError::Provider(_) => Self::Provider {
                 retryable: error.is_retryable(),
             },
-            CredentialError::Wire(_) => Self::Wire,
             CredentialError::Timeout => Self::Timeout,
             CredentialError::Expired => Self::Expired,
+            CredentialError::InvalidCredentials => Self::InvalidCredentials,
             _ => Self::Cache,
         }
     }
@@ -127,9 +120,9 @@ impl Failure {
                     "credential provider is unavailable or invalid",
                 ))
             }
-            Self::Wire => CredentialError::Wire(aws_wire::sign::Error::Credentials),
             Self::Timeout => CredentialError::Timeout,
             Self::Expired => CredentialError::Expired,
+            Self::InvalidCredentials => CredentialError::InvalidCredentials,
             Self::Cache => CredentialError::CacheUnavailable,
         }
     }

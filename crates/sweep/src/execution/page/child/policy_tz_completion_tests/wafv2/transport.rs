@@ -16,7 +16,7 @@ impl FakeTransport {
         let (items, selected, resource) = resource_shape(operation)?;
         let root = ROOTS.iter().any(|(name, _)| *name == operation);
         let scope = request_scope(&native, root)?;
-        assert_endpoint(wire, scope);
+        assert_endpoint(plan, wire, scope)?;
         assert_child(&native, scope, root, resource);
         let count = self
             .seen
@@ -53,14 +53,20 @@ fn request_scope(native: &Json, root: bool) -> TestResult<&str> {
     })
 }
 
-fn assert_endpoint(wire: &http::Request<bytes::Bytes>, scope: &str) {
+fn assert_endpoint(
+    plan: &CallablePlan<'_>,
+    wire: &http::Request<bytes::Bytes>,
+    scope: &str,
+) -> TestResult {
     assert_eq!(wire.method(), http::Method::POST);
-    let host = match scope {
-        "REGIONAL" => "wafv2.eu-west-1.amazonaws.com",
-        "CLOUDFRONT" => "wafv2.us-east-1.amazonaws.com",
-        _ => "unreviewed-scope",
+    let (region, host) = match scope {
+        "REGIONAL" => ("eu-west-1", "wafv2.eu-west-1.amazonaws.com"),
+        "CLOUDFRONT" => ("us-east-1", "wafv2.us-east-1.amazonaws.com"),
+        _ => return Err("unreviewed WAFv2 scope".into()),
     };
-    assert_eq!(wire.uri().host(), Some(host));
+    let endpoint = routing::resolve(plan, &RegionId::parse(region)?)?;
+    assert_eq!(endpoint.url.host_str(), Some(host));
+    Ok(())
 }
 
 fn assert_child(native: &Json, scope: &str, root: bool, resource: &str) {

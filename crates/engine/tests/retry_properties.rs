@@ -52,8 +52,8 @@ fn virtual_runtime() -> Result<Runtime, TestCaseError> {
 fn config(max_attempts: u32) -> ExecutorConfig {
     ExecutorConfig {
         global_concurrency: 1,
-        per_bucket_concurrency: 1,
-        requests_per_second: 1_000,
+        per_bucket_concurrency: Some(1),
+        requests_per_second: Some(1_000),
         max_attempts,
         attempt_timeout_ms: 5,
         max_backoff_ms: 100,

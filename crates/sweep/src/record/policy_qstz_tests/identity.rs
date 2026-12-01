@@ -28,12 +28,15 @@ async fn given_queue_urls_when_attributes_are_collected_then_only_canonical_arn_
             value: Value::Int(i64::from(size.max)),
         }],
     )?;
-    let input: serde_json::Value = serde_json::from_slice(first.body())?;
+    let input: serde_json::Value = serde_json::from_slice(first.body.as_ref())?;
     assert_eq!(
         input.get("MaxResults").and_then(serde_json::Value::as_u64),
         Some(1000)
     );
-    let urls = decode(list, br#"{"QueueUrls":["https://sqs.us-east-1.amazonaws.com/123456789012/work"],"NextToken":"page-two"}"#)?;
+    let urls = decode(
+        list,
+        br#"<ListQueuesResponse><ListQueuesResult><QueueUrls><QueueUrl>https://sqs.us-east-1.amazonaws.com/123456789012/work</QueueUrl></QueueUrls><NextToken>page-two</NextToken></ListQueuesResult></ListQueuesResponse>"#,
+    )?;
     let cursor = list
         .pagination()
         .tokens
@@ -55,7 +58,7 @@ async fn given_queue_urls_when_attributes_are_collected_then_only_canonical_arn_
             },
         ],
     )?;
-    let input: serde_json::Value = serde_json::from_slice(next.body())?;
+    let input: serde_json::Value = serde_json::from_slice(next.body.as_ref())?;
     assert_eq!(
         input.get("NextToken").and_then(serde_json::Value::as_str),
         Some("page-two")
@@ -67,7 +70,7 @@ async fn given_queue_urls_when_attributes_are_collected_then_only_canonical_arn_
     let fields = child_fields(&catalog, list, detail, &row)?;
     let attributes = request(detail, &fields)?;
     let request_record = request_bindings(detail, &fields)?;
-    let input: serde_json::Value = serde_json::from_slice(attributes.body())?;
+    let input: serde_json::Value = serde_json::from_slice(attributes.body.as_ref())?;
     assert_eq!(
         input.get("QueueUrl").and_then(serde_json::Value::as_str),
         Some("https://sqs.us-east-1.amazonaws.com/123456789012/work")
@@ -77,7 +80,11 @@ async fn given_queue_urls_when_attributes_are_collected_then_only_canonical_arn_
         Some(&serde_json::json!(["All"])),
         "the same request must work on standard and FIFO queues"
     );
-    let response = decode(detail, br#"{"Attributes":{"QueueArn":"arn:aws:sqs:us-east-1:123456789012:work","VisibilityTimeout":"30","ApproximateNumberOfMessages":"3","LastModifiedTimestamp":"42"}}"#)?;
+    let response = decode_with(
+        detail,
+        &request_record,
+        br#"<GetQueueAttributesResponse><GetQueueAttributesResult><Attributes><entry><key>QueueArn</key><value>arn:aws:sqs:us-east-1:123456789012:work</value></entry><entry><key>VisibilityTimeout</key><value>30</value></entry><entry><key>ApproximateNumberOfMessages</key><value>3</value></entry><entry><key>LastModifiedTimestamp</key><value>42</value></entry></Attributes></GetQueueAttributesResult></GetQueueAttributesResponse>"#,
+    )?;
     let observations = observations_with_request(
         detail,
         item_records(&response, detail.items())?,
@@ -87,7 +94,11 @@ async fn given_queue_urls_when_attributes_are_collected_then_only_canonical_arn_
         .first()
         .ok_or("queue observation absent")?
         .content_hash();
-    let changed = decode(detail, br#"{"Attributes":{"QueueArn":"arn:aws:sqs:us-east-1:123456789012:work","VisibilityTimeout":"30","ApproximateNumberOfMessages":"99","LastModifiedTimestamp":"100"}}"#)?;
+    let changed = decode_with(
+        detail,
+        &request_record,
+        br#"<GetQueueAttributesResponse><GetQueueAttributesResult><Attributes><entry><key>QueueArn</key><value>arn:aws:sqs:us-east-1:123456789012:work</value></entry><entry><key>VisibilityTimeout</key><value>30</value></entry><entry><key>ApproximateNumberOfMessages</key><value>99</value></entry><entry><key>LastModifiedTimestamp</key><value>100</value></entry></Attributes></GetQueueAttributesResult></GetQueueAttributesResponse>"#,
+    )?;
     assert_eq!(
         hash,
         observations_with_request(
@@ -111,7 +122,11 @@ async fn given_queue_urls_when_attributes_are_collected_then_only_canonical_arn_
             .collect::<Vec<_>>(),
         [("AWS::SQS::Queue", "arn:aws:sqs:us-east-1:123456789012:work")]
     );
-    let missing = decode(detail, br#"{"Attributes":{"VisibilityTimeout":"30"}}"#)?;
+    let missing = decode_with(
+        detail,
+        &request_record,
+        br#"<GetQueueAttributesResponse><GetQueueAttributesResult><Attributes><entry><key>VisibilityTimeout</key><value>30</value></entry></Attributes></GetQueueAttributesResult></GetQueueAttributesResponse>"#,
+    )?;
     assert!(
         observations_with_request(
             detail,
@@ -168,7 +183,7 @@ async fn given_confirmed_pending_and_deleted_subscriptions_when_collected_then_n
         let fields = child_fields_optional(&catalog, list, detail, &row)?;
         if arn == confirmed {
             let encoded = request(detail, &fields.ok_or("confirmed detail was skipped")?)?;
-            let body = std::str::from_utf8(encoded.body())?;
+            let body = std::str::from_utf8(encoded.body.as_ref())?;
             assert!(body.contains("SubscriptionArn=arn%3Aaws%3Asns%3Aus-east-1%3A123456789012%3Atopic%3A0fbbf013-2c09-4c13-b31a-62857ec41b47"));
         } else {
             assert!(
@@ -281,7 +296,7 @@ async fn given_cross_account_topic_subscription_owned_by_scanned_account_when_co
         .ok_or("cross-account subscription detail was skipped")?;
     let encoded = request(detail, &fields)?;
     assert!(
-        std::str::from_utf8(encoded.body())?
+        std::str::from_utf8(encoded.body.as_ref())?
             .contains("SubscriptionArn=arn%3Aaws%3Asns%3Aus-east-1%3A999999999999%3Atopic%3A")
     );
     let bindings = request_bindings(list, &[])?;

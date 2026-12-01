@@ -149,7 +149,7 @@ pub(super) async fn consume(
             "{} parent",
             page.operation
         );
-        let wire = request::encode(plan, "https://fixture.example.test", &base, &fields)?;
+        let wire = super::super::sdk_request(plan, &actual_request, &page.response).await?;
         assert_wire(&page, &wire)?;
         let response = decode(plan, &page.response)?;
         assert_rows(&page, plan, &response, &compiled.fields)?;

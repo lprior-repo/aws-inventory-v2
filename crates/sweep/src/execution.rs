@@ -28,7 +28,10 @@ mod tests;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::CredentialSource;
-use aws_wire::transport::{Client, Config as TransportConfig};
+use inventory_sdk_runtime::{
+    Context, ContextOptions, HttpClientOptions, SharedHttpClient, Statistics, StatisticsHandle,
+    shared_http_client,
+};
 use futures_util::{StreamExt, stream};
 use inventory_core::{
     catalog::runtime::{CallablePlan, PlanPurpose, PlanScope, RuntimeCatalog},
@@ -44,10 +47,55 @@ use super::{ScopeOutcomes, SweepConfig, SweepError, SweepSummary, call, input, r
 const LEASE_MARGIN_MS: u64 = 30_000;
 const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(1);
 const DEFAULT_POOL_IDLE_PER_HOST: usize = 8;
+const DEFAULT_RESPONSE_BODY_LIMIT: usize = 8_388_608;
+/// Validate the field registry and generated SDK coverage before creating clients.
+pub fn validate_sdk_catalog(catalog: &RuntimeCatalog<'_>) -> Result<(), SweepError> {
+    validate_sdk_plans(catalog, catalog.plans())
+}
+
+pub(crate) fn validate_sdk_plans<'plan, 'catalog>(
+    catalog: &RuntimeCatalog<'catalog>,
+    plans: impl IntoIterator<Item = &'plan CallablePlan<'catalog>>,
+) -> Result<(), SweepError>
+where
+    'catalog: 'plan,
+{
+    validate_field_registry(catalog)?;
+    for plan in plans {
+        validate_sdk_operation(plan)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_sdk_plan(
+    catalog: &RuntimeCatalog<'_>,
+    plan: &CallablePlan<'_>,
+) -> Result<(), SweepError> {
+    validate_field_registry(catalog)?;
+    validate_sdk_operation(plan)
+}
+
+fn validate_field_registry(catalog: &RuntimeCatalog<'_>) -> Result<(), SweepError> {
+    if catalog.catalog().field_registry_digest() != inventory_sdk_services::FIELD_REGISTRY_DIGEST {
+        return Err(SweepError::InvalidConfig(
+            "runtime catalog and generated AWS SDK field registries do not match",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_sdk_operation(plan: &CallablePlan<'_>) -> Result<(), SweepError> {
+    if !inventory_sdk_services::supports(plan.service_name(), plan.operation_name()) {
+        return Err(SweepError::InvalidConfig(
+            "runtime catalog operation has no generated AWS SDK client",
+        ));
+    }
+    Ok(())
+}
 
 pub(super) struct BootstrapContext<'a, 'catalog, C: CredentialSource> {
     pub catalog: &'a RuntimeCatalog<'catalog>,
-    pub client: &'a Client,
+    pub client: &'a Context,
     pub executor: &'a ApiExecutor,
     pub credentials: &'a C,
     pub home: &'a RegionId,
@@ -75,7 +123,13 @@ pub async fn run<S: InventoryStore + ProjectionStore>(
     credentials: &impl CredentialSource,
     control: crate::SweepControl,
 ) -> Result<SweepSummary, SweepError> {
-    let mut runtime = collection::Resources::new(&config, credentials)?;
+    validate_sdk_catalog(catalog)?;
+    let mut runtime = collection::Resources::new(
+        &config,
+        credentials,
+        control.cancel.clone(),
+    )
+    .await?;
     runtime.executor = runtime.executor.with_cancellation_parent(&control.cancel);
     runtime.set_shutdown_grace(control.shutdown_grace);
     runtime.set_attempts(control.attempts);
@@ -100,7 +154,13 @@ pub async fn resolve_account(
     config: &SweepConfig,
     credentials: &impl CredentialSource,
 ) -> Result<AccountId, SweepError> {
-    let runtime = collection::Resources::new(config, credentials)?;
+    validate_sdk_catalog(catalog)?;
+    let runtime = collection::Resources::new(
+        config,
+        credentials,
+        tokio_util::sync::CancellationToken::new(),
+    )
+    .await?;
     bootstrap_account(&runtime.bootstrap(catalog, config, credentials)).await
 }
 
@@ -120,16 +180,15 @@ where
 
 impl SweepConfig {
     pub fn validate_transport_overrides(&self) -> Result<(), SweepError> {
-        let max_connections =
-            descriptors::connection_bound(self.concurrency, descriptors::soft_open_files());
-        pool_settings(self, max_connections, &TransportConfig::default()).map(|_| ())
+        let limit = descriptors::soft_open_files();
+        transport_options(self, limit).map(|_| ())
     }
 }
 
-fn transport_config(
+pub(super) fn transport_options(
     config: &SweepConfig,
     limit: Option<descriptors::SoftLimit>,
-) -> Result<TransportConfig, SweepError> {
+) -> Result<HttpClientOptions, SweepError> {
     let max_connections = descriptors::connection_bound(config.concurrency, limit);
     if max_connections < config.concurrency {
         tracing::warn!(
@@ -138,24 +197,36 @@ fn transport_config(
             "connection bound is below concurrency; check the open-file limit"
         );
     }
-    let defaults = TransportConfig::default();
-    let (idle_timeout, pool_idle_per_host) = pool_settings(config, max_connections, &defaults)?;
-    Ok(TransportConfig {
-        max_connections,
+    let (idle_timeout, max_idle_per_host) = pool_settings(config, max_connections)?;
+    http_client_options(
         idle_timeout,
-        pool_idle_per_host,
-        extra_ca_bundle: config.ca_bundle.clone(),
-        allow_plain_http: false,
-        ..defaults
+        max_idle_per_host,
+        config.ca_bundle.as_deref(),
+    )
+}
+
+pub(super) fn http_client_options(
+    idle_timeout: Duration,
+    max_idle_per_host: usize,
+    ca_bundle: Option<&std::path::Path>,
+) -> Result<HttpClientOptions, SweepError> {
+    let extra_ca_pem = ca_bundle
+        .map(std::fs::read)
+        .transpose()
+        .map_err(|_| SweepError::InvalidConfig("CA bundle could not be read"))?;
+    Ok(HttpClientOptions {
+        pool_idle_timeout: Some(idle_timeout),
+        max_idle_per_host,
+        native_roots: true,
+        extra_ca_pem,
     })
 }
 
 fn pool_settings(
     config: &SweepConfig,
     max_connections: usize,
-    defaults: &TransportConfig,
 ) -> Result<(Duration, usize), SweepError> {
-    let idle_range = defaults.idle_timeout_range();
+    let idle_range = Duration::from_millis(1)..=Duration::from_secs(90);
     let idle_timeout = match config.idle_timeout {
         Some(idle) if !idle_range.contains(&idle) => {
             return Err(SweepError::InvalidIdleTimeout {
@@ -186,7 +257,7 @@ fn executor_config(
 ) -> Result<ExecutorConfig, SweepError> {
     Ok(ExecutorConfig {
         global_concurrency: concurrency,
-        per_bucket_concurrency: per_bucket_concurrency.unwrap_or(concurrency),
+        per_bucket_concurrency,
         ..ExecutorConfig::default()
     })
 }
@@ -258,12 +329,6 @@ async fn sweep_id(
     Ok(pending)
 }
 
-fn endpoint_url<'a>(config: &'a SweepConfig, compiled: &'a str) -> Result<&'a str, SweepError> {
-    Ok(match config.endpoint_override()? {
-        Some(endpoint) => endpoint,
-        None => compiled,
-    })
-}
 
 fn unique_purpose<'borrow, 'catalog>(
     catalog: &'borrow RuntimeCatalog<'catalog>,

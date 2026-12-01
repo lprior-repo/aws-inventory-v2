@@ -4,9 +4,9 @@ mod parent_assertions;
 mod scenario;
 
 use super::super::{consumer_index::ConsumerIndex, cursor};
-use super::policy_dfgk_tests::{complete_df::json_to_cbor, project_children, projected_references};
+use super::policy_dfgk_tests::{project_children, projected_references};
 use super::*;
-use crate::{execution::routing, record::policy_dfgk_tests::fixture as decoder};
+use crate::execution::routing;
 use catalog_tool as fixture_catalog;
 use fixture::{TestResult, compile};
 use inventory_core::catalog::runtime::{RuntimeCatalog, RuntimeProtocol};

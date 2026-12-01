@@ -59,7 +59,6 @@ async fn exercise(mode: Mode) -> TestResult {
         let cursor = Cursor::decode(lease.token())?;
         let fields = cursor.request_fields(plan.pagination())?;
         let actual = input::merge_input(&base, &fields)?;
-        let wire = request::encode(plan, "https://fixture.example.test", &base, &fields)?;
         let is_child = plan.operation_name() == "ListResourceServers";
         let later = lease.token().is_some();
         let pool = if is_child {
@@ -67,8 +66,17 @@ async fn exercise(mode: Mode) -> TestResult {
         } else {
             String::new()
         };
+        let expected_request = if is_child {
+            let body = if later {
+                json!({"UserPoolId":pool,"NextToken":"later"})
+            } else {
+                json!({"UserPoolId":pool})
+            };
+            NativeRequest::post("/".to_owned(), body)
+        } else {
+            NativeRequest::post("/".to_owned(), json!({"MaxResults":60}))
+        };
         let body = if !is_child {
-            NativeRequest::post("/".to_owned(), json!({"MaxResults":60})).assert_matches(&wire)?;
             pools()
         } else {
             assert!(!pool.is_empty());
@@ -81,12 +89,6 @@ async fn exercise(mode: Mode) -> TestResult {
                     .as_str(),
                 pool
             );
-            let native = if later {
-                json!({"UserPoolId":pool,"NextToken":"later"})
-            } else {
-                json!({"UserPoolId":pool})
-            };
-            NativeRequest::post("/".to_owned(), native).assert_matches(&wire)?;
             let provider = json!({"UserPoolId":pool,"Identifier":"provider","Name":"Cognito managed","ManagedBy":"COGNITO"});
             let owned = json!({"UserPoolId":pool,"Identifier":"same","Name":"owned","Scopes":[{"ScopeName":"read","ScopeDescription":"metadata"}]});
             if mode == Mode::ProviderOnlyFirst {
@@ -113,6 +115,8 @@ async fn exercise(mode: Mode) -> TestResult {
                 json!({"ResourceServers":[owned,bad]})
             }
         };
+        let wire = super::super::super::sdk_request(plan, &actual, &json!({"ResourceServers":[]})).await?;
+        expected_request.assert_matches(&wire)?;
         let result = decode(plan, &body).and_then(|response| -> TestResult<_> {
             let context = child::Context::new(plan, &sweep, &account, &home, &consumers);
             let ancestry = DiscoveryContext::decode(lease.context())?;

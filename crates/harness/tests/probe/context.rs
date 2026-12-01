@@ -1,45 +1,56 @@
 use super::server::{Server, TestResult};
-use aws_wire::{
-    sign::Credentials,
-    transport::{Client, Config},
-};
+use aws_credential_types::{Credentials, provider::SharedCredentialsProvider};
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
     inventory::{AccountId, RegionId},
 };
 use inventory_engine::limiter::{ApiExecutor, ExecutorConfig};
-use inventory_sweep::{CredentialFailure, CredentialSource, ProbeAnswer, SweepError};
+use inventory_sdk_runtime::{
+    shared_http_client, Context as SdkContext, ContextOptions, HttpClientOptions,
+    DEFAULT_MAX_BODY_BYTES,
+};
+use inventory_sweep::{ProbeAnswer, SweepError};
+use std::{path::PathBuf, time::Duration};
+use tokio_util::sync::CancellationToken;
 
 pub struct Context {
-    client: Client,
     executor: ApiExecutor,
-    credentials: TestCredentials,
     region: RegionId,
     endpoint: String,
+    ca_bundle: PathBuf,
 }
 
 impl Context {
     pub fn new(server: &Server) -> TestResult<Self> {
         Ok(Self {
-            client: Client::new(Config {
-                extra_ca_bundle: Some(server.ca.clone()),
-                ..Config::default()
-            })?,
             executor: ApiExecutor::new(ExecutorConfig {
                 max_attempts: 1,
                 ..ExecutorConfig::default()
             })?,
-            credentials: TestCredentials,
             region: RegionId::parse("us-east-1")?,
             endpoint: server.endpoint()?,
+            ca_bundle: server.ca.clone(),
         })
     }
 
+    pub fn executor(&self) -> &ApiExecutor {
+        &self.executor
+    }
+
+    pub fn region(&self) -> &RegionId {
+        &self.region
+    }
+
+    pub fn endpoint(&self) -> &str {
+        &self.endpoint
+    }
+
     pub async fn report(&self, catalog: &RuntimeCatalog<'_>) -> TestResult<String> {
+        inventory_sweep::validate_sdk_catalog(catalog)?;
+        let context = self.sdk_context().await?;
         Ok(inventory_harness::probe::run(
             catalog,
-            &self.credentials,
-            &self.client,
+            &context,
             &self.executor,
             &self.region,
             &self.endpoint,
@@ -51,16 +62,21 @@ impl Context {
     pub async fn once(
         &self,
         catalog: &RuntimeCatalog<'_>,
+        service: &str,
         operation: &str,
         account: Option<&AccountId>,
     ) -> Result<ProbeAnswer, SweepError> {
+        inventory_sweep::validate_sdk_catalog(catalog)?;
         let plan = catalog
-            .lookup("bindings", operation)
+            .lookup(service, operation)
             .ok_or(SweepError::InvalidConfig("fixture plan missing"))?;
+        let context = self
+            .sdk_context()
+            .await
+            .map_err(|_| SweepError::Operation("probe SDK context setup failed"))?;
         inventory_sweep::call_once(
             catalog,
-            &self.credentials,
-            &self.client,
+            &context,
             &self.executor,
             plan,
             inventory_sweep::ProbeScope {
@@ -71,19 +87,24 @@ impl Context {
         )
         .await
     }
-}
 
-struct TestCredentials;
-
-impl CredentialSource for TestCredentials {
-    fn region(&self) -> &str {
-        "us-east-1"
-    }
-
-    async fn resolve(&self) -> Result<Credentials, CredentialFailure> {
-        Credentials::new("TEST", "TEST", None).map_err(|error| CredentialFailure {
-            retryable: false,
-            message: error.to_string(),
+    pub async fn sdk_context(&self) -> TestResult<SdkContext> {
+        let credentials = Credentials::new("TEST", "TEST", None, None, "probe-test");
+        let http_client = shared_http_client(HttpClientOptions {
+            extra_ca_pem: Some(std::fs::read(&self.ca_bundle)?),
+            ..HttpClientOptions::default()
+        })?;
+        Ok(SdkContext::new(ContextOptions {
+            region: aws_types::region::Region::new("us-east-1"),
+            endpoint_url: Some(self.endpoint.clone()),
+            credentials_provider: SharedCredentialsProvider::new(credentials),
+            credential_scope: "probe-test".into(),
+            timeout: Duration::from_secs(10),
+            max_body_bytes: DEFAULT_MAX_BODY_BYTES,
+            cancellation: CancellationToken::new(),
+            statistics: None,
+            http_client: Some(http_client),
         })
+        .await?)
     }
 }

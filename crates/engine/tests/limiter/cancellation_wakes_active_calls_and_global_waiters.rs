@@ -5,7 +5,7 @@ pub(super) async fn cancellation_wakes_active_calls_and_global_waiters() -> Test
     let executor = ApiExecutor::with_seed(
         ExecutorConfig {
             global_concurrency: 1,
-            per_bucket_concurrency: 1,
+            per_bucket_concurrency: Some(1),
             ..config()
         },
         42,

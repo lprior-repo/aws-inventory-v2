@@ -5,7 +5,7 @@ pub(super) async fn dropping_a_call_releases_capacity_and_records_cancellation()
     let executor = ApiExecutor::with_seed(
         ExecutorConfig {
             global_concurrency: 1,
-            per_bucket_concurrency: 1,
+            per_bucket_concurrency: Some(1),
             ..config()
         },
         42,

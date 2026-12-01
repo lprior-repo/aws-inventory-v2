@@ -110,14 +110,14 @@ impl Scenario {
         assert_eq!(lease.scope().service().as_str(), "gamelift");
         assert_eq!(lease.scope().operation().as_str(), "ListContainerFleets");
         assert_eq!(lease.scope().parent(), None);
-        let endpoint = routing::resolve(plan, &region)?;
-        let wire = request::encode(plan, &endpoint.url, &base, &fields)?;
-        verify_wire(page, &wire)?;
+        let _endpoint = routing::resolve(plan, &region)?;
         let actual = input::merge_input(&base, &fields)?;
-        let response = record::policy_dfgk_tests::fixture::decode(
-            plan,
-            &crate::record::policy_gk_root_tests::cbor::response(plan, &body)?,
-        )?;
+        let body =
+            crate::record::policy_gk_root_tests::cbor::response(plan, &body)?;
+        let (sdk_page, wire) =
+            crate::sdk_test_support::invoke_replay(plan, region.as_str(), &actual, body).await?;
+        verify_wire(page, &wire)?;
+        let response = sdk_page.record;
         let delivery = Delivery {
             actual: &actual,
             response: &response,
@@ -220,7 +220,10 @@ pub(super) fn plan<'r, 'a>(catalog: &'r RuntimeCatalog<'a>) -> TestResult<&'r Ca
         .ok_or_else(|| "container fleet plan absent".into())
 }
 
-fn verify_wire(page: usize, wire: &http::Request<bytes::Bytes>) -> TestResult {
+fn verify_wire(
+    page: usize,
+    wire: &crate::sdk_test_support::CapturedRequest,
+) -> TestResult {
     let expected = match page {
         0 => json!({}),
         1 => json!({"NextToken":"second"}),

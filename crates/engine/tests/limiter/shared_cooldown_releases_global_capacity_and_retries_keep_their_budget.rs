@@ -6,7 +6,7 @@ pub(super) async fn shared_cooldown_releases_global_capacity_and_retries_keep_th
     let executor = ApiExecutor::with_seed(
         ExecutorConfig {
             global_concurrency: 1,
-            per_bucket_concurrency: 1,
+            per_bucket_concurrency: Some(1),
             ..config()
         },
         42,

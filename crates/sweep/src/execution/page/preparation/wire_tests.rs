@@ -36,7 +36,7 @@ async fn given_scope_region_differs_from_home_when_page_prepared_then_wire_url_a
         Region::Regional(RegionId::parse("us-west-2")?),
     )
     .await?;
-    let resources = Resources::new("us-east-1")?;
+    let resources = Resources::new("us-east-1").await?;
     let progress = crate::control::Progress::new(None);
     let context = resources.runtime(&catalog, &store, &progress)?;
     assert_eq!(context.bootstrap.home.as_str(), "us-east-1");
@@ -93,7 +93,7 @@ async fn given_discovered_scope_differs_from_home_when_prepared_then_discovery_w
         .ok_or("database plan absent")?;
     let scope = Region::Regional(RegionId::parse("us-west-2")?);
     let (database, store, lease) = lease(&catalog, plan, scope).await?;
-    let resources = Resources::new("us-east-1")?;
+    let resources = Resources::new("us-east-1").await?;
     let progress = crate::control::Progress::new(None);
     let context = resources.runtime(&catalog, &store, &progress)?;
     assert_eq!(context.bootstrap.home.as_str(), "us-east-1");
@@ -139,7 +139,7 @@ async fn given_discovered_inventory_when_probe_lease_is_invalid_then_data_call_i
     let plan = catalog
         .lookup(service, "ListDatabases")
         .ok_or("plan absent")?;
-    let resources = Resources::new("us-east-1")?;
+    let resources = Resources::new("us-east-1").await?;
     let bootstrap = resources.bootstrap(&catalog);
     let account = AccountId::parse("123456789012")?;
     let scope = crate::ProbeScope {

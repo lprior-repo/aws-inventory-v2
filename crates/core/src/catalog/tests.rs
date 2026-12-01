@@ -108,6 +108,31 @@ fn reader_retains_commit_and_service_identities() -> TestResult {
     assert_eq!(service.shape_count(), 1);
     Ok(())
 }
+
+#[test]
+fn sdk_registry_identity_distinguishes_renames_and_repartitioned_names() -> TestResult {
+    let digest =
+        |names: &[u8], split: u32, commit: &str| -> Result<_, Box<dyn std::error::Error>> {
+            let end = u32::try_from(names.len())?;
+            let offsets = [0, split, split, end]
+                .into_iter()
+                .flat_map(u32::to_be_bytes)
+                .collect();
+            let record = Record::encode(&map([
+                (CatalogKey::Format, Value::Int(CATALOG_VERSION)),
+                (CatalogKey::ModelsCommit, Value::Text(commit.to_owned())),
+                (CatalogKey::FieldNames, Value::Bytes(names.to_vec())),
+                (CatalogKey::FieldNameOffsets, Value::Bytes(offsets)),
+                (CatalogKey::Services, Value::List(Vec::new())),
+            ])?)?;
+            Ok(Catalog::borrow(&record.into_bytes())?.field_registry_digest())
+        };
+    let original = digest(b"AccountId", 7, "a")?;
+    assert_eq!(original, digest(b"AccountId", 7, "b")?);
+    assert_ne!(original, digest(b"AccountNo", 7, "a")?);
+    assert_ne!(original, digest(b"AccountId", 6, "a")?);
+    Ok(())
+}
 #[test]
 fn counts_are_computed_from_members_and_operation_flags() -> TestResult {
     let bytes = root(service()?, CATALOG_VERSION)?;

@@ -21,12 +21,22 @@ fn given_available_process_metrics_when_printed_then_values_and_availability_are
     summary.metrics.cpu_user_ms = 10;
     summary.metrics.cpu_system_ms = 20;
     summary.metrics.peak_rss_kb = 30;
+    summary.metrics.requests_sent = Some(7);
+    summary.metrics.bytes_read = Some(800);
+    summary.metrics.request_errors = Some(1);
     let mut output = Vec::new();
     write_summary(&mut output, summary)?;
+    let text = std::str::from_utf8(&output)?;
+    assert!(text.contains("requests_sent=7 bytes_read=800 request_errors=1"));
     assert!(
-        std::str::from_utf8(&output)?
-            .contains("cpu_user_ms=10 cpu_system_ms=20 peak_rss_kb=30 process_metrics=available\n")
+        text.contains("cpu_user_ms=10 cpu_system_ms=20 peak_rss_kb=30 process_metrics=available\n")
     );
+    assert!(!text.contains("connections_opened"));
+    assert!(!text.contains("requests_reused"));
+    assert!(!text.contains("http2_requests"));
+    assert!(!text.contains("handshake_ns"));
+    assert!(!text.contains("hosts="));
+    assert!(!text.contains("decode_ns"));
     Ok(())
 }
 

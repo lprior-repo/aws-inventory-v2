@@ -77,26 +77,3 @@ fn compile() -> TestResult<Vec<u8>> {
         &endpoints::verified_endpoints(&source)?,
     )?)
 }
-
-pub(super) fn decode(plan: &CallablePlan<'_>, body: &[u8]) -> TestResult<Record> {
-    use aws_wire::{
-        request::Protocol,
-        response::{DecodeLimits, ResponseContext},
-    };
-    let protocol = match plan.protocol() {
-        inventory_core::catalog::runtime::RuntimeProtocol::RestJson1 => Protocol::RestJson1,
-        inventory_core::catalog::runtime::RuntimeProtocol::AwsJson10 => Protocol::AwsJson10,
-        inventory_core::catalog::runtime::RuntimeProtocol::AwsJson11 => Protocol::AwsJson11,
-        _ => return Err("unexpected typed operand fixture protocol".into()),
-    };
-    let headers = http::HeaderMap::new();
-    Ok(aws_wire::response::decode(ResponseContext {
-        service: plan.service(),
-        operation: plan.operation(),
-        protocol,
-        body,
-        headers: &headers,
-        status: http::StatusCode::OK,
-        limits: DecodeLimits::default(),
-    })?)
-}

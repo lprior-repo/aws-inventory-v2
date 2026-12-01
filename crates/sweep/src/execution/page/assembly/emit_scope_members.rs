@@ -9,14 +9,13 @@ use crate::{
     },
 };
 use catalog_tool::{classes::DenyList, endpoints, kind_map, overlay, runtime_catalog, smithy};
-use inventory_core::catalog::runtime::CallablePlan;
 use inventory_core::{
-    catalog::runtime::{RuntimeCatalog, RuntimeProtocol},
+    catalog::runtime::{CallablePlan, RuntimeCatalog},
     inventory::{
         AccountId, DiscoveryContext, OperationId, Region, RegionId, ResourceId, ResourceKey,
         ScopeKey, ScopeOutcome, ServiceId,
     },
-    record::Record,
+    record::{Key, Record, Time, Value},
 };
 use inventory_engine::{
     inventory::{
@@ -160,7 +159,7 @@ async fn run_work_only_listing(
         &lease,
         plan,
         cursor::Cursor::default(),
-        response(plan, roles_page())?,
+        response(roles_record()?)?,
         &request,
         &DiscoveryContext::empty(),
     )
@@ -202,7 +201,7 @@ async fn describe_role<S: InventoryStore>(
         &lease,
         plan,
         cursor::Cursor::default(),
-        response(plan, described_role())?,
+        response(role_record()?)?,
         &request,
         &ancestry,
     )
@@ -241,7 +240,7 @@ async fn complete_empty_listing<S: InventoryStore>(
         &lease,
         plan,
         cursor::Cursor::default(),
-        response(plan, empty_roles_page())?,
+        response(roles_record_empty()?)?,
         &request,
         &DiscoveryContext::empty(),
     )
@@ -361,35 +360,90 @@ fn fixture_endpoint() -> TestResult<endpoints::VerifiedEndpoint> {
         .map_err(|error| format!("fixture endpoint evidence failed: {error:?}").into())
 }
 
-fn response(plan: &CallablePlan<'_>, body: &str) -> TestResult<call::DecodedResponse> {
-    let protocol = match plan.protocol() {
-        RuntimeProtocol::AwsQuery => aws_wire::request::Protocol::AwsQuery,
-        _ => return Err("IAM fixture plan did not use Query protocol".into()),
-    };
-    let body = body.as_bytes();
+fn response(record: Record) -> TestResult<call::DecodedResponse> {
     Ok(call::DecodedResponse {
-        http_version: http::Version::HTTP_11,
-        record: aws_wire::response::decode(aws_wire::response::ResponseContext {
-            service: plan.service(),
-            operation: plan.operation(),
-            protocol,
-            body,
-            headers: &http::HeaderMap::new(),
-            status: http::StatusCode::OK,
-            limits: aws_wire::response::DecodeLimits::default().preserve_field_presence(),
-        })?,
+        http_version: None,
+        record,
         headers: http::HeaderMap::new(),
     })
 }
 
-fn roles_page() -> &'static str {
-    "<ListRolesResponse><ListRolesResult><Roles><member><Path>/</Path><RoleName>collector</RoleName><RoleId>AROA12345678901234567</RoleId><Arn>arn:aws:iam::123456789012:role/collector</Arn><CreateDate>2020-01-01T00:00:00Z</CreateDate><AssumeRolePolicyDocument>%7B%22Statement%22%3A%5B%5D%7D</AssumeRolePolicyDocument></member></Roles><IsTruncated>false</IsTruncated></ListRolesResult></ListRolesResponse>"
+fn roles_record() -> TestResult<Record> {
+    let fields = production_fields()?;
+    let role = Value::Map(BTreeMap::from([
+        (field_key(&fields, "Path")?, Value::Text("/".to_owned())),
+        (
+            field_key(&fields, "RoleName")?,
+            Value::Text("collector".to_owned()),
+        ),
+        (
+            field_key(&fields, "RoleId")?,
+            Value::Text("AROA12345678901234567".to_owned()),
+        ),
+        (
+            field_key(&fields, "Arn")?,
+            Value::Text(ROLE_ARN.to_owned()),
+        ),
+        (
+            field_key(&fields, "CreateDate")?,
+            Value::Time(Time::new(1_577_836_800, 0)?),
+        ),
+        (
+            field_key(&fields, "AssumeRolePolicyDocument")?,
+            Value::Text("{\"Statement\":[]}".to_owned()),
+        ),
+    ]));
+    Record::encode(&Value::Map(BTreeMap::from([
+        (field_key(&fields, "Roles")?, Value::List(vec![role])),
+        (field_key(&fields, "IsTruncated")?, Value::Bool(false)),
+    ])))
+    .map_err(Into::into)
 }
 
-fn described_role() -> &'static str {
-    "<GetRoleResponse><GetRoleResult><Role><Path>/</Path><RoleName>collector</RoleName><RoleId>AROA12345678901234567</RoleId><Arn>arn:aws:iam::123456789012:role/collector</Arn><CreateDate>2020-01-01T00:00:00Z</CreateDate><AssumeRolePolicyDocument>%7B%22Statement%22%3A%5B%5D%7D</AssumeRolePolicyDocument></Role></GetRoleResult></GetRoleResponse>"
+fn role_record() -> TestResult<Record> {
+    let fields = production_fields()?;
+    let role = Value::Map(BTreeMap::from([
+        (field_key(&fields, "Path")?, Value::Text("/".to_owned())),
+        (
+            field_key(&fields, "RoleName")?,
+            Value::Text("collector".to_owned()),
+        ),
+        (
+            field_key(&fields, "RoleId")?,
+            Value::Text("AROA12345678901234567".to_owned()),
+        ),
+        (
+            field_key(&fields, "Arn")?,
+            Value::Text(ROLE_ARN.to_owned()),
+        ),
+        (
+            field_key(&fields, "CreateDate")?,
+            Value::Time(Time::new(1_577_836_800, 0)?),
+        ),
+        (
+            field_key(&fields, "AssumeRolePolicyDocument")?,
+            Value::Text("{\"Statement\":[]}".to_owned()),
+        ),
+    ]));
+    Record::encode(&Value::Map(BTreeMap::from([(
+        field_key(&fields, "Role")?,
+        role,
+    )])))
+    .map_err(Into::into)
 }
 
-fn empty_roles_page() -> &'static str {
-    "<ListRolesResponse><ListRolesResult><Roles/><IsTruncated>false</IsTruncated></ListRolesResult></ListRolesResponse>"
+fn roles_record_empty() -> TestResult<Record> {
+    let fields = production_fields()?;
+    Record::encode(&Value::Map(BTreeMap::from([
+        (field_key(&fields, "Roles")?, Value::List(Vec::new())),
+        (field_key(&fields, "IsTruncated")?, Value::Bool(false)),
+    ])))
+    .map_err(Into::into)
+}
+
+fn field_key(fields: &catalog_tool::smithy::Registry, name: &str) -> TestResult<Key> {
+    fields
+        .id(name)
+        .map(Key::Field)
+        .ok_or_else(|| format!("catalog field {name} absent").into())
 }

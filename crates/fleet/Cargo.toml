@@ -13,7 +13,9 @@ inventory-core.workspace = true
 inventory-engine.workspace = true
 inventory-sweep = { path = "../sweep" }
 inventory-aws = { path = "../aws", default-features = false, features = ["sweep-credentials"] }
-aws-wire = { path = "../aws-wire" }
+aws-credential-types = "1.3.1"
+inventory-sdk-runtime = { path = "../sdk-runtime" }
+
 tokio.workspace = true
 tokio-util.workspace = true
 futures-util.workspace = true

@@ -1,10 +1,10 @@
 mod pair;
 use crate::{
-    CredentialSource, SweepError, call,
+    SweepError, call,
     execution::{discovery, routing},
     input, metrics, record,
 };
-use aws_wire::transport::Client;
+use inventory_sdk_runtime::Context;
 use inventory_core::{
     catalog::runtime::{
         CallablePlan, ExecutionBranch, PlanPurpose, PlanScope, RequestRouting, ResolvedEndpoint,
@@ -27,7 +27,7 @@ mod tests;
 #[non_exhaustive]
 pub struct ProbeAnswer {
     pub items: u64,
-    pub http_version: http::Version,
+    pub http_version: Option<http::Version>,
     pub account: Option<AccountId>,
     page: RetainedPage,
 }
@@ -60,16 +60,15 @@ pub struct ProbeScope<'a> {
 
 pub async fn call_once(
     catalog: &RuntimeCatalog<'_>,
-    credentials: &impl CredentialSource,
-    client: &Client,
+    context: &Context,
     executor: &ApiExecutor,
     plan: &CallablePlan<'_>,
     scope: ProbeScope<'_>,
 ) -> Result<ProbeAnswer, SweepError> {
+    crate::execution::validate_sdk_plan(catalog, plan)?;
     Probe {
         catalog,
-        credentials,
-        client,
+        context,
         executor,
         plan,
         scope,
@@ -78,16 +77,15 @@ pub async fn call_once(
     .await
 }
 
-struct Probe<'a, 'catalog, C> {
+struct Probe<'a, 'catalog> {
     catalog: &'a RuntimeCatalog<'catalog>,
-    credentials: &'a C,
-    client: &'a Client,
+    context: &'a Context,
     executor: &'a ApiExecutor,
     plan: &'a CallablePlan<'catalog>,
     scope: ProbeScope<'a>,
 }
 
-impl<C: CredentialSource> Probe<'_, '_, C> {
+impl Probe<'_, '_> {
     async fn run(&self) -> Result<ProbeAnswer, SweepError> {
         self.validate()?;
         let scope = self.scope();
@@ -119,11 +117,9 @@ impl<C: CredentialSource> Probe<'_, '_, C> {
         branch: Option<usize>,
         ancestry: DiscoveryContext,
     ) -> Result<ProbeAnswer, SweepError> {
-        let url = self.discover_endpoint(endpoint).await?;
+        self.discover_endpoint(endpoint).await?;
         let fields = first_page_fields(self.plan);
-        let response = self
-            .request(self.plan, endpoint, url.as_ref(), &base, &fields, &scope)
-            .await?;
+        let response = self.request(self.plan, endpoint, &base, &fields, &scope).await?;
         let (count, _) = record::item_selection(&response.record, self.plan.items())?;
         let account = self.account(&response.record)?;
         let request = if fields.is_empty() {
@@ -193,7 +189,7 @@ impl<C: CredentialSource> Probe<'_, '_, C> {
         let scope = Region::Regional(region);
         let base = input::root_bindings(plan, self.scope.account, Some(&scope))?;
         let response = self
-            .request(plan, &bootstrap, &bootstrap.url, &base, &[], &scope)
+            .request(plan, &bootstrap, &base, &[], &scope)
             .await?;
         let (url, _) =
             discovery::endpoint_lease(self.plan, &response.record, &endpoint.signing_region)?;
@@ -204,20 +200,17 @@ impl<C: CredentialSource> Probe<'_, '_, C> {
         &self,
         plan: &CallablePlan<'_>,
         endpoint: &ResolvedEndpoint,
-        url: &str,
         base: &Record,
         fields: &[input::InputField],
         scope: &Region,
     ) -> Result<call::DecodedResponse, SweepError> {
         let metrics = metrics::Accumulators::default();
         call::Call {
-            client: self.client,
+            context: self.context,
             executor: self.executor,
-            credentials: self.credentials,
             plan,
             endpoint,
-            url: self.scope.endpoint_override.map_or(url, |url| url),
-            emulator_endpoint_override: self.scope.endpoint_override.is_some(),
+            endpoint_override: self.scope.endpoint_override,
             base,
             fields,
             metrics: &metrics,

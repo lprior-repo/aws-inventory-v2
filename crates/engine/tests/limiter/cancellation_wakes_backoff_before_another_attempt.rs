@@ -4,7 +4,7 @@ use super::*;
 pub(super) async fn cancellation_wakes_backoff_before_another_attempt() -> TestResult {
     let executor = ApiExecutor::with_seed(
         ExecutorConfig {
-            requests_per_second: 100_000,
+            requests_per_second: Some(100_000),
             max_backoff_ms: 1_000,
             ..config()
         },

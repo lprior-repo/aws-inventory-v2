@@ -74,7 +74,7 @@ pub(super) fn schedule_detail(error: &SweepError) -> Result<String, fmt::Error> 
 
 fn detail(plan: &CallablePlan<'_>, error: &SweepError) -> Result<String, fmt::Error> {
     let mut detail = Detail(String::new());
-    if matches!(error, SweepError::Decode(_))
+    if matches!(error, SweepError::Record(_) | SweepError::Build(_))
         && let Some(shape) = output_shape(plan)
     {
         write!(detail, "shape={shape} ")?;
@@ -93,10 +93,8 @@ fn output_shape<'a>(plan: &'a CallablePlan<'_>) -> Option<&'a str> {
 
 fn class(error: &SweepError) -> &'static str {
     match error {
-        SweepError::Decode(_) => "decode",
-        SweepError::Encode(_) => "protocol",
-        SweepError::Transport(_) => "transport",
-        SweepError::Credentials(_) | SweepError::Signing(_) => "credentials",
+        SweepError::Record(_) | SweepError::Build(_) => "decode",
+        SweepError::Api(ApiError::Transient(_)) => "transient",
         SweepError::Api(ApiError::Denied(_)) => "denied",
         SweepError::Api(ApiError::Throttled(_)) => "throttled",
         SweepError::Api(ApiError::Timeout) => "timeout",

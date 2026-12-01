@@ -1,6 +1,7 @@
 use inventory_core::record::{FieldId, Key, Record, Value};
 
 use super::SweepError;
+pub(crate) mod fixed_input;
 
 const MAX_PATH_FIELDS: usize = 8;
 
@@ -88,7 +89,7 @@ fn binding_value(
         BindingSource::Account => account_value(account),
         BindingSource::Region => region_value(region),
         BindingSource::RegionList => region_list(region),
-        BindingSource::Fixed(value) => super::request::fixed_input::value(value).map(Some),
+        BindingSource::Fixed(value) => fixed_input::value(value).map(Some),
         BindingSource::ParentIdentity { .. }
         | BindingSource::Operation { .. }
         | BindingSource::OperationArn { .. }
@@ -166,6 +167,10 @@ pub(crate) fn transform_value(
     Ok(Value::Text(text))
 }
 pub(super) fn merge_input(base: &Record, fields: &[InputField]) -> Result<Record, SweepError> {
+    Record::encode(&merge_input_value(base, fields)?).map_err(SweepError::from)
+}
+
+pub(super) fn merge_input_value(base: &Record, fields: &[InputField]) -> Result<Value, SweepError> {
     let mut root = std::collections::BTreeMap::new();
     for entry in base.root().iter()? {
         let (key, value) = entry?;
@@ -174,7 +179,7 @@ pub(super) fn merge_input(base: &Record, fields: &[InputField]) -> Result<Record
     fields
         .iter()
         .try_for_each(|field| insert_path(&mut root, field))?;
-    Ok(Record::encode(&Value::Map(root))?)
+    Ok(Value::Map(root))
 }
 
 fn insert_path(

@@ -42,7 +42,7 @@ async fn given_database_catalogs_when_swept_then_rows_are_owned_and_excluded_val
     let (database, store) = crate::test_store::create(registry).await?;
     let sweep = SweepId::new("rds-family-row-policy-consumer".to_owned())?;
     seed_calls(&catalog, &store, &sweep).await?;
-    let resources = Resources::new("us-east-1")?;
+    let resources = Resources::new("us-east-1").await?;
     let progress = crate::control::Progress::new(None);
     let context = resources.runtime(&catalog, &store, &progress)?;
     let peer = tokio::spawn(serve_query(listener, namespaces));
@@ -194,6 +194,20 @@ async fn serve_query(
                 .any(|pair| pair.starts_with("Filters.") || pair.starts_with("Filter."))
         {
             return Err("DocumentDB instance discovery sent an unsupported filter".into());
+        }
+        if service == "neptune" && operation == "DescribeDBInstances" {
+            let has_engine_name = body.split('&').any(|pair| {
+                pair.split_once('=')
+                    .is_some_and(|(key, value)| key.ends_with(".Name") && value == "engine")
+            });
+            let has_neptune_value = body.split('&').any(|pair| {
+                pair.split_once('=').is_some_and(|(key, value)| {
+                    key.contains(".Values.") && value == "neptune"
+                })
+            });
+            if !has_engine_name || !has_neptune_value {
+                return Err("Neptune instance request omitted its typed engine filter".into());
+            }
         }
         seen.insert((service.clone(), operation.clone()));
         let namespace = namespaces.get(&service).ok_or("unknown Query service")?;

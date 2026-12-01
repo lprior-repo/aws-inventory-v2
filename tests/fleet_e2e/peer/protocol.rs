@@ -1,9 +1,11 @@
 use anyhow::{Context, Result, ensure};
-use serde_json::json;
+use http::Uri;
 use tokio::{io::AsyncReadExt, net::TcpStream};
 
 use super::super::{REGION, fixture::LOGIN_SESSION_TOKEN};
-use super::{Behavior, Request, Scenario};
+use super::{Behavior, Request, Scenario, script::Phase};
+
+const MAX_REQUEST_BYTES: usize = 32_768;
 
 pub(super) enum Response {
     Bytes(String),
@@ -13,6 +15,7 @@ pub(super) enum Response {
 pub(super) async fn read(
     stream: &mut tokio_rustls::server::TlsStream<TcpStream>,
     scenario: &Scenario,
+    connection_id: usize,
 ) -> Result<Option<Request>> {
     let mut bytes = Vec::new();
     let mut buffer = [0_u8; 1024];
@@ -30,14 +33,27 @@ pub(super) async fn read(
         }
         bytes.extend_from_slice(buffer.get(..count).context("HTTP read bounds")?);
         if let Some(end) = bytes.windows(4).position(|window| window == b"\r\n\r\n") {
+            let body_start = end.checked_add(4).context("HTTP header length overflow")?;
             let headers = std::str::from_utf8(bytes.get(..end).context("HTTP header bounds")?)?;
-            let request = parse(headers, scenario)?;
-            ensure!(
-                bytes.len() == end.saturating_add(4),
-                "unexpected GET request body or pipelining"
-            );
-            return Ok(Some(request));
+            let body_length = match header(headers, "content-length") {
+                Some(length) => length.parse::<usize>()?,
+                None => 0,
+            };
+            let request_end = body_start
+                .checked_add(body_length)
+                .filter(|length| *length <= MAX_REQUEST_BYTES)
+                .context("HTTP request length exceeds fixture bound")?;
+            if bytes.len() >= request_end {
+                ensure!(bytes.len() == request_end, "HTTP pipelining is unsupported");
+                let body = std::str::from_utf8(
+                    bytes
+                        .get(body_start..request_end)
+                        .context("HTTP body bounds")?,
+                )?;
+                return parse(headers, body, scenario, connection_id).map(Some);
+            }
         }
+        ensure!(bytes.len() <= MAX_REQUEST_BYTES, "HTTP request exceeds fixture bound");
     }
     anyhow::bail!("fixture request exceeds 32 KiB")
 }
@@ -50,16 +66,55 @@ fn header<'a>(headers: &'a str, name: &str) -> Option<&'a str> {
         .map(|(_, value)| value.trim())
 }
 
-fn parse(headers: &str, scenario: &Scenario) -> Result<Request> {
+fn parse(
+    headers: &str,
+    body: &str,
+    scenario: &Scenario,
+    connection_id: usize,
+) -> Result<Request> {
     let first = headers
         .lines()
         .next()
         .context("HTTP request line missing")?;
-    let target = first
-        .strip_prefix("GET ")
-        .and_then(|line| line.strip_suffix(" HTTP/1.1"))
-        .context("expected native REST-JSON GET")?;
-    let uri = target.parse::<http::Uri>()?;
+    let mut request_line = first.split_ascii_whitespace();
+    let method = request_line.next().context("HTTP method missing")?;
+    let target = request_line.next().context("HTTP target missing")?;
+    ensure!(
+        request_line.next() == Some("HTTP/1.1") && request_line.next().is_none(),
+        "unexpected HTTP request version"
+    );
+    let uri = target.parse::<Uri>()?;
+    let (account, region, service) = signing_identity(headers, scenario)?;
+    let operation = operation(service.as_str(), method, &uri, body)?;
+    let root = scenario.root_index(operation, region.as_str());
+    ensure!(
+        matches!(operation, "GetCallerIdentity" | "DescribeRegions") || root.is_some(),
+        "operation outside fixture plan"
+    );
+    let page = root
+        .map(|_| {
+            page_number(
+                service.as_str(),
+                operation,
+                region.as_str(),
+                &uri,
+                body,
+                account.as_str(),
+                scenario,
+            )
+        })
+        .transpose()?;
+    Ok(Request {
+        account,
+        region,
+        service,
+        operation: operation.to_owned(),
+        connection_id,
+        page,
+        root,
+    })
+}
+fn signing_identity(headers: &str, scenario: &Scenario) -> Result<(String, String, String)> {
     let authorization = header(headers, "authorization").context("SigV4 Authorization missing")?;
     let fields = authorization
         .strip_prefix("AWS4-HMAC-SHA256 ")
@@ -82,19 +137,21 @@ fn parse(headers: &str, scenario: &Scenario) -> Result<Request> {
             .strip_prefix("AKIAFLEET")
             .context("request did not use a fixture account profile")?,
     };
-    ensure!(
-        scenario.accounts.contains(account),
-        "unknown fixture credential account"
-    );
+    ensure!(scenario.accounts.contains(account), "unknown fixture credential account");
     let date = scope.next().context("credential date missing")?;
     ensure!(
         date.len() == 8 && date.bytes().all(|byte| byte.is_ascii_digit()),
         "credential date invalid"
     );
-    ensure!(scope.next() == Some(REGION), "signing region changed");
+    let region = scope.next().context("signing region missing")?;
     ensure!(
-        scope.next() == Some("fleetfixture"),
-        "signing service changed"
+        scenario.regions.iter().any(|value| value == region),
+        "signing region outside fixture target"
+    );
+    let service = scope.next().context("signing service missing")?;
+    ensure!(
+        matches!(service, "sts" | "ec2" | "s3"),
+        "unexpected signed AWS service"
     );
     ensure!(
         scope.next() == Some("aws4_request") && scope.next().is_none(),
@@ -108,130 +165,270 @@ fn parse(headers: &str, scenario: &Scenario) -> Result<Request> {
         signature.len() == 64 && signature.bytes().all(|byte| byte.is_ascii_hexdigit()),
         "signature invalid"
     );
-    let root = match uri.path() {
-        "/items" => Some(0),
-        path if path.starts_with("/items/") => {
-            let root = path
-                .strip_prefix("/items/")
-                .context("probe root path")?
-                .parse::<u16>()?;
-            ensure!(
-                root > 0 && root < scenario.roots,
-                "probe root outside catalog"
-            );
-            Some(root)
+    Ok((account.to_owned(), region.to_owned(), service.to_owned()))
+}
+
+fn operation(service: &str, method: &str, uri: &Uri, body: &str) -> Result<&'static str> {
+    match (service, method, uri.path()) {
+        ("sts", "POST", "/") if form_field(body, "Action")? == "GetCallerIdentity" => {
+            ensure!(form_field(body, "Version")? == "2011-06-15", "STS API version changed");
+            Ok("GetCallerIdentity")
         }
+        ("ec2", "POST", "/") => {
+            ensure!(form_field(body, "Version")? == "2016-11-15", "EC2 API version changed");
+            match form_field(body, "Action")? {
+                "DescribeInstances" => Ok("DescribeInstances"),
+                "DescribeVolumes" => Ok("DescribeVolumes"),
+                "DescribeRegions" => Ok("DescribeRegions"),
+                _ => anyhow::bail!("unexpected EC2 query action"),
+            }
+        }
+        ("s3", "GET", "/") => {
+            ensure!(
+                query_field(uri.query(), "x-id").is_none_or(|value| value == "ListBuckets"),
+                "unexpected S3 operation"
+            );
+            Ok("ListBuckets")
+        }
+        _ => anyhow::bail!("unexpected AWS operation {service} {method} {}", uri.path()),
+    }
+}
+
+fn page_number(
+    service: &str,
+    operation: &str,
+    region: &str,
+    uri: &Uri,
+    body: &str,
+    account: &str,
+    scenario: &Scenario,
+) -> Result<u16> {
+    let token = match service {
+        "ec2" => form_field_optional(body, "NextToken"),
+        "s3" => query_field(uri.query(), "continuation-token"),
         _ => None,
     };
-    let page = if let Some(root) = root {
-        Some(match uri.query() {
-            None => 0,
-            Some(query) => {
-                let token = query
-                    .strip_prefix("cursor=")
-                    .context("unexpected query field")?;
-                let prefix = cursor_prefix(account, root);
-                let page = token
-                    .strip_prefix(&prefix)
-                    .context("cursor belongs to another account")?
-                    .parse::<u16>()?;
-                ensure!(
-                    page > 0 && page < scenario.pages,
-                    "cursor page out of bounds"
-                );
-                page
-            }
-        })
-    } else {
-        ensure!(uri.query().is_none(), "bootstrap query unexpected");
-        None
+    let Some(token) = token else {
+        return Ok(0);
     };
-    Ok(Request {
-        account: account.to_owned(),
-        path: uri.path().to_owned(),
-        page,
-        root,
-    })
+    let prefix = format!("next-{account}-{operation}-{region}-");
+    let page = token
+        .strip_prefix(&prefix)
+        .context("pagination token belongs to another account, operation, or region")?
+        .parse::<u16>()?;
+    ensure!(page > 0 && page < scenario.pages, "pagination token out of bounds");
+    Ok(page)
+}
+
+fn form_field<'a>(form: &'a str, name: &str) -> Result<&'a str> {
+    form_field_optional(form, name).with_context(|| format!("form field {name} missing"))
+}
+
+fn form_field_optional<'a>(form: &'a str, name: &str) -> Option<&'a str> {
+    form.split('&')
+        .filter_map(|field| field.split_once('='))
+        .find_map(|(key, value)| (key == name).then_some(value))
+}
+
+fn query_field<'a>(query: Option<&'a str>, name: &str) -> Option<&'a str> {
+    query?
+        .split('&')
+        .filter_map(|field| field.split_once('='))
+        .find_map(|(key, value)| (key == name).then_some(value))
 }
 
 pub(super) fn respond(request: &Request, scenario: &Scenario) -> Result<Response> {
     if let Behavior::Scripted(script) = &scenario.behavior {
         return script.respond(request, scenario);
     }
-    let denied = request.path == "/regions"
-        || matches!(&scenario.behavior, Behavior::DenyAfterFirstPage(account)
-            if account == &request.account && request.page.is_some_and(|page| page > 0));
+    let denied = matches!(&scenario.behavior, Behavior::DenyAfterFirstPage(account)
+        if account == &request.account && request.page.is_some_and(|page| page > 0));
     let (status, body) = if denied {
-        (
-            "403 Forbidden",
-            json!({"__type":"AccessDeniedException","message":"fixture denies this scope"}),
-        )
+        ("403 Forbidden", error_document(request, "AccessDenied", "fixture denies this scope"))
     } else {
-        let body = match request.path.as_str() {
-            "/identity" => {
-                let account = match &scenario.behavior {
-                    Behavior::IdentityMismatch(account) if account == &request.account => {
-                        "999999999999"
-                    }
-                    _ => &request.account,
-                };
-                json!({"Account":account})
-            }
-            _ if request.root.is_some() => page(request, scenario)?,
-            _ => anyhow::bail!("unexpected fixture path {}", request.path),
-        };
-        ("200 OK", body)
+        ("200 OK", document(request, scenario, None)?)
     };
-    let error = denied.then_some("AccessDeniedException");
-    encode(status, &body, error, None).map(Response::Bytes)
+    encode(request.service.as_str(), status, &body, None).map(Response::Bytes)
 }
 
-pub(super) fn encode(
-    status: &str,
-    body: &serde_json::Value,
-    error: Option<&str>,
-    retry_after: Option<u16>,
+pub(super) fn document(
+    request: &Request,
+    scenario: &Scenario,
+    phase: Option<Phase>,
 ) -> Result<String> {
-    let body = serde_json::to_string(body)?;
-    let error_header =
-        error.map_or_else(String::new, |name| format!("x-amzn-errortype: {name}\r\n"));
-    let retry_header =
-        retry_after.map_or_else(String::new, |seconds| format!("retry-after: {seconds}\r\n"));
+    match request.operation.as_str() {
+        "GetCallerIdentity" => {
+            let account = match &scenario.behavior {
+                Behavior::IdentityMismatch(mismatch) if mismatch == &request.account => "999999999999",
+                _ => &request.account,
+            };
+            Ok(format!(
+                "<GetCallerIdentityResponse xmlns=\"https://sts.amazonaws.com/doc/2011-06-15/\"><GetCallerIdentityResult><Arn>arn:aws:iam::{account}:root</Arn><UserId>{account}</UserId><Account>{account}</Account></GetCallerIdentityResult><ResponseMetadata><RequestId>fleet-e2e</RequestId></ResponseMetadata></GetCallerIdentityResponse>"
+            ))
+        }
+        "DescribeRegions" => regions_page(scenario),
+        "DescribeInstances" => ec2_page(request, scenario, phase),
+        "DescribeVolumes" => volume_page(request, scenario),
+        "ListBuckets" => s3_page(request, scenario, phase),
+        operation => anyhow::bail!("unexpected fixture operation {operation}"),
+    }
+}
+
+fn regions_page(scenario: &Scenario) -> Result<String> {
+    let regions = scenario
+        .regions
+        .iter()
+        .map(|region| {
+            format!(
+                "<item><regionName>{region}</regionName><endpoint>ec2.{region}.amazonaws.com</endpoint><optInStatus>opt-in-not-required</optInStatus></item>"
+            )
+        })
+        .collect::<String>();
     Ok(format!(
-        "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: keep-alive\r\nx-amzn-requestid: fleet-e2e\r\n{error_header}{retry_header}\r\n{body}",
-        body.len()
+        "<DescribeRegionsResponse xmlns=\"http://ec2.amazonaws.com/doc/2016-11-15/\"><requestId>fleet-e2e</requestId><regionInfo>{regions}</regionInfo></DescribeRegionsResponse>"
     ))
 }
 
-pub(super) fn page(request: &Request, scenario: &Scenario) -> Result<serde_json::Value> {
-    let page = request.page.context("item page missing")?;
-    let root = request.root.context("item root missing")?;
+fn ec2_page(request: &Request, scenario: &Scenario, phase: Option<Phase>) -> Result<String> {
+    let page = request.page.context("EC2 page missing")?;
     let start = u32::from(page)
         .checked_mul(u32::from(scenario.rows))
-        .context("item offset overflow")?;
-    let items = (0..u32::from(scenario.rows))
+        .context("EC2 item offset overflow")?;
+    let omitted = phase.is_some_and(|phase| matches!(
+        phase,
+        Phase::ChangedMissing | Phase::DeniedMissing | Phase::SecondMiss | Phase::Blocked
+    ));
+    let changed = phase.is_some_and(|phase| !matches!(phase, Phase::InitialRetry | Phase::Unchanged));
+    let instances = (0..u32::from(scenario.rows))
         .map(|offset| {
-            let item = start.checked_add(offset).context("item index overflow")?;
-            Ok(json!({
-                "ItemId":if root == 0 { format!("item-{item:06}") } else { format!("root-{root:02}-item-{item:06}") },
-                "Value":format!("account={} payload=abcdefghijklmnopqrstuvwxyz0123456789{}", request.account, scenario.payload)
-            }))
+            let item = start.checked_add(offset).context("EC2 item index overflow")?;
+            if omitted && item == 5 {
+                return Ok(String::new());
+            }
+            let instance_id = format!("i-{item:08x}");
+            let instance_type = if changed && item == 0 { "t3.small" } else { "t3.micro" };
+            let tags = tag_xml(&scenario.payload);
+            Ok(format!(
+                "<item><instanceId>{instance_id}</instanceId><imageId>ami-00000000</imageId><instanceType>{instance_type}</instanceType><tagSet>{tags}</tagSet></item>"
+            ))
         })
-        .collect::<Result<Vec<_>>>()?;
-    let next = page.checked_add(1).context("page index overflow")?;
-    if next < scenario.pages {
-        Ok(
-            json!({"Items":items,"NextToken":format!("{}{next}", cursor_prefix(&request.account, root))}),
+        .collect::<Result<String>>()?;
+    let next = page.checked_add(1).context("EC2 page index overflow")?;
+    let token = if next < scenario.pages {
+        format!(
+            "<nextToken>{}</nextToken>",
+            cursor(&request.account, "DescribeInstances", &request.region, next)
         )
     } else {
-        Ok(json!({"Items":items}))
+        String::new()
+    };
+    Ok(format!(
+        "<DescribeInstancesResponse xmlns=\"http://ec2.amazonaws.com/doc/2016-11-15/\"><requestId>fleet-e2e</requestId><reservationSet><item><reservationId>r-00000000</reservationId><ownerId>{}</ownerId><instancesSet>{instances}</instancesSet></item></reservationSet>{token}</DescribeInstancesResponse>",
+        request.account
+    ))
+}
+fn volume_page(request: &Request, scenario: &Scenario) -> Result<String> {
+    let page = request.page.context("EC2 volume page missing")?;
+    let start = u32::from(page)
+        .checked_mul(u32::from(scenario.rows))
+        .context("EC2 volume item offset overflow")?;
+    let region_index = scenario
+        .regions
+        .iter()
+        .position(|region| region == &request.region)
+        .context("volume region missing")?;
+    let volumes = (0..u32::from(scenario.rows))
+        .map(|offset| {
+            let item = start
+                .checked_add(offset)
+                .context("EC2 volume item index overflow")?;
+            let volume_id = format!("vol-{region_index:02x}{item:08x}");
+            let tags = tag_xml(&scenario.payload);
+            Ok(format!(
+                "<item><volumeId>{volume_id}</volumeId><size>8</size><snapshotId>snap-00000000</snapshotId><availabilityZone>{}a</availabilityZone><status>in-use</status><tagSet>{tags}</tagSet></item>",
+                request.region
+            ))
+        })
+        .collect::<Result<String>>()?;
+    let next = page.checked_add(1).context("EC2 volume page index overflow")?;
+    let token = if next < scenario.pages {
+        format!(
+            "<nextToken>{}</nextToken>",
+            cursor(&request.account, "DescribeVolumes", &request.region, next)
+        )
+    } else {
+        String::new()
+    };
+    Ok(format!(
+        "<DescribeVolumesResponse xmlns=\"http://ec2.amazonaws.com/doc/2016-11-15/\"><requestId>fleet-e2e</requestId><volumeSet>{volumes}</volumeSet>{token}</DescribeVolumesResponse>"
+    ))
+}
+
+
+fn s3_page(request: &Request, scenario: &Scenario, _phase: Option<Phase>) -> Result<String> {
+    let page = request.page.context("S3 page missing")?;
+    let start = u32::from(page)
+        .checked_mul(u32::from(scenario.rows))
+        .context("S3 bucket offset overflow")?;
+    let buckets = (0..u32::from(scenario.rows))
+        .map(|offset| {
+            let item = start.checked_add(offset).context("S3 bucket index overflow")?;
+            Ok(format!(
+                "<Bucket><Name>fleet-{}-bucket-{item:06}</Name><CreationDate>2024-01-01T00:00:00.000Z</CreationDate><BucketRegion>{REGION}</BucketRegion></Bucket>",
+                request.account
+            ))
+        })
+        .collect::<Result<String>>()?;
+    let next = page.checked_add(1).context("S3 page index overflow")?;
+    let token = if next < scenario.pages {
+        format!(
+            "<ContinuationToken>{}</ContinuationToken>",
+            cursor(&request.account, "ListBuckets", &request.region, next)
+        )
+    } else {
+        String::new()
+    };
+    Ok(format!(
+        "<ListAllMyBucketsResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Owner><ID>{}</ID><DisplayName>account-{}</DisplayName></Owner><Buckets>{buckets}</Buckets>{token}</ListAllMyBucketsResult>",
+        request.account, request.account
+    ))
+}
+
+fn tag_xml(payload: &str) -> String {
+    if payload.is_empty() {
+        return String::new();
+    }
+    format!("<item><key>fixture</key><value>{payload}</value></item>")
+}
+
+fn cursor(account: &str, operation: &str, region: &str, page: u16) -> String {
+    format!("next-{account}-{operation}-{region}-{page}")
+}
+
+pub(super) fn error_document(request: &Request, code: &str, message: &str) -> String {
+    if request.service == "s3" {
+        format!("<Error><Code>{code}</Code><Message>{message}</Message><RequestId>fleet-e2e</RequestId></Error>")
+    } else {
+        format!("<Response><Errors><Error><Code>{code}</Code><Message>{message}</Message></Error></Errors><RequestID>fleet-e2e</RequestID></Response>")
     }
 }
 
-fn cursor_prefix(account: &str, root: u16) -> String {
-    if root == 0 {
-        format!("next-{account}-")
+pub(super) fn encode(
+    service: &str,
+    status: &str,
+    body: &str,
+    retry_after: Option<u16>,
+) -> Result<String> {
+    let content_type = if service == "s3" { "application/xml" } else { "text/xml" };
+    let request_id = if service == "s3" {
+        "x-amz-request-id"
     } else {
-        format!("next-{account}-root{root}-")
-    }
+        "x-amzn-requestid"
+    };
+    let retry_header =
+        retry_after.map_or_else(String::new, |seconds| format!("retry-after: {seconds}\r\n"));
+    Ok(format!(
+        "HTTP/1.1 {status}\r\ncontent-type: {content_type}\r\ncontent-length: {}\r\nconnection: keep-alive\r\n{request_id}: fleet-e2e\r\n{retry_header}\r\n{body}",
+        body.len()
+    ))
 }

@@ -40,23 +40,46 @@ async fn page(database: &TestDatabase) -> Result<ResourcePage> {
         .await?)
 }
 
-pub(super) async fn assert_resources(database: &TestDatabase, ids: &[&str]) -> Result<()> {
+pub(super) async fn assert_resources(
+    database: &TestDatabase,
+    expected: &[(&str, &str, &str)],
+) -> Result<()> {
     let page = page(database).await?;
-    assert_eq!(page.total_matching, u64::try_from(ids.len())?);
+    assert_eq!(page.total_matching, u64::try_from(expected.len())?);
     assert_eq!(page.next, None);
-    assert_eq!(page.resources.len(), ids.len());
-    for (resource, expected_id) in page.resources.iter().zip(ids.iter().copied()) {
-        let scalar = match scalar_item(resource.record.root())? {
-            Some(ValueRef::Text(value)) => value,
-            _ => anyhow::bail!("persisted scalar item was not a text value"),
-        };
+    assert_eq!(page.resources.len(), expected.len());
+    let id_field = catalog::committed_field("Id")?;
+    let name_field = catalog::committed_field("Name")?;
+    let type_field = catalog::committed_field("TrafficPolicyType")?;
+    let mut actual = Vec::with_capacity(page.resources.len());
+    for resource in &page.resources {
+        let id = text_field(resource.record.root(), id_field, "traffic-policy instance id")?;
+        let name = text_field(resource.record.root(), name_field, "traffic-policy instance name")?;
+        let kind = text_field(resource.record.root(), type_field, "traffic-policy instance type")?;
         assert_eq!(resource.key.account.as_str(), ACCOUNT);
-        assert_eq!(resource.key.region.as_str(), REGION);
+        assert_eq!(resource.key.region.as_str(), GLOBAL_REGION);
         assert_eq!(resource.key.kind.as_str(), KIND);
-        assert_eq!(resource.key.id.as_str(), expected_id);
-        assert_eq!(scalar, expected_id);
+        actual.push((id.to_owned(), name.to_owned(), kind.to_owned()));
     }
+    let mut expected = expected
+        .iter()
+        .map(|(id, name, kind)| ((*id).to_owned(), (*name).to_owned(), (*kind).to_owned()))
+        .collect::<Vec<_>>();
+    actual.sort_unstable();
+    expected.sort_unstable();
+    assert_eq!(actual, expected);
     Ok(())
+}
+
+fn text_field<'a>(
+    root: inventory_core::record::MapRef<'a>,
+    field: FieldId,
+    label: &str,
+) -> Result<&'a str> {
+    match root.get_field(field)? {
+        Some(ValueRef::Text(value)) => Ok(value),
+        _ => anyhow::bail!("persisted {label} was not text"),
+    }
 }
 
 pub(super) async fn assert_nested_resources(database: &TestDatabase, owner: FieldId) -> Result<()> {
@@ -85,26 +108,30 @@ pub(super) async fn assert_nested_resources(database: &TestDatabase, owner: Fiel
             (
                 ACCOUNT,
                 REGION,
-                "AWS::ApiOnly::NestedEc2Instance",
+                EC2_KIND,
                 "i-owned-one",
                 ACCOUNT
             ),
             (
                 ACCOUNT,
                 REGION,
-                "AWS::ApiOnly::NestedEc2Instance",
+                EC2_KIND,
                 "i-owned-three",
                 ACCOUNT
             ),
             (
                 ACCOUNT,
                 REGION,
-                "AWS::ApiOnly::NestedEc2Instance",
+                EC2_KIND,
                 "i-owned-two",
                 ACCOUNT
             ),
         ]
     );
+    assert_owned_tags(database).await
+}
+
+async fn assert_owned_tags(database: &TestDatabase) -> Result<()> {
     let pool = readonly_pool(database.url()).await?;
     let tags = sqlx::query_as::<_, (String, String, String)>(
         "SELECT id, tag_key, tag_value FROM inventory.tags ORDER BY id, tag_key",

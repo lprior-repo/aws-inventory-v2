@@ -77,23 +77,6 @@ pub(super) async fn filtered_roots(
         let cursor = Cursor::decode(lease.token())?;
         let fields = cursor.request_fields(plan.pagination())?;
         let actual = input::merge_input(&base, &fields)?;
-        let wire = request::encode(plan, "https://fixture.example.test", &base, &fields)?;
-        if service == "auditmanager" {
-            assert!(
-                wire.uri()
-                    .query()
-                    .ok_or("custom enum query absent")?
-                    .split('&')
-                    .any(|pair| pair == format!("{field}={value}"))
-            );
-        } else {
-            assert_eq!(
-                serde_json::from_slice::<Value>(wire.body())?
-                    .get(*field)
-                    .and_then(Value::as_str),
-                Some(*value)
-            );
-        }
         assert_eq!(text(&actual, &compiled.fields, field)?, *value);
         let resumed = lease.token().is_some();
         if resumed {
@@ -124,6 +107,23 @@ pub(super) async fn filtered_roots(
             body.as_object_mut()
                 .ok_or("owned roots body is not an object")?
                 .insert("nextToken".to_owned(), json!("later"));
+        }
+        let wire = super::super::sdk_request(plan, &actual, &body).await?;
+        if service == "auditmanager" {
+            assert!(
+                wire.uri
+                    .query()
+                    .ok_or("custom enum query absent")?
+                    .split('&')
+                    .any(|pair| pair == format!("{field}={value}"))
+            );
+        } else {
+            assert_eq!(
+                serde_json::from_slice::<Value>(&wire.body)?
+                    .get(*field)
+                    .and_then(Value::as_str),
+                Some(*value)
+            );
         }
         let response = decode(plan, &body)?;
         let context = child::Context::new(plan, &sweep, &account, &home, &consumers);

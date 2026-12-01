@@ -1,5 +1,5 @@
-use super::contact_exclusion_support::{ADDRESS, Case, PHONE, TestResult, assert_contact_dropped};
-use aws_wire::request::Protocol;
+use super::contact_exclusion_support::{assert_contact_dropped, Case, TestResult, ADDRESS, PHONE};
+use inventory_core::catalog::runtime::RuntimeProtocol as Protocol;
 use serde_json::json;
 
 #[test]

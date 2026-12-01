@@ -5,7 +5,7 @@ pub(super) async fn retry_jitter_is_reproducible_and_bounded() -> TestResult {
     async fn schedule(seed: u64) -> Result<Vec<Duration>, ApiError> {
         let executor = ApiExecutor::with_seed(
             ExecutorConfig {
-                requests_per_second: 100_000,
+                requests_per_second: Some(100_000),
                 max_attempts: 4,
                 max_backoff_ms: 250,
                 ..config()

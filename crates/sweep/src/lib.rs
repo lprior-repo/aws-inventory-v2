@@ -29,9 +29,10 @@ mod metrics;
 mod pinned_model;
 mod probe;
 mod record;
-mod request;
 mod resource_projection;
 mod row_policy;
+#[cfg(test)]
+mod sdk_test_support;
 #[cfg(test)]
 #[path = "../../catalog-tool/tests/support/bindings.rs"]
 mod test_bindings;
@@ -42,15 +43,15 @@ mod test_cbor;
 mod test_store;
 
 pub use control::{ProgressEvent, SweepControl};
-pub use credentials::{CredentialFailure, CredentialSource};
+pub use credentials::CredentialSource;
 pub use execution::{
-    AccountQuotaState, AccountSweepSummary, ResumeMode, SharedSweep, SharedSweepConfig,
-    SweepTarget, resolve_account, run,
+    resolve_account, run, validate_sdk_catalog, AccountQuotaState, AccountSweepSummary, ResumeMode,
+    SharedSweep, SharedSweepConfig, SweepTarget,
 };
 pub use metrics::SweepMetrics;
 pub use probe::{
-    ChildProbeOutcome, ChildProbeSamples, ProbeAnswer, ProbeChildren, ProbePage, ProbeScope,
-    ProbeSession, call_once, probe_children, probe_pair,
+    call_once, probe_children, probe_pair, ChildProbeOutcome, ChildProbeSamples, ProbeAnswer,
+    ProbeChildren, ProbePage, ProbeScope, ProbeSession,
 };
 
 #[derive(Clone, Debug)]
@@ -166,16 +167,6 @@ pub enum SweepError {
     Api(#[from] inventory_engine::limiter::ApiError),
     #[error("inventory store error: {0}")]
     Store(#[from] inventory_engine::inventory::StoreError),
-    #[error("AWS profile credential error: {0}")]
-    Credentials(String),
-    #[error("AWS wire request error: {0}")]
-    Encode(#[from] aws_wire::request::EncodeError),
-    #[error("AWS wire response error: {0}")]
-    Decode(#[from] aws_wire::response::DecodeError),
-    #[error("AWS transport error: {0}")]
-    Transport(#[from] aws_wire::transport::TransportError),
-    #[error("AWS signing error: {0}")]
-    Signing(#[from] aws_wire::sign::Error),
     #[error("inventory feature or singleton absent: {0}")]
     Absent(String),
     #[error("sweep operation failed: {0}")]

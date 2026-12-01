@@ -33,7 +33,7 @@ async fn status_branches_encode_tokens_decode_pages_and_persist_task_definition_
         .ok_or("ECS task-definition plan absent")?;
     let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
     let (database, store) = crate::test_store::create(registry).await?;
-    let resources = Resources::new(REGION)?;
+    let resources = Resources::new(REGION).await?;
     let progress = crate::control::Progress::new(None);
     let context = resources.runtime(&catalog, &store, &progress)?;
     let sweep = SweepId::new("ecs-status-product".to_owned())?;

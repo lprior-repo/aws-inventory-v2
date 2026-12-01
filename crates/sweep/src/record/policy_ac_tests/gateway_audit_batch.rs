@@ -12,7 +12,7 @@ use owned_roots::filtered_roots;
 use super::{TestResult, compile, cursor::Cursor, decode, resource_key};
 use crate::{
     execution::page::{child, consumer_index::ConsumerIndex},
-    input, record, request,
+    input, record,
 };
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,

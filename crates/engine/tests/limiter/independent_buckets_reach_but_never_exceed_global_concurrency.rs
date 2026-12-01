@@ -5,7 +5,7 @@ pub(super) async fn independent_buckets_reach_but_never_exceed_global_concurrenc
     let executor = ApiExecutor::with_seed(
         ExecutorConfig {
             global_concurrency: 3,
-            per_bucket_concurrency: 3,
+            per_bucket_concurrency: Some(3),
             ..config()
         },
         42,

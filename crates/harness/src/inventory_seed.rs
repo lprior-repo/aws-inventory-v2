@@ -7,7 +7,7 @@ mod model;
 mod report;
 mod runner;
 mod scenario;
-mod wire;
+mod sdk;
 
 const MAX_VALUE_BYTES: usize = 1_048_576;
 
@@ -20,9 +20,9 @@ pub use runner::{
 
 pub use config::{SeedConfig, SeedError};
 pub use scenario::{
-    FieldPath, SeedIdentity, SeedIdentityEvidence, SeedInput, SeedInputValue, SeedNestedBinding,
-    SeedOutputCheck, SeedRelationship, SeedScenario, SeedScope, SeedStep, SeedTemplate,
-    SeedValuePart, StepId, default_scenario,
+    default_scenario, FieldPath, SeedIdentity, SeedIdentityEvidence, SeedInput, SeedInputValue,
+    SeedNestedBinding, SeedOutputCheck, SeedRelationship, SeedScenario, SeedScope, SeedStep,
+    SeedTemplate, SeedValuePart, StepId,
 };
 
 use inventory_core::inventory::{AccountId, Edge, Kind, Region, Relation, ResourceId, ResourceKey};

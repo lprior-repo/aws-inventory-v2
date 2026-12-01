@@ -1,4 +1,4 @@
-use aws_wire::sign::Credentials;
+use aws_credential_types::Credentials;
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
     inventory::{InventoryError, Region},
@@ -230,7 +230,13 @@ async fn execute(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog"),
     )?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let credentials = Credentials::new("SEEDCONTRACT", "contract-secret", Some("contract-token"))?;
+    let credentials = Credentials::new(
+        "SEEDCONTRACT",
+        "contract-secret",
+        Some("contract-token"),
+        None,
+        "seed-contract-test",
+    );
     let mut requests = Vec::with_capacity(replies.len());
     let result = tokio::time::timeout(DEADLOCK_GUARD, async {
         let seed = run_data_scenario(&catalog, fixture.config, &credentials, scenario);
@@ -405,7 +411,13 @@ async fn run_report_with_topic_binding(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog"),
     )?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let credentials = Credentials::new("SEEDCONTRACT", "contract-secret", Some("contract-token"))?;
+    let credentials = Credentials::new(
+        "SEEDCONTRACT",
+        "contract-secret",
+        Some("contract-token"),
+        None,
+        "seed-contract-test",
+    );
     let mut requests = Vec::with_capacity(replies.len());
     let (report, served) = tokio::time::timeout(Duration::from_secs(10), async {
         tokio::join!(

@@ -1,23 +1,27 @@
-use super::{CallablePlan, DecodedResponse, Response, SweepError};
-use aws_wire::response::{ResponseContext, errors};
+use super::{CallablePlan, DecodedResponse, SweepError};
+use http::StatusCode;
+use inventory_engine::limiter::ApiError;
+use inventory_sdk_runtime::{header_body_codes_disagree, Page, SdkServiceError};
 
 mod messages;
 
 pub(super) enum ValidatedResponse {
-    Page(Response),
+    Page(Page),
     Absent(String),
 }
 
 impl ValidatedResponse {
     pub(super) fn decode(
         self,
-        plan: &CallablePlan<'_>,
-        emulator_numeric_timestamps: bool,
+        _plan: &CallablePlan<'_>,
+        _emulator_numeric_timestamps: bool,
     ) -> Result<DecodedResponse, SweepError> {
         match self {
-            Self::Page(response) => {
-                super::decode_response(plan, response, emulator_numeric_timestamps)
-            }
+            Self::Page(page) => Ok(DecodedResponse {
+                record: page.record,
+                headers: page.headers,
+                http_version: page.http_version,
+            }),
             Self::Absent(reason) => Err(SweepError::Absent(reason)),
         }
     }
@@ -25,30 +29,26 @@ impl ValidatedResponse {
 
 pub(super) fn classify(
     plan: &CallablePlan<'_>,
-    error: errors::ServiceError,
-    context: ResponseContext<'_>,
+    error: SdkServiceError,
     account: &str,
     region: &str,
-) -> Result<ValidatedResponse, inventory_engine::limiter::ApiError> {
+) -> Result<ValidatedResponse, ApiError> {
     let service = plan.service_name();
     let operation = plan.operation_name();
     let outcome = error
-        .code
+        .service_code
         .as_deref()
         .filter(|_| {
-            context.status.is_client_error()
-                && context.status != http::StatusCode::TOO_MANY_REQUESTS
+            error.status.is_some_and(|status| {
+                status.is_client_error() && status != StatusCode::TOO_MANY_REQUESTS
+            })
         })
-        .and_then(|code| verdict(service, operation, code, context, account, region));
+        .and_then(|code| verdict(service, operation, code, &error, account, region));
     match outcome {
-        Some(Verdict::Absent) => Ok(ValidatedResponse::Absent(error.to_string())),
-        Some(Verdict::Unsupported) => Err(inventory_engine::limiter::ApiError::UnsupportedType(
-            error.to_string(),
-        )),
-        Some(Verdict::Denied) => Err(inventory_engine::limiter::ApiError::Denied(
-            error.to_string(),
-        )),
-        None => Err(super::classify_service(error, context.status)),
+        Some(Verdict::Absent) => Ok(ValidatedResponse::Absent(error.message)),
+        Some(Verdict::Unsupported) => Err(ApiError::UnsupportedType(error.message)),
+        Some(Verdict::Denied) => Err(ApiError::Denied(error.message)),
+        None => Err(error.into_api_error()),
     }
 }
 
@@ -63,17 +63,17 @@ fn verdict(
     service: &str,
     operation: &str,
     code: &str,
-    context: ResponseContext<'_>,
+    error: &SdkServiceError,
     account: &str,
     region: &str,
 ) -> Option<Verdict> {
     if known(service, operation, code) {
-        return (!errors::header_body_codes_disagree(context)).then_some(Verdict::Absent);
+        return (!header_body_codes_disagree(error)).then_some(Verdict::Absent);
     }
     if unsupported_code(service, operation, code) {
         return Some(Verdict::Unsupported);
     }
-    messages::verdict(service, operation, code, context, account, region)
+    messages::verdict(service, operation, code, &error.message, account, region)
 }
 
 fn unsupported_code(service: &str, operation: &str, code: &str) -> bool {

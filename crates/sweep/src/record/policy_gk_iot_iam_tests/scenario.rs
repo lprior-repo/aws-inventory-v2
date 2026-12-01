@@ -20,6 +20,7 @@ pub(super) struct Scenario {
     pub sweep: SweepId,
     pub account: AccountId,
     pub home: RegionId,
+    last_request: std::sync::Mutex<Option<crate::sdk_test_support::CapturedRequest>>,
 }
 
 impl Scenario {
@@ -32,6 +33,7 @@ impl Scenario {
             sweep: SweepId::new(name.to_owned())?,
             account: AccountId::parse("123456789012")?,
             home: RegionId::parse("us-east-1")?,
+            last_request: std::sync::Mutex::new(None),
         })
     }
 
@@ -42,6 +44,7 @@ impl Scenario {
             sweep,
             account,
             home,
+            last_request,
         } = self;
         store.close().await;
         let store = test_store::open(&database).await?;
@@ -51,6 +54,7 @@ impl Scenario {
             sweep,
             account,
             home,
+            last_request,
         })
     }
 
@@ -103,14 +107,7 @@ impl Scenario {
         &self,
         plan: &CallablePlan<'_>,
         lease: &WorkLease,
-    ) -> TestResult<(Record, http::Request<bytes::Bytes>)> {
-        let region = routing::request_region(
-            plan,
-            lease.scope().region(),
-            &self.home,
-            lease.scope().branch(),
-        )?;
-        let endpoint = routing::resolve(plan, &region)?;
+    ) -> TestResult<Record> {
         let base = Record::from_bytes(lease.bindings().to_vec())?;
         let cursor = cursor::Cursor::decode(lease.token())?;
         let mut fields = cursor.request_fields(plan.pagination())?;
@@ -120,8 +117,15 @@ impl Scenario {
                 value: Value::Int(i64::from(size.max)),
             });
         }
-        let wire = crate::request::encode(plan, &endpoint.url, &base, &fields)?;
-        Ok((input::merge_input(&base, &fields)?, wire))
+        Ok(input::merge_input(&base, &fields)?)
+    }
+
+    pub fn last_request(&self) -> TestResult<crate::sdk_test_support::CapturedRequest> {
+        self.last_request
+            .lock()
+            .map_err(|error| -> Box<dyn std::error::Error> { Box::new(error) })?
+            .clone()
+            .ok_or_else(|| "SDK request capture absent".into())
     }
 
     pub async fn apply(
@@ -131,8 +135,22 @@ impl Scenario {
         lease: WorkLease,
         request: &Record,
         body: &[u8],
-    ) -> TestResult {
-        let response = fixture::decode(plan, body)?;
+    ) -> TestResult<crate::sdk_test_support::CapturedRequest> {
+        let region =
+            routing::request_region(plan, lease.scope().region(), &self.home, lease.scope().branch())?;
+        let (sdk_page, wire) = crate::sdk_test_support::invoke_replay_result(
+            plan,
+            region.as_str(),
+            request,
+            body.to_vec(),
+        )
+        .await?;
+        *self
+            .last_request
+            .lock()
+            .map_err(|error| -> Box<dyn std::error::Error> { Box::new(error) })? =
+            Some(wire.clone());
+        let response = sdk_page?.record;
         let branch = routing::execution_branch(plan, lease.scope().branch())?;
         for row in item_records(&response, plan.items())? {
             if !crate::row_policy::selected(plan, branch, &row, request, &response)? {
@@ -185,7 +203,7 @@ impl Scenario {
                 observed_at_ms: 1001,
             })
             .await?;
-        Ok(())
+        Ok(wire)
     }
 
     pub async fn reader(&self) -> TestResult<PgPool> {
@@ -228,10 +246,13 @@ pub(super) fn xml(operation: &str, result: &str) -> Vec<u8> {
     format!("<{operation}Response xmlns=\"https://iam.amazonaws.com/doc/2010-05-08/\"><{operation}Result>{result}</{operation}Result></{operation}Response>").into_bytes()
 }
 
-pub(super) fn request_contains(wire: &http::Request<bytes::Bytes>, expected: &str) -> TestResult {
-    let body = std::str::from_utf8(wire.body())?;
+pub(super) fn request_contains(
+    wire: &crate::sdk_test_support::CapturedRequest,
+    expected: &str,
+) -> TestResult {
+    let body = std::str::from_utf8(&wire.body)?;
     assert!(
-        wire.uri().to_string().contains(expected) || body.contains(expected),
+        wire.uri.to_string().contains(expected) || body.contains(expected),
         "request did not contain {expected}: {body}"
     );
     Ok(())

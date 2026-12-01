@@ -4,8 +4,9 @@ use crate::fixture_catalog::overlay::{OperationName, ServiceOverlay, SkipEvidenc
 use inventory_core::inventory::{
     AccountId, DiscoveryContext, OperationId, Region, RegionId, ScopeKey, ServiceId,
 };
-use inventory_core::record::{Record, Value};
+use inventory_core::record::{Key, Record, Value};
 use inventory_engine::inventory::{SchemaRegistry, SweepId};
+use std::collections::BTreeMap;
 
 fn compile(skip: bool) -> TestResult<fixture::Compiled> {
     let sources = [(
@@ -65,7 +66,27 @@ fn children(catalog: &RuntimeCatalog<'_>) -> TestResult<usize> {
         None,
     )?;
     let context = child::Context::new(parent, &sweep, &account, &region, &index);
-    let response = crate::record::policy_dfgk_tests::fixture::decode(parent, br#"{"analyzers":[{"arn":"arn:aws:access-analyzer:us-east-1:123456789012:analyzer/example","name":"example","type":"ACCOUNT","status":"ACTIVE"}]}"#)?;
+    let fields = crate::sdk_test_support::production_fields()?;
+    let field = |name: &str| {
+        fields
+            .id(name)
+            .map(Key::Field)
+            .ok_or_else(|| std::io::Error::other(format!("production field {name} absent")))
+    };
+    let response = Record::encode(&Value::Map(BTreeMap::from([(
+        field("analyzers")?,
+        Value::List(vec![Value::Map(BTreeMap::from([
+            (
+                field("arn")?,
+                Value::Text(
+                    "arn:aws:access-analyzer:us-east-1:123456789012:analyzer/example".to_owned(),
+                ),
+            ),
+            (field("name")?, Value::Text("example".to_owned())),
+            (field("type")?, Value::Text("ACCOUNT".to_owned())),
+            (field("status")?, Value::Text("ACTIVE".to_owned())),
+        ]))]),
+    )])))?;
     let request = Record::encode(&Value::Map(Default::default()))?;
     let (_, work) = child::policy_dfgk_tests::project_children(
         catalog,

@@ -14,15 +14,15 @@ mod zero_collection;
 mod zero_influx;
 mod zero_influx_tags;
 
-use super::super::{PageRequest, assembly, consumer_index::ConsumerIndex, cursor, preparation};
+use super::super::{assembly, consumer_index::ConsumerIndex, cursor, preparation, PageRequest};
 use super::*;
 use crate::{execution::routing, record};
 use inventory_core::catalog::runtime::{PlanScope, RuntimeCatalog};
 use inventory_engine::inventory::{PageCommit, PgStore, SchemaRegistry, WorkLease};
 use inventory_harness::postgres::TestDatabase;
-use serde_json::{Value as Json, json};
+use serde_json::{json, Value as Json};
 use std::{collections::BTreeMap, error::Error, sync::LazyLock};
-use wire::{decode_rpc_body, json_to_cbor};
+use wire::decode_rpc_body;
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 static FIELDS: LazyLock<Result<catalog_tool::smithy::Registry, String>> = LazyLock::new(|| {
@@ -40,30 +40,6 @@ struct Scenario<'a, 'catalog> {
     account: AccountId,
     home: RegionId,
     consumers: ConsumerIndex<'a, 'catalog>,
-}
-
-fn decode(plan: &CallablePlan<'_>, body: &[u8]) -> TestResult<Record> {
-    use aws_wire::{
-        request::Protocol,
-        response::{DecodeLimits, ResponseContext},
-    };
-    let protocol = match plan.protocol() {
-        inventory_core::catalog::runtime::RuntimeProtocol::AwsJson10 => Protocol::AwsJson10,
-        inventory_core::catalog::runtime::RuntimeProtocol::AwsJson11 => Protocol::AwsJson11,
-        inventory_core::catalog::runtime::RuntimeProtocol::RpcV2Cbor => Protocol::RpcV2Cbor,
-        inventory_core::catalog::runtime::RuntimeProtocol::RestJson1 => Protocol::RestJson1,
-        inventory_core::catalog::runtime::RuntimeProtocol::RestXml => Protocol::RestXml,
-        _ => return Err("unexpected native protocol in T-Z fixture".into()),
-    };
-    Ok(aws_wire::response::decode(ResponseContext {
-        service: plan.service(),
-        operation: plan.operation(),
-        protocol,
-        body,
-        headers: &http::HeaderMap::new(),
-        status: http::StatusCode::OK,
-        limits: DecodeLimits::default(),
-    })?)
 }
 
 fn text<'a>(record: &'a Record, name: &str) -> TestResult<&'a str> {

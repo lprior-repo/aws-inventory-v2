@@ -1,4 +1,4 @@
-use super::*;
+use crate::sdk_test_support::{ReplayResponse, SdkReplay, value_from_record};
 impl Scenario {
     pub async fn new(service: &str, operation: &str) -> TestResult<Self> {
         Self::new_region(service, operation, "us-east-1").await
@@ -81,15 +81,39 @@ impl Scenario {
                 &self.home,
                 lease.scope().branch(),
             )?;
-            let endpoint = routing::resolve(plan, &routed)?;
-            let wire = crate::request::encode(plan, &endpoint.url, &base, &fields)?;
+            let replay = SdkReplay::new([ReplayResponse::new(
+                http::StatusCode::OK,
+                http::HeaderMap::new(),
+                bytes::Bytes::new(),
+            )])
+            .await?;
+            let context = replay
+                .context(routed.as_str(), plan.service_name(), plan.operation_name())
+                .await?;
+            let _ = crate::sdk_test_support::invoke(
+                &context,
+                plan.service_name(),
+                plan.operation_name(),
+                value_from_record(&request)?,
+            )
+            .await;
+            let mut requests = replay.captured_requests()?.into_iter();
+            let captured = requests.next().ok_or("SDK issued no native page request")?;
+            if requests.next().is_some() {
+                return Err("SDK retried the native page request".into());
+            }
+            let mut wire = http::Request::new(captured.body);
+            *wire.method_mut() = captured.method;
+            *wire.uri_mut() = captured.uri;
+            *wire.headers_mut() = captured.headers;
             let body = response(NativePage {
                 plan,
                 lease: &lease,
                 request: &request,
                 wire: &wire,
             })?;
-            let record = decode(plan, &serde_json::to_vec(&body)?)?;
+            let fields = crate::sdk_test_support::production_fields()?;
+            let record = crate::sdk_test_support::record_from_json(&fields, &body)?;
             self.apply(
                 &store,
                 lease,
@@ -128,7 +152,7 @@ impl Scenario {
         };
         let ancestry = preparation::ancestry(lease.context(), lease.scope().context())?;
         let response = call::DecodedResponse {
-            http_version: http::Version::HTTP_11,
+            http_version: None,
             record: response,
             headers: http::HeaderMap::new(),
         };

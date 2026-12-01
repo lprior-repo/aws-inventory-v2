@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
-use anyhow::{Context, Result, ensure};
-use serde_json::{Value, json};
+use anyhow::{ensure, Context, Result};
+use serde_json::{json, Value};
 
 pub(super) struct Options {
     pub(super) roots: u16,
@@ -14,7 +14,7 @@ pub(super) struct Options {
 
 impl Options {
     pub(super) fn read() -> Result<Self> {
-        let roots = super::setting("INVENTORY_FLEET_PROBE_ROOTS", 1, 1..=64)?;
+        let roots = super::setting("INVENTORY_FLEET_PROBE_ROOTS", 32, 1..=64)?;
         let delay_ms = super::setting("INVENTORY_FLEET_PROBE_DELAY_MS", 0, 0..=250)?;
         let payload_bytes = super::setting("INVENTORY_FLEET_PROBE_PAYLOAD_BYTES", 0, 0..=2048)?;
         let mut budget = json!({});

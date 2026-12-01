@@ -5,7 +5,6 @@ use std::{
 };
 
 use anyhow::{Context, Result, ensure};
-use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use super::{Request, Scenario, protocol};
@@ -36,24 +35,15 @@ impl Phase {
             Self::Recovered => "recovered",
         }
     }
-
-    fn changes_first(self) -> bool {
-        !matches!(self, Self::InitialRetry | Self::Unchanged)
-    }
-
-    fn omits_last(self) -> bool {
-        matches!(
-            self,
-            Self::ChangedMissing | Self::DeniedMissing | Self::SecondMiss | Self::Blocked
-        )
-    }
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct Attempt {
     pub(crate) phase: Phase,
     pub(crate) account: String,
-    pub(crate) path: String,
+    pub(crate) region: String,
+    pub(crate) service: String,
+    pub(crate) operation: String,
     pub(crate) page: Option<u16>,
     pub(crate) status: u16,
     pub(crate) at: Instant,
@@ -62,7 +52,7 @@ pub(crate) struct Attempt {
 #[derive(Debug)]
 struct State {
     phase: Phase,
-    attempts: BTreeMap<(String, String, Option<u16>), u16>,
+    attempts: BTreeMap<(String, String, String, String, Option<u16>), u16>,
     history: Vec<Attempt>,
 }
 
@@ -137,17 +127,29 @@ impl Script {
         if status == 0 {
             return Ok(protocol::Response::Blocked(Arc::clone(&self.gate)));
         }
-        let bytes = match status {
-            200 => protocol::encode("200 OK", &body(phase, request, scenario)?, None, None)?,
-            429 => failure("429 Too Many Requests", "ThrottlingException", Some(1))?,
-            503 => failure(
-                "503 Service Unavailable",
-                "ServiceUnavailableException",
-                None,
-            )?,
-            403 => failure("403 Forbidden", "AccessDeniedException", None)?,
+        let response_status = match status {
+            200 => "200 OK",
+            429 => "429 Too Many Requests",
+            503 => "503 Service Unavailable",
+            403 => "403 Forbidden",
             _ => anyhow::bail!("unsupported scripted status"),
         };
+        let body = if status == 200 {
+            protocol::document(request, scenario, Some(phase))?
+        } else {
+            protocol::error_document(
+                request,
+                error_code(request.service.as_str(), status),
+                "scripted local fixture",
+            )
+        };
+        let retry_after = (status == 429).then_some(1);
+        let bytes = protocol::encode(
+            request.service.as_str(),
+            response_status,
+            &body,
+            retry_after,
+        )?;
         Ok(protocol::Response::Bytes(bytes))
     }
 
@@ -160,7 +162,13 @@ impl Script {
             state.history.len() < ATTEMPT_LIMIT,
             "script request budget exhausted"
         );
-        let key = (request.account.clone(), request.path.clone(), request.page);
+        let key = (
+            request.account.clone(),
+            request.region.clone(),
+            request.service.clone(),
+            request.operation.clone(),
+            request.page,
+        );
         let count = state.attempts.entry(key).or_insert(0);
         let attempt = *count;
         *count = count.checked_add(1).context("script attempt overflow")?;
@@ -179,7 +187,9 @@ impl Script {
         state.history.push(Attempt {
             phase,
             account: request.account.clone(),
-            path: request.path.clone(),
+            region: request.region.clone(),
+            service: request.service.clone(),
+            operation: request.operation.clone(),
             page: request.page,
             status,
             at: Instant::now(),
@@ -189,10 +199,7 @@ impl Script {
 }
 
 fn reply_status(phase: Phase, request: &Request, attempt: u16) -> u16 {
-    if request.path == "/regions" {
-        return 403;
-    }
-    if request.path != "/items" {
+    if request.operation != "DescribeInstances" || request.region != crate::REGION {
         return 200;
     }
     match (phase, request.account.as_str(), request.page, attempt) {
@@ -204,48 +211,12 @@ fn reply_status(phase: Phase, request: &Request, attempt: u16) -> u16 {
     }
 }
 
-fn failure(status: &str, code: &str, retry_after: Option<u16>) -> Result<String> {
-    protocol::encode(
-        status,
-        &json!({"__type":code,"message":"scripted local fixture"}),
-        Some(code),
-        retry_after,
-    )
-}
-
-fn body(phase: Phase, request: &Request, scenario: &Scenario) -> Result<Value> {
-    match request.path.as_str() {
-        "/identity" => Ok(json!({"Account":request.account})),
-        "/items" => {
-            let mut result = protocol::page(request, scenario)?;
-            if request.account == FIRST {
-                change_items(phase, &mut result)?;
-            }
-            Ok(result)
-        }
-        _ => anyhow::bail!("unexpected scripted path {}", request.path),
+fn error_code(service: &str, status: u16) -> &'static str {
+    match (service, status) {
+        ("s3", 429) => "SlowDown",
+        (_, 429) => "Throttling",
+        (_, 503) => "ServiceUnavailable",
+        (_, 403) => "AccessDenied",
+        _ => "InternalError",
     }
-}
-
-fn change_items(phase: Phase, result: &mut Value) -> Result<()> {
-    let items = result
-        .get_mut("Items")
-        .and_then(Value::as_array_mut)
-        .context("script item array")?;
-    if phase.omits_last() {
-        items.retain(|item| item.get("ItemId").and_then(Value::as_str) != Some("item-000005"));
-    }
-    if phase.changes_first() {
-        for item in items {
-            if item.get("ItemId").and_then(Value::as_str) == Some("item-000000") {
-                let value = item.get_mut("Value").context("script item value")?;
-                *value = Value::String(changed_value());
-            }
-        }
-    }
-    Ok(())
-}
-
-pub(crate) fn changed_value() -> String {
-    format!("account={FIRST} payload=abcdefghijklmnopqrstuvwxyz0123456789 revision=1")
 }

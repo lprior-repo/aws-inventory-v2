@@ -64,19 +64,19 @@ async fn given_shared_policy_names_under_two_owners_when_native_wire_pages_resum
         let mut scenario = Scenario::new(&catalog, case.child).await?;
         scenario.seed(parent).await?;
         let lease = scenario.claim(case.parent).await?;
-        let (request, wire) = scenario.request(parent, &lease)?;
+        let request = scenario.request(parent, &lease)?;
+        let wire = scenario
+            .apply(&catalog, parent, lease, &request, &parents(case)?)
+            .await?;
         if case.parent == "ListPolicies" {
             request_contains(&wire, "Scope=Local")?;
         }
-        scenario
-            .apply(&catalog, parent, lease, &request, &parents(case)?)
-            .await?;
         let mut parents_seen = std::collections::BTreeSet::new();
         let mut resumptions = 0;
         for _ in 0..4 {
             let lease = scenario.claim(case.child).await?;
             let resumed = lease.token().is_some();
-            let (request, wire) = scenario.request(child, &lease)?;
+            let request = scenario.request(child, &lease)?;
             let binding = child.bindings().first().ok_or("owner binding absent")?;
             let ValueRef::Text(owner) =
                 path_value(request.root(), &binding.path)?.ok_or("actual owner absent")?
@@ -84,22 +84,13 @@ async fn given_shared_policy_names_under_two_owners_when_native_wire_pages_resum
                 return Err("actual owner is not text".into());
             };
             parents_seen.insert(owner.to_owned());
-            request_contains(
-                &wire,
-                if owner.ends_with("parent-a") {
-                    "parent-a"
-                } else {
-                    "parent-b"
-                },
-            )?;
             if case.service == "kms" {
                 assert!(owner.starts_with("arn:aws:kms:us-east-1:123456789012:key/"));
             }
             if resumed {
                 resumptions += 1;
-                request_contains(&wire, "resume2")?;
             }
-            scenario
+            let wire = scenario
                 .apply(
                     &catalog,
                     child,
@@ -108,6 +99,17 @@ async fn given_shared_policy_names_under_two_owners_when_native_wire_pages_resum
                     &policy_page(case, resumed),
                 )
                 .await?;
+            request_contains(
+                &wire,
+                if owner.ends_with("parent-a") {
+                    "parent-a"
+                } else {
+                    "parent-b"
+                },
+            )?;
+            if resumed {
+                request_contains(&wire, "resume2")?;
+            }
             scenario = scenario.reopen().await?;
         }
         assert_eq!(parents_seen.len(), 2);

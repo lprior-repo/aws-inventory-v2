@@ -11,7 +11,6 @@ use values::prepare as prepare_value;
 mod blob_tests;
 #[cfg(test)]
 mod tests;
-use aws_wire::request::Protocol;
 pub(super) use identity::{Continuation, PreparedIdentity, PreparedResource};
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
@@ -20,7 +19,7 @@ use inventory_core::{
     record::FieldId,
 };
 use members::*;
-pub(super) use output::{Selector, output_path};
+pub(super) use output::{output_path, Selector};
 #[cfg(test)]
 pub(super) use template::PreparedNestedBinding;
 pub(super) use template::PreparedTemplate;
@@ -34,7 +33,6 @@ use super::{
 pub(super) struct SeedOperation<'a> {
     pub service: Service<'a>,
     pub operation: Operation<'a>,
-    pub protocol: Protocol,
 }
 
 #[derive(Clone)]

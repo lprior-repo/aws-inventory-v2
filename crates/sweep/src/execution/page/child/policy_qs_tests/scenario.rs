@@ -1,4 +1,4 @@
-use super::*;
+use crate::sdk_test_support::{ReplayResponse, SdkReplay, value_from_record};
 impl<'a, 'c> Scenario<'a, 'c> {
     pub(super) async fn new(
         catalog: &'a RuntimeCatalog<'c>,
@@ -71,7 +71,7 @@ impl<'a, 'c> Scenario<'a, 'c> {
                     .map(|binding| match &binding.source {
                         BindingSource::Fixed(value) => Ok(input::InputField {
                             path: binding.path.clone(),
-                            value: crate::request::fixed_input::value(value)?,
+                            value: crate::input::fixed_input::value(value)?,
                         }),
                         _ => Err("unexpected nonfixed branch input".into()),
                     })
@@ -89,7 +89,7 @@ impl<'a, 'c> Scenario<'a, 'c> {
         Ok(())
     }
 
-    pub(super) fn request(
+    pub(super) async fn request(
         &self,
         plan: &CallablePlan<'_>,
         lease: &WorkLease,
@@ -100,7 +100,6 @@ impl<'a, 'c> Scenario<'a, 'c> {
             &self.home,
             lease.scope().branch(),
         )?;
-        let endpoint = routing::resolve(plan, &region)?;
         let base = Record::from_bytes(lease.bindings().to_vec())?;
         let mut fields =
             cursor::Cursor::decode(lease.token())?.request_fields(plan.pagination())?;
@@ -110,8 +109,37 @@ impl<'a, 'c> Scenario<'a, 'c> {
                 value: Value::Int(i64::from(size.max)),
             });
         }
-        let wire = crate::request::encode(plan, &endpoint.url, &base, &fields)?;
-        Ok((input::merge_input(&base, &fields)?, wire))
+        let request = input::merge_input(&base, &fields)?;
+        let replay = SdkReplay::new([ReplayResponse::new(
+            http::StatusCode::OK,
+            http::HeaderMap::new(),
+            bytes::Bytes::new(),
+        )])
+        .await?;
+        let context = replay
+            .context(
+                region.as_str(),
+                plan.service_name(),
+                plan.operation_name(),
+            )
+            .await?;
+        let _ = crate::sdk_test_support::invoke(
+            &context,
+            plan.service_name(),
+            plan.operation_name(),
+            value_from_record(&request)?,
+        )
+        .await;
+        let mut requests = replay.captured_requests()?.into_iter();
+        let captured = requests.next().ok_or("SDK issued no native page request")?;
+        if requests.next().is_some() {
+            return Err("SDK retried the native page request".into());
+        }
+        let mut wire = Wire::new(captured.body);
+        *wire.method_mut() = captured.method;
+        *wire.uri_mut() = captured.uri;
+        *wire.headers_mut() = captured.headers;
+        Ok((request, wire))
     }
 
     pub(super) async fn step(
@@ -138,10 +166,13 @@ impl<'a, 'c> Scenario<'a, 'c> {
             lease.scope().service().as_str(),
             lease.scope().operation().as_str(),
         )?;
-        let (request, wire) = self.request(plan, &lease)?;
+        let (request, wire) = self.request(plan, &lease).await?;
+        let body = respond(plan, &lease, &wire)?;
+        let body: Json = serde_json::from_slice(&body)?;
+        let fields = crate::sdk_test_support::production_fields()?;
         let response = crate::call::DecodedResponse {
-            http_version: http::Version::HTTP_11,
-            record: fixture::decode(plan, &respond(plan, &lease, &wire)?)?,
+            http_version: None,
+            record: crate::sdk_test_support::record_from_json(&fields, &body)?,
             headers: http::HeaderMap::new(),
         };
         let ancestry = crate::execution::page::preparation::ancestry(

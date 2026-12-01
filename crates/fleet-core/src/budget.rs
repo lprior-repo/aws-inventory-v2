@@ -6,14 +6,16 @@ use crate::{Error, Result, Shard};
 #[serde(default, deny_unknown_fields)]
 pub struct BudgetSpec {
     pub execution_workers: u16,
-    /// Parallel collectors within one account; omission preserves one worker.
+    /// Parallel collectors within one account; omission uses available execution workers.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub account_execution_workers: Option<u16>,
     pub active_accounts: u16,
     pub calls_per_account: u16,
     pub global_calls: u16,
     pub credential_resolutions: u16,
-    pub sts_milli_requests_per_second: u32,
+    /// Per-shard credential request rate; omission keeps the concurrency gate without pacing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sts_milli_requests_per_second: Option<u32>,
     pub page_memory_bytes: u64,
     pub response_bytes: u64,
     pub response_working_factor: u16,
@@ -22,10 +24,10 @@ pub struct BudgetSpec {
     pub max_pages: u32,
     pub max_page_size: Option<u32>,
     pub max_rps_milli: Option<u32>,
-    /// Initial whole requests/s per quota bucket; omission preserves adaptive start 10.
+    /// Initial whole requests/s; without a rate option the bucket is feedback-only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub initial_rps: Option<u32>,
-    /// Maximum in-flight requests per quota bucket; omission uses calls_per_account.
+    /// In-flight requests per quota bucket; omission uses the account call window.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub per_bucket_concurrency: Option<u16>,
     pub lease_seconds: u16,
@@ -39,10 +41,10 @@ impl Default for BudgetSpec {
             execution_workers: 8,
             account_execution_workers: None,
             active_accounts: 32,
-            calls_per_account: 16,
+            calls_per_account: 512,
             global_calls: 512,
             credential_resolutions: 32,
-            sts_milli_requests_per_second: 400_000,
+            sts_milli_requests_per_second: None,
             page_memory_bytes: 17_179_869_184,
             response_bytes: 8_388_608,
             response_working_factor: 4,
@@ -115,21 +117,24 @@ impl Budget {
             .max(1);
         let available = usize::from(self.spec.execution_workers)
             .checked_div(active)
-            .unwrap_or(1)
-            .max(1);
-        usize::from(self.spec.account_execution_workers.unwrap_or(1)).min(available)
+            .map_or(1, |value| value.max(1));
+        available
+            .min(usize::from(self.effective_calls))
+            .min(usize::from(self.spec.calls_per_account))
+            .min(usize::from(
+                self.spec.account_execution_workers.unwrap_or(u16::MAX),
+            ))
     }
 
-    pub fn per_shard_sts_milli_rps(&self, shard: Shard) -> Result<u32> {
-        let rate = self
-            .spec
+    pub fn per_shard_sts_milli_rps(&self, shard: Shard) -> Result<Option<u32>> {
+        self.spec
             .sts_milli_requests_per_second
-            .checked_div(u32::from(shard.count()))
-            .ok_or(Error::Overflow("sharded STS rate"))?;
-        if rate == 0 {
-            return Err(Error::Setting("STS rate is too small for the shard layout"));
-        }
-        Ok(rate)
+            .map(|rate| {
+                rate.checked_div(u32::from(shard.count()))
+                    .filter(|value| *value > 0)
+                    .ok_or(Error::Setting("STS rate is too small for the shard layout"))
+            })
+            .transpose()
     }
 
     pub fn configured_call_window(&self) -> u64 {
@@ -150,7 +155,10 @@ fn validate_counts(spec: &BudgetSpec) -> Result<()> {
     if !(1..=256).contains(&spec.credential_resolutions) {
         return Err(Error::Setting("credential_resolutions must be 1..=256"));
     }
-    if !(1..=1_000_000).contains(&spec.sts_milli_requests_per_second) {
+    if spec
+        .sts_milli_requests_per_second
+        .is_some_and(|rate| !(1..=1_000_000).contains(&rate))
+    {
         return Err(Error::Setting("STS milli-rate must be 1..=1000000"));
     }
     if !(65_536..=68_719_476_736).contains(&spec.page_memory_bytes) {

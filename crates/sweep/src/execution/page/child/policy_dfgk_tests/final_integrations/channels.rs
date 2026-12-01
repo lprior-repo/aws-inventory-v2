@@ -60,7 +60,7 @@ async fn given_channels_when_empty_and_second_stream_key_pages_resume_then_metad
             .await?
             .ok_or("expected channel/key page absent")?;
         let plan = fixture::plan(&catalog, "ivs", lease.scope().operation().as_str())?;
-        let (request, wire) = scenario.prepared_request(plan, &lease)?;
+        let (request, wire) = scenario.prepared_request(plan, &lease).await?;
         let response = response(plan, &lease, &wire, &mut requests)?;
         scenario
             .apply(&catalog, plan, lease, &request, response)

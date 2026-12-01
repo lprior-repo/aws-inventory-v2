@@ -160,8 +160,9 @@ pub(super) async fn consume_family(family: &Family) -> TestResult {
         let cursor = Cursor::decode(lease.token())?;
         let fields = cursor.request_fields(plan.pagination())?;
         let actual = input::merge_input(&base, &fields)?;
-        let wire = request::encode(plan, "https://fixture.example.test", &base, &fields)?;
         let resumed = lease.token().is_some();
+        let native = child_body(family, case, &parent_value, resumed)?;
+        let wire = super::super::sdk_request(plan, &actual, &native).await?;
         assert_wire(family, case, &wire, &parent_value, resumed)?;
         if resumed {
             assert_eq!(

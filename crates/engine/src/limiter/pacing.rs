@@ -12,6 +12,7 @@ pub(super) enum AdaptiveRate {
         recovery_rps: u32,
     },
     Seeking(Seeking),
+    FeedbackOnly,
 }
 
 impl AdaptiveRate {
@@ -24,6 +25,7 @@ impl AdaptiveRate {
                 recovery_rps,
             } => period_interval(interval_ns, minimum_ns, recovery_rps),
             Self::Seeking(rate) => rate.interval_ns(),
+            Self::FeedbackOnly => Ok(0),
         }
     }
 
@@ -42,6 +44,7 @@ impl AdaptiveRate {
                     .min(MAX_RATE_PERIOD_MS.saturating_mul(NANOS_PER_MILLISECOND));
                 *recovery_rps = 0;
             }
+            Self::FeedbackOnly => {}
         }
         Ok(())
     }
@@ -55,6 +58,7 @@ impl AdaptiveRate {
             Self::PerPeriod { recovery_rps, .. } => {
                 *recovery_rps = recovery_rps.saturating_add(1).min(MAX_REQUESTS_PER_SECOND);
             }
+            Self::FeedbackOnly => {}
         }
     }
 
@@ -65,6 +69,7 @@ impl AdaptiveRate {
             Self::PerPeriod { minimum_ns, .. } => self
                 .interval_ns()
                 .map_or(true, |interval_ns| interval_ns > minimum_ns),
+            Self::FeedbackOnly => false,
         }
     }
 
@@ -72,6 +77,7 @@ impl AdaptiveRate {
         match self {
             Self::Seeking(rate) => Some((rate.whole_rps(), rate.samples)),
             Self::PerSecond { .. } | Self::PerPeriod { .. } => None,
+            Self::FeedbackOnly => None,
         }
     }
 
@@ -145,6 +151,9 @@ impl PacingState {
     }
 
     pub(super) fn pacing_deadline(&self) -> Result<Option<Instant>, ApiError> {
+        if matches!(self.rate, AdaptiveRate::FeedbackOnly) {
+            return Ok(self.cooldown_until);
+        }
         let interval = Duration::from_nanos(self.rate.interval_ns()?);
         let paced = self
             .last_start
@@ -180,6 +189,14 @@ impl PacingState {
             self.rate.recover(now);
         } else if result.as_ref().err().and_then(retry_kind) == Some(RetryKind::Throttled) {
             self.rate.throttle(now)?;
+            if matches!(self.rate, AdaptiveRate::FeedbackOnly)
+                && !matches!(result, Err(ApiError::RetryAfter { .. }))
+            {
+                let deadline = now
+                    .checked_add(Duration::from_millis(BASE_BACKOFF_MS))
+                    .ok_or_else(|| ApiError::Permanent("throttle cooldown overflow".into()))?;
+                self.cooldown_until = self.cooldown_until.max(Some(deadline));
+            }
         }
         if let Err(ApiError::RetryAfter {
             kind,

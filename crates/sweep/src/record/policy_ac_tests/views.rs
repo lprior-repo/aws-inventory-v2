@@ -57,8 +57,8 @@ fn given_real_list_and_detail_responses_when_selected_then_three_views_converge_
     Ok(())
 }
 
-#[test]
-fn given_child_baselines_and_application_profiles_when_requested_then_the_real_wire_filters_are_complete()
+#[tokio::test]
+async fn given_child_baselines_and_application_profiles_when_requested_then_the_real_wire_filters_are_complete()
 -> TestResult {
     let cases = [
         (
@@ -87,9 +87,9 @@ fn given_child_baselines_and_application_profiles_when_requested_then_the_real_w
             .lookup(service, operation)
             .ok_or("filtered plan missing")?;
         let base = crate::input::root_bindings(plan, None, None)?;
-        let request = crate::request::encode(plan, "https://fixture.example.test", &base, &[])?;
-        let actual: Json = if request.body().is_empty() {
-            let query = request.uri().query().ok_or("fixed query filter absent")?;
+        let request = sdk_request(plan, &base, &response).await?;
+        let actual: Json = if request.body.is_empty() {
+            let query = request.uri.query().ok_or("fixed query filter absent")?;
             let expected_pair = format!(
                 "{field}={}",
                 expected.as_str().ok_or("query string expected")?
@@ -97,7 +97,7 @@ fn given_child_baselines_and_application_profiles_when_requested_then_the_real_w
             assert!(query.split('&').any(|pair| pair == expected_pair));
             expected.clone()
         } else {
-            serde_json::from_slice::<Json>(request.body())?
+            serde_json::from_slice::<Json>(&request.body)?
                 .get(field)
                 .ok_or("fixed body filter absent")?
                 .clone()

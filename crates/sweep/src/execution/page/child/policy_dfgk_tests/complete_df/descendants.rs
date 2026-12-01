@@ -151,39 +151,35 @@ async fn given_a_real_bound_vlan_page_when_identity_is_missing_noninteger_or_out
                 .ok_or("bound VLAN work lost")?;
             let operation = lease.scope().operation().as_str().to_owned();
             let plan = fixture::plan(&catalog, "evs", &operation)?;
-            let (request, _) = scenario.prepared_request(plan, &lease)?;
+            let (request, _) = scenario.prepared_request(plan, &lease).await?;
             if operation == "ListEnvironmentVlans" {
                 assert!(lease.scope().parent().is_some());
-                let error = match scenario
-                    .apply(
-                        &catalog,
-                        plan,
-                        lease,
-                        &request,
-                        json!({"environmentVlans":[invalid]}),
-                    )
-                    .await
-                {
-                    Ok(()) => {
-                        return Err("invalid native VLAN identity committed successfully".into());
-                    }
-                    Err(error) => error,
-                };
+                let body = json!({"environmentVlans":[invalid]});
                 if let Some(expected) = expected {
-                    let Some(SweepError::Operation(actual)) = error.downcast_ref::<SweepError>()
+                    let error = match scenario
+                        .apply(&catalog, plan, lease, &request, body)
+                        .await
+                    {
+                        Ok(()) => {
+                            return Err(
+                                "invalid native VLAN identity committed successfully".into()
+                            );
+                        }
+                        Err(error) => error,
+                    };
+                    let Some(SweepError::Operation(actual)) =
+                        error.downcast_ref::<SweepError>()
                     else {
                         return Err(format!("wrong native identity error: {error}").into());
                     };
                     assert_eq!(*actual, expected);
                 } else {
-                    assert!(
-                        matches!(
-                            error.downcast_ref::<aws_wire::response::DecodeError>(),
-                            Some(aws_wire::response::DecodeError::Invalid(
-                                "JSON value does not match modeled shape"
-                            ))
-                        ),
-                        "wrong native wire error: {error}"
+                    let error = scenario
+                        .sdk_response_error(plan, &lease, &request, body)
+                        .await?;
+                    assert_eq!(
+                        error.kind,
+                        inventory_sdk_runtime::SdkErrorKind::Permanent
                     );
                 }
                 rejected = true;

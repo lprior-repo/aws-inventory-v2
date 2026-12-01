@@ -1,92 +1,95 @@
 use super::*;
-const MODEL: &str = r#"{"smithy":"2.0","shapes":{
-"n.pagination#Service":{"type":"service","version":"1","operations":[{"target":"n.pagination#GetCallerIdentity"},{"target":"n.pagination#DescribeRegions"},{"target":"n.pagination#ListItems"}],"traits":{"aws.api#service":{"sdkId":"Pagination","endpointPrefix":"pagination","arnNamespace":"pagination"},"aws.auth#sigv4":{"name":"pagination"},"aws.protocols#restJson1":{}}},
-"n.pagination#GetCallerIdentity":{"type":"operation","output":{"target":"n.pagination#IdentityOutput"},"traits":{"smithy.api#http":{"method":"GET","uri":"/identity"}}},
-"n.pagination#IdentityOutput":{"type":"structure","members":{"Account":{"target":"smithy.api#String"}}},
-"n.pagination#DescribeRegions":{"type":"operation","output":{"target":"n.pagination#RegionsOutput"},"traits":{"smithy.api#http":{"method":"GET","uri":"/regions"}}},
-"n.pagination#RegionsOutput":{"type":"structure","members":{"Regions":{"target":"n.pagination#RegionList"}}},
-"n.pagination#RegionList":{"type":"list","member":{"target":"n.pagination#Region"}},
-"n.pagination#Region":{"type":"structure","members":{"RegionName":{"target":"smithy.api#String"}}},
-"n.pagination#ListItems":{"type":"operation","input":{"target":"n.pagination#ListInput"},"output":{"target":"n.pagination#ListOutput"},"traits":{"smithy.api#http":{"method":"GET","uri":"/items"}}},
-"n.pagination#ListInput":{"type":"structure","members":{"StartName":{"target":"smithy.api#String","traits":{"smithy.api#httpQuery":"name"}},"StartType":{"target":"smithy.api#String","traits":{"smithy.api#httpQuery":"type"}},"StartIdentifier":{"target":"smithy.api#String","traits":{"smithy.api#httpQuery":"identifier"}}}},
-"n.pagination#ListOutput":{"type":"structure","members":{"Items":{"target":"n.pagination#Items"},"NextName":{"target":"smithy.api#String"},"NextType":{"target":"smithy.api#String"},"NextIdentifier":{"target":"smithy.api#String"},"IsTruncated":{"target":"smithy.api#Boolean"}}},
-"n.pagination#Items":{"type":"list","member":{"target":"smithy.api#String"}}
+const STS_MODEL: &str = r#"{"smithy":"2.0","shapes":{
+"com.amazonaws.sts#Service":{"type":"service","version":"2011-06-15","operations":[{"target":"com.amazonaws.sts#GetCallerIdentity"}],"traits":{"aws.api#service":{"sdkId":"STS","endpointPrefix":"sts","arnNamespace":"sts"},"aws.auth#sigv4":{"name":"sts"},"aws.protocols#awsQuery":{}}},
+"com.amazonaws.sts#GetCallerIdentity":{"type":"operation","output":{"target":"com.amazonaws.sts#GetCallerIdentityOutput"},"traits":{"smithy.api#http":{"method":"POST","uri":"/"}}},
+"com.amazonaws.sts#GetCallerIdentityOutput":{"type":"structure","members":{"Account":{"target":"smithy.api#String"},"Arn":{"target":"smithy.api#String"},"UserId":{"target":"smithy.api#String"}}}
 }}"#;
 const EC2_MODEL: &str = r#"{"smithy":"2.0","shapes":{
-"n.ec2#Service":{"type":"service","version":"2026-01-01","operations":[{"target":"n.ec2#GetCallerIdentity"},{"target":"n.ec2#DescribeRegions"},{"target":"n.ec2#DescribeInstances"}],"traits":{"aws.api#service":{"sdkId":"EC2Fixture","endpointPrefix":"ec2","arnNamespace":"ec2"},"aws.auth#sigv4":{"name":"ec2"},"aws.protocols#restJson1":{}}},
-"n.ec2#GetCallerIdentity":{"type":"operation","output":{"target":"n.ec2#IdentityOutput"},"traits":{"smithy.api#http":{"method":"GET","uri":"/identity"}}},
-"n.ec2#IdentityOutput":{"type":"structure","members":{"Account":{"target":"smithy.api#String"}}},
-"n.ec2#DescribeRegions":{"type":"operation","output":{"target":"n.ec2#RegionsOutput"},"traits":{"smithy.api#http":{"method":"GET","uri":"/regions"}}},
-"n.ec2#RegionsOutput":{"type":"structure","members":{"Regions":{"target":"n.ec2#RegionList"}}},
-"n.ec2#RegionList":{"type":"list","member":{"target":"n.ec2#Region"}},
-"n.ec2#Region":{"type":"structure","members":{"RegionName":{"target":"smithy.api#String"}}},
-"n.ec2#DescribeInstances":{"type":"operation","input":{"target":"n.ec2#InstancesInput"},"output":{"target":"n.ec2#InstancesOutput"},"traits":{"smithy.api#http":{"method":"GET","uri":"/instances"},"smithy.api#paginated":{"inputToken":"NextToken","outputToken":"NextToken","items":"Reservations","pageSize":"MaxResults"}}},
-"n.ec2#InstancesInput":{"type":"structure","members":{"MaxResults":{"target":"smithy.api#Integer","traits":{"smithy.api#httpQuery":"MaxResults"}},"NextToken":{"target":"smithy.api#String","traits":{"smithy.api#httpQuery":"NextToken"}}}},
-"n.ec2#InstancesOutput":{"type":"structure","members":{"Reservations":{"target":"n.ec2#ReservationList"},"NextToken":{"target":"smithy.api#String"}}},
-"n.ec2#ReservationList":{"type":"list","member":{"target":"n.ec2#Reservation"}},
-"n.ec2#Reservation":{"type":"structure","members":{"OwnerId":{"target":"smithy.api#String"},"Instances":{"target":"n.ec2#InstanceList"}}},
-"n.ec2#InstanceList":{"type":"list","member":{"target":"n.ec2#Instance"}},
-"n.ec2#Instance":{"type":"structure","members":{"InstanceId":{"target":"smithy.api#String"},"Tags":{"target":"n.ec2#TagList"}}},
-"n.ec2#TagList":{"type":"list","member":{"target":"n.ec2#Tag"}},
-"n.ec2#Tag":{"type":"structure","members":{"Key":{"target":"smithy.api#String"},"Value":{"target":"smithy.api#String"}}}
+"com.amazonaws.ec2#Service":{"type":"service","version":"2016-11-15","operations":[{"target":"com.amazonaws.ec2#DescribeRegions"},{"target":"com.amazonaws.ec2#DescribeInstances"}],"traits":{"aws.api#service":{"sdkId":"EC2","endpointPrefix":"ec2","arnNamespace":"ec2"},"aws.auth#sigv4":{"name":"ec2"},"aws.protocols#awsQuery":{}}},
+"com.amazonaws.ec2#DescribeRegions":{"type":"operation","output":{"target":"com.amazonaws.ec2#DescribeRegionsOutput"},"traits":{"smithy.api#http":{"method":"POST","uri":"/"}}},
+"com.amazonaws.ec2#DescribeRegionsOutput":{"type":"structure","members":{"Regions":{"target":"com.amazonaws.ec2#RegionList","traits":{"smithy.api#xmlName":"regionInfo"}}}},
+"com.amazonaws.ec2#RegionList":{"type":"list","member":{"target":"com.amazonaws.ec2#Region","traits":{"smithy.api#xmlName":"item"}}},
+"com.amazonaws.ec2#Region":{"type":"structure","members":{"RegionName":{"target":"smithy.api#String","traits":{"smithy.api#xmlName":"regionName"}},"Endpoint":{"target":"smithy.api#String","traits":{"smithy.api#xmlName":"endpoint"}},"OptInStatus":{"target":"smithy.api#String","traits":{"smithy.api#xmlName":"optInStatus"}}}},
+"com.amazonaws.ec2#DescribeInstances":{"type":"operation","input":{"target":"com.amazonaws.ec2#DescribeInstancesInput"},"output":{"target":"com.amazonaws.ec2#DescribeInstancesOutput"},"traits":{"smithy.api#http":{"method":"POST","uri":"/"},"smithy.api#paginated":{"inputToken":"NextToken","outputToken":"NextToken","items":"Reservations","pageSize":"MaxResults"}}},
+"com.amazonaws.ec2#DescribeInstancesInput":{"type":"structure","members":{"MaxResults":{"target":"smithy.api#Integer"},"NextToken":{"target":"smithy.api#String"}}},
+"com.amazonaws.ec2#DescribeInstancesOutput":{"type":"structure","members":{"Reservations":{"target":"com.amazonaws.ec2#ReservationList","traits":{"smithy.api#xmlName":"reservationSet"}},"NextToken":{"target":"smithy.api#String","traits":{"smithy.api#xmlName":"nextToken"}}}},
+"com.amazonaws.ec2#ReservationList":{"type":"list","member":{"target":"com.amazonaws.ec2#Reservation","traits":{"smithy.api#xmlName":"item"}}},
+"com.amazonaws.ec2#Reservation":{"type":"structure","members":{"OwnerId":{"target":"smithy.api#String","traits":{"smithy.api#xmlName":"ownerId"}},"Instances":{"target":"com.amazonaws.ec2#InstanceList","traits":{"smithy.api#xmlName":"instancesSet"}}}},
+"com.amazonaws.ec2#InstanceList":{"type":"list","member":{"target":"com.amazonaws.ec2#Instance","traits":{"smithy.api#xmlName":"item"}}},
+"com.amazonaws.ec2#Instance":{"type":"structure","members":{"InstanceId":{"target":"smithy.api#String","traits":{"smithy.api#xmlName":"instanceId"}},"Tags":{"target":"com.amazonaws.ec2#TagList","traits":{"smithy.api#xmlName":"tagSet"}}}},
+"com.amazonaws.ec2#TagList":{"type":"list","member":{"target":"com.amazonaws.ec2#Tag","traits":{"smithy.api#xmlName":"item"}}},
+"com.amazonaws.ec2#Tag":{"type":"structure","members":{"Key":{"target":"smithy.api#String","traits":{"smithy.api#xmlName":"key"}},"Value":{"target":"smithy.api#String","traits":{"smithy.api#xmlName":"value"}}}}
+}}"#;
+const ROUTE53_MODEL: &str = r#"{"smithy":"2.0","shapes":{
+"com.amazonaws.route53#Service":{"type":"service","version":"2013-04-01","operations":[{"target":"com.amazonaws.route53#ListTrafficPolicyInstances"}],"traits":{"aws.api#service":{"sdkId":"Route 53","endpointPrefix":"route53","arnNamespace":"route53"},"aws.auth#sigv4":{"name":"route53"},"aws.protocols#restXml":{}}},
+"com.amazonaws.route53#ListTrafficPolicyInstances":{"type":"operation","input":{"target":"com.amazonaws.route53#ListTrafficPolicyInstancesInput"},"output":{"target":"com.amazonaws.route53#ListTrafficPolicyInstancesOutput"},"traits":{"smithy.api#http":{"method":"GET","uri":"/2013-04-01/trafficpolicyinstances"}}},
+"com.amazonaws.route53#ListTrafficPolicyInstancesInput":{"type":"structure","members":{"HostedZoneIdMarker":{"target":"smithy.api#String","traits":{"smithy.api#httpQuery":"hostedzoneid"}},"TrafficPolicyInstanceNameMarker":{"target":"smithy.api#String","traits":{"smithy.api#httpQuery":"trafficpolicyinstancename"}},"TrafficPolicyInstanceTypeMarker":{"target":"com.amazonaws.route53#RrType","traits":{"smithy.api#httpQuery":"trafficpolicyinstancetype"}},"MaxItems":{"target":"smithy.api#Integer","traits":{"smithy.api#httpQuery":"maxitems"}}}},
+"com.amazonaws.route53#ListTrafficPolicyInstancesOutput":{"type":"structure","members":{"TrafficPolicyInstances":{"target":"com.amazonaws.route53#TrafficPolicyInstanceList"},"HostedZoneIdMarker":{"target":"smithy.api#String"},"TrafficPolicyInstanceNameMarker":{"target":"smithy.api#String"},"TrafficPolicyInstanceTypeMarker":{"target":"com.amazonaws.route53#RrType"},"IsTruncated":{"target":"smithy.api#Boolean"},"MaxItems":{"target":"smithy.api#Integer"}}},
+"com.amazonaws.route53#TrafficPolicyInstanceList":{"type":"list","member":{"target":"com.amazonaws.route53#TrafficPolicyInstance"}},
+"com.amazonaws.route53#TrafficPolicyInstance":{"type":"structure","members":{"Id":{"target":"smithy.api#String"},"HostedZoneId":{"target":"smithy.api#String"},"Name":{"target":"smithy.api#String"},"TTL":{"target":"smithy.api#Long"},"State":{"target":"smithy.api#String"},"Message":{"target":"smithy.api#String"},"TrafficPolicyId":{"target":"smithy.api#String"},"TrafficPolicyVersion":{"target":"smithy.api#Integer"},"TrafficPolicyType":{"target":"com.amazonaws.route53#RrType"}}},
+"com.amazonaws.route53#RrType":{"type":"string","traits":{"smithy.api#enum":[{"value":"A"},{"value":"AAAA"},{"value":"CAA"},{"value":"CNAME"},{"value":"DS"},{"value":"HTTPS"},{"value":"MX"},{"value":"NAPTR"},{"value":"NS"},{"value":"PTR"},{"value":"SOA"},{"value":"SPF"},{"value":"SRV"},{"value":"SSHFP"},{"value":"SVCB"},{"value":"TLSA"},{"value":"TXT"}]}}
 }}"#;
 
-fn fixture_policy() -> Result<overlay::ServiceOverlay> {
-    let plan = |scope, items, identity| -> Result<overlay::OperationOverlay> {
-        let mut plan = overlay::OperationOverlay::default();
-        plan.class = Some(overlay::OverlayClass::Enumerate);
-        plan.scope = Some(scope);
-        plan.items = Some(overlay::ItemSelector::parse(items)?);
-        plan.identity = Some(overlay::Identity::Key(vec![overlay::MemberPath::selected(
-            identity,
-        )?]));
-        plan.paginator = Some(overlay::Paginator::None);
-        Ok(plan)
-    };
-    let mut items = plan(overlay::Scope::Region, "Items", "$")?;
-    let pair = |input, output| -> Result<overlay::TokenPair> {
-        Ok(overlay::TokenPair::new(
-            overlay::MemberPath::new(input)?,
-            overlay::MemberPath::new(output)?,
-        ))
-    };
-    let mut optional = pair("StartIdentifier", "NextIdentifier")?;
-    optional.optional = true;
-    items.paginator = Some(overlay::Paginator::Tokens {
-        pairs: vec![
-            pair("StartName", "NextName")?,
-            pair("StartType", "NextType")?,
-            optional,
-        ],
-        truncated: Some(overlay::MemberPath::new("IsTruncated")?),
-    });
+fn bootstrap_plan(
+    scope: overlay::Scope,
+    items: &str,
+    identity: &str,
+) -> Result<overlay::OperationOverlay> {
+    let mut plan = overlay::OperationOverlay::default();
+    plan.class = Some(overlay::OverlayClass::Enumerate);
+    plan.scope = Some(scope);
+    plan.items = Some(overlay::ItemSelector::parse(items)?);
+    plan.identity = Some(overlay::Identity::Key(vec![overlay::MemberPath::new(identity)?]));
+    plan.paginator = Some(overlay::Paginator::None);
+    Ok(plan)
+}
+
+fn sts_fixture_policy() -> Result<overlay::ServiceOverlay> {
     Ok(overlay::ServiceOverlay::new(
-        "pagination",
-        vec![
-            (
-                "GetCallerIdentity",
-                plan(overlay::Scope::Account, "$", "Account")?,
-            ),
-            (
-                "DescribeRegions",
-                plan(overlay::Scope::Region, "Regions", "RegionName")?,
-            ),
-            ("ListItems", items),
-        ],
+        "sts",
+        vec![(
+            "GetCallerIdentity",
+            bootstrap_plan(overlay::Scope::Account, "$", "Account")?,
+        )],
     )?)
 }
+
+fn route53_fixture_policy() -> Result<overlay::ServiceOverlay> {
+    let mut instances =
+        bootstrap_plan(overlay::Scope::Account, "TrafficPolicyInstances", "Id")?;
+    instances.paginator = Some(overlay::Paginator::Tokens {
+        pairs: [
+            ("HostedZoneIdMarker", "HostedZoneIdMarker"),
+            (
+                "TrafficPolicyInstanceNameMarker",
+                "TrafficPolicyInstanceNameMarker",
+            ),
+            (
+                "TrafficPolicyInstanceTypeMarker",
+                "TrafficPolicyInstanceTypeMarker",
+            ),
+        ]
+        .into_iter()
+        .map(|(input, output)| {
+            Ok(overlay::TokenPair::new(
+                overlay::MemberPath::new(input)?,
+                overlay::MemberPath::new(output)?,
+            ))
+        })
+        .collect::<Result<Vec<_>>>()?,
+        truncated: Some(overlay::MemberPath::new("IsTruncated")?),
+    });
+    instances.fixed.insert(
+        overlay::MemberPath::new("MaxItems")?,
+        overlay::FixedValue::Integer(5),
+    );
+    Ok(overlay::ServiceOverlay::new(
+        "route-53",
+        vec![("ListTrafficPolicyInstances", instances)],
+    )?)
+}
+
 fn ec2_fixture_policy() -> Result<overlay::ServiceOverlay> {
-    let bootstrap = |scope, items, identity| -> Result<overlay::OperationOverlay> {
-        let mut plan = overlay::OperationOverlay::default();
-        plan.class = Some(overlay::OverlayClass::Enumerate);
-        plan.scope = Some(scope);
-        plan.items = Some(overlay::ItemSelector::parse(items)?);
-        plan.identity = Some(overlay::Identity::Key(vec![overlay::MemberPath::new(
-            identity,
-        )?]));
-        plan.paginator = Some(overlay::Paginator::None);
-        Ok(plan)
-    };
     let instances = overlay::embedded()?
         .iter()
         .find(|service| service.service() == "ec2")
@@ -97,22 +100,18 @@ fn ec2_fixture_policy() -> Result<overlay::ServiceOverlay> {
         "ec2",
         vec![
             (
-                "GetCallerIdentity",
-                bootstrap(overlay::Scope::Account, "$", "Account")?,
-            ),
-            (
                 "DescribeRegions",
-                bootstrap(overlay::Scope::Region, "Regions", "RegionName")?,
+                bootstrap_plan(overlay::Scope::Region, "Regions", "RegionName")?,
             ),
             ("DescribeInstances", instances),
         ],
     )?)
 }
 
-const EC2_KINDS: kind_map::MappingSource<'static> = kind_map::MappingSource {
+const KINDS: kind_map::MappingSource<'static> = kind_map::MappingSource {
     version: 1,
     reviewed: "2026-11-15",
-    reviewer: "Nested EC2 fixture",
+    reviewer: "SDK pagination contract fixture",
     default_unmapped_reason: None,
     cfn: &[],
     relations: &[],
@@ -122,38 +121,47 @@ const EC2_KINDS: kind_map::MappingSource<'static> = kind_map::MappingSource {
     relation_targets: &[],
     api_only: &[
         kind_map::ApiOnlyMapping {
-            kind: "AWS::ApiOnly::NestedEc2Account",
-            reason: "Account bootstrap",
+            kind: "AWS::ApiOnly::SweepAccount",
+            reason: "Account bootstrap fixture.",
         },
         kind_map::ApiOnlyMapping {
-            kind: "AWS::ApiOnly::NestedEc2Region",
-            reason: "Region bootstrap",
+            kind: "AWS::ApiOnly::SweepRegion",
+            reason: "Region bootstrap fixture.",
         },
         kind_map::ApiOnlyMapping {
-            kind: "AWS::ApiOnly::NestedEc2Instance",
-            reason: "Nested instance fixture",
+            kind: "AWS::EC2::Instance",
+            reason: "Uses the committed EC2 instance kind identity.",
+        },
+        kind_map::ApiOnlyMapping {
+            kind: "AWS::Route53::TrafficPolicyInstance",
+            reason: "Uses the committed Route 53 traffic-policy instance kind identity.",
         },
     ],
     operations: &[
         kind_map::OperationMapping {
-            service: "ec2",
+            service: "sts",
             operation: "GetCallerIdentity",
-            kind: "AWS::ApiOnly::NestedEc2Account",
+            kind: "AWS::ApiOnly::SweepAccount",
         },
         kind_map::OperationMapping {
             service: "ec2",
             operation: "DescribeRegions",
-            kind: "AWS::ApiOnly::NestedEc2Region",
+            kind: "AWS::ApiOnly::SweepRegion",
         },
         kind_map::OperationMapping {
             service: "ec2",
             operation: "DescribeInstances",
-            kind: "AWS::ApiOnly::NestedEc2Instance",
+            kind: "AWS::EC2::Instance",
+        },
+        kind_map::OperationMapping {
+            service: "route-53",
+            operation: "ListTrafficPolicyInstances",
+            kind: "AWS::Route53::TrafficPolicyInstance",
         },
     ],
     bootstraps: &[
         kind_map::BootstrapMapping::AccountIdentity {
-            service: "ec2",
+            service: "sts",
             operation: "GetCallerIdentity",
             account_path: "Account",
         },
@@ -169,99 +177,73 @@ const EC2_KINDS: kind_map::MappingSource<'static> = kind_map::MappingSource {
 
 fn assert_fixture_metadata(bytes: &[u8]) -> Result<()> {
     let catalog = RuntimeCatalog::from_bytes(bytes)?;
-    assert_eq!(catalog.plans().len(), 3);
-    let account = catalog
-        .lookup("pagination", "GetCallerIdentity")
-        .context("account bootstrap absent")?;
-    assert!(matches!(account.purpose(),
-        PlanPurpose::AccountIdentity { account_path } if account_path.as_ref() == [FieldId::new(1)?]));
-    let regions = catalog
-        .lookup("pagination", "DescribeRegions")
-        .context("region bootstrap absent")?;
-    assert!(matches!(regions.purpose(),
-        PlanPurpose::RegionDiscovery { regions_path, region_name_path, opt_in_status_path }
-        if regions_path.as_ref() == [FieldId::new(8)?]
-            && region_name_path.as_ref() == [FieldId::new(7)?] && opt_in_status_path.is_none()));
-    let items = catalog
-        .lookup("pagination", "ListItems")
-        .context("scalar plan absent")?;
-    assert_eq!(items.purpose(), &PlanPurpose::Enumeration);
-    let pagination = items.pagination();
+    assert!(catalog.plans().len() >= 3);
+    let route53 = catalog
+        .lookup("route-53", "ListTrafficPolicyInstances")
+        .context("Route 53 traffic-policy instance plan absent")?;
+    assert_eq!(route53.purpose(), &PlanPurpose::Enumeration);
+    let registry = committed_registry()?;
+    let pagination = route53.pagination();
     assert_eq!(pagination.tokens.len(), 3);
-    pagination
-        .tokens
-        .iter()
-        .zip([(10, 5, false), (11, 6, false), (9, 4, true)])
-        .try_for_each(|(token, (input, output, optional))| -> Result<()> {
-            assert_eq!(token.request_path.as_ref(), [FieldId::new(input)?]);
-            assert_eq!(token.response_path.as_ref(), [FieldId::new(output)?]);
-            assert_eq!(token.optional, optional);
-            Ok(())
-        })?;
+    for (token, field) in pagination.tokens.iter().zip([
+        "HostedZoneIdMarker",
+        "TrafficPolicyInstanceNameMarker",
+        "TrafficPolicyInstanceTypeMarker",
+    ]) {
+        assert_eq!(
+            token.request_path.as_ref(),
+            [registry.id(field).with_context(|| field.to_owned())?]
+        );
+        assert_eq!(
+            token.response_path.as_ref(),
+            [registry.id(field).with_context(|| field.to_owned())?]
+        );
+        assert!(!token.optional);
+    }
     assert_eq!(
         pagination.truncated_path.as_deref(),
-        Some([FieldId::new(2)?].as_slice())
+        Some(
+            [registry
+                .id("IsTruncated")
+                .context("IsTruncated")?]
+                .as_slice()
+        )
     );
     Ok(())
 }
 
-const KINDS: kind_map::MappingSource<'static> = kind_map::MappingSource {
-    version: 1,
-    reviewed: "2026-11-15",
-    reviewer: "Pagination fixture",
-    default_unmapped_reason: None,
-    cfn: &[],
-    relations: &[],
-    parent_relations: &[],
-    compound_relations: &[],
-    additional_emissions: &[],
-    relation_targets: &[],
-    api_only: &[
-        kind_map::ApiOnlyMapping {
-            kind: "AWS::ApiOnly::PaginationAccount",
-            reason: "Bootstrap account",
-        },
-        kind_map::ApiOnlyMapping {
-            kind: "AWS::ApiOnly::PaginationRegion",
-            reason: "Bootstrap region",
-        },
-        kind_map::ApiOnlyMapping {
-            kind: "AWS::ApiOnly::PaginationScalar",
-            reason: "Scalar items",
-        },
-    ],
-    operations: &[
-        kind_map::OperationMapping {
-            service: "pagination",
-            operation: "GetCallerIdentity",
-            kind: "AWS::ApiOnly::PaginationAccount",
-        },
-        kind_map::OperationMapping {
-            service: "pagination",
-            operation: "DescribeRegions",
-            kind: "AWS::ApiOnly::PaginationRegion",
-        },
-        kind_map::OperationMapping {
-            service: "pagination",
-            operation: "ListItems",
-            kind: "AWS::ApiOnly::PaginationScalar",
-        },
-    ],
-    bootstraps: &[
-        kind_map::BootstrapMapping::AccountIdentity {
-            service: "pagination",
-            operation: "GetCallerIdentity",
-            account_path: "Account",
-        },
-        kind_map::BootstrapMapping::RegionDiscovery {
-            service: "pagination",
-            operation: "DescribeRegions",
-            regions_path: "Regions",
-            region_name_path: "RegionName",
-            opt_in_status_path: None,
-        },
-    ],
-};
+fn committed_registry() -> Result<smithy::Registry> {
+    Ok(smithy::Registry::parse(include_str!("../../catalog/field-ids.txt"))?)
+}
+
+pub(super) fn committed_field(name: &str) -> Result<FieldId> {
+    committed_registry()?
+        .id(name)
+        .with_context(|| format!("committed production field {name} is absent"))
+}
+
+fn write_model(source: &Path, service: &str, version: &str, model: &str) -> Result<()> {
+    let directory = source
+        .join("models")
+        .join(service)
+        .join("service")
+        .join(version);
+    std::fs::create_dir_all(&directory)?;
+    std::fs::write(directory.join("model.json"), model)?;
+    Ok(())
+}
+
+fn write_profile(root: &tempfile::TempDir) -> Result<(PathBuf, PathBuf)> {
+    let credentials = root.path().join("credentials");
+    let config = root.path().join("config");
+    std::fs::write(
+        &credentials,
+        "[pagination]\naws_access_key_id=AKIPAGINATIONCONTRACT\naws_secret_access_key=local-only-pagination-secret\n",
+    )?;
+    std::fs::write(&config, "[profile pagination]\nregion=us-east-1\n")?;
+    Ok((credentials, config))
+}
+
 pub(super) struct Fixture {
     pub(super) root: tempfile::TempDir,
     catalog: PathBuf,
@@ -274,31 +256,31 @@ impl Fixture {
     pub(super) async fn create() -> Result<Self> {
         let root = tempfile::tempdir()?;
         let source = root.path().join("source");
-        let models = source.join("models/pagination/service/2026-01-01");
-        std::fs::create_dir_all(&models)?;
-        std::fs::write(models.join("model.json"), MODEL)?;
+        write_model(&source, "sts", "2011-06-15", STS_MODEL)?;
+        write_model(&source, "ec2", "2016-11-15", EC2_MODEL)?;
+        write_model(&source, "route-53", "2013-04-01", ROUTE53_MODEL)?;
         let checked = overlay::check_policies(
             &source,
-            &[fixture_policy()?],
+            &[
+                sts_fixture_policy()?,
+                ec2_fixture_policy()?,
+                route53_fixture_policy()?,
+            ],
             &catalog_tool::classes::DenyList::builtin(),
         )?;
-        let registry = smithy::Registry::parse(
-            "Account\nIsTruncated\nItems\nNextIdentifier\nNextName\nNextType\nRegionName\nRegions\nStartIdentifier\nStartName\nStartType\n",
-        )?;
-        let base = smithy::build_catalog(&source, &registry, "pagination-consumer-fixture")?;
+        let registry = committed_registry()?;
+        let base = smithy::build_catalog(&source, &registry, "route-53-pagination-fixture")?;
         let kinds = KINDS.compile(&names::Exceptions::none())?;
-        let endpoints = BTreeMap::from([("pagination".to_owned(), verified_endpoint()?)]);
+        let endpoints = BTreeMap::from([
+            ("sts".to_owned(), verified_endpoint_for("sts")?),
+            ("ec2".to_owned(), verified_endpoint_for("ec2")?),
+            ("route-53".to_owned(), verified_endpoint_for("route-53")?),
+        ]);
         let catalog = root.path().join("fixture.catalog");
         let bytes = runtime_catalog::augment(&base, &checked, &kinds, &endpoints)?;
         assert_fixture_metadata(&bytes)?;
         std::fs::write(&catalog, bytes)?;
-        let credentials = root.path().join("credentials");
-        let config = root.path().join("config");
-        std::fs::write(
-            &credentials,
-            "[pagination]\naws_access_key_id=AKIAPAGINATIONCONTRACT\naws_secret_access_key=local-only-pagination-secret\n",
-        )?;
-        std::fs::write(&config, "[profile pagination]\nregion=us-east-1\n")?;
+        let (credentials, config) = write_profile(&root)?;
         let database = TestDatabase::create(&admin_url()?).await?;
         Ok(Self {
             root,
@@ -311,20 +293,20 @@ impl Fixture {
     pub(super) async fn create_ec2() -> Result<Self> {
         let root = tempfile::tempdir()?;
         let source = root.path().join("source");
-        let models = source.join("models/ec2/service/2026-01-01");
-        std::fs::create_dir_all(&models)?;
-        std::fs::write(models.join("model.json"), EC2_MODEL)?;
+        write_model(&source, "sts", "2011-06-15", STS_MODEL)?;
+        write_model(&source, "ec2", "2016-11-15", EC2_MODEL)?;
         let checked = overlay::check_policies(
             &source,
-            &[ec2_fixture_policy()?],
+            &[sts_fixture_policy()?, ec2_fixture_policy()?],
             &catalog_tool::classes::DenyList::builtin(),
         )?;
-        let registry = smithy::Registry::parse(
-            "Account\nInstances\nInstanceId\nKey\nMaxResults\nNextToken\nOwnerId\nRegionName\nRegions\nReservations\nTags\nValue\n",
-        )?;
+        let registry = committed_registry()?;
         let base = smithy::build_catalog(&source, &registry, "nested-ec2-consumer-fixture")?;
-        let kinds = EC2_KINDS.compile(&names::Exceptions::none())?;
-        let endpoints = BTreeMap::from([("ec2".to_owned(), verified_endpoint_for("ec2")?)]);
+        let kinds = KINDS.compile(&names::Exceptions::none())?;
+        let endpoints = BTreeMap::from([
+            ("sts".to_owned(), verified_endpoint_for("sts")?),
+            ("ec2".to_owned(), verified_endpoint_for("ec2")?),
+        ]);
         let catalog = root.path().join("fixture.catalog");
         let bytes = runtime_catalog::augment(&base, &checked, &kinds, &endpoints)?;
         let runtime = RuntimeCatalog::from_bytes(&bytes)?;
@@ -339,13 +321,7 @@ impl Fixture {
             "DescribeInstances did not compile as a nested item plan"
         );
         std::fs::write(&catalog, bytes)?;
-        let credentials = root.path().join("credentials");
-        let config = root.path().join("config");
-        std::fs::write(
-            &credentials,
-            "[pagination]\naws_access_key_id=AKIAPAGINATIONCONTRACT\naws_secret_access_key=local-only-pagination-secret\n",
-        )?;
-        std::fs::write(&config, "[profile pagination]\nregion=us-east-1\n")?;
+        let (credentials, config) = write_profile(&root)?;
         let database = TestDatabase::create(&admin_url()?).await?;
         Ok(Self {
             root,
@@ -412,9 +388,6 @@ impl Fixture {
     }
 }
 
-fn verified_endpoint() -> Result<endpoints::VerifiedEndpoint> {
-    verified_endpoint_for("pagination")
-}
 
 fn verified_endpoint_for(service: &str) -> Result<endpoints::VerifiedEndpoint> {
     let url = format!("https://{service}.invalid");

@@ -6,12 +6,8 @@ use inventory_core::{
 use std::collections::BTreeMap;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-#[test]
-fn compiled_ec2_query_xml_projects_instance_ids_and_reservation_owners() -> TestResult {
-    use aws_wire::{
-        request::Protocol,
-        response::{DecodeLimits, ResponseContext},
-    };
+#[tokio::test]
+async fn compiled_ec2_query_xml_projects_instance_ids_and_reservation_owners() -> TestResult {
     use inventory_core::catalog::runtime::{RuntimeCatalog, RuntimeProtocol};
     let catalog = std::fs::read(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -27,25 +23,15 @@ fn compiled_ec2_query_xml_projects_instance_ids_and_reservation_owners() -> Test
       <item><ownerId>123456789012</ownerId><instancesSet><item><instanceId>i-one</instanceId></item><item><instanceId>i-two</instanceId></item></instancesSet></item>
       <item><ownerId>999999999999</ownerId><instancesSet><item><instanceId>i-other</instanceId></item></instancesSet></item>
       </reservationSet><nextToken>page-two</nextToken></DescribeInstancesResponse>"#;
-    let record = aws_wire::response::decode(ResponseContext {
-        service: plan.service(),
-        operation: plan.operation(),
-        protocol: Protocol::Ec2Query,
-        body: xml,
-        headers: &http::HeaderMap::new(),
-        status: http::StatusCode::OK,
-        limits: DecodeLimits::default(),
-    })?;
+    let (record, request) = ec2_page(plan, xml).await?;
     use crate::execution::page::cursor::Cursor;
     let next = Cursor::default()
         .next(plan.pagination(), &record, &http::HeaderMap::new(), 10)?
         .ok_or("XML nextToken did not produce a checkpoint")?;
     let resumed = Cursor::decode(Some(next.cursor.as_bytes()))?;
     let fields = resumed.request_fields(plan.pagination())?;
-    let base = crate::input::root_bindings(plan, None, None)?;
-    let request = crate::request::encode(plan, "https://ec2.example.test", &base, &fields)?;
-    assert_eq!(request.method(), http::Method::POST);
-    let form = std::str::from_utf8(request.body())?;
+    assert_eq!(request.method, http::Method::POST);
+    let form = std::str::from_utf8(&request.body)?;
     assert!(
         form.split('&')
             .any(|field| field == "Action=DescribeInstances")
@@ -56,6 +42,7 @@ fn compiled_ec2_query_xml_projects_instance_ids_and_reservation_owners() -> Test
             .collect::<Vec<_>>(),
         ["NextToken=page-two"]
     );
+    assert_eq!(fields.len(), 1);
     let account = AccountId::parse("123456789012")?;
     let expected = [("i-one", false), ("i-two", false), ("i-other", true)];
     let rows = item_records(&record, plan.items())?;
@@ -65,6 +52,56 @@ fn compiled_ec2_query_xml_projects_instance_ids_and_reservation_owners() -> Test
         assert_eq!(nested_foreign_owned(row, plan.items(), &account)?, foreign);
     }
     Ok(())
+}
+
+async fn ec2_page(
+    plan: &inventory_core::catalog::runtime::CallablePlan<'_>,
+    xml: &[u8],
+) -> Result<(Record, crate::sdk_test_support::CapturedRequest), Box<dyn std::error::Error>> {
+    use crate::sdk_test_support::{ReplayResponse, SdkReplay, invoke, value_from_record};
+    let mut headers = http::HeaderMap::new();
+    headers.insert(
+        http::header::CONTENT_TYPE,
+        http::HeaderValue::from_static("text/xml"),
+    );
+    let terminal = br#"<DescribeInstancesResponse><reservationSet/></DescribeInstancesResponse>"#;
+    let responses = [
+        ReplayResponse::new(http::StatusCode::OK, headers.clone(), xml),
+        ReplayResponse::new(http::StatusCode::OK, headers, terminal.as_slice()),
+    ];
+    let mut replay = SdkReplay::new(responses).await?;
+    let context = replay
+        .context("us-east-1", "ec2", "DescribeInstances")
+        .await?
+        .with_exclusions(plan.excluded_members());
+    let base = crate::input::root_bindings(plan, None, None)?;
+    let first = invoke(
+        &context,
+        "ec2",
+        "DescribeInstances",
+        value_from_record(&base)?,
+    )
+    .await?;
+    let cursor = crate::execution::page::cursor::Cursor::default()
+        .next(plan.pagination(), &first.record, &http::HeaderMap::new(), 10)?
+        .ok_or("XML nextToken did not produce a checkpoint")?;
+    let cursor = crate::execution::page::cursor::Cursor::decode(Some(cursor.cursor.as_bytes()))?;
+    let fields = cursor.request_fields(plan.pagination())?;
+    let resumed = crate::input::merge_input(&base, &fields)?;
+    invoke(
+        &context,
+        "ec2",
+        "DescribeInstances",
+        value_from_record(&resumed)?,
+    )
+    .await?;
+    let request = replay
+        .finish()
+        .await?
+        .into_iter()
+        .nth(1)
+        .ok_or("resumed SDK request absent")?;
+    Ok((first.record, request))
 }
 
 fn page(value: Value) -> Result<Record, inventory_core::record::RecordError> {
@@ -283,13 +320,8 @@ fn given_map_at_exact_page_limit_or_one_over_when_selected_then_exact_rows_survi
     Ok(())
 }
 
-#[test]
-fn compiled_apprunner_round_trips_list_services_pagination() -> TestResult {
-    use crate::{execution::page::cursor::Cursor, input::InputField};
-    use aws_wire::{
-        request::Protocol,
-        response::{DecodeLimits, ResponseContext},
-    };
+#[tokio::test]
+async fn compiled_apprunner_round_trips_list_services_pagination() -> TestResult {
     use inventory_core::catalog::runtime::{RuntimeCatalog, RuntimeProtocol};
     use serde_json::{Value as Json, json};
 
@@ -307,65 +339,25 @@ fn compiled_apprunner_round_trips_list_services_pagination() -> TestResult {
         .ok_or("ListServices absent")?;
     assert_eq!(plan.kind().as_str(), "AWS::AppRunner::Service");
     assert_eq!(plan.protocol(), RuntimeProtocol::AwsJson10);
-
-    let headers = http::HeaderMap::new();
-    let decode = |body: &[u8]| {
-        aws_wire::response::decode(ResponseContext {
-            service: plan.service(),
-            operation: plan.operation(),
-            protocol: Protocol::AwsJson10,
-            body,
-            headers: &headers,
-            status: http::StatusCode::OK,
-            limits: DecodeLimits::default(),
-        })
-    };
-    let first = decode(&serde_json::to_vec(&json!({
-        "ServiceSummaryList": [{
-            "ServiceArn": ARN_1, "ServiceName": "app-one", "Status": "RUNNING"
-        }],
-        "NextToken": "page-two"
-    }))?)?;
-    let second = decode(&serde_json::to_vec(&json!({
-        "ServiceSummaryList": [{
-            "ServiceArn": ARN_2, "ServiceName": "app-two", "Status": "PAUSED"
-        }]
-    }))?)?;
-
-    let next = Cursor::default()
-        .next(plan.pagination(), &first, &headers, 10)?
-        .ok_or("ListServices did not checkpoint its continuation")?;
-    let resumed = Cursor::decode(Some(next.cursor.as_bytes()))?;
-    let page_size = plan
-        .pagination()
-        .page_size
-        .as_ref()
-        .ok_or("page size absent")?;
-    let mut fields = resumed.request_fields(plan.pagination())?;
-    fields.push(InputField {
-        path: page_size.path.clone(),
-        value: page_size.value(),
-    });
-    let base = crate::input::root_bindings(plan, None, None)?;
-    let request = crate::request::encode(plan, "https://apprunner.example.test", &base, &fields)?;
-    assert_eq!(request.method(), http::Method::POST);
+    let (first, second, request) = apprunner_pages(plan).await?;
+    assert_eq!(request.method, http::Method::POST);
     assert_eq!(
         request
-            .headers()
+            .headers
             .get("x-amz-target")
             .and_then(|value| value.to_str().ok()),
         Some("AppRunner.ListServices")
     );
     assert_eq!(
-        serde_json::from_slice::<Json>(request.body())?,
+        serde_json::from_slice::<Json>(&request.body)?,
         json!({"MaxResults": 20, "NextToken": "page-two"})
     );
+    let headers = http::HeaderMap::new();
     assert!(
-        resumed
+        crate::execution::page::cursor::Cursor::default()
             .next(plan.pagination(), &second, &headers, 10)?
             .is_none()
     );
-
     for (page, arn) in [(&first, ARN_1), (&second, ARN_2)] {
         let rows = item_records(page, plan.items())?;
         let [row] = rows.as_slice() else {
@@ -374,4 +366,87 @@ fn compiled_apprunner_round_trips_list_services_pagination() -> TestResult {
         assert_eq!(resource_id(row, plan.identity(), None)?.as_str(), arn);
     }
     Ok(())
+}
+
+async fn apprunner_pages(
+    plan: &inventory_core::catalog::runtime::CallablePlan<'_>,
+) -> Result<
+    (
+        Record,
+        Record,
+        crate::sdk_test_support::CapturedRequest,
+    ),
+    Box<dyn std::error::Error>,
+> {
+    use crate::sdk_test_support::{SdkReplay, invoke, value_from_record};
+    use serde_json::json;
+    let responses = [
+        apprunner_response(json!({"ServiceSummaryList":[{"ServiceArn":"arn:aws:apprunner:us-east-1:123456789012:service/app-one/0123456789abcdef0123456789abcdef","ServiceName":"app-one","Status":"RUNNING"}],"NextToken":"page-two"}))?,
+        apprunner_response(json!({"ServiceSummaryList":[{"ServiceArn":"arn:aws:apprunner:us-east-1:123456789012:service/app-two/fedcba9876543210fedcba9876543210","ServiceName":"app-two","Status":"PAUSED"}]}))?,
+    ];
+    let mut replay = SdkReplay::new(responses).await?;
+    let context = replay
+        .context("us-east-1", "apprunner", "ListServices")
+        .await?
+        .with_exclusions(plan.excluded_members());
+    let base = crate::input::root_bindings(plan, None, None)?;
+    let first = invoke(
+        &context,
+        "apprunner",
+        "ListServices",
+        value_from_record(&base)?,
+    )
+    .await?;
+    let resumed = apprunner_resumed_input(plan, &first.record)?;
+    let second = invoke(
+        &context,
+        "apprunner",
+        "ListServices",
+        value_from_record(&resumed)?,
+    )
+    .await?;
+    let request = replay
+        .finish()
+        .await?
+        .into_iter()
+        .nth(1)
+        .ok_or("resumed SDK request absent")?;
+    Ok((first.record, second.record, request))
+}
+
+fn apprunner_response(
+    body: serde_json::Value,
+) -> Result<crate::sdk_test_support::ReplayResponse, Box<dyn std::error::Error>> {
+    use crate::sdk_test_support::ReplayResponse;
+    let headers = http::HeaderMap::from_iter([(
+        http::header::CONTENT_TYPE,
+        http::HeaderValue::from_static("application/x-amz-json-1.0"),
+    )]);
+    Ok(ReplayResponse::new(
+        http::StatusCode::OK,
+        headers,
+        serde_json::to_vec(&body)?,
+    ))
+}
+
+fn apprunner_resumed_input(
+    plan: &inventory_core::catalog::runtime::CallablePlan<'_>,
+    first: &Record,
+) -> Result<Record, Box<dyn std::error::Error>> {
+    use crate::{execution::page::cursor::Cursor, input::InputField};
+    let cursor = Cursor::default()
+        .next(plan.pagination(), first, &http::HeaderMap::new(), 10)?
+        .ok_or("ListServices did not checkpoint its continuation")?;
+    let cursor = Cursor::decode(Some(cursor.cursor.as_bytes()))?;
+    let page_size = plan
+        .pagination()
+        .page_size
+        .as_ref()
+        .ok_or("page size absent")?;
+    let mut fields = cursor.request_fields(plan.pagination())?;
+    fields.push(InputField {
+        path: page_size.path.clone(),
+        value: page_size.value(),
+    });
+    crate::input::merge_input(&crate::input::root_bindings(plan, None, None)?, &fields)
 }

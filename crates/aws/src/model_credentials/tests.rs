@@ -249,7 +249,7 @@ async fn given_expired_or_expiring_provider_credentials_when_resolved_then_no_si
 }
 
 #[tokio::test]
-async fn given_invalid_signing_material_when_provider_succeeds_then_error_and_source_are_safe()
+async fn given_invalid_provider_credentials_when_resolved_then_error_and_source_are_safe()
 -> TestResult {
     let invalid = Credentials::new("", "private-invalid-value", None, None, "test");
     let profile = profile(
@@ -261,8 +261,8 @@ async fn given_invalid_signing_material_when_provider_succeeds_then_error_and_so
         .await
         .err()
         .ok_or("invalid credentials accepted")?;
-    assert!(matches!(error, CredentialError::Wire(_)));
-    assert!(error.source().is_some());
+    assert!(matches!(error, CredentialError::InvalidCredentials));
+    assert!(error.source().is_none());
     assert!(!format!("{error:?}").contains("private-invalid-value"));
     assert!(!error.is_retryable());
     Ok(())
@@ -305,7 +305,7 @@ async fn given_provider_secret_in_error_when_rendered_then_entire_source_chain_i
 }
 
 #[tokio::test]
-async fn given_reused_source_config_when_sdk_and_wire_resolve_then_the_same_cache_is_used()
+async fn given_reused_source_config_when_sdk_and_provider_resolve_then_the_same_cache_is_used()
 -> TestResult {
     let provider = TestProvider::new(Mode::Success(credentials(None)));
     let profile = profile(provider.clone(), CredentialCacheOptions::default())?;
@@ -378,12 +378,7 @@ fn credential_cache_timing_probe() -> TestResult {
     let before = std::time::Instant::now();
     runtime.block_on(async {
         for _ in 0..samples {
-            let raw = provider.provide_credentials().await?;
-            std::hint::black_box(aws_wire::sign::Credentials::new(
-                raw.access_key_id(),
-                raw.secret_access_key(),
-                raw.session_token(),
-            )?);
+            std::hint::black_box(provider.provide_credentials().await?);
         }
         Ok::<(), Box<dyn Error + Send + Sync>>(())
     })?;

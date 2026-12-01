@@ -40,27 +40,27 @@ fn write_metrics(output: &mut impl Write, metrics: &SweepMetrics) -> Result<()> 
 fn write_network(output: &mut impl Write, metrics: &SweepMetrics) -> Result<()> {
     write!(
         output,
-        " api_attempts={} api_retries={} api_throttles={} connections_opened={} requests_sent={} requests_reused={} http2_requests={} bytes_read={} handshake_ns={} hosts={}",
-        metrics.api_attempts,
-        metrics.api_retries,
-        metrics.api_throttles,
-        metrics.connections_opened,
-        metrics.requests_sent,
-        metrics.requests_reused,
-        metrics.http2_requests,
-        metrics.bytes_read,
-        metrics.handshake_ns,
-        metrics.hosts
+        " api_attempts={} api_retries={} api_throttles={}",
+        metrics.api_attempts, metrics.api_retries, metrics.api_throttles
     )?;
+    write_transport_metric(output, "requests_sent", metrics.requests_sent)?;
+    write_transport_metric(output, "bytes_read", metrics.bytes_read)?;
+    write_transport_metric(output, "request_errors", metrics.request_errors)
+}
+
+fn write_transport_metric(output: &mut impl Write, name: &str, value: Option<u64>) -> Result<()> {
+    match value {
+        Some(value) => write!(output, " {name}={value}")?,
+        None => write!(output, " {name}=unavailable")?,
+    }
     Ok(())
 }
 
 fn write_store(output: &mut impl Write, metrics: &SweepMetrics) -> Result<()> {
     write!(
         output,
-        " pages={} decode_ns={} store_commit_ns={} store_commits={} claims={} progress_dropped={} child_requests_skipped={}",
+        " pages={} store_commit_ns={} store_commits={} claims={} progress_dropped={} child_requests_skipped={}",
         metrics.pages,
-        metrics.decode_ns,
         metrics.store_commit_ns,
         metrics.store_commits,
         metrics.claims,
