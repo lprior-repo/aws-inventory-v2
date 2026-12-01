@@ -436,7 +436,8 @@ impl Context {
             _ = self.shared.cancellation.cancelled() => {
                 Err(SdkServiceError::from_api_error(ApiError::Cancelled))
             }
-            result = tokio::time::timeout(self.shared.timeout, operation) => {
+            // SDK send futures can exceed the worker's stack when stored inline in select.
+            result = tokio::time::timeout(self.shared.timeout, Box::pin(operation)) => {
                 match result {
                     Ok(outcome) => outcome,
                     Err(_) => Err(SdkServiceError::from_api_error(ApiError::Timeout)),
