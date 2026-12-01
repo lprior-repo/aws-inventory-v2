@@ -1,9 +1,5 @@
 pub(super) const ENTRIES: &[(&str, &str)] = &[
     (
-        "ListSteps",
-        "Requires ClusterId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Provides a list of steps for the cluster in reverse order unless you specify stepIds with the request or filter by StepStates .",
-    ),
-    (
         "ListSupportedInstanceTypes",
         "Requires ReleaseLabel; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: A list of the instance types that Amazon EMR supports.",
     ),

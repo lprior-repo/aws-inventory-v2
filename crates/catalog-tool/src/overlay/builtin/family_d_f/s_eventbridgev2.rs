@@ -1,4 +1,4 @@
-use super::support::{arn, bound, describe, inventory, queried, reviewed, token};
+use super::support::{arn, bound, correlated, describe, inventory, queried, reviewed, token};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
@@ -51,6 +51,18 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                     "State",
                     "SubscriberAccountId",
                 ],
+            )?,
+            queried(
+                bound(
+                    inventory(
+                        "ListResourcePolicies",
+                        "PolicySummaries",
+                        correlated(&["ResourceArn"], &["PolicyName"])?,
+                        token("NextToken", "NextToken")?,
+                    )?,
+                    &[("ResourceArn", "ListEventBuses", "EventBusArn")],
+                )?,
+                &["PolicyName", "RevisionId"],
             )?,
             queried(
                 bound(

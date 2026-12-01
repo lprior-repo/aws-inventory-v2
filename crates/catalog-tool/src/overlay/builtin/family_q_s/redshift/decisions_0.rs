@@ -3,6 +3,12 @@ use crate::classes::DenyReason;
 
 pub(super) const DECISIONS: &[(&str, Decision)] = &[
     (
+        "DescribeTableRestoreStatus",
+        Decision::Deferred(
+            "Required selectors ClusterIdentifier or TableRestoreRequestId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling. Pinned purpose: Gets the status of a table restore request.",
+        ),
+    ),
+    (
         "AcceptReservedNodeExchange",
         Decision::Denied(DenyReason::Mutating),
     ),

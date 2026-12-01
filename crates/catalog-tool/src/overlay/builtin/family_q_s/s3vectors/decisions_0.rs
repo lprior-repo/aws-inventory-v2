@@ -60,4 +60,8 @@ pub(super) const DECISIONS: &[(&str, Decision)] = &[
     ("TagResource", Decision::Denied(DenyReason::Mutating)),
     ("UntagResource", Decision::Denied(DenyReason::Mutating)),
     ("UpdateIndexMode", Decision::Denied(DenyReason::Mutating)),
+    (
+        "UpdateMetadataConfiguration",
+        Decision::Denied(DenyReason::Mutating),
+    ),
 ];

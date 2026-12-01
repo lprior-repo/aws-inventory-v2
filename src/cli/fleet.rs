@@ -120,8 +120,6 @@ pub struct FleetRunArgs {
     pub database_startup_timeout_ms: u64,
     #[arg(long)]
     pub copy_min_rows: Option<std::num::NonZeroUsize>,
-    #[arg(long, requires = "copy_min_rows")]
-    pub direct_copy: bool,
     #[arg(
         long,
         conflicts_with = "direct_page_commits",

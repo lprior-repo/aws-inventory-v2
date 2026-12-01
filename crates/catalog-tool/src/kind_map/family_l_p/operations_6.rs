@@ -1,109 +1,94 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "mwaa",
-        operation: "ListEnvironments",
-        kind: "AWS::MWAA::Environment",
-    },
-    OperationMapping {
-        service: "mwaa-serverless",
-        operation: "ListWorkflows",
-        kind: "AWS::ApiOnly::MwaaServerlessWorkflow",
-    },
-    OperationMapping {
-        service: "neptune-graph",
-        operation: "ListGraphs",
-        kind: "AWS::NeptuneGraph::Graph",
-    },
-    OperationMapping {
-        service: "neptune-graph",
-        operation: "ListGraphSnapshots",
-        kind: "AWS::NeptuneGraph::GraphSnapshot",
-    },
-    OperationMapping {
-        service: "neptune",
-        operation: "DescribeDBClusters",
-        kind: "AWS::Neptune::DBCluster",
-    },
-    OperationMapping {
-        service: "neptune",
-        operation: "DescribeDBClusterEndpoints",
-        kind: "AWS::ApiOnly::NeptuneClusterEndpoint",
-    },
-    OperationMapping {
-        service: "neptune",
-        operation: "DescribeDBClusterParameterGroups",
-        kind: "AWS::Neptune::DBClusterParameterGroup",
-    },
-    OperationMapping {
-        service: "neptune",
-        operation: "DescribeDBParameterGroups",
-        kind: "AWS::Neptune::DBParameterGroup",
-    },
-    OperationMapping {
-        service: "neptune",
-        operation: "DescribeDBSubnetGroups",
-        kind: "AWS::Neptune::DBSubnetGroup",
-    },
-    OperationMapping {
-        service: "neptune",
-        operation: "DescribeDBClusterSnapshots",
-        kind: "AWS::ApiOnly::NeptuneClusterSnapshot",
-    },
-    OperationMapping {
-        service: "neptune",
-        operation: "DescribeDBInstances",
-        kind: "AWS::Neptune::DBInstance",
-    },
-    OperationMapping {
-        service: "neptune",
-        operation: "DescribeEventSubscriptions",
-        kind: "AWS::Neptune::EventSubscription",
-    },
-    OperationMapping {
-        service: "neptune",
-        operation: "DescribeGlobalClusters",
-        kind: "AWS::Neptune::GlobalCluster",
-    },
-    OperationMapping {
-        service: "network-firewall",
-        operation: "ListFirewalls",
-        kind: "AWS::NetworkFirewall::Firewall",
-    },
-    OperationMapping {
-        service: "network-firewall",
-        operation: "ListFirewallPolicies",
-        kind: "AWS::NetworkFirewall::FirewallPolicy",
-    },
-    OperationMapping {
-        service: "network-firewall",
-        operation: "ListRuleGroups",
-        kind: "AWS::NetworkFirewall::RuleGroup",
-    },
-    OperationMapping {
-        service: "network-firewall",
-        operation: "ListTLSInspectionConfigurations",
-        kind: "AWS::NetworkFirewall::TLSInspectionConfiguration",
-    },
-    OperationMapping {
-        service: "network-firewall",
-        operation: "ListVpcEndpointAssociations",
-        kind: "AWS::NetworkFirewall::VpcEndpointAssociation",
-    },
-    OperationMapping {
-        service: "network-security-manager",
-        operation: "ListScopes",
-        kind: "AWS::NetworkSecurityManager::Scope",
-    },
-    OperationMapping {
-        service: "network-security-manager",
-        operation: "ListPolicies",
-        kind: "AWS::NetworkSecurityManager::Policy",
-    },
-    OperationMapping {
-        service: "network-security-manager",
-        operation: "ListRules",
-        kind: "AWS::NetworkSecurityManager::Rule",
-    },
+    operation("mwaa", "ListEnvironments", "AWS::MWAA::Environment"),
+    operation(
+        "mwaa-serverless",
+        "ListWorkflows",
+        "AWS::ApiOnly::MwaaServerlessWorkflow",
+    ),
+    operation("neptune-graph", "ListGraphs", "AWS::NeptuneGraph::Graph"),
+    operation(
+        "neptune-graph",
+        "ListGraphSnapshots",
+        "AWS::NeptuneGraph::GraphSnapshot",
+    ),
+    operation("neptune", "DescribeDBClusters", "AWS::Neptune::DBCluster"),
+    operation(
+        "neptune",
+        "DescribeDBClusterEndpoints",
+        "AWS::ApiOnly::NeptuneClusterEndpoint",
+    ),
+    operation(
+        "neptune",
+        "DescribeDBClusterParameterGroups",
+        "AWS::Neptune::DBClusterParameterGroup",
+    ),
+    operation(
+        "neptune",
+        "DescribeDBParameterGroups",
+        "AWS::Neptune::DBParameterGroup",
+    ),
+    operation(
+        "neptune",
+        "DescribeDBSubnetGroups",
+        "AWS::Neptune::DBSubnetGroup",
+    ),
+    operation(
+        "neptune",
+        "DescribeDBClusterSnapshots",
+        "AWS::ApiOnly::NeptuneClusterSnapshot",
+    ),
+    operation("neptune", "DescribeDBInstances", "AWS::Neptune::DBInstance"),
+    operation(
+        "neptune",
+        "DescribeEventSubscriptions",
+        "AWS::Neptune::EventSubscription",
+    ),
+    operation(
+        "neptune",
+        "DescribeGlobalClusters",
+        "AWS::Neptune::GlobalCluster",
+    ),
+    operation(
+        "network-firewall",
+        "ListFirewalls",
+        "AWS::NetworkFirewall::Firewall",
+    ),
+    operation(
+        "network-firewall",
+        "ListFirewallPolicies",
+        "AWS::NetworkFirewall::FirewallPolicy",
+    ),
+    operation(
+        "network-firewall",
+        "ListRuleGroups",
+        "AWS::NetworkFirewall::RuleGroup",
+    ),
+    operation(
+        "network-firewall",
+        "ListTLSInspectionConfigurations",
+        "AWS::NetworkFirewall::TLSInspectionConfiguration",
+    ),
+    operation(
+        "network-firewall",
+        "ListVpcEndpointAssociations",
+        "AWS::NetworkFirewall::VpcEndpointAssociation",
+    ),
+    operation(
+        "network-security-manager",
+        "ListScopes",
+        "AWS::NetworkSecurityManager::Scope",
+    ),
+    operation(
+        "network-security-manager",
+        "ListPolicies",
+        "AWS::NetworkSecurityManager::Policy",
+    ),
+    operation(
+        "network-security-manager",
+        "ListRules",
+        "AWS::NetworkSecurityManager::Rule",
+    ),
 ];

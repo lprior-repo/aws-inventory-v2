@@ -127,6 +127,8 @@ fn counted(client: &Client) -> Result<Statistics, TestError> {
     }
     Ok(Statistics {
         handshake_ns: 0,
+        handshake_p99_ns: 0,
+        handshake_max_ns: 0,
         connection_admission_wait_ns: 0,
         ..statistics
     })
@@ -160,6 +162,8 @@ fn snapshot(
         bytes_read,
         http2_requests: 0,
         handshake_ns: 0,
+        handshake_p99_ns: 0,
+        handshake_max_ns: 0,
         hosts,
         idle_pool_evictions: 0,
         connection_admission_wait_ns: 0,

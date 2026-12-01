@@ -112,20 +112,16 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
         "Requires StudioId, IdentityType; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Fetches mapping details for the specified Amazon EMR Studio and identity (user or group).",
     ),
     (
+        "GetSystemTablesConfiguration",
+        "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns the system tables configuration of your account in the current Region. For each Amazon EMR platform, the response shows which system tables are enabled, how they are encrypted, and the status of each table. You can request a single platform.",
+    ),
+    (
         "ListBootstrapActions",
         "Requires ClusterId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Provides information about the bootstrap actions associated with a cluster.",
     ),
     (
-        "ListInstanceFleets",
-        "Requires ClusterId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists all available details about the instance fleets in a cluster.",
-    ),
-    (
-        "ListInstanceGroups",
-        "Requires ClusterId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Provides all available details about the instance groups in a cluster.",
-    ),
-    (
         "ListInstances",
-        "Requires ClusterId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Provides information for all active Amazon EC2 instances and Amazon EC2 instances terminated in the last 30 days, up to a maximum of 2,000.",
+        "Requires ClusterId; EMR cluster instance membership is the same AWS::EC2::Instance resource that ec2 DescribeInstances owns with an instance-ID identity, and a second enumerator would need an incompatible identity domain. Pinned operation: Provides information for all active Amazon EC2 instances and Amazon EC2 instances terminated in the last 30 days, up to a maximum of 2,000.",
     ),
     (
         "ListReleaseLabels",

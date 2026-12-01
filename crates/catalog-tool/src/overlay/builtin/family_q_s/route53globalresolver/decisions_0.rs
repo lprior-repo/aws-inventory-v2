@@ -148,4 +148,28 @@ pub(super) const DECISIONS: &[(&str, Decision)] = &[
         "UpdateHostedZoneAssociation",
         Decision::Denied(DenyReason::Mutating),
     ),
+    (
+        "GetCoreNetworkEndpoint",
+        Decision::Deferred(
+            "Requires a core-network endpoint identifier not produced by a reviewed global resolver inventory root.",
+        ),
+    ),
+    (
+        "ListCoreNetworkEndpoints",
+        Decision::Deferred(
+            "Requires a reviewed global network identity and complete endpoint-enumeration contract; none is available.",
+        ),
+    ),
+    (
+        "CreateCoreNetworkEndpoint",
+        Decision::Denied(DenyReason::Mutating),
+    ),
+    (
+        "DeleteCoreNetworkEndpoint",
+        Decision::Denied(DenyReason::Mutating),
+    ),
+    (
+        "UpdateCoreNetworkEndpoint",
+        Decision::Denied(DenyReason::Mutating),
+    ),
 ];

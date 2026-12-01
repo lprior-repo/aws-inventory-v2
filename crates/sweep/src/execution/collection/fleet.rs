@@ -118,12 +118,16 @@ mod tests {
         let east = RegionId::parse("us-east-1")?;
         let west = RegionId::parse("us-west-2")?;
         assert!(
-            select_regions(vec![Region::Regional(east.clone())], Some(&[west.clone()])).is_err()
+            select_regions(
+                vec![Region::Regional(east.clone())],
+                Some(std::slice::from_ref(&west))
+            )
+            .is_err()
         );
         assert_eq!(
             select_regions(
                 vec![Region::Regional(east.clone()), Region::Regional(west)],
-                Some(&[east.clone()])
+                Some(std::slice::from_ref(&east))
             )?,
             vec![Region::Regional(east)]
         );

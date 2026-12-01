@@ -4,6 +4,11 @@ use crate::overlay::{NameError, OperationOverlay, OverlayClass};
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
+("GetBucketDefaultStorageClass", OperationOverlay {
+        class: Some(OverlayClass::Defer),
+        defer_reason: Some("Storage-class configuration enriches a bucket but requires owner-guarded ListBuckets binding, inherited bucket identity and regional dispatch; no complete safe binding is reviewed.".to_owned()),
+        ..empty()
+    }),
 ("GetBucketRequestPayment", OperationOverlay {
         class: Some(OverlayClass::Defer),
         defer_reason: Some("Payer reports requester-pays configuration without consenting to charges. Requires Bucket=ListBuckets.Name, ExpectedBucketOwner=account, inherited bucket identity and regional addressing. Do not set RequestPayer=requester on any collector call.".to_owned()),
@@ -58,6 +63,10 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         ..empty()
     }),
 ("GetObjectTorrent", OperationOverlay {
+        class: Some(OverlayClass::Deny(DenyReason::Content)),
+        ..empty()
+    }),
+("GetPart", OperationOverlay {
         class: Some(OverlayClass::Deny(DenyReason::Content)),
         ..empty()
     }),

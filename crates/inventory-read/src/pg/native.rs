@@ -2,9 +2,7 @@ mod batch;
 mod scan;
 
 use super::*;
-use crate::native::{
-    NativeFilter, NativeReadContract, NativeReadError, NativeReadOptions,
-};
+use crate::native::{NativeFilter, NativeReadContract, NativeReadError, NativeReadOptions};
 
 impl Database {
     pub async fn close(&self) {

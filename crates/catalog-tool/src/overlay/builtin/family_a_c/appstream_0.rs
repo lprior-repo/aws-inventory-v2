@@ -331,7 +331,21 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        ("DescribeDirectoryConfigs", denied(DenyReason::Secret)),
+        (
+            "DescribeDirectoryConfigs",
+            OperationOverlay {
+                exclude_response_members: vec![
+                    path("DirectoryConfigs.ServiceAccountCredentials.AccountName")?,
+                    path("DirectoryConfigs.ServiceAccountCredentials.AccountPassword")?,
+                ],
+                ..read(
+                    "DirectoryConfigs",
+                    Identity::Key(vec![path("DirectoryName")?]),
+                    Scope::Region,
+                    token("NextToken", "NextToken")?,
+                )?
+            },
+        ),
         (
             "DescribeEntitlements",
             OperationOverlay {

@@ -14,6 +14,10 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         reason: "Registered physical thin client device is distinct from a ThinClient Environment and has no pinned CFN device type.",
     },
     ApiOnlyMapping {
+        kind: "AWS::ApiOnly::WorkSpacesThinClientEnvironment",
+        reason: "WorkSpaces Thin Client environment is distinct from a registered device and has no pinned CFN environment type.",
+    },
+    ApiOnlyMapping {
         kind: "AWS::ApiOnly::XRayIndexingRule",
         reason: "XRay indexing sampling configuration is distinct from a request SamplingRule and has no pinned CFN indexing rule type.",
     },

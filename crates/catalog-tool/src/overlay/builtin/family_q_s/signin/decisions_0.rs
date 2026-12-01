@@ -54,4 +54,20 @@ pub(super) const DECISIONS: &[(&str, Decision)] = &[
         "RevokeOAuth2TokenWithIAM",
         Decision::Denied(DenyReason::Secret),
     ),
+    (
+        "GetSession",
+        Decision::Deferred(
+            "Requires a session identifier and returns session state without a reviewed account-owned resource identity binding.",
+        ),
+    ),
+    (
+        "ListSessions",
+        Decision::Deferred(
+            "Returns session history without a reviewed account-owned resource identity contract; no inventory policy is approved.",
+        ),
+    ),
+    (
+        "BatchRevokeSessions",
+        Decision::Denied(DenyReason::Mutating),
+    ),
 ];

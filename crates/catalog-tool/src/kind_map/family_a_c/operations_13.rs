@@ -1,104 +1,97 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "cloudtrail",
-        operation: "ListEventDataStores",
-        kind: "AWS::CloudTrail::EventDataStore",
-    },
-    OperationMapping {
-        service: "cloudtrail",
-        operation: "ListImports",
-        kind: "AWS::ApiOnly::CloudTrailImport",
-    },
-    OperationMapping {
-        service: "cloudwatch-events",
-        operation: "DescribeApiDestination",
-        kind: "AWS::Events::ApiDestination",
-    },
-    OperationMapping {
-        service: "cloudwatch-events",
-        operation: "DescribeArchive",
-        kind: "AWS::Events::Archive",
-    },
-    OperationMapping {
-        service: "cloudwatch-events",
-        operation: "DescribeEventBus",
-        kind: "AWS::Events::EventBus",
-    },
-    OperationMapping {
-        service: "cloudwatch-events",
-        operation: "ListApiDestinations",
-        kind: "AWS::Events::ApiDestination",
-    },
-    OperationMapping {
-        service: "cloudwatch-events",
-        operation: "ListArchives",
-        kind: "AWS::Events::Archive",
-    },
-    OperationMapping {
-        service: "cloudwatch-events",
-        operation: "ListConnections",
-        kind: "AWS::Events::Connection",
-    },
-    OperationMapping {
-        service: "cloudwatch-events",
-        operation: "ListEventBuses",
-        kind: "AWS::Events::EventBus",
-    },
-    OperationMapping {
-        service: "cloudwatch-events",
-        operation: "ListEventSources",
-        kind: "AWS::ApiOnly::EventsEventSource",
-    },
-    OperationMapping {
-        service: "cloudwatch-events",
-        operation: "ListReplays",
-        kind: "AWS::ApiOnly::EventsReplay",
-    },
-    OperationMapping {
-        service: "cloudwatch-events",
-        operation: "ListRules",
-        kind: "AWS::Events::Rule",
-    },
-    OperationMapping {
-        service: "cloudwatch-logs",
-        operation: "DescribeDeliveries",
-        kind: "AWS::Logs::Delivery",
-    },
-    OperationMapping {
-        service: "cloudwatch-logs",
-        operation: "DescribeDeliveryDestinations",
-        kind: "AWS::Logs::DeliveryDestination",
-    },
-    OperationMapping {
-        service: "cloudwatch-logs",
-        operation: "DescribeDeliverySources",
-        kind: "AWS::Logs::DeliverySource",
-    },
-    OperationMapping {
-        service: "cloudwatch-logs",
-        operation: "DescribeDestinations",
-        kind: "AWS::Logs::Destination",
-    },
-    OperationMapping {
-        service: "cloudwatch-logs",
-        operation: "DescribeExportTasks",
-        kind: "AWS::ApiOnly::LogsExportTask",
-    },
-    OperationMapping {
-        service: "cloudwatch-logs",
-        operation: "DescribeImportTasks",
-        kind: "AWS::ApiOnly::LogsImportTask",
-    },
-    OperationMapping {
-        service: "cloudwatch-logs",
-        operation: "DescribeLogGroups",
-        kind: "AWS::Logs::LogGroup",
-    },
-    OperationMapping {
-        service: "cloudwatch-logs",
-        operation: "DescribeLogStreams",
-        kind: "AWS::Logs::LogStream",
-    },
+    operation(
+        "cloudtrail",
+        "ListEventDataStores",
+        "AWS::CloudTrail::EventDataStore",
+    ),
+    operation(
+        "cloudtrail",
+        "ListImports",
+        "AWS::ApiOnly::CloudTrailImport",
+    ),
+    operation(
+        "cloudwatch-events",
+        "DescribeApiDestination",
+        "AWS::Events::ApiDestination",
+    ),
+    operation(
+        "cloudwatch-events",
+        "DescribeArchive",
+        "AWS::Events::Archive",
+    ),
+    operation(
+        "cloudwatch-events",
+        "DescribeEventBus",
+        "AWS::Events::EventBus",
+    ),
+    operation(
+        "cloudwatch-events",
+        "ListApiDestinations",
+        "AWS::Events::ApiDestination",
+    ),
+    operation("cloudwatch-events", "ListArchives", "AWS::Events::Archive"),
+    operation(
+        "cloudwatch-events",
+        "ListConnections",
+        "AWS::Events::Connection",
+    ),
+    operation(
+        "cloudwatch-events",
+        "ListEventBuses",
+        "AWS::Events::EventBus",
+    ),
+    operation(
+        "cloudwatch-events",
+        "ListEventSources",
+        "AWS::ApiOnly::EventsEventSource",
+    ),
+    operation(
+        "cloudwatch-events",
+        "ListReplays",
+        "AWS::ApiOnly::EventsReplay",
+    ),
+    operation("cloudwatch-events", "ListRules", "AWS::Events::Rule"),
+    operation(
+        "cloudwatch-logs",
+        "DescribeDeliveries",
+        "AWS::Logs::Delivery",
+    ),
+    operation(
+        "cloudwatch-logs",
+        "DescribeDeliveryDestinations",
+        "AWS::Logs::DeliveryDestination",
+    ),
+    operation(
+        "cloudwatch-logs",
+        "DescribeDeliverySources",
+        "AWS::Logs::DeliverySource",
+    ),
+    operation(
+        "cloudwatch-logs",
+        "DescribeDestinations",
+        "AWS::Logs::Destination",
+    ),
+    operation(
+        "cloudwatch-logs",
+        "DescribeExportTasks",
+        "AWS::ApiOnly::LogsExportTask",
+    ),
+    operation(
+        "cloudwatch-logs",
+        "DescribeImportTasks",
+        "AWS::ApiOnly::LogsImportTask",
+    ),
+    operation(
+        "cloudwatch-logs",
+        "DescribeLogGroups",
+        "AWS::Logs::LogGroup",
+    ),
+    operation(
+        "cloudwatch-logs",
+        "DescribeLogStreams",
+        "AWS::Logs::LogStream",
+    ),
 ];

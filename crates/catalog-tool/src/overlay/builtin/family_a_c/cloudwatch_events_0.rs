@@ -139,7 +139,42 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        ("DescribeConnection", denied(DenyReason::Secret)),
+        (
+            "DescribeConnection",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("Name")?,
+                    Binding::From {
+                        operation: name("ListConnections")?,
+                        path: path("Name")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                queryable: vec![path("Name")?],
+                exclude_response_members: vec![
+                    path("AuthParameters.InvocationHttpParameters.BodyParameters.Value")?,
+                    path("AuthParameters.InvocationHttpParameters.HeaderParameters.Value")?,
+                    path("AuthParameters.InvocationHttpParameters.QueryStringParameters.Value")?,
+                    path(
+                        "AuthParameters.OAuthParameters.OAuthHttpParameters.BodyParameters.Value",
+                    )?,
+                    path(
+                        "AuthParameters.OAuthParameters.OAuthHttpParameters.HeaderParameters.Value",
+                    )?,
+                    path(
+                        "AuthParameters.OAuthParameters.OAuthHttpParameters.QueryStringParameters.Value",
+                    )?,
+                ],
+                ..read(
+                    "$",
+                    Identity::Arn(path("ConnectionArn")?),
+                    Scope::Region,
+                    Paginator::None,
+                )?
+            },
+        ),
         (
             "DescribeEventBus",
             OperationOverlay {

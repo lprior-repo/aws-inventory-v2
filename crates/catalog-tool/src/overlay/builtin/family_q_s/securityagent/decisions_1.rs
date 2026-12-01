@@ -122,4 +122,5 @@ pub(super) const DECISIONS: &[(&str, Decision)] = &[
             "Required selectors targetDomainId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members targetDomainId, domainName, createdAt, updatedAt, verifiedAt, status, verificationStatusReason. Pinned purpose: Initiates verification of a target domain. This checks whether the domain ownership verification token has been properly configured.",
         ),
     ),
+    ("ResumePentestJob", Decision::Denied(DenyReason::Mutating)),
 ];

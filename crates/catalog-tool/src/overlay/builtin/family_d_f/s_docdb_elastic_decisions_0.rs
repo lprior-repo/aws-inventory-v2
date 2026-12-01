@@ -36,10 +36,6 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
         "Requires resourceArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves all maintenance actions that are pending.",
     ),
     (
-        "ListPendingMaintenanceActions",
-        "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Retrieves a list of all maintenance actions that are pending.",
-    ),
-    (
         "ListTagsForResource",
         "Requires resourceArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists all tags on a elastic cluster resource",
     ),

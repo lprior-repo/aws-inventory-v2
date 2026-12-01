@@ -45,11 +45,11 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "ListActions",
-        "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Lists the available FIS actions.",
+        "AWS-managed FIS action catalog is reference data, not account-owned inventory. Pinned operation: Lists the available FIS actions.",
     ),
     (
         "ListExperimentResolvedTargets",
-        "Requires experimentId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists the resolved targets information of the specified experiment.",
+        "Requires experimentId, which can bind from ListExperiments.id, but resolved targets are experiment execution results rather than independently owned FIS inventory resources. Pinned operation: Lists the resolved targets information of the specified experiment.",
     ),
     (
         "ListTagsForResource",
@@ -57,7 +57,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "ListTargetResourceTypes",
-        "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Lists the target resource types.",
+        "AWS-managed FIS target-resource-type catalog is reference data, not account-owned inventory. Pinned operation: Lists the target resource types.",
     ),
     (
         "StartExperiment",

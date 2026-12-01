@@ -159,3 +159,36 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn given_successes_and_throttle_when_feedback_arrives_then_concurrency_uses_aimd()
+-> Result<(), Box<dyn std::error::Error>> {
+    let controller = AdaptiveConcurrency::new(32);
+    let success = Ok(());
+    (0..16).for_each(|_| controller.feedback(&success));
+    assert_eq!(controller.target(), 17);
+
+    let throttled: Result<(), ApiError> = Err(ApiError::Throttled("quota".to_owned()));
+    controller.feedback(&throttled);
+    assert_eq!(controller.target(), 11);
+
+    let transient: Result<(), ApiError> = Err(ApiError::Transient("reset".to_owned()));
+    controller.feedback(&transient);
+    assert_eq!(controller.target(), 11);
+    Ok(())
+}
+
+#[test]
+fn given_target_slots_when_local_permits_are_held_then_excess_admission_waits()
+-> Result<(), Box<dyn std::error::Error>> {
+    let controller = AdaptiveConcurrency::new(4);
+    let first = controller.try_acquire().ok_or("first permit")?;
+    let second = controller.try_acquire().ok_or("second permit")?;
+    let third = controller.try_acquire().ok_or("third permit")?;
+    let fourth = controller.try_acquire().ok_or("fourth permit")?;
+    assert!(controller.try_acquire().is_none());
+    drop(first);
+    assert!(controller.try_acquire().is_some());
+    drop((second, third, fourth));
+    Ok(())
+}

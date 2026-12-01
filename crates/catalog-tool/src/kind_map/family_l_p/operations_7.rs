@@ -1,104 +1,104 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "network-security-manager",
-        operation: "ListDeployments",
-        kind: "AWS::NetworkSecurityManager::Deployment",
-    },
-    OperationMapping {
-        service: "networkflowmonitor",
-        operation: "ListMonitors",
-        kind: "AWS::NetworkFlowMonitor::Monitor",
-    },
-    OperationMapping {
-        service: "networkflowmonitor",
-        operation: "ListScopes",
-        kind: "AWS::NetworkFlowMonitor::Scope",
-    },
-    OperationMapping {
-        service: "networkmanager",
-        operation: "DescribeGlobalNetworks",
-        kind: "AWS::NetworkManager::GlobalNetwork",
-    },
-    OperationMapping {
-        service: "networkmanager",
-        operation: "ListAttachments",
-        kind: "AWS::ApiOnly::NetworkManagerAttachment",
-    },
-    OperationMapping {
-        service: "networkmanager",
-        operation: "ListConnectPeers",
-        kind: "AWS::NetworkManager::ConnectPeer",
-    },
-    OperationMapping {
-        service: "networkmanager",
-        operation: "ListCoreNetworks",
-        kind: "AWS::NetworkManager::CoreNetwork",
-    },
-    OperationMapping {
-        service: "networkmanager",
-        operation: "ListPeerings",
-        kind: "AWS::ApiOnly::NetworkManagerPeering",
-    },
-    OperationMapping {
-        service: "networkmanager",
-        operation: "GetSites",
-        kind: "AWS::NetworkManager::Site",
-    },
-    OperationMapping {
-        service: "networkmanager",
-        operation: "GetDevices",
-        kind: "AWS::NetworkManager::Device",
-    },
-    OperationMapping {
-        service: "networkmanager",
-        operation: "GetLinks",
-        kind: "AWS::NetworkManager::Link",
-    },
-    OperationMapping {
-        service: "networkmanager",
-        operation: "GetConnections",
-        kind: "AWS::ApiOnly::NetworkManagerConnection",
-    },
-    OperationMapping {
-        service: "networkmonitor",
-        operation: "ListMonitors",
-        kind: "AWS::NetworkMonitor::Monitor",
-    },
-    OperationMapping {
-        service: "notifications",
-        operation: "ListNotificationConfigurations",
-        kind: "AWS::Notifications::NotificationConfiguration",
-    },
-    OperationMapping {
-        service: "notifications",
-        operation: "ListManagedNotificationConfigurations",
-        kind: "AWS::ApiOnly::ManagedNotificationConfiguration",
-    },
-    OperationMapping {
-        service: "notifications",
-        operation: "ListNotificationHubs",
-        kind: "AWS::Notifications::NotificationHub",
-    },
-    OperationMapping {
-        service: "notificationscontacts",
-        operation: "ListEmailContacts",
-        kind: "AWS::NotificationsContacts::EmailContact",
-    },
-    OperationMapping {
-        service: "nova-act",
-        operation: "ListWorkflowDefinitions",
-        kind: "AWS::NovaAct::WorkflowDefinition",
-    },
-    OperationMapping {
-        service: "oam",
-        operation: "ListLinks",
-        kind: "AWS::Oam::Link",
-    },
-    OperationMapping {
-        service: "oam",
-        operation: "ListSinks",
-        kind: "AWS::Oam::Sink",
-    },
+    operation(
+        "network-security-manager",
+        "ListDeployments",
+        "AWS::NetworkSecurityManager::Deployment",
+    ),
+    operation(
+        "network-security-manager",
+        "GetDeployment",
+        "AWS::NetworkSecurityManager::Deployment",
+    ),
+    operation(
+        "network-security-manager",
+        "GetPolicy",
+        "AWS::NetworkSecurityManager::Policy",
+    ),
+    operation(
+        "networkflowmonitor",
+        "ListMonitors",
+        "AWS::NetworkFlowMonitor::Monitor",
+    ),
+    operation(
+        "networkflowmonitor",
+        "ListScopes",
+        "AWS::NetworkFlowMonitor::Scope",
+    ),
+    operation(
+        "networkmanager",
+        "DescribeGlobalNetworks",
+        "AWS::NetworkManager::GlobalNetwork",
+    ),
+    operation(
+        "networkmanager",
+        "ListAttachments",
+        "AWS::ApiOnly::NetworkManagerAttachment",
+    ),
+    operation(
+        "networkmanager",
+        "ListConnectPeers",
+        "AWS::NetworkManager::ConnectPeer",
+    ),
+    operation(
+        "networkmanager",
+        "ListCoreNetworks",
+        "AWS::NetworkManager::CoreNetwork",
+    ),
+    operation(
+        "networkmanager",
+        "ListPeerings",
+        "AWS::ApiOnly::NetworkManagerPeering",
+    ),
+    operation("networkmanager", "GetSites", "AWS::NetworkManager::Site"),
+    operation(
+        "networkmanager",
+        "GetDevices",
+        "AWS::NetworkManager::Device",
+    ),
+    operation("networkmanager", "GetLinks", "AWS::NetworkManager::Link"),
+    operation(
+        "networkmanager",
+        "GetConnections",
+        "AWS::ApiOnly::NetworkManagerConnection",
+    ),
+    operation(
+        "networkmonitor",
+        "ListMonitors",
+        "AWS::NetworkMonitor::Monitor",
+    ),
+    operation(
+        "notifications",
+        "ListNotificationConfigurations",
+        "AWS::Notifications::NotificationConfiguration",
+    ),
+    operation(
+        "notifications",
+        "ListManagedNotificationConfigurations",
+        "AWS::ApiOnly::ManagedNotificationConfiguration",
+    ),
+    operation(
+        "notifications",
+        "ListNotificationHubs",
+        "AWS::Notifications::NotificationHub",
+    ),
+    operation(
+        "notifications",
+        "ListManagedNotificationChannelAssociations",
+        "AWS::ApiOnly::ManagedNotificationChannelAssociation",
+    ),
+    operation(
+        "notificationscontacts",
+        "ListEmailContacts",
+        "AWS::NotificationsContacts::EmailContact",
+    ),
+    operation(
+        "nova-act",
+        "ListWorkflowDefinitions",
+        "AWS::NovaAct::WorkflowDefinition",
+    ),
+    operation("oam", "ListLinks", "AWS::Oam::Link"),
+    operation("oam", "ListSinks", "AWS::Oam::Sink"),
 ];

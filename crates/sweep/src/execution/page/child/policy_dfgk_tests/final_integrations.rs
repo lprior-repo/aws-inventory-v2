@@ -70,10 +70,11 @@ fn assert_wire_token(
 
 async fn saved(scenario: &Scenario<'_, '_>, kind: &str) -> TestResult<Vec<(String, Vec<u8>)>> {
     let reader = scenario.reader().await?;
-    let rows = sqlx::query_as("SELECT id,record FROM inventory.resource_facets WHERE kind=$1 ORDER BY id")
-        .bind(kind)
-        .fetch_all(&reader)
-        .await?;
+    let rows =
+        sqlx::query_as("SELECT id,record FROM inventory.resource_facets WHERE kind=$1 ORDER BY id")
+            .bind(kind)
+            .fetch_all(&reader)
+            .await?;
     reader.close().await;
     Ok(rows)
 }

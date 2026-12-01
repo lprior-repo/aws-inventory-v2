@@ -6,24 +6,29 @@ use inventory_core::inventory::{Column, Kind, KindSchema, Observation, ResourceK
 use inventory_core::record::ValueRef;
 use sqlx::{AssertSqlSafe, Postgres, QueryBuilder, Transaction};
 use std::collections::BTreeMap;
-use std::num::NonZeroUsize;
+
+const MAX_BIND_PARAMETERS: usize = 65_535;
+const KIND_BIND_BASE: usize = 7;
 
 pub(in crate::inventory::postgres) async fn persist(
     tx: &mut Transaction<'_, Postgres>,
     registry: &SchemaRegistry,
     states: &BTreeMap<&ResourceKey, State<'_>>,
-    copy_min_rows: Option<NonZeroUsize>,
+    copy_min_rows: Option<usize>,
 ) -> Result<(), StoreError> {
     let mut groups = groups(states)?;
     for schema in registry.schemas() {
         if let Some(rows) = groups.remove(schema.kind()) {
-            if copy_min_rows.is_some_and(|min| {
+            let bind_count = schema.columns().len().checked_add(KIND_BIND_BASE);
+            let needs_copy = bind_count.is_none_or(|count| count > MAX_BIND_PARAMETERS);
+            let enough_rows = copy_min_rows.is_some_and(|minimum| {
                 rows.iter()
                     .filter(|row| row.content_changed)
-                    .take(min.get())
+                    .take(minimum)
                     .count()
-                    == min.get()
-            }) {
+                    == minimum
+            });
+            if needs_copy || enough_rows {
                 staged(tx, schema, &rows).await?;
             } else {
                 statement(schema, &rows)?.build().execute(&mut **tx).await?;
@@ -59,7 +64,7 @@ pub(super) async fn direct(
 
 fn direct_copy_statement(schema: &KindSchema) -> String {
     let mut statement = format!(
-        "COPY inventory.\"{}\"(account,region,id,content_hash,first_seen,last_changed,record,nested",
+        "COPY inventory.\"{}\"(account,region,id,content_hash,first_seen,last_changed,record",
         schema.table().as_str()
     );
     schema.columns().iter().for_each(|column| {
@@ -118,7 +123,7 @@ fn encode(buffer: &mut Vec<u8>, schema: &KindSchema, row: &Prepared) -> Result<(
     let count = schema
         .columns()
         .len()
-        .checked_add(8)
+        .checked_add(7)
         .ok_or(StoreError::Invalid("too many PostgreSQL COPY columns"))?;
     copy::row(buffer, count)?;
     [
@@ -129,7 +134,6 @@ fn encode(buffer: &mut Vec<u8>, schema: &KindSchema, row: &Prepared) -> Result<(
         Field::Bigint(row.first_seen),
         Field::Bigint(row.last_changed),
         Field::Bytes(observation.record().as_bytes()),
-        Field::Jsonb(None),
     ]
     .into_iter()
     .try_for_each(|field| copy::field(buffer, field))?;
@@ -156,7 +160,18 @@ fn statement(
     schema: &KindSchema,
     rows: &[&Prepared],
 ) -> Result<QueryBuilder<Postgres>, StoreError> {
+    if schema
+        .columns()
+        .len()
+        .checked_add(KIND_BIND_BASE)
+        .is_none_or(|count| count > MAX_BIND_PARAMETERS)
+    {
+        return Err(StoreError::Invalid(
+            "kind insert exceeds PostgreSQL bind parameter limit",
+        ));
+    }
     let mut query = header(schema);
+
     projection(&mut query, schema);
     query.push(" FROM UNNEST(");
     identity(&mut query, rows);
