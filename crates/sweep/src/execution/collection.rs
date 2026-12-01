@@ -60,12 +60,7 @@ impl Resources {
             Some(executor) => executor,
             None => ApiExecutor::with_default_policy(
                 settings,
-                rate::policy(
-                    config.max_rps,
-                    config.max_rps_milli,
-                    config.initial_rps,
-                    settings.per_bucket_concurrency,
-                ),
+                rate::configured(config, settings.per_bucket_concurrency),
                 std::collections::BTreeMap::new(),
             )?,
         };

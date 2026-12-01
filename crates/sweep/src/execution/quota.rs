@@ -21,12 +21,7 @@ impl AccountQuotaState {
     ) -> Result<Self, SweepError> {
         config.validate()?;
         let settings = executor_config(config.concurrency, config.per_bucket_concurrency)?;
-        let policy = rate::policy(
-            config.max_rps,
-            config.max_rps_milli,
-            config.initial_rps,
-            settings.per_bucket_concurrency,
-        );
+        let policy = rate::configured(config, settings.per_bucket_concurrency);
         Ok(Self {
             account: account.clone(),
             settings,
@@ -42,12 +37,7 @@ impl AccountQuotaState {
     ) -> Result<ApiExecutor, SweepError> {
         config.validate()?;
         let settings = executor_config(config.concurrency, config.per_bucket_concurrency)?;
-        let policy = rate::policy(
-            config.max_rps,
-            config.max_rps_milli,
-            config.initial_rps,
-            settings.per_bucket_concurrency,
-        );
+        let policy = rate::configured(config, settings.per_bucket_concurrency);
         if account != &self.account || settings != self.settings || policy != self.policy {
             return Err(SweepError::InvalidConfig(
                 "retained account quota identity or rate configuration changed",

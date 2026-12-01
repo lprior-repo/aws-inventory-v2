@@ -4,6 +4,7 @@ mod native_pages;
 mod persistence;
 
 use super::*;
+use crate::input::empty_record;
 use crate::{execution::routing, record::policy_dfgk_tests::fixture::decode};
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use serde_json::{Value as Json, json};

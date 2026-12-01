@@ -74,7 +74,7 @@ pub(crate) fn root_bindings_branch(
     merge_input(&empty_record()?, &fields)
 }
 
-fn empty_record() -> Result<Record, SweepError> {
+pub(crate) fn empty_record() -> Result<Record, SweepError> {
     Record::encode(&Value::Map(std::collections::BTreeMap::new())).map_err(SweepError::from)
 }
 

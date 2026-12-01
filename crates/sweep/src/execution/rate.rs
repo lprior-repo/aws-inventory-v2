@@ -18,6 +18,15 @@ pub(super) fn policy(
     }
 }
 
+pub(super) fn configured(config: &crate::SweepConfig, concurrency: usize) -> BucketPolicy {
+    policy(
+        config.max_rps,
+        config.max_rps_milli,
+        config.initial_rps,
+        concurrency,
+    )
+}
+
 fn fractional_policy(rate: u32, concurrency: usize) -> BucketPolicy {
     let period_ms = u64::from(1_000_000_u32.div_ceil(rate));
     BucketPolicy::PerPeriod(PeriodLimits {
