@@ -1,18 +1,12 @@
-use std::{future::Future, io, path::PathBuf, sync::Arc, time::Duration};
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::{TcpListener, TcpStream},
-};
-use tokio_rustls::{
-    TlsAcceptor,
-    rustls::{
-        self,
-        pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer},
-    },
-};
+use std::{future::Future, io, path::PathBuf, time::Duration};
+use tokio::{io::AsyncWriteExt, net::TcpListener};
+use tokio_rustls::TlsAcceptor;
+
+#[path = "../support/loopback_tls.rs"]
+mod loopback_tls;
+use loopback_tls::Socket;
 
 pub type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
-type Socket = tokio_rustls::server::TlsStream<TcpStream>;
 
 const ITEMS: &str = r#"{"Items":[{"Id":"one"},{"Id":"two"}],"NextToken":"do-not-fetch"}"#;
 const UNSUPPORTED: &str = r#"{"__type":"UnsupportedOperation","message":"not served"}"#;
@@ -30,17 +24,10 @@ impl Server {
         let ca = work.path().join("ca.pem");
         let certificate = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()])?;
         tokio::fs::write(&ca, certificate.cert.pem()).await?;
-        let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
-            certificate.signing_key.serialize_der(),
-        ));
-        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-        let config = rustls::ServerConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()?
-            .with_no_client_auth()
-            .with_single_cert(vec![certificate.cert.der().clone()], key)?;
+        let acceptor = loopback_tls::acceptor(&certificate)?;
         Ok(Self {
             listener: TcpListener::bind("127.0.0.1:0").await?,
-            acceptor: TlsAcceptor::from(Arc::new(config)),
+            acceptor,
             ca,
             _work: work,
         })
@@ -123,21 +110,12 @@ impl Server {
 }
 
 async fn read_request(socket: &mut Socket) -> io::Result<String> {
-    let mut head = Vec::new();
-    for _ in 0..32_768 {
-        head.push(socket.read_u8().await?);
-        if head.ends_with(b"\r\n\r\n") {
-            break;
-        }
-    }
-    if !head.ends_with(b"\r\n\r\n") {
-        return Err(io::Error::other("probe test request head exceeds bound"));
-    }
-    let length = content_length(std::str::from_utf8(&head).map_err(io::Error::other)?)?;
-    let mut body = vec![0; length];
-    socket.read_exact(&mut body).await?;
-    head.extend(body);
-    String::from_utf8(head).map_err(io::Error::other)
+    loopback_tls::read_request(
+        socket,
+        "probe test request head exceeds bound",
+        content_length,
+    )
+    .await
 }
 
 fn content_length(head: &str) -> io::Result<usize> {
