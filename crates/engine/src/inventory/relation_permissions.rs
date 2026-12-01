@@ -79,8 +79,7 @@ impl Permissions {
         lease: &super::WorkLease,
     ) -> Result<(&Authority, stages::Output), StoreError> {
         let scope = lease.scope();
-        self
-            .operations
+        self.operations
             .get(scope.service().as_str())
             .and_then(|operations| operations.get(scope.operation().as_str()))
             .ok_or_else(unreviewed)?
@@ -136,8 +135,7 @@ impl Permissions {
     }
 
     pub(super) fn is_parent_reference(&self, reference: &UnresolvedReference) -> bool {
-        self
-            .relations
+        self.relations
             .get(&reference.from.kind)
             .is_some_and(|rules| {
                 rules.iter().any(|rule| {

@@ -116,27 +116,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
         "Requires agentSpaceId, triggerId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Gets a Trigger from the specified agent space",
     ),
     (
-        "ListAssetFiles",
-        "Requires agentSpaceId, assetId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists files in an asset",
-    ),
-    (
         "ListAssetTypes",
-        "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Lists the supported asset types",
-    ),
-    (
-        "ListAssetVersions",
-        "Requires agentSpaceId, assetId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists versions of an asset in the specified agent space",
-    ),
-    (
-        "ListAssets",
-        "Requires agentSpaceId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists assets in the specified agent space",
-    ),
-    (
-        "ListAssociations",
-        "Requires agentSpaceId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: List all associations for given AgentSpace",
-    ),
-    (
-        "ListBacklogTasks",
-        "Requires agentSpaceId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists backlog tasks in the specified agent space with optional filtering and sorting",
+        "The supported asset types are an AWS-defined reference catalog, not account-owned inventory. Pinned operation: Lists the supported asset types",
     ),
 ];

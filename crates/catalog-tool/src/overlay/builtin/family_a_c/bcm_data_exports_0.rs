@@ -56,7 +56,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         (
             "ListTables",
             deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is Tables; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists all available tables in data exports.",
+                "Lists AWS-managed data-export table schemas, not account-owned export resources.",
             ),
         ),
         (

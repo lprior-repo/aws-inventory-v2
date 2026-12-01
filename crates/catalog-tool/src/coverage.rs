@@ -148,7 +148,7 @@ pub fn build(root: &Path) -> Result<Report, Error> {
         .iter()
         .map(|input| format!("{} {}\n", input.path, input.sha256))
         .collect();
-    let digest = hex(&Sha256::digest(manifest.as_bytes()));
+    let digest = hex(&Sha256::digest(manifest.as_bytes())).map_err(ReportError::Formatting)?;
 
     let funnels = vec![
         operation_funnel(&models, &classes, &plans, &overlay)?,
@@ -186,7 +186,7 @@ impl Input {
             file: file.clone(),
             source,
         })?;
-        let sha256 = hex(&Sha256::digest(&bytes));
+        let sha256 = hex(&Sha256::digest(&bytes)).map_err(ReportError::Formatting)?;
         let text = String::from_utf8(bytes).map_err(|error| Error::Io {
             file,
             source: io::Error::new(io::ErrorKind::InvalidData, error),
@@ -210,12 +210,12 @@ impl Input {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().fold(
+fn hex(bytes: &[u8]) -> Result<String, fmt::Error> {
+    bytes.iter().try_fold(
         String::with_capacity(bytes.len().saturating_mul(2)),
         |mut text, byte| {
-            let _ = write!(text, "{byte:02x}");
-            text
+            write!(text, "{byte:02x}")?;
+            Ok(text)
         },
     )
 }

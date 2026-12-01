@@ -76,10 +76,6 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
         "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Describes the settings for a registry.",
     ),
     (
-        "DescribeReplicationBackfillResults",
-        "Requires replicationBackfillId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns the status, progress, and per-image results for a replication backfill.",
-    ),
-    (
         "GetAccountSetting",
         "Requires name; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves the account setting value for the specified setting name.",
     ),
@@ -89,7 +85,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "GetLifecyclePolicyPreview",
-        "Requires repositoryName; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves the results of the lifecycle policy preview request for the specified repository.",
+        "Although repositoryName can bind from DescribeRepositories, the previewResults are transient evaluation output, not persistent repository inventory. Pinned operation: Retrieves the results of the lifecycle policy preview request for the specified repository.",
     ),
     (
         "GetRegistryPolicy",
@@ -117,7 +113,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "ListImages",
-        "Requires repositoryName; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists all the image IDs for the specified repository.",
+        "Image-ID digest and tag list for a repository duplicates the AWS::ApiOnly::ECRImage identity already enumerated by DescribeImages (registry, repository, digest); a second enumerator for that kind would need an incompatible identity domain. Pinned operation: Lists all the image IDs for the specified repository.",
     ),
     (
         "ListPullTimeUpdateExclusions",

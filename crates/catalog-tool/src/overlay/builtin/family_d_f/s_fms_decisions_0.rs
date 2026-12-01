@@ -85,15 +85,15 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "ListAdminAccountsForOrganization",
-        "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns a AdminAccounts object that lists the Firewall Manager administrators within the organization that are onboarded to Firewall Manager by AssociateAdminAccount .",
+        "Lists organization-wide administrator assignments, which are organization relationships rather than independently identifiable Firewall Manager inventory resources. Pinned operation: Returns a AdminAccounts object that lists the Firewall Manager administrators within the organization that are onboarded to Firewall Manager by AssociateAdminAccount .",
     ),
     (
         "ListAdminsManagingAccount",
-        "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Lists the accounts that are managing the specified Organizations member account.",
+        "Lists accounts managing an Organizations member account; these are cross-account administrative relationships, not Firewall Manager-owned inventory resources. Pinned operation: Lists the accounts that are managing the specified Organizations member account.",
     ),
     (
         "ListComplianceStatus",
-        "Requires PolicyId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns an array of PolicyComplianceStatus objects.",
+        "Requires PolicyId available from ListPolicies.PolicyId, but returns compliance findings/status across member accounts rather than independently owned Firewall Manager resources. Pinned operation: Returns an array of PolicyComplianceStatus objects.",
     ),
     (
         "ListDiscoveredResources",
@@ -101,7 +101,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "ListMemberAccounts",
-        "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns a MemberAccounts object that lists the member accounts in the administrator's Amazon Web Services organization.",
+        "Returns AWS Organizations member-account identifiers, which are organization reference data rather than Firewall Manager-owned inventory resources. Pinned operation: Returns a MemberAccounts object that lists the member accounts in the administrator's Amazon Web Services organization.",
     ),
     (
         "ListTagsForResource",
@@ -109,7 +109,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "ListThirdPartyFirewallFirewallPolicies",
-        "Requires ThirdPartyFirewall, MaxResults; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves a list of all of the third-party firewall policies that are associated with the third-party firewall administrator's account.",
+        "Requires ThirdPartyFirewall with no account-independent literal or callable parent binding; the listed policies are vendor-managed policy reference data, not resources owned by this account. Pinned operation: Retrieves a list of all of the third-party firewall policies that are associated with the third-party firewall administrator's account.",
     ),
     (
         "PutAdminAccount",

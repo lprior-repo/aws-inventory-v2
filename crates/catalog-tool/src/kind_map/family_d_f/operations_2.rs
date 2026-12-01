@@ -1,109 +1,109 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "devops-guru",
-        operation: "ListNotificationChannels",
-        kind: "AWS::DevOpsGuru::NotificationChannel",
-    },
-    OperationMapping {
-        service: "direct-connect",
-        operation: "DescribeConnections",
-        kind: "AWS::DirectConnect::Connection",
-    },
-    OperationMapping {
-        service: "direct-connect",
-        operation: "DescribeDirectConnectGateways",
-        kind: "AWS::DirectConnect::DirectConnectGateway",
-    },
-    OperationMapping {
-        service: "direct-connect",
-        operation: "DescribeInterconnects",
-        kind: "AWS::ApiOnly::DirectConnectInterconnect",
-    },
-    OperationMapping {
-        service: "direct-connect",
-        operation: "DescribeLags",
-        kind: "AWS::DirectConnect::Lag",
-    },
-    OperationMapping {
-        service: "direct-connect",
-        operation: "ListResiliencyGroups",
-        kind: "AWS::ApiOnly::DirectConnectResiliencyGroup",
-    },
-    OperationMapping {
-        service: "directory-service",
-        operation: "DescribeSnapshots",
-        kind: "AWS::ApiOnly::DirectoryServiceSnapshot",
-    },
-    OperationMapping {
-        service: "directory-service",
-        operation: "DescribeTrusts",
-        kind: "AWS::ApiOnly::DirectoryServiceTrust",
-    },
-    OperationMapping {
-        service: "directory-service",
-        operation: "ListADAssessments",
-        kind: "AWS::ApiOnly::DirectoryServiceAssessment",
-    },
-    OperationMapping {
-        service: "directory-service",
-        operation: "ListLogSubscriptions",
-        kind: "AWS::ApiOnly::DirectoryServiceLogSubscription",
-    },
-    OperationMapping {
-        service: "dlm",
-        operation: "GetLifecyclePolicies",
-        kind: "AWS::DLM::LifecyclePolicy",
-    },
-    OperationMapping {
-        service: "docdb-elastic",
-        operation: "ListClusters",
-        kind: "AWS::DocDBElastic::Cluster",
-    },
-    OperationMapping {
-        service: "docdb-elastic",
-        operation: "ListClusterSnapshots",
-        kind: "AWS::ApiOnly::DocDBElasticClusterSnapshot",
-    },
-    OperationMapping {
-        service: "docdb",
-        operation: "DescribeDBClusterParameterGroups",
-        kind: "AWS::DocDB::DBClusterParameterGroup",
-    },
-    OperationMapping {
-        service: "docdb",
-        operation: "DescribeDBClusterSnapshots",
-        kind: "AWS::ApiOnly::DocDBDBClusterSnapshot",
-    },
-    OperationMapping {
-        service: "docdb",
-        operation: "DescribeDBClusters",
-        kind: "AWS::DocDB::DBCluster",
-    },
-    OperationMapping {
-        service: "docdb",
-        operation: "DescribeDBInstances",
-        kind: "AWS::ApiOnly::DocDBDBInstance",
-    },
-    OperationMapping {
-        service: "docdb",
-        operation: "DescribeDBSubnetGroups",
-        kind: "AWS::DocDB::DBSubnetGroup",
-    },
-    OperationMapping {
-        service: "docdb",
-        operation: "DescribeEventSubscriptions",
-        kind: "AWS::DocDB::EventSubscription",
-    },
-    OperationMapping {
-        service: "docdb",
-        operation: "DescribeGlobalClusters",
-        kind: "AWS::DocDB::GlobalCluster",
-    },
-    OperationMapping {
-        service: "drs",
-        operation: "DescribeJobs",
-        kind: "AWS::ApiOnly::DRSJob",
-    },
+    operation(
+        "devops-guru",
+        "ListNotificationChannels",
+        "AWS::DevOpsGuru::NotificationChannel",
+    ),
+    operation(
+        "direct-connect",
+        "DescribeConnections",
+        "AWS::DirectConnect::Connection",
+    ),
+    operation(
+        "direct-connect",
+        "DescribeDirectConnectGateways",
+        "AWS::DirectConnect::DirectConnectGateway",
+    ),
+    operation(
+        "direct-connect",
+        "DescribeInterconnects",
+        "AWS::ApiOnly::DirectConnectInterconnect",
+    ),
+    operation("direct-connect", "DescribeLags", "AWS::DirectConnect::Lag"),
+    operation(
+        "direct-connect",
+        "ListResiliencyGroups",
+        "AWS::ApiOnly::DirectConnectResiliencyGroup",
+    ),
+    operation(
+        "directory-service",
+        "DescribeSnapshots",
+        "AWS::ApiOnly::DirectoryServiceSnapshot",
+    ),
+    operation(
+        "directory-service",
+        "DescribeTrusts",
+        "AWS::ApiOnly::DirectoryServiceTrust",
+    ),
+    operation(
+        "directory-service",
+        "ListADAssessments",
+        "AWS::ApiOnly::DirectoryServiceAssessment",
+    ),
+    operation(
+        "directory-service",
+        "ListLogSubscriptions",
+        "AWS::ApiOnly::DirectoryServiceLogSubscription",
+    ),
+    operation("dlm", "GetLifecyclePolicies", "AWS::DLM::LifecyclePolicy"),
+    operation(
+        "docdb-elastic",
+        "ListClusters",
+        "AWS::DocDBElastic::Cluster",
+    ),
+    operation(
+        "docdb-elastic",
+        "ListClusterSnapshots",
+        "AWS::ApiOnly::DocDBElasticClusterSnapshot",
+    ),
+    operation(
+        "docdb-elastic",
+        "ListPendingMaintenanceActions",
+        "AWS::ApiOnly::DocDBElasticPendingMaintenanceAction",
+    ),
+    operation(
+        "docdb",
+        "DescribeDBClusterParameterGroups",
+        "AWS::DocDB::DBClusterParameterGroup",
+    ),
+    operation(
+        "docdb",
+        "DescribeDBClusterParameters",
+        "AWS::ApiOnly::DocDBClusterParameter",
+    ),
+    operation(
+        "docdb",
+        "DescribeDBClusterSnapshots",
+        "AWS::ApiOnly::DocDBDBClusterSnapshot",
+    ),
+    operation("docdb", "DescribeDBClusters", "AWS::DocDB::DBCluster"),
+    operation(
+        "docdb",
+        "DescribeDBInstances",
+        "AWS::ApiOnly::DocDBDBInstance",
+    ),
+    operation(
+        "docdb",
+        "DescribeDBSubnetGroups",
+        "AWS::DocDB::DBSubnetGroup",
+    ),
+    operation(
+        "docdb",
+        "DescribeEventSubscriptions",
+        "AWS::DocDB::EventSubscription",
+    ),
+    operation(
+        "docdb",
+        "DescribeGlobalClusters",
+        "AWS::DocDB::GlobalCluster",
+    ),
+    operation(
+        "docdb",
+        "DescribePendingMaintenanceActions",
+        "AWS::ApiOnly::DocDBPendingMaintenanceAction",
+    ),
+    operation("drs", "DescribeJobs", "AWS::ApiOnly::DRSJob"),
 ];

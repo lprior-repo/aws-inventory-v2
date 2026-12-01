@@ -2,12 +2,12 @@ use super::policy::{Group, Id, Resource, compile};
 use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "CreateTemplate",
             "CreateWorkflow",
             "CreateWorkflowStep",
@@ -26,86 +26,52 @@ const GROUPS: &[Group] = &[
             "UpdateWorkflowStep",
             "UpdateWorkflowStepGroup",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["GetTemplate", "GetWorkflow"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (id); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetTemplateStep"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (id, templateId, stepGroupId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetTemplateStepGroup"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (templateId, id); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetWorkflowStep"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (workflowId, stepGroupId, id); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetWorkflowStepGroup"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (id, workflowId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListPlugins", "ListTemplates"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTemplateStepGroups"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (templateId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTemplateSteps"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (templateId, stepGroupId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListWorkflowStepGroups"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (workflowId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListWorkflowSteps"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (workflowId, stepGroupId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &["GetTemplate", "GetWorkflow"],
+        "Expansion requires request context (id); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetTemplateStep"],
+        "Expansion requires request context (id, templateId, stepGroupId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetTemplateStepGroup"],
+        "Expansion requires request context (templateId, id); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetWorkflowStep"],
+        "Expansion requires request context (workflowId, stepGroupId, id); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetWorkflowStepGroup"],
+        "Expansion requires request context (id, workflowId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListPlugins", "ListTemplates"],
+        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
+    ),
+    Group::defer(
+        &["ListTagsForResource"],
+        "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListTemplateStepGroups"],
+        "Expansion requires request context (templateId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListTemplateSteps"],
+        "Expansion requires request context (templateId, stepGroupId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListWorkflowStepGroups"],
+        "Expansion requires request context (workflowId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListWorkflowSteps"],
+        "Expansion requires request context (workflowId, stepGroupId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[Resource {

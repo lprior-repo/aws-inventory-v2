@@ -67,6 +67,30 @@ fn given_lookahead_when_edge_budget_is_exhausted_then_result_is_truncated() -> T
 }
 
 #[test]
+fn exhausted_edge_capacity_never_admits_a_probe_witness() -> TestResult {
+    let admitted = vec![edge("a", "b")?, edge("a", "c")?];
+    let mut parallel = edge("b", "c")?;
+    parallel.provenance = Provenance::parse("reviewed")?;
+    for witness in [
+        edge("b", "c")?,
+        edge("c", "b")?,
+        edge("b", "b")?,
+        edge("b", "d")?,
+        edge("d", "c")?,
+        parallel,
+    ] {
+        let mut state = traversal(4, 2)?;
+        state.add_layer(admitted.clone())?;
+        state.add_layer(vec![witness])?;
+        assert_eq!(state.edges, admitted);
+        assert_eq!(state.visited, vec![node("a")?, node("b")?, node("c")?]);
+        assert!(state.frontier.is_empty());
+        assert_eq!(state.truncation, Truncation::Budget);
+    }
+    Ok(())
+}
+
+#[test]
 fn given_high_fanout_when_node_budget_is_one_then_no_neighbor_is_admitted() -> TestResult {
     let mut state = traversal(1, 2000)?;
     state.add_layer(vec![edge("a", "b")?, edge("a", "c")?])?;
@@ -248,7 +272,7 @@ fn given_frontier_when_compiling_query_then_limit_precedes_any_combinatorial_wor
     let root = crate::encoding::digest(&node("a")?)?;
     let previous = crate::encoding::digest(&node("b")?)?;
     assert!(query.starts_with(&format!(
-        "CYPHER frontier=['{root}'] excluded=['{previous}'] UNWIND $frontier AS frontier_key MATCH"
+        "CYPHER frontier=['{root}'] excluded=['{previous}'] MATCH (s:Resource) WHERE s.key IN $frontier MATCH"
     )));
     assert!(query.contains("NOT n.key IN $excluded"));
     [
@@ -271,7 +295,7 @@ fn directed_blast_radius_finds_upstream_dependents() -> TestResult {
     assert_eq!(
         query,
         format!(
-            "CYPHER frontier=['{root}'] excluded=['{root}'] UNWIND $frontier AS frontier_key MATCH (n:Resource)-[r]->(s:Resource {{key:frontier_key}}) WHERE NOT n.key IN $excluded RETURN startNode(r).account,startNode(r).region,startNode(r).kind,startNode(r).id,endNode(r).account,endNode(r).region,endNode(r).kind,endNode(r).id,r.relation,r.provenance LIMIT 10"
+            "CYPHER frontier=['{root}'] excluded=['{root}'] MATCH (s:Resource) WHERE s.key IN $frontier WITH s MATCH (n:Resource)-[r]->(s) WHERE NOT n.key IN $excluded RETURN startNode(r).account,startNode(r).region,startNode(r).kind,startNode(r).id,endNode(r).account,endNode(r).region,endNode(r).kind,endNode(r).id,r.relation,r.provenance LIMIT 10"
         )
     );
     Ok(())
@@ -284,7 +308,7 @@ fn neighborhood_query_is_undirected() -> TestResult {
     assert_eq!(
         query,
         format!(
-            "CYPHER frontier=['{root}'] excluded=[] UNWIND $frontier AS frontier_key MATCH (s:Resource {{key:frontier_key}})-[r]-(n:Resource) WHERE NOT n.key IN $excluded AND (NOT n.key IN $frontier OR startNode(r)=s) RETURN startNode(r).account,startNode(r).region,startNode(r).kind,startNode(r).id,endNode(r).account,endNode(r).region,endNode(r).kind,endNode(r).id,r.relation,r.provenance LIMIT 10"
+            "CYPHER frontier=['{root}'] excluded=[] MATCH (s:Resource) WHERE s.key IN $frontier MATCH (s)-[r]-(n:Resource) WHERE NOT n.key IN $excluded AND (NOT n.key IN $frontier OR startNode(r)=s) RETURN startNode(r).account,startNode(r).region,startNode(r).kind,startNode(r).id,endNode(r).account,endNode(r).region,endNode(r).kind,endNode(r).id,r.relation,r.provenance LIMIT 10"
         )
     );
     Ok(())

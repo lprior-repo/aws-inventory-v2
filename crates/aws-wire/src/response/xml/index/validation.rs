@@ -1,31 +1,5 @@
-use super::{DecodeError, ResponseContext, Token};
+use super::{DecodeError, ResponseContext};
 use quick_xml::events::{BytesRef, BytesStart};
-
-pub(super) fn push_leaf<'a>(
-    token: Token<'a>,
-    tokens: &mut Vec<Token<'a>>,
-    parents: &mut Vec<Option<usize>>,
-    mates: &mut Vec<usize>,
-    stack: &[usize],
-) -> Result<(), DecodeError> {
-    reserve(tokens, parents, mates)?;
-    let index = tokens.len();
-    tokens.push(token);
-    parents.push(stack.last().copied());
-    mates.push(index);
-    Ok(())
-}
-
-pub(super) fn reserve<'a>(
-    tokens: &mut Vec<Token<'a>>,
-    parents: &mut Vec<Option<usize>>,
-    mates: &mut Vec<usize>,
-) -> Result<(), DecodeError> {
-    tokens.try_reserve(1)?;
-    parents.try_reserve(1)?;
-    mates.try_reserve(1)?;
-    Ok(())
-}
 
 pub(super) fn count_node(
     count: &mut usize,
@@ -78,27 +52,4 @@ pub(super) fn reference(reference: BytesRef<'_>) -> Result<char, DecodeError> {
 
 fn valid_character(character: char) -> bool {
     matches!(u32::from(character), 9 | 10 | 13 | 0x20..=0xd7ff | 0xe000..=0xfffd | 0x10000..=0x10ffff)
-}
-
-pub(super) fn validate_outside_text(
-    tokens: &[Token<'_>],
-    parents: &[Option<usize>],
-    root: usize,
-) -> Result<(), DecodeError> {
-    for (index, token) in tokens.iter().enumerate() {
-        if index < root || parents.get(index).copied().flatten().is_none() && index != root {
-            match token {
-                Token::Text(text)
-                    if !text.as_ref().bytes().all(|byte| byte.is_ascii_whitespace()) =>
-                {
-                    return Err(DecodeError::Invalid("XML text outside root"));
-                }
-                Token::CData(_) | Token::Reference(_) => {
-                    return Err(DecodeError::Invalid("XML content outside root"));
-                }
-                _ => {}
-            }
-        }
-    }
-    Ok(())
 }

@@ -1,6 +1,6 @@
-use super::{DecodeError, Document, Token};
+use super::{DecodeError, Document};
 use inventory_core::catalog::XmlNamespace;
-use quick_xml::{XmlVersion, events::BytesStart};
+use quick_xml::XmlVersion;
 
 #[derive(Clone, Copy)]
 enum Kind {
@@ -23,7 +23,8 @@ impl Document<'_> {
         let Some(expected) = expected else {
             return Ok(());
         };
-        let name = self.start(node)?.name();
+        let start = self.start(node)?;
+        let name = start.name();
         let prefix = prefix(name.as_ref().as_bytes(), expected.prefix);
         self.validate_qname(
             node,
@@ -63,7 +64,7 @@ impl Document<'_> {
             if self.namespace_at(index, &query)? {
                 return Ok(());
             }
-            ancestor = self.parents.get(index).copied().flatten();
+            ancestor = self.parent(index);
         }
         if query.prefix.is_empty()
             && (matches!(query.kind, Kind::Element) || query.expected.is_empty())
@@ -74,7 +75,8 @@ impl Document<'_> {
     }
 
     fn namespace_at(&self, node: usize, query: &Query<'_>) -> Result<bool, DecodeError> {
-        for attribute in self.start(node)?.attributes().with_checks(true) {
+        let start = self.start(node)?;
+        for attribute in start.attributes().with_checks(true) {
             let attribute =
                 attribute.map_err(|_| DecodeError::Invalid("XML namespace attribute"))?;
             if query.matches(attribute.key.as_ref().as_bytes()) {
@@ -86,13 +88,6 @@ impl Document<'_> {
             }
         }
         Ok(false)
-    }
-
-    fn start(&self, node: usize) -> Result<&BytesStart<'_>, DecodeError> {
-        match self.tokens.get(node) {
-            Some(Token::Start(start) | Token::Empty(start)) => Ok(start),
-            _ => Err(DecodeError::Invalid("XML namespace element")),
-        }
     }
 }
 

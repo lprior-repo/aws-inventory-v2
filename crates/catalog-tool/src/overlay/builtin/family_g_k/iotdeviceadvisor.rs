@@ -2,17 +2,13 @@ use super::policy;
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let approved = vec![(
+    let approved = vec![policy::regional_query(
         "ListSuiteDefinitions",
-        policy::query(
-            policy::enumerate(
-                "suiteDefinitionInformationList",
-                policy::key("suiteDefinitionId")?,
-                Some(("nextToken", "nextToken")),
-            )?,
-            &["suiteDefinitionId"],
-        )?,
-    )];
+        "suiteDefinitionInformationList",
+        policy::key("suiteDefinitionId")?,
+        Some(("nextToken", "nextToken")),
+        &["suiteDefinitionId"],
+    )?];
     policy::finish(
         "iotdeviceadvisor",
         approved,

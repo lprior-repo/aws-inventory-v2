@@ -330,6 +330,106 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "Sets up or modifies the logging configuration of a user pool. User pools can export user notification logs and, when threat protection is active, user-activity logs. For more information, see Exporting user pool logs .",
             ),
         ),
+        (
+            "DescribeCIMDPolicy",
+            deferred_missing_binding(
+                &["UserPoolId", "CIMDPolicyId"],
+                "Returns the configuration of a Client ID Metadata Document (CIMD) policy.",
+            ),
+        ),
+        (
+            "DescribePointInTimeRecovery",
+            deferred_missing_binding(
+                &["UserPoolId", "RestoreId"],
+                "Returns details about a point-in-time recovery of a user pool, including its status and the point in time that it restores the user pool to.",
+            ),
+        ),
+        ("GetDerivedToken", denied(DenyReason::Secret)),
+        (
+            "ListCIMDPolicies",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("UserPoolId")?,
+                    Binding::From {
+                        operation: name("ListUserPools")?,
+                        path: path("Id")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                queryable: vec![path("CIMDPolicyId")?, path("PolicyName")?],
+                ..read(
+                    "CIMDPolicies",
+                    Identity::CorrelatedKey(vec![
+                        IdentityField::Request(path("UserPoolId")?),
+                        IdentityField::Selected(path("CIMDPolicyId")?),
+                    ]),
+                    Scope::Region,
+                    token("NextToken", "NextToken")?,
+                )?
+            },
+        ),
+        (
+            "ListClientMetadataURLs",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [
+                    (
+                        path("UserPoolId")?,
+                        Binding::From {
+                            operation: name("ListUserPools")?,
+                            path: path("Id")?,
+                        },
+                    ),
+                    (
+                        path("CIMDPolicyId")?,
+                        Binding::From {
+                            operation: name("ListCIMDPolicies")?,
+                            path: path("CIMDPolicyId")?,
+                        },
+                    ),
+                ]
+                .into_iter()
+                .collect(),
+                queryable: vec![path("URL")?],
+                ..read(
+                    "ClientMetadataURLs",
+                    Identity::CorrelatedKey(vec![
+                        IdentityField::Request(path("UserPoolId")?),
+                        IdentityField::Request(path("CIMDPolicyId")?),
+                        IdentityField::Selected(path("URL")?),
+                    ]),
+                    Scope::Region,
+                    token("NextToken", "NextToken")?,
+                )?
+            },
+        ),
+        (
+            "ListPointInTimeRecoveries",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("UserPoolId")?,
+                    Binding::From {
+                        operation: name("ListUserPools")?,
+                        path: path("Id")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                queryable: vec![path("RestoreId")?],
+                ..read(
+                    "Restorations",
+                    Identity::CorrelatedKey(vec![
+                        IdentityField::Request(path("UserPoolId")?),
+                        IdentityField::Selected(path("RestoreId")?),
+                    ]),
+                    Scope::Region,
+                    token("NextToken", "NextToken")?,
+                )?
+            },
+        ),
     ])
 }
 

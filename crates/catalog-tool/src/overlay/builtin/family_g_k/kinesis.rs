@@ -3,28 +3,20 @@ use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        (
+        policy::regional_query(
             "ListStreams",
-            policy::query(
-                policy::enumerate(
-                    "StreamSummaries",
-                    policy::arn("StreamARN")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["StreamARN"],
-            )?,
-        ),
-        (
+            "StreamSummaries",
+            policy::arn("StreamARN")?,
+            Some(("NextToken", "NextToken")),
+            &["StreamARN"],
+        )?,
+        policy::regional_query(
             "ListChannels",
-            policy::query(
-                policy::enumerate(
-                    "ChannelSummaries",
-                    policy::arn("ChannelARN")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["ChannelARN"],
-            )?,
-        ),
+            "ChannelSummaries",
+            policy::arn("ChannelARN")?,
+            Some(("NextToken", "NextToken")),
+            &["ChannelARN"],
+        )?,
         (
             "ListStreamConsumers",
             policy::query(
@@ -70,20 +62,26 @@ const DEFERRED: &[&str] = &[
     "DescribeAccountSettings",
     "DescribeChannel",
     "DescribeLimits",
+    "DescribeQueue",
     "DescribeStream",
     "DescribeStreamConsumer",
     "GetResourcePolicy",
     "ListShards",
+    "ListQueues",
     "ListTagsForResource",
     "ListTagsForStream",
 ];
 
 const MUTATING: &[&str] = &[
+    "AcknowledgeDeadLetterQueueRecords",
+    "AcknowledgeQueueRecords",
     "AddTagsToStream",
     "CreateChannel",
+    "CreateQueue",
     "CreateStream",
     "DecreaseStreamRetentionPeriod",
     "DeleteChannel",
+    "DeleteQueue",
     "DeleteResourcePolicy",
     "DeleteStream",
     "DeregisterStreamConsumer",
@@ -96,6 +94,7 @@ const MUTATING: &[&str] = &[
     "PutResourcePolicy",
     "RegisterStreamConsumer",
     "RemoveTagsFromStream",
+    "RestoreDeadLetterQueueRecords",
     "SplitShard",
     "StartStreamEncryption",
     "StopStreamEncryption",
@@ -104,11 +103,19 @@ const MUTATING: &[&str] = &[
     "UntagResource",
     "UpdateAccountSettings",
     "UpdateChannel",
+    "UpdateDeadLetterQueueRecordsVisibility",
     "UpdateMaxRecordSize",
+    "UpdateQueue",
+    "UpdateQueueRecordsVisibility",
     "UpdateShardCount",
     "UpdateStreamMode",
     "UpdateStreamRecordDistributionStrategy",
     "UpdateStreamWarmThroughput",
 ];
 
-const CONTENT: &[&str] = &["GetRecords", "GetShardIterator"];
+const CONTENT: &[&str] = &[
+    "GetRecords",
+    "GetShardIterator",
+    "ReceiveDeadLetterQueueRecords",
+    "ReceiveQueueRecords",
+];

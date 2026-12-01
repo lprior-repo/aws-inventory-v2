@@ -1,124 +1,93 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "mgn",
-        operation: "DescribeSourceServers",
-        kind: "AWS::ApiOnly::MigrationSourceServer",
-    },
-    OperationMapping {
-        service: "mgn",
-        operation: "DescribeReplicationConfigurationTemplates",
-        kind: "AWS::MGN::ReplicationConfigurationTemplate",
-    },
-    OperationMapping {
-        service: "mgn",
-        operation: "DescribeLaunchConfigurationTemplates",
-        kind: "AWS::MGN::LaunchConfigurationTemplate",
-    },
-    OperationMapping {
-        service: "mgn",
-        operation: "DescribeVcenterClients",
-        kind: "AWS::ApiOnly::MigrationVcenterClient",
-    },
-    OperationMapping {
-        service: "mgn",
-        operation: "ListApplications",
-        kind: "AWS::MGN::Application",
-    },
-    OperationMapping {
-        service: "mgn",
-        operation: "ListConnectors",
-        kind: "AWS::MGN::Connector",
-    },
-    OperationMapping {
-        service: "mgn",
-        operation: "ListWaves",
-        kind: "AWS::MGN::Wave",
-    },
-    OperationMapping {
-        service: "migration-hub-refactor-spaces",
-        operation: "ListEnvironments",
-        kind: "AWS::RefactorSpaces::Environment",
-    },
-    OperationMapping {
-        service: "migration-hub-refactor-spaces",
-        operation: "ListApplications",
-        kind: "AWS::RefactorSpaces::Application",
-    },
-    OperationMapping {
-        service: "migration-hub-refactor-spaces",
-        operation: "ListServices",
-        kind: "AWS::RefactorSpaces::Service",
-    },
-    OperationMapping {
-        service: "migration-hub",
-        operation: "ListProgressUpdateStreams",
-        kind: "AWS::ApiOnly::MigrationProgressUpdateStream",
-    },
-    OperationMapping {
-        service: "migration-hub",
-        operation: "ListApplicationStates",
-        kind: "AWS::ApiOnly::MigrationApplicationState",
-    },
-    OperationMapping {
-        service: "migrationhub-config",
-        operation: "DescribeHomeRegionControls",
-        kind: "AWS::ApiOnly::MigrationHomeRegionControl",
-    },
-    OperationMapping {
-        service: "migrationhuborchestrator",
-        operation: "ListWorkflows",
-        kind: "AWS::ApiOnly::MigrationOrchestratorWorkflow",
-    },
-    OperationMapping {
-        service: "migrationhubstrategy",
-        operation: "ListCollectors",
-        kind: "AWS::ApiOnly::MigrationStrategyCollector",
-    },
-    OperationMapping {
-        service: "migrationhubstrategy",
-        operation: "ListAnalyzableServers",
-        kind: "AWS::ApiOnly::MigrationStrategyAnalyzableServer",
-    },
-    OperationMapping {
-        service: "migrationhubstrategy",
-        operation: "ListApplicationComponents",
-        kind: "AWS::ApiOnly::MigrationStrategyApplicationComponent",
-    },
-    OperationMapping {
-        service: "migrationhubstrategy",
-        operation: "ListImportFileTask",
-        kind: "AWS::ApiOnly::MigrationStrategyImportFileTask",
-    },
-    OperationMapping {
-        service: "migrationhubstrategy",
-        operation: "ListServers",
-        kind: "AWS::ApiOnly::MigrationStrategyServer",
-    },
-    OperationMapping {
-        service: "mpa",
-        operation: "ListApprovalTeams",
-        kind: "AWS::MPA::ApprovalTeam",
-    },
-    OperationMapping {
-        service: "mpa",
-        operation: "ListIdentitySources",
-        kind: "AWS::MPA::IdentitySource",
-    },
-    OperationMapping {
-        service: "mq",
-        operation: "ListBrokers",
-        kind: "AWS::AmazonMQ::Broker",
-    },
-    OperationMapping {
-        service: "mq",
-        operation: "ListConfigurations",
-        kind: "AWS::AmazonMQ::Configuration",
-    },
-    OperationMapping {
-        service: "mq",
-        operation: "DescribeBroker",
-        kind: "AWS::AmazonMQ::Broker",
-    },
+    operation(
+        "mgn",
+        "DescribeSourceServers",
+        "AWS::ApiOnly::MigrationSourceServer",
+    ),
+    operation(
+        "mgn",
+        "DescribeReplicationConfigurationTemplates",
+        "AWS::MGN::ReplicationConfigurationTemplate",
+    ),
+    operation(
+        "mgn",
+        "DescribeLaunchConfigurationTemplates",
+        "AWS::MGN::LaunchConfigurationTemplate",
+    ),
+    operation(
+        "mgn",
+        "DescribeVcenterClients",
+        "AWS::ApiOnly::MigrationVcenterClient",
+    ),
+    operation("mgn", "ListApplications", "AWS::MGN::Application"),
+    operation("mgn", "ListConnectors", "AWS::MGN::Connector"),
+    operation("mgn", "ListWaves", "AWS::MGN::Wave"),
+    operation(
+        "migration-hub-refactor-spaces",
+        "ListEnvironments",
+        "AWS::RefactorSpaces::Environment",
+    ),
+    operation(
+        "migration-hub-refactor-spaces",
+        "ListApplications",
+        "AWS::RefactorSpaces::Application",
+    ),
+    operation(
+        "migration-hub-refactor-spaces",
+        "ListServices",
+        "AWS::RefactorSpaces::Service",
+    ),
+    operation(
+        "migration-hub",
+        "ListProgressUpdateStreams",
+        "AWS::ApiOnly::MigrationProgressUpdateStream",
+    ),
+    operation(
+        "migration-hub",
+        "ListApplicationStates",
+        "AWS::ApiOnly::MigrationApplicationState",
+    ),
+    operation(
+        "migrationhub-config",
+        "DescribeHomeRegionControls",
+        "AWS::ApiOnly::MigrationHomeRegionControl",
+    ),
+    operation(
+        "migrationhuborchestrator",
+        "ListWorkflows",
+        "AWS::ApiOnly::MigrationOrchestratorWorkflow",
+    ),
+    operation(
+        "migrationhubstrategy",
+        "ListCollectors",
+        "AWS::ApiOnly::MigrationStrategyCollector",
+    ),
+    operation(
+        "migrationhubstrategy",
+        "ListAnalyzableServers",
+        "AWS::ApiOnly::MigrationStrategyAnalyzableServer",
+    ),
+    operation(
+        "migrationhubstrategy",
+        "ListApplicationComponents",
+        "AWS::ApiOnly::MigrationStrategyApplicationComponent",
+    ),
+    operation(
+        "migrationhubstrategy",
+        "ListImportFileTask",
+        "AWS::ApiOnly::MigrationStrategyImportFileTask",
+    ),
+    operation(
+        "migrationhubstrategy",
+        "ListServers",
+        "AWS::ApiOnly::MigrationStrategyServer",
+    ),
+    operation("mpa", "ListApprovalTeams", "AWS::MPA::ApprovalTeam"),
+    operation("mpa", "ListIdentitySources", "AWS::MPA::IdentitySource"),
+    operation("mq", "ListBrokers", "AWS::AmazonMQ::Broker"),
+    operation("mq", "ListConfigurations", "AWS::AmazonMQ::Configuration"),
+    operation("mq", "DescribeBroker", "AWS::AmazonMQ::Broker"),
 ];

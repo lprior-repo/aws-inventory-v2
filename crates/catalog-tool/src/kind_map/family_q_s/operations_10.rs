@@ -1,104 +1,97 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "securityhub",
-        operation: "ListEnabledProductsForImport",
-        kind: "AWS::SecurityHub::ProductSubscription",
-    },
-    OperationMapping {
-        service: "securityhub",
-        operation: "DescribeHub",
-        kind: "AWS::SecurityHub::Hub",
-    },
-    OperationMapping {
-        service: "securityhub",
-        operation: "GetInsights",
-        kind: "AWS::SecurityHub::Insight",
-    },
-    OperationMapping {
-        service: "securityhub",
-        operation: "ListAggregatorsV2",
-        kind: "AWS::ApiOnly::SecurityHubAggregator",
-    },
-    OperationMapping {
-        service: "securityhub",
-        operation: "ListConnectors",
-        kind: "AWS::ApiOnly::SecurityHubConnector",
-    },
-    OperationMapping {
-        service: "securityhub",
-        operation: "ListConnectorsV2",
-        kind: "AWS::ApiOnly::SecurityHubConnector",
-    },
-    OperationMapping {
-        service: "securityhub",
-        operation: "ListAutomationRulesV2",
-        kind: "AWS::ApiOnly::SecurityHubAutomationRuleV2",
-    },
-    OperationMapping {
-        service: "securityhub",
-        operation: "ListExportJobsV2",
-        kind: "AWS::ApiOnly::SecurityHubExportJob",
-    },
-    OperationMapping {
-        service: "securityhub",
-        operation: "ListFreeTrialStatusesV2",
-        kind: "AWS::ApiOnly::SecurityHubAccountFreeTrialStatus",
-    },
-    OperationMapping {
-        service: "securityhub",
-        operation: "ListInvitations",
-        kind: "AWS::ApiOnly::SecurityHubInvitation",
-    },
-    OperationMapping {
-        service: "securityhub",
-        operation: "ListOrganizationAdminAccounts",
-        kind: "AWS::ApiOnly::SecurityHubOrganizationAdministrator",
-    },
-    OperationMapping {
-        service: "securitylake",
-        operation: "ListSubscribers",
-        kind: "AWS::SecurityLake::Subscriber",
-    },
-    OperationMapping {
-        service: "serverlessapplicationrepository",
-        operation: "ListApplications",
-        kind: "AWS::ApiOnly::ServerlessApplication",
-    },
-    OperationMapping {
-        service: "service-catalog",
-        operation: "ListPortfolios",
-        kind: "AWS::ServiceCatalog::Portfolio",
-    },
-    OperationMapping {
-        service: "service-catalog",
-        operation: "ListTagOptions",
-        kind: "AWS::ServiceCatalog::TagOption",
-    },
-    OperationMapping {
-        service: "service-catalog",
-        operation: "ListServiceActions",
-        kind: "AWS::ServiceCatalog::ServiceAction",
-    },
-    OperationMapping {
-        service: "service-catalog",
-        operation: "ListProvisionedProductPlans",
-        kind: "AWS::ApiOnly::ServiceCatalogProvisionedProductPlan",
-    },
-    OperationMapping {
-        service: "service-catalog-appregistry",
-        operation: "ListApplications",
-        kind: "AWS::ServiceCatalogAppRegistry::Application",
-    },
-    OperationMapping {
-        service: "service-catalog-appregistry",
-        operation: "ListAttributeGroups",
-        kind: "AWS::ServiceCatalogAppRegistry::AttributeGroup",
-    },
-    OperationMapping {
-        service: "service-quotas",
-        operation: "ListRequestedServiceQuotaChangeHistory",
-        kind: "AWS::ApiOnly::ServiceQuotaChangeRequest",
-    },
+    operation(
+        "securityhub",
+        "ListEnabledProductsForImport",
+        "AWS::SecurityHub::ProductSubscription",
+    ),
+    operation("securityhub", "DescribeHub", "AWS::SecurityHub::Hub"),
+    operation("securityhub", "GetInsights", "AWS::SecurityHub::Insight"),
+    operation(
+        "securityhub",
+        "ListAggregatorsV2",
+        "AWS::ApiOnly::SecurityHubAggregator",
+    ),
+    operation(
+        "securityhub",
+        "ListConnectors",
+        "AWS::ApiOnly::SecurityHubConnector",
+    ),
+    operation(
+        "securityhub",
+        "ListConnectorsV2",
+        "AWS::ApiOnly::SecurityHubConnector",
+    ),
+    operation(
+        "securityhub",
+        "ListAutomationRulesV2",
+        "AWS::ApiOnly::SecurityHubAutomationRuleV2",
+    ),
+    operation(
+        "securityhub",
+        "ListExportJobsV2",
+        "AWS::ApiOnly::SecurityHubExportJob",
+    ),
+    operation(
+        "securityhub",
+        "ListFreeTrialStatusesV2",
+        "AWS::ApiOnly::SecurityHubAccountFreeTrialStatus",
+    ),
+    operation(
+        "securityhub",
+        "ListInvitations",
+        "AWS::ApiOnly::SecurityHubInvitation",
+    ),
+    operation(
+        "securityhub",
+        "ListOrganizationAdminAccounts",
+        "AWS::ApiOnly::SecurityHubOrganizationAdministrator",
+    ),
+    operation(
+        "securitylake",
+        "ListSubscribers",
+        "AWS::SecurityLake::Subscriber",
+    ),
+    operation(
+        "serverlessapplicationrepository",
+        "ListApplications",
+        "AWS::ApiOnly::ServerlessApplication",
+    ),
+    operation(
+        "service-catalog",
+        "ListPortfolios",
+        "AWS::ServiceCatalog::Portfolio",
+    ),
+    operation(
+        "service-catalog",
+        "ListTagOptions",
+        "AWS::ServiceCatalog::TagOption",
+    ),
+    operation(
+        "service-catalog",
+        "ListServiceActions",
+        "AWS::ServiceCatalog::ServiceAction",
+    ),
+    operation(
+        "service-catalog",
+        "ListProvisionedProductPlans",
+        "AWS::ApiOnly::ServiceCatalogProvisionedProductPlan",
+    ),
+    operation(
+        "service-catalog-appregistry",
+        "ListApplications",
+        "AWS::ServiceCatalogAppRegistry::Application",
+    ),
+    operation(
+        "service-catalog-appregistry",
+        "ListAttributeGroups",
+        "AWS::ServiceCatalogAppRegistry::AttributeGroup",
+    ),
+    operation(
+        "service-quotas",
+        "ListRequestedServiceQuotaChangeHistory",
+        "AWS::ApiOnly::ServiceQuotaChangeRequest",
+    ),
 ];

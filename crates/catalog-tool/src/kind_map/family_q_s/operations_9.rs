@@ -1,104 +1,93 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "savingsplans",
-        operation: "DescribeSavingsPlans",
-        kind: "AWS::ApiOnly::SavingsPlan",
-    },
-    OperationMapping {
-        service: "scheduler",
-        operation: "ListScheduleGroups",
-        kind: "AWS::Scheduler::ScheduleGroup",
-    },
-    OperationMapping {
-        service: "scheduler",
-        operation: "ListSchedules",
-        kind: "AWS::Scheduler::Schedule",
-    },
-    OperationMapping {
-        service: "schemas",
-        operation: "ListDiscoverers",
-        kind: "AWS::EventSchemas::Discoverer",
-    },
-    OperationMapping {
-        service: "schemas",
-        operation: "ListRegistries",
-        kind: "AWS::EventSchemas::Registry",
-    },
-    OperationMapping {
-        service: "schemas",
-        operation: "ListSchemas",
-        kind: "AWS::EventSchemas::Schema",
-    },
-    OperationMapping {
-        service: "secrets-manager",
-        operation: "ListSecrets",
-        kind: "AWS::SecretsManager::Secret",
-    },
-    OperationMapping {
-        service: "security-ir",
-        operation: "ListMemberships",
-        kind: "AWS::ApiOnly::SecurityIncidentResponseMembership",
-    },
-    OperationMapping {
-        service: "securityagent",
-        operation: "ListAgentSpaces",
-        kind: "AWS::ApiOnly::SecurityAgentSpace",
-    },
-    OperationMapping {
-        service: "securityagent",
-        operation: "ListApplications",
-        kind: "AWS::ApiOnly::SecurityAgentApplication",
-    },
-    OperationMapping {
-        service: "securityagent",
-        operation: "ListIntegrations",
-        kind: "AWS::ApiOnly::SecurityAgentIntegration",
-    },
-    OperationMapping {
-        service: "securityagent",
-        operation: "ListPrivateConnections",
-        kind: "AWS::ApiOnly::SecurityAgentPrivateConnection",
-    },
-    OperationMapping {
-        service: "securityagent",
-        operation: "ListSecurityRequirementPacks",
-        kind: "AWS::ApiOnly::SecurityAgentRequirementPack",
-    },
-    OperationMapping {
-        service: "securityagent",
-        operation: "ListTargetDomains",
-        kind: "AWS::ApiOnly::SecurityAgentTargetDomain",
-    },
-    OperationMapping {
-        service: "securityhub",
-        operation: "DescribeActionTargets",
-        kind: "AWS::SecurityHub::ActionTarget",
-    },
-    OperationMapping {
-        service: "securityhub",
-        operation: "GetEnabledStandards",
-        kind: "AWS::SecurityHub::Standard",
-    },
-    OperationMapping {
-        service: "securityhub",
-        operation: "ListFindingAggregators",
-        kind: "AWS::SecurityHub::FindingAggregator",
-    },
-    OperationMapping {
-        service: "securityhub",
-        operation: "ListMembers",
-        kind: "AWS::ApiOnly::SecurityHubMember",
-    },
-    OperationMapping {
-        service: "securityhub",
-        operation: "ListConfigurationPolicies",
-        kind: "AWS::SecurityHub::ConfigurationPolicy",
-    },
-    OperationMapping {
-        service: "securityhub",
-        operation: "ListAutomationRules",
-        kind: "AWS::SecurityHub::AutomationRule",
-    },
+    operation(
+        "savingsplans",
+        "DescribeSavingsPlans",
+        "AWS::ApiOnly::SavingsPlan",
+    ),
+    operation(
+        "scheduler",
+        "ListScheduleGroups",
+        "AWS::Scheduler::ScheduleGroup",
+    ),
+    operation("scheduler", "ListSchedules", "AWS::Scheduler::Schedule"),
+    operation(
+        "schemas",
+        "ListDiscoverers",
+        "AWS::EventSchemas::Discoverer",
+    ),
+    operation("schemas", "ListRegistries", "AWS::EventSchemas::Registry"),
+    operation("schemas", "ListSchemas", "AWS::EventSchemas::Schema"),
+    operation(
+        "secrets-manager",
+        "ListSecrets",
+        "AWS::SecretsManager::Secret",
+    ),
+    operation(
+        "security-ir",
+        "ListMemberships",
+        "AWS::ApiOnly::SecurityIncidentResponseMembership",
+    ),
+    operation(
+        "securityagent",
+        "ListAgentSpaces",
+        "AWS::ApiOnly::SecurityAgentSpace",
+    ),
+    operation(
+        "securityagent",
+        "ListApplications",
+        "AWS::ApiOnly::SecurityAgentApplication",
+    ),
+    operation(
+        "securityagent",
+        "ListIntegrations",
+        "AWS::ApiOnly::SecurityAgentIntegration",
+    ),
+    operation(
+        "securityagent",
+        "ListPrivateConnections",
+        "AWS::ApiOnly::SecurityAgentPrivateConnection",
+    ),
+    operation(
+        "securityagent",
+        "ListSecurityRequirementPacks",
+        "AWS::ApiOnly::SecurityAgentRequirementPack",
+    ),
+    operation(
+        "securityagent",
+        "ListTargetDomains",
+        "AWS::ApiOnly::SecurityAgentTargetDomain",
+    ),
+    operation(
+        "securityhub",
+        "DescribeActionTargets",
+        "AWS::SecurityHub::ActionTarget",
+    ),
+    operation(
+        "securityhub",
+        "GetEnabledStandards",
+        "AWS::SecurityHub::Standard",
+    ),
+    operation(
+        "securityhub",
+        "ListFindingAggregators",
+        "AWS::SecurityHub::FindingAggregator",
+    ),
+    operation(
+        "securityhub",
+        "ListMembers",
+        "AWS::ApiOnly::SecurityHubMember",
+    ),
+    operation(
+        "securityhub",
+        "ListConfigurationPolicies",
+        "AWS::SecurityHub::ConfigurationPolicy",
+    ),
+    operation(
+        "securityhub",
+        "ListAutomationRules",
+        "AWS::SecurityHub::AutomationRule",
+    ),
 ];

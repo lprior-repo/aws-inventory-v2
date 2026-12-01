@@ -85,8 +85,11 @@ impl PgStore {
         }
     }
 
-    /// Open a writer and install additive account-discovery and coordinator
-    /// support in older schema-14 databases. The first open needs DDL rights.
+    /// Open a writer and update account-discovery, coordinator, and claim-index
+    /// support in older schema-14 databases. Installing extensions needs DDL
+    /// rights. Replacing the legacy pending-work index takes an ACCESS EXCLUSIVE
+    /// lock on work_queue, pausing queue reads and writes until the transaction
+    /// commits. Existing extensions are checked without DDL.
     pub async fn open(url: &DatabaseUrl, config: PgWriteConfig) -> Result<Self, StoreError> {
         let pool = connection::connect(url, config).await?;
         let registry = match reopen(&pool).await {

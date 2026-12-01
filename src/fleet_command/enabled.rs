@@ -186,9 +186,6 @@ async fn open_store_inner(
     if let Some(rows) = options.copy_min_rows {
         config = config.with_copy_min_rows(rows);
     }
-    if options.direct_copy {
-        config = config.with_direct_copy()?;
-    }
     let store = if PgStore::is_ready(url, config).await? {
         PgStore::open(url, config).await?
     } else {

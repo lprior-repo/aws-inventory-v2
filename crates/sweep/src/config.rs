@@ -1,5 +1,7 @@
 use std::net::{Ipv4Addr, Ipv6Addr};
 
+use inventory_core::inventory::RegionId;
+
 use super::{SweepConfig, SweepError};
 
 const MAX_PAGES: u32 = 1_000_000;
@@ -42,6 +44,7 @@ impl SweepConfig {
             ));
         }
         self.validate_admission()?;
+        self.requested_region().map(|_| ())?;
         override_uri(self.endpoint.as_deref(), self.ca_bundle.as_deref())?;
         Ok(())
     }
@@ -73,6 +76,15 @@ impl SweepConfig {
             }
         }
         Ok(())
+    }
+
+    pub(super) fn requested_region(&self) -> Result<Option<RegionId>, SweepError> {
+        self.region
+            .as_deref()
+            .map(|value| {
+                RegionId::parse(value).map_err(|_| SweepError::InvalidConfig("region is invalid"))
+            })
+            .transpose()
     }
 
     pub(super) fn endpoint_override(&self) -> Result<Option<&str>, SweepError> {

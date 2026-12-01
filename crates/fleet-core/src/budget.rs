@@ -25,7 +25,7 @@ pub struct BudgetSpec {
     /// Initial whole requests/s per quota bucket; omission preserves adaptive start 10.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub initial_rps: Option<u32>,
-    /// In-flight requests per quota bucket; omission preserves min(account limit, 8).
+    /// Maximum in-flight requests per quota bucket; omission uses calls_per_account.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub per_bucket_concurrency: Option<u16>,
     pub lease_seconds: u16,

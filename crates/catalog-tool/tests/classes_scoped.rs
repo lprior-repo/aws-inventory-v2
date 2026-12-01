@@ -81,11 +81,11 @@ const UNVERIFIED: &[(&str, &str, DenyReason)] = &[
     ("database-migration-service", "DescribeEndpoints", Secret),
     ("datasync", "DescribeLocationFsxOntap", Secret),
     ("datasync", "DescribeLocationFsxOpenZfs", Secret),
-    ("ec2", "DescribeVerifiedAccessTrustProviders", Secret),
     ("datazone", "ListConnections", Secret),
 ];
 const NOT_DENIED: &[(&str, &str)] = &[
     ("codebuild", "ListSourceCredentials"),
+    ("ec2", "DescribeVerifiedAccessTrustProviders"),
     ("kafka", "ListScramSecrets"),
     ("cognito-identity-provider", "ListUserPoolClientSecrets"),
     ("appstream", "DescribeDirectoryConfigs"),
@@ -140,7 +140,7 @@ fn documentation_verified_list_describe_denials_are_service_scoped() -> TestResu
 
 #[test]
 fn unverified_credential_shaped_outputs_stay_denied_pending_overlay_review() -> TestResult {
-    assert_eq!(UNVERIFIED.len(), 5);
+    assert_eq!(UNVERIFIED.len(), 4);
     assert_denials(UNVERIFIED)
 }
 

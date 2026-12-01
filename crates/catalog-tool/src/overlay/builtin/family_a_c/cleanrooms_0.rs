@@ -256,6 +256,12 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             },
         ),
         (
+            "ListMembers",
+            deferred(
+                "ListCollaborations includes collaborations the caller owns, joins, or is invited to; member records expose other accounts in shared collaborations, not caller-owned resources.",
+            ),
+        ),
+        (
             "ListMemberships",
             OperationOverlay {
                 queryable: vec![path("arn")?],
@@ -356,7 +362,6 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "ListCollaborationPrivacyBudgetTemplates",
     "ListCollaborationPrivacyBudgets",
     "ListIntermediateTableVersions",
-    "ListMembers",
     "ListPrivacyBudgets",
     "ListProtectedJobs",
     "ListProtectedQueries",

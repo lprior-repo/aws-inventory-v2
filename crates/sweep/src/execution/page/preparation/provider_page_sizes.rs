@@ -1,3 +1,5 @@
+mod hosted_zones;
+
 use super::{cursor, request_fields};
 use crate::{consumer_fixture, input, request};
 use inventory_core::catalog::runtime::{CallablePlan, RuntimeCatalog};
@@ -160,3 +162,5 @@ fn given_ec2_page_caps_when_requests_are_prepared_then_caps_and_next_tokens_reac
     }
     Ok(())
 }
+
+mod health_checks;

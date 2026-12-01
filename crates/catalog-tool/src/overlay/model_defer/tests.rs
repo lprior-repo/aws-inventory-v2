@@ -9,14 +9,14 @@ const PINNED: &[(&str, &str, usize, &str)] = &[
     (
         "api-gateway",
         "2015-07-09",
-        105,
-        "d8806a30b48f08dd54ce696daa2885b3731280766c733981b10ffd8a94143594",
+        102,
+        "1b03a287b3674c58db34fe2bbc02a0c02d5190e444e0b352a0869284396aefca",
     ),
     (
         "apigatewayv2",
         "2018-11-29",
-        92,
-        "99f381897b55444a3d1251ac4c4c54f6e9f7a1554c9b130a10a3c01604a5c90d",
+        89,
+        "26cbac4cb674af7a8fa8f10cad436e38a7078796ab61830b308eb9bd99b5983f",
     ),
     (
         "bedrock-agentcore",
@@ -33,8 +33,8 @@ const PINNED: &[(&str, &str, usize, &str)] = &[
     (
         "amplify",
         "2017-07-25",
-        33,
-        "a0d5652001206fbd01da351e00aed63b097b3a999865f306a666d957fe518d77",
+        31,
+        "aa0a272c1ef999d4f5f04e879599c902c46b436b557c0fedf11a15c61b15c1bf",
     ),
     (
         "amplifybackend",
@@ -45,14 +45,14 @@ const PINNED: &[(&str, &str, usize, &str)] = &[
     (
         "amplifyuibuilder",
         "2021-08-11",
-        28,
-        "80648f1b9733a497978899313ccf78fae5bb09566f1159dc68f8a336e4ecaf3e",
+        25,
+        "5aa63c2b066d6867e9b054345dbba032226c4551e8d6d07112d5eb6daf35dd98",
     ),
     (
         "bcm-pricing-calculator",
         "2024-06-19",
         31,
-        "53ce7fd0ebc37731867dd4413cf50351566f9ef4a966c9d45c0e690798330ef3",
+        "2f7125f920aad588e9ec875102b966e8acf1f81450a611dddc20387b150e7cb7",
     ),
     (
         "bedrock-data-automation",
@@ -136,7 +136,7 @@ const PINNED: &[(&str, &str, usize, &str)] = &[
         "compute-optimizer-automation",
         "2025-09-22",
         16,
-        "6430a8fe1466ebb080b7b6abb7af52da057dc180ecd4d2211aed269827efdf56",
+        "f26564dba92941ecc7d8cddf47f2c810bf6660a473236def54d229a11f3b7564",
     ),
     (
         "connectcampaigns",
@@ -159,8 +159,8 @@ const PINNED: &[(&str, &str, usize, &str)] = &[
     (
         "bedrock-agentcore-control",
         "2023-06-05",
-        138,
-        "649cf38820950281a7a3adbc7daa5012021f427956f3b49dd357649ebf9bf60e",
+        120,
+        "1134a56401897badaad6bf58be08d3fe81d78651731204cb8108d60f0d15b85e",
     ),
     (
         "customer-profiles",
@@ -177,14 +177,14 @@ const PINNED: &[(&str, &str, usize, &str)] = &[
     (
         "cleanrooms",
         "2022-02-17",
-        88,
-        "fb170573b27c23431e75c7749470c8640ae5366060b1b3912d4832bc62013b33",
+        87,
+        "fbceea8c40f359e0b9319e3ef880bc04d4b055262983bf30b3dd839dc3d246f4",
     ),
     (
         "codecommit",
         "2015-04-13",
-        73,
-        "4ebae0ddbc84e51521f7a70fe5aa2bdb9956c268b964152456ab16082916ae33",
+        72,
+        "b555a009417ccb0da8e8d4d813c999e31fbf046437b01ae61b8bc5a068142375",
     ),
     (
         "backup",
@@ -201,8 +201,8 @@ const PINNED: &[(&str, &str, usize, &str)] = &[
     (
         "cloudwatch-logs",
         "2014-03-28",
-        72,
-        "ddf81631a292308c6486b44693c04c93cd3cf7827fa60c3ec3e090ce424aa94c",
+        71,
+        "879401c4c8702c2ab72bcc44e1ee7cf48d067b7883459f1d2f385d9e036eba33",
     ),
     (
         "bedrock",
@@ -213,8 +213,8 @@ const PINNED: &[(&str, &str, usize, &str)] = &[
     (
         "bedrock-agent",
         "2023-06-05",
-        69,
-        "2af5f59d24841d106f2e74a605f4217d1af35386dbe975d4384a8300c7947316",
+        62,
+        "d7a49601aa2f99b3f192ba2bcbf389edc3efceb0a88571886f9e047c01e2862a",
     ),
     (
         "config-service",
@@ -231,14 +231,14 @@ const PINNED: &[(&str, &str, usize, &str)] = &[
     (
         "athena",
         "2017-05-18",
-        60,
-        "a420c4540bf88b622079d146941a07f8a00f9b6f585e1e5b9fa4db4e2fc073dd",
+        59,
+        "6890e15e1d94bfeab43b2a03149a56861af7fd1e555f01569a870ca9578c7dd5",
     ),
     (
         "cloudformation",
         "2010-05-15",
-        51,
-        "cfb34693c1707bc2dca4d2675284c47977a7dfa38f2d6ca33185cf88b542577a",
+        50,
+        "af03438c7c196fbc4dd066c445048aaf92ec8599ee159867f4fda0cbcc178929",
     ),
     (
         "auditmanager",
@@ -249,8 +249,8 @@ const PINNED: &[(&str, &str, usize, &str)] = &[
     (
         "appsync",
         "2017-07-25",
-        59,
-        "86beb1e27026ce0fa5436b81ad33aa036f193f1de0ccbb350f518902093bd4d1",
+        54,
+        "8f08a08432ac876ae9a83814afb38af20b80f9d3e5f0c06321c26a3effa2e926",
     ),
     (
         "chime",
@@ -281,6 +281,18 @@ const PINNED: &[(&str, &str, usize, &str)] = &[
         "2013-11-01",
         39,
         "a24ef7a9b50416d73fc22d653e0bc78315f3393c65f8ad4112afd3e86b97202a",
+    ),
+    (
+        "appmonetization",
+        "2022-07-26",
+        45,
+        "5b021c2f376bdec767ed7b41f1c7568d27f49904e7ae79caf9cc6174e62cacef",
+    ),
+    (
+        "cloudextensions",
+        "2026-11-29",
+        13,
+        "e4a24987c36ffc12190825b995b6d92b512d5788bea7a34c4ef8b2aa52e7890e",
     ),
 ];
 

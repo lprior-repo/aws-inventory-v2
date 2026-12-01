@@ -5,8 +5,7 @@ use inventory_core::{
     record::Exclusions,
 };
 use inventory_engine::inventory::{
-    DatabaseUrl, InventoryStore, PageCommit, PgStore, PgWriteConfig, SchemaRegistry, SweepId,
-    WorkSpec,
+    DatabaseUrl, PageCommit, PgStore, PgWriteConfig, SchemaRegistry, SweepId, WorkSpec,
 };
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use sqlx::{Connection, PgConnection};

@@ -1,8 +1,8 @@
 use super::super::{empty, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
-    Binding, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Paginator, Scope,
-    TokenPair,
+    Binding, Identity, IdentityField, ItemSelector, NameError, OperationOverlay, OverlayClass,
+    Paginator, Scope, TokenPair,
 };
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -41,8 +41,12 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         ..empty()
     }),
 ("GetTransitGatewayRouteTableAssociations", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("Route table ID can bind from DescribeTransitGatewayRouteTables, but Associations[].TransitGatewayAttachmentId omits that table; requires table/attachment association identity.".to_owned()),
+        class: Some(OverlayClass::Expand),
+        scope: Some(Scope::Region),
+        items: Some(ItemSelector::parse("Associations")?),
+        identity: Some(Identity::CorrelatedKey(vec![IdentityField::Request(path("TransitGatewayRouteTableId")?), IdentityField::Selected(path("TransitGatewayAttachmentId")?)])),
+        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        bind: [(path("TransitGatewayRouteTableId")?, Binding::From { operation: name("DescribeTransitGatewayRouteTables")?, path: path("TransitGatewayRouteTableId")? })].into_iter().collect(),
         ..empty()
     }),
 ("GetTransitGatewayRouteTablePropagations", OperationOverlay {

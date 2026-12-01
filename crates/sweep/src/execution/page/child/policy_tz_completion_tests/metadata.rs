@@ -38,7 +38,7 @@ async fn given_custom_lenses_and_agent_profiles_when_native_pages_execute_then_o
         match plan.operation_name() {
             "ListAgentProfiles" => {
                 assert_eq!(wire.uri().path(), "/api/v1/agent-profiles");
-                Ok(page("items", json!({"name":format!("profile-{p}"),"arn":format!("arn:aws:wellarchitected:us-east-1:123456789012:agent-profile/profile-{p}"),"executionRoleArn":"arn:aws:iam::123456789012:role/inventory","aggregationConfiguration":[{"accountId":"123456789012","regions":["us-east-1"],"accessRoleArn":"arn:aws:iam::123456789012:role/inventory"}],"tags":[{"key":"owner","value":"inventory"}],"createdBy":"inventory","createdAt":"2026-01-01T00:00:00Z"}), !resumed, "nextToken"))
+                Ok(page("items", json!({"name":format!("profile-{p}"),"arn":format!("arn:aws:wellarchitected:us-east-1:123456789012:agent-profile/profile-{p}"),"executionRoleArn":"arn:aws:iam::123456789012:role/inventory","aggregationConfiguration":[{"accountId":"123456789012","regions":["us-east-1"],"accessRoleArn":"arn:aws:iam::123456789012:role/inventory"}],"createdBy":"inventory","createdAt":"2026-01-01T00:00:00Z"}), !resumed, "nextToken"))
             }
             "ListAgentGoals" => {
                 let profile = text(request, "profileArn")?;
@@ -96,13 +96,7 @@ async fn given_custom_lenses_and_agent_profiles_when_native_pages_execute_then_o
         sqlx::query_as("SELECT tag_key,tag_value FROM tags ORDER BY id")
             .fetch_all(&reader)
             .await?;
-    assert_eq!(
-        tags,
-        [
-            ("owner".to_owned(), "inventory".to_owned()),
-            ("owner".to_owned(), "inventory".to_owned())
-        ]
-    );
+    assert_eq!(tags, Vec::<(String, String)>::new());
     reader.close().await;
     Ok(())
 }

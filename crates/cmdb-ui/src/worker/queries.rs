@@ -1,27 +1,34 @@
-use super::projection::row_from_row;
+use super::projection::{apply_resource_row, row_from_row};
 use super::*;
 use cmdb_view::{DatabaseSnapshot, ViewError};
-use inventory_read::model::{PageCursor, ResourceRow};
+use inventory_read::model::{PageCursor, ResourceRow, resource_key};
 
 async fn enrich_graph(
     mut snapshot: cmdb_view::DatabaseSnapshot,
     graph: &mut Graph,
 ) -> Result<(), String> {
-    for row in graph.nodes.iter_mut().take(DEFAULT_GRAPH_LIMITS.nodes) {
-        let node = inventory_read::model::GraphNode {
-            account: row.account.clone(),
-            region: row.region.clone(),
-            kind: row.kind.clone(),
-            id: row.id.clone(),
-        };
-        if let Some(resource) = snapshot
-            .detail(&node)
-            .await
-            .map_err(|error| error.to_string())?
-        {
-            *row = row_from_resource(&resource)?;
-        }
-    }
+    let keys = graph
+        .nodes
+        .iter()
+        .take(DEFAULT_GRAPH_LIMITS.nodes)
+        .map(|row| resource_key([&row.account, &row.region, &row.kind, &row.id]))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| error.to_string())?;
+    let rows = snapshot
+        .rows_for_keys(&keys)
+        .await
+        .map_err(|error| error.to_string())?;
+    let mut rows = rows.into_iter().peekable();
+    graph
+        .nodes
+        .iter_mut()
+        .zip(keys)
+        .try_for_each(|(node, key)| {
+            if let Some(stored) = rows.next_if(|stored| stored.key == key) {
+                apply_resource_row(node, stored)?;
+            }
+            Ok::<_, String>(())
+        })?;
     snapshot.finish().await.map_err(|error| error.to_string())
 }
 

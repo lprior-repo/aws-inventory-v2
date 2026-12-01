@@ -173,7 +173,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         (
             "ListTrails",
             deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is Trails; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists trails that are in the current account.",
+                "ListTrails returns only trail name, ARN, and home Region and can include a multi-Region trail's shadow in every Region. DescribeTrails already enumerates full trail records with includeShadowTrails=false, so it is the nonduplicating regional trail source; keep this alias deferred.",
             ),
         ),
         (

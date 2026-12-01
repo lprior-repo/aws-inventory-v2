@@ -13,9 +13,25 @@ const GROUPS: &[Group] = &[
         ),
     },
     Group {
-        operations: &["PutDeploymentParameter", "TagResource", "UntagResource"],
+        operations: &[
+            "PutDeploymentParameter",
+            "StartDeploymentConfigurationJob",
+            "TagResource",
+            "UntagResource",
+        ],
         class: OverlayClass::Deny(DenyReason::Mutating),
         reason: None,
+    },
+    Group {
+        operations: &[
+            "GetDeploymentConfiguration",
+            "GetDeploymentConfigurationJob",
+            "ListDeploymentConfigurationJobs",
+        ],
+        class: OverlayClass::Defer,
+        reason: Some(
+            "Requires deployment-configuration or job identifiers not produced by a reviewed inventory root; returned configuration details are not an approved standalone resource.",
+        ),
     },
 ];
 

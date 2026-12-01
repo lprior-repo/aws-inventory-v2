@@ -361,10 +361,10 @@ async fn given_installed_sql_extensions_when_querying_then_each_entry_point_is_r
 }
 
 async fn extension_executors(fixture: &Fixture) -> TestResult {
-    sqlx::query("CREATE EXTENSION tablefunc")
+    sqlx::query("CREATE EXTENSION tablefunc SCHEMA public")
         .execute(&fixture.pool)
         .await?;
-    sqlx::query("CREATE EXTENSION dblink")
+    sqlx::query("CREATE EXTENSION dblink SCHEMA public")
         .execute(&fixture.pool)
         .await?;
     let installed: Vec<String> = sqlx::query_scalar(

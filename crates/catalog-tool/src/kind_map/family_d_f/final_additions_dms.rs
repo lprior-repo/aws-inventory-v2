@@ -1,3 +1,4 @@
+use crate::kind_map::source::operation;
 use crate::kind_map::{ApiOnlyMapping, OperationMapping};
 
 pub(super) const API_ONLY: &[ApiOnlyMapping<'static>] = &[
@@ -36,49 +37,49 @@ pub(super) const API_ONLY: &[ApiOnlyMapping<'static>] = &[
 ];
 
 pub(super) const OPERATIONS: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "database-migration-service",
-        operation: "DescribeDataProviders",
-        kind: "AWS::DMS::DataProvider",
-    },
-    OperationMapping {
-        service: "database-migration-service",
-        operation: "DescribeDataMigrations",
-        kind: "AWS::ApiOnly::DMSDataMigration",
-    },
-    OperationMapping {
-        service: "database-migration-service",
-        operation: "DescribeReplications",
-        kind: "AWS::ApiOnly::DMSReplication",
-    },
-    OperationMapping {
-        service: "database-migration-service",
-        operation: "DescribeConnections",
-        kind: "AWS::ApiOnly::DMSConnection",
-    },
-    OperationMapping {
-        service: "database-migration-service",
-        operation: "DescribeReplicationTaskAssessmentRuns",
-        kind: "AWS::ApiOnly::DMSAssessmentRun",
-    },
-    OperationMapping {
-        service: "database-migration-service",
-        operation: "DescribeReplicationTaskIndividualAssessments",
-        kind: "AWS::ApiOnly::DMSIndividualAssessment",
-    },
-    OperationMapping {
-        service: "database-migration-service",
-        operation: "DescribeFleetAdvisorCollectors",
-        kind: "AWS::ApiOnly::DMSCollector",
-    },
-    OperationMapping {
-        service: "database-migration-service",
-        operation: "DescribeFleetAdvisorDatabases",
-        kind: "AWS::ApiOnly::DMSScannedDatabase",
-    },
-    OperationMapping {
-        service: "database-migration-service",
-        operation: "DescribePendingMaintenanceActions",
-        kind: "AWS::ApiOnly::DMSPendingMaintenanceAction",
-    },
+    operation(
+        "database-migration-service",
+        "DescribeDataProviders",
+        "AWS::DMS::DataProvider",
+    ),
+    operation(
+        "database-migration-service",
+        "DescribeDataMigrations",
+        "AWS::ApiOnly::DMSDataMigration",
+    ),
+    operation(
+        "database-migration-service",
+        "DescribeReplications",
+        "AWS::ApiOnly::DMSReplication",
+    ),
+    operation(
+        "database-migration-service",
+        "DescribeConnections",
+        "AWS::ApiOnly::DMSConnection",
+    ),
+    operation(
+        "database-migration-service",
+        "DescribeReplicationTaskAssessmentRuns",
+        "AWS::ApiOnly::DMSAssessmentRun",
+    ),
+    operation(
+        "database-migration-service",
+        "DescribeReplicationTaskIndividualAssessments",
+        "AWS::ApiOnly::DMSIndividualAssessment",
+    ),
+    operation(
+        "database-migration-service",
+        "DescribeFleetAdvisorCollectors",
+        "AWS::ApiOnly::DMSCollector",
+    ),
+    operation(
+        "database-migration-service",
+        "DescribeFleetAdvisorDatabases",
+        "AWS::ApiOnly::DMSScannedDatabase",
+    ),
+    operation(
+        "database-migration-service",
+        "DescribePendingMaintenanceActions",
+        "AWS::ApiOnly::DMSPendingMaintenanceAction",
+    ),
 ];

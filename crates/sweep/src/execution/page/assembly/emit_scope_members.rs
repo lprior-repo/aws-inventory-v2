@@ -77,7 +77,7 @@ async fn verify_scope_member_lifecycle(
     let (baseline, key) = run_work_only_listing(store, &context, list, &account, &home).await?;
     describe_role(store, &context, describe, &baseline, &home).await?;
     assert!(
-        crate::test_store::projection_resource(&store, &key)
+        crate::test_store::projection_resource(store, &key)
             .await?
             .is_some()
     );
@@ -103,7 +103,7 @@ async fn verify_expiration_after_complete_misses(
     )
     .await?;
     assert!(
-        crate::test_store::projection_resource(&store, key)
+        crate::test_store::projection_resource(store, key)
             .await?
             .is_some()
     );
@@ -118,7 +118,7 @@ async fn verify_expiration_after_complete_misses(
     )
     .await?;
     assert!(
-        crate::test_store::projection_resource(&store, key)
+        crate::test_store::projection_resource(store, key)
             .await?
             .is_some()
     );
@@ -133,7 +133,7 @@ async fn verify_expiration_after_complete_misses(
     )
     .await?;
     assert!(
-        crate::test_store::projection_resource(&store, key)
+        crate::test_store::projection_resource(store, key)
             .await?
             .is_none()
     );
@@ -175,7 +175,7 @@ async fn run_work_only_listing(
         id: ResourceId::parse(ROLE_ARN)?,
     };
     assert_eq!(
-        crate::test_store::projection_resources(&store, None, 1000)
+        crate::test_store::projection_resources(store, None, 1000)
             .await?
             .len(),
         0

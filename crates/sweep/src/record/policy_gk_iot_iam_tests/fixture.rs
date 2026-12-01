@@ -111,7 +111,7 @@ fn compile() -> TestResult<Vec<u8>> {
         env!("CARGO_MANIFEST_DIR"),
         "/../../catalog/field-ids.txt"
     )))?;
-    let base = smithy::build_catalog(&source, &fields, "46135f8468cd5cb60d983b97290c9f6661e359c6")?;
+    let base = smithy::build_catalog(&source, &fields, "a1da0bc9d6861a87acff780146319b8a05e48b59")?;
     let kinds = kind_map::embedded(include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../catalog/cloudcontrol-universal.json"
