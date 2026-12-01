@@ -1,3 +1,4 @@
+use crate::kind_map::source::operation;
 use crate::kind_map::{
     ApiOnlyMapping, CfnMapping, OperationMapping, RelationMapping, RelationPath, RelationSource,
     RelationTarget,
@@ -49,81 +50,73 @@ pub(super) const API_ONLY: &[ApiOnlyMapping<'static>] = &[
 ];
 
 pub(super) const OPERATIONS: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "iot-managed-integrations",
-        operation: "ListAccountAssociations",
-        kind: "AWS::ApiOnly::IoTManagedIntegrationsAccountAssociation",
-    },
-    OperationMapping {
-        service: "iot-managed-integrations",
-        operation: "ListDestinations",
-        kind: "AWS::ApiOnly::IoTManagedIntegrationsDestination",
-    },
-    OperationMapping {
-        service: "iot-managed-integrations",
-        operation: "ListEventLogConfigurations",
-        kind: "AWS::ApiOnly::IoTManagedIntegrationsEventLogConfiguration",
-    },
-    OperationMapping {
-        service: "iot-managed-integrations",
-        operation: "ListNotificationConfigurations",
-        kind: "AWS::ApiOnly::IoTManagedIntegrationsNotificationConfiguration",
-    },
-    OperationMapping {
-        service: "iot-managed-integrations",
-        operation: "ListOtaTaskConfigurations",
-        kind: "AWS::ApiOnly::IoTManagedIntegrationsOtaTaskConfiguration",
-    },
-    OperationMapping {
-        service: "iot-managed-integrations",
-        operation: "ListOtaTasks",
-        kind: "AWS::ApiOnly::IoTManagedIntegrationsOtaTask",
-    },
-    OperationMapping {
-        service: "iot-wireless",
-        operation: "ListNetworkAnalyzerConfigurations",
-        kind: "AWS::IoTWireless::NetworkAnalyzerConfiguration",
-    },
-    OperationMapping {
-        service: "iot-wireless",
-        operation: "ListWirelessDeviceImportTasks",
-        kind: "AWS::IoTWireless::WirelessDeviceImportTask",
-    },
-    OperationMapping {
-        service: "iot-wireless",
-        operation: "ListWirelessGatewayTaskDefinitions",
-        kind: "AWS::IoTWireless::TaskDefinition",
-    },
-    OperationMapping {
-        service: "ivs",
-        operation: "ListStreamKeys",
-        kind: "AWS::IVS::StreamKey",
-    },
-    OperationMapping {
-        service: "ivs-realtime",
-        operation: "ListPublicKeys",
-        kind: "AWS::IVS::PublicKey",
-    },
-    OperationMapping {
-        service: "ivs-realtime",
-        operation: "ListIngestConfigurations",
-        kind: "AWS::IVS::IngestConfiguration",
-    },
-    OperationMapping {
-        service: "ivs-realtime",
-        operation: "ListCompositions",
-        kind: "AWS::ApiOnly::IVSComposition",
-    },
-    OperationMapping {
-        service: "healthlake",
-        operation: "ListDataTransformationProfiles",
-        kind: "AWS::HealthLake::DataTransformationProfile",
-    },
-    OperationMapping {
-        service: "healthlake",
-        operation: "ListDataTransformationProfileVersions",
-        kind: "AWS::ApiOnly::HealthLakeDataTransformationProfileVersion",
-    },
+    operation(
+        "iot-managed-integrations",
+        "ListAccountAssociations",
+        "AWS::ApiOnly::IoTManagedIntegrationsAccountAssociation",
+    ),
+    operation(
+        "iot-managed-integrations",
+        "ListDestinations",
+        "AWS::ApiOnly::IoTManagedIntegrationsDestination",
+    ),
+    operation(
+        "iot-managed-integrations",
+        "ListEventLogConfigurations",
+        "AWS::ApiOnly::IoTManagedIntegrationsEventLogConfiguration",
+    ),
+    operation(
+        "iot-managed-integrations",
+        "ListNotificationConfigurations",
+        "AWS::ApiOnly::IoTManagedIntegrationsNotificationConfiguration",
+    ),
+    operation(
+        "iot-managed-integrations",
+        "ListOtaTaskConfigurations",
+        "AWS::ApiOnly::IoTManagedIntegrationsOtaTaskConfiguration",
+    ),
+    operation(
+        "iot-managed-integrations",
+        "ListOtaTasks",
+        "AWS::ApiOnly::IoTManagedIntegrationsOtaTask",
+    ),
+    operation(
+        "iot-wireless",
+        "ListNetworkAnalyzerConfigurations",
+        "AWS::IoTWireless::NetworkAnalyzerConfiguration",
+    ),
+    operation(
+        "iot-wireless",
+        "ListWirelessDeviceImportTasks",
+        "AWS::IoTWireless::WirelessDeviceImportTask",
+    ),
+    operation(
+        "iot-wireless",
+        "ListWirelessGatewayTaskDefinitions",
+        "AWS::IoTWireless::TaskDefinition",
+    ),
+    operation("ivs", "ListStreamKeys", "AWS::IVS::StreamKey"),
+    operation("ivs-realtime", "ListPublicKeys", "AWS::IVS::PublicKey"),
+    operation(
+        "ivs-realtime",
+        "ListIngestConfigurations",
+        "AWS::IVS::IngestConfiguration",
+    ),
+    operation(
+        "ivs-realtime",
+        "ListCompositions",
+        "AWS::ApiOnly::IVSComposition",
+    ),
+    operation(
+        "healthlake",
+        "ListDataTransformationProfiles",
+        "AWS::HealthLake::DataTransformationProfile",
+    ),
+    operation(
+        "healthlake",
+        "ListDataTransformationProfileVersions",
+        "AWS::ApiOnly::HealthLakeDataTransformationProfileVersion",
+    ),
 ];
 
 pub(super) const RELATIONS: &[RelationMapping<'static>] = &[

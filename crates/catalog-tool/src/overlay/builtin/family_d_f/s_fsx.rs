@@ -28,6 +28,81 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             queried(
                 tagged(
                     inventory(
+                        "DescribeClusterPeers",
+                        "ClusterPeers",
+                        arn("ResourceARN")?,
+                        token("NextToken", "NextToken")?,
+                    )?,
+                    "Tags",
+                )?,
+                &[
+                    "ResourceARN",
+                    "ClusterPeerId",
+                    "FileSystemId",
+                    "PeerClusterName",
+                ],
+            )?,
+            queried(
+                tagged(
+                    inventory(
+                        "DescribeSnapmirrorPolicies",
+                        "SnapmirrorPolicies",
+                        arn("ResourceARN")?,
+                        token("NextToken", "NextToken")?,
+                    )?,
+                    "Tags",
+                )?,
+                &["ResourceARN", "SnapmirrorPolicyId", "FileSystemId", "Name"],
+            )?,
+            queried(
+                tagged(
+                    inventory(
+                        "DescribeSnapmirrorRelationships",
+                        "SnapmirrorRelationships",
+                        arn("ResourceARN")?,
+                        token("NextToken", "NextToken")?,
+                    )?,
+                    "Tags",
+                )?,
+                &[
+                    "ResourceARN",
+                    "SnapmirrorRelationshipId",
+                    "FileSystemId",
+                    "State",
+                ],
+            )?,
+            queried(
+                tagged(
+                    inventory(
+                        "DescribeSnapshotPolicies",
+                        "SnapshotPolicies",
+                        arn("ResourceARN")?,
+                        token("NextToken", "NextToken")?,
+                    )?,
+                    "Tags",
+                )?,
+                &["ResourceARN", "SnapshotPolicyId", "FileSystemId", "Name"],
+            )?,
+            queried(
+                tagged(
+                    inventory(
+                        "DescribeStorageVirtualMachinePeers",
+                        "StorageVirtualMachinePeers",
+                        arn("ResourceARN")?,
+                        token("NextToken", "NextToken")?,
+                    )?,
+                    "Tags",
+                )?,
+                &[
+                    "ResourceARN",
+                    "StorageVirtualMachinePeerId",
+                    "FileSystemId",
+                    "StorageVirtualMachineId",
+                ],
+            )?,
+            queried(
+                tagged(
+                    inventory(
                         "DescribeDataRepositoryAssociations",
                         "Associations",
                         arn("ResourceARN")?,

@@ -150,7 +150,9 @@ struct SleepingBackend {
 }
 
 async fn wait_for_sleeping_backend(pool: &PgPool, role: &str) -> TestResult<SleepingBackend> {
-    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    let deadline = std::time::Instant::now()
+        .checked_add(Duration::from_secs(2))
+        .ok_or("sleeping backend deadline overflowed")?;
     loop {
         let before = std::time::Instant::now();
         let row: Option<(i32, f64)> = sqlx::query_as(
@@ -176,7 +178,7 @@ async fn wait_for_sleeping_backend(pool: &PgPool, role: &str) -> TestResult<Slee
 }
 
 async fn wait_for_backend_exit(pool: &PgPool, backend: &SleepingBackend) -> TestResult {
-    let budget = Bounds::default().millis as f64 / 1000.0;
+    let budget = Duration::from_millis(Bounds::default().millis).as_secs_f64();
     loop {
         let present: i64 =
             sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE pid = $1")

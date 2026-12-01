@@ -1,124 +1,81 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "s3-control",
-        operation: "ListStorageLensConfigurations",
-        kind: "AWS::S3::StorageLens",
-    },
-    OperationMapping {
-        service: "s3-control",
-        operation: "ListStorageLensGroups",
-        kind: "AWS::S3::StorageLensGroup",
-    },
-    OperationMapping {
-        service: "s3-control",
-        operation: "GetStorageLensGroup",
-        kind: "AWS::S3::StorageLensGroup",
-    },
-    OperationMapping {
-        service: "s3-control",
-        operation: "GetAccessGrantsInstance",
-        kind: "AWS::S3::AccessGrantsInstance",
-    },
-    OperationMapping {
-        service: "s3-control",
-        operation: "GetAccessGrant",
-        kind: "AWS::S3::AccessGrant",
-    },
-    OperationMapping {
-        service: "s3-control",
-        operation: "GetAccessGrantsLocation",
-        kind: "AWS::S3::AccessGrantsLocation",
-    },
-    OperationMapping {
-        service: "s3-control",
-        operation: "ListAccessGrantsInstances",
-        kind: "AWS::S3::AccessGrantsInstance",
-    },
-    OperationMapping {
-        service: "s3-control",
-        operation: "ListAccessGrantsLocations",
-        kind: "AWS::S3::AccessGrantsLocation",
-    },
-    OperationMapping {
-        service: "s3-control",
-        operation: "ListJobs",
-        kind: "AWS::ApiOnly::S3BatchJob",
-    },
-    OperationMapping {
-        service: "s3-control",
-        operation: "ListRegionalBuckets",
-        kind: "AWS::S3Outposts::Bucket",
-    },
-    OperationMapping {
-        service: "s3-control",
-        operation: "ListAccessGrants",
-        kind: "AWS::S3::AccessGrant",
-    },
-    OperationMapping {
-        service: "s3files",
-        operation: "ListFileSystems",
-        kind: "AWS::S3Files::FileSystem",
-    },
-    OperationMapping {
-        service: "s3files",
-        operation: "ListMountTargets",
-        kind: "AWS::S3Files::MountTarget",
-    },
-    OperationMapping {
-        service: "s3outposts",
-        operation: "ListEndpoints",
-        kind: "AWS::S3Outposts::Endpoint",
-    },
-    OperationMapping {
-        service: "s3outposts",
-        operation: "ListOutpostsWithS3",
-        kind: "AWS::ApiOnly::S3Outpost",
-    },
-    OperationMapping {
-        service: "s3tables",
-        operation: "ListTableBuckets",
-        kind: "AWS::S3Tables::TableBucket",
-    },
-    OperationMapping {
-        service: "s3tables",
-        operation: "ListTables",
-        kind: "AWS::S3Tables::Table",
-    },
-    OperationMapping {
-        service: "s3tables",
-        operation: "ListTableMigrations",
-        kind: "AWS::ApiOnly::S3TableMigration",
-    },
-    OperationMapping {
-        service: "s3vectors",
-        operation: "ListVectorBuckets",
-        kind: "AWS::S3Vectors::VectorBucket",
-    },
-    OperationMapping {
-        service: "s3vectors",
-        operation: "ListIndexes",
-        kind: "AWS::S3Vectors::Index",
-    },
-    OperationMapping {
-        service: "sagemaker",
-        operation: "ListEndpoints",
-        kind: "AWS::SageMaker::Endpoint",
-    },
-    OperationMapping {
-        service: "sagemaker",
-        operation: "ListEndpointConfigs",
-        kind: "AWS::SageMaker::EndpointConfig",
-    },
-    OperationMapping {
-        service: "sagemaker",
-        operation: "ListModels",
-        kind: "AWS::SageMaker::Model",
-    },
-    OperationMapping {
-        service: "sagemaker",
-        operation: "ListNotebookInstances",
-        kind: "AWS::SageMaker::NotebookInstance",
-    },
+    operation(
+        "s3-control",
+        "ListStorageLensConfigurations",
+        "AWS::S3::StorageLens",
+    ),
+    operation(
+        "s3-control",
+        "ListStorageLensGroups",
+        "AWS::S3::StorageLensGroup",
+    ),
+    operation(
+        "s3-control",
+        "GetStorageLensGroup",
+        "AWS::S3::StorageLensGroup",
+    ),
+    operation(
+        "s3-control",
+        "GetAccessGrantsInstance",
+        "AWS::S3::AccessGrantsInstance",
+    ),
+    operation("s3-control", "GetAccessGrant", "AWS::S3::AccessGrant"),
+    operation(
+        "s3-control",
+        "GetAccessGrantsLocation",
+        "AWS::S3::AccessGrantsLocation",
+    ),
+    operation(
+        "s3-control",
+        "ListAccessGrantsInstances",
+        "AWS::S3::AccessGrantsInstance",
+    ),
+    operation(
+        "s3-control",
+        "ListAccessGrantsLocations",
+        "AWS::S3::AccessGrantsLocation",
+    ),
+    operation("s3-control", "ListJobs", "AWS::ApiOnly::S3BatchJob"),
+    operation(
+        "s3-control",
+        "ListRegionalBuckets",
+        "AWS::S3Outposts::Bucket",
+    ),
+    operation("s3-control", "ListAccessGrants", "AWS::S3::AccessGrant"),
+    operation("s3files", "ListFileSystems", "AWS::S3Files::FileSystem"),
+    operation("s3files", "ListMountTargets", "AWS::S3Files::MountTarget"),
+    operation("s3outposts", "ListEndpoints", "AWS::S3Outposts::Endpoint"),
+    operation(
+        "s3outposts",
+        "ListOutpostsWithS3",
+        "AWS::ApiOnly::S3Outpost",
+    ),
+    operation("s3tables", "ListTableBuckets", "AWS::S3Tables::TableBucket"),
+    operation("s3tables", "ListTables", "AWS::S3Tables::Table"),
+    operation(
+        "s3tables",
+        "ListTableMigrations",
+        "AWS::ApiOnly::S3TableMigration",
+    ),
+    operation(
+        "s3vectors",
+        "ListVectorBuckets",
+        "AWS::S3Vectors::VectorBucket",
+    ),
+    operation("s3vectors", "ListIndexes", "AWS::S3Vectors::Index"),
+    operation("sagemaker", "ListEndpoints", "AWS::SageMaker::Endpoint"),
+    operation(
+        "sagemaker",
+        "ListEndpointConfigs",
+        "AWS::SageMaker::EndpointConfig",
+    ),
+    operation("sagemaker", "ListModels", "AWS::SageMaker::Model"),
+    operation(
+        "sagemaker",
+        "ListNotebookInstances",
+        "AWS::SageMaker::NotebookInstance",
+    ),
 ];

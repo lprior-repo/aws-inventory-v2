@@ -6,8 +6,9 @@ use std::{
 
 use crate::classes::{DenyList, DenyReason};
 use crate::overlay::{
-    self, Binding, FixedValue, Identity, ItemSelector, MemberPath, OperationName, OperationOverlay,
-    OverlayClass, Paginator, RequestRouting, Scope, ServiceOverlay, TokenPair,
+    self, Binding, ContextSource, FixedValue, Identity, IdentityField, ItemSelector, MemberPath,
+    OperationName, OperationOverlay, OverlayClass, Paginator, RequestRouting, Scope,
+    ServiceOverlay, TokenPair,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -72,7 +73,7 @@ fn every_pinned_q_s_service_and_operation_has_an_explicit_decision() -> TestResu
             .collect::<BTreeSet<_>>(),
         expected_services
     );
-    assert_eq!(policies.len(), 82);
+    assert_eq!(policies.len(), 84);
     for policy in &policies {
         let mut files = Vec::new();
         model_files(
@@ -435,6 +436,67 @@ fn s3_control_safe_details_use_reviewed_parent_identifiers_and_returned_arns() -
                 operation: OperationName::new(parent)?,
                 path: MemberPath::selected(source)?,
             })
+        );
+    }
+    Ok(())
+}
+#[test]
+fn generated_sso_assignments_keep_target_account_and_statuses_deferred() -> TestResult {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let policies = overlay::compile(&root, &source())?;
+    let assignment = operation(&policies, "sso-admin", "ListAccountAssignments")?;
+    let account_ids = operation(
+        &policies,
+        "sso-admin",
+        "ListAccountsForProvisionedPermissionSet",
+    )?;
+    assert_eq!(
+        account_ids.identity,
+        Some(Identity::CorrelatedKey(vec![
+            IdentityField::Request(MemberPath::selected("InstanceArn")?),
+            IdentityField::Request(MemberPath::selected("PermissionSetArn")?),
+            IdentityField::Selected(MemberPath::selected("$")?),
+        ]))
+    );
+    assert_eq!(assignment.class, Some(OverlayClass::Expand));
+    assert_eq!(
+        assignment.identity,
+        Some(Identity::CorrelatedKey(vec![
+            IdentityField::Request(MemberPath::selected("InstanceArn")?),
+            IdentityField::Request(MemberPath::selected("PermissionSetArn")?),
+            IdentityField::Request(MemberPath::selected("AccountId")?),
+            IdentityField::Selected(MemberPath::selected("PrincipalId")?),
+            IdentityField::Selected(MemberPath::selected("PrincipalType")?),
+        ]))
+    );
+    let account_source = OperationName::new("ListAccountsForProvisionedPermissionSet")?;
+    for (member, source) in [
+        ("InstanceArn", "InstanceArn"),
+        ("PermissionSetArn", "PermissionSetArn"),
+    ] {
+        assert_eq!(
+            assignment.bind.get(&MemberPath::selected(member)?),
+            Some(&Binding::Context {
+                operation: account_source.clone(),
+                source: ContextSource::Request,
+                path: MemberPath::selected(source)?,
+            })
+        );
+    }
+    assert_eq!(
+        assignment.bind.get(&MemberPath::selected("AccountId")?),
+        Some(&Binding::From {
+            operation: account_source,
+            path: MemberPath::selected("$")?,
+        })
+    );
+    for name in [
+        "ListAccountAssignmentCreationStatus",
+        "ListAccountAssignmentDeletionStatus",
+    ] {
+        assert_eq!(
+            operation(&policies, "sso-admin", name)?.class,
+            Some(OverlayClass::Defer)
         );
     }
     Ok(())

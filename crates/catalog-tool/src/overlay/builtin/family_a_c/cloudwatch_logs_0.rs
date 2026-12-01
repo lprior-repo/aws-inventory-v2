@@ -1,6 +1,8 @@
+use super::super::{empty, name, path};
 use super::support::*;
 use crate::overlay::{
-    ExecutionBranch, IdentityBranch, IdentityChoice, IdentityLeaf, IdentityPredicate,
+    ExecutionBranch, IdentityBranch, IdentityChoice, IdentityField, IdentityLeaf,
+    IdentityPredicate, ItemSelector,
 };
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -283,6 +285,29 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             },
         ),
         (
+            "DescribeSubscriptionFilters",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                scope: Some(Scope::Region),
+                items: Some(ItemSelector::parse("subscriptionFilters")?),
+                bind: [(
+                    path("logGroupName")?,
+                    Binding::From {
+                        operation: name("ListLogGroups")?,
+                        path: path("logGroupName")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                identity: Some(Identity::CorrelatedKey(vec![
+                    IdentityField::Request(path("logGroupName")?),
+                    IdentityField::Selected(path("filterName")?),
+                ])),
+                paginator: Some(token("nextToken", "nextToken")?),
+                ..empty()
+            },
+        ),
+        (
             "DisassociateKmsKey",
             deferred(
                 "No safe resource collection plan is approved for this modeled operation. Its output is not an inventory record; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Disassociates the specified KMS key from the specified log group or from all CloudWatch Logs Insights query results in the account. When you use DisassociateKmsKey , you specify either the logGroupName parameter or the…",
@@ -485,7 +510,6 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "DeleteTransformer",
     "DescribeAccountPolicies",
     "DescribeImportTaskBatches",
-    "DescribeSubscriptionFilters",
     "DisassociateSourceFromS3TableIntegration",
     "GetDataProtectionPolicy",
     "GetDeliveryDestination",

@@ -199,7 +199,7 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         (
             "ListExtensions",
             deferred(
-                "The modeled collection mixes custom and AWS-authored extensions and offers no account-owner request filter.",
+                "Includes AWS-authored reference extensions without an account-owner request filter; the mixed collection is not customer-owned inventory.",
             ),
         ),
         (

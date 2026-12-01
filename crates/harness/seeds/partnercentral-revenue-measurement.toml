@@ -9,4 +9,4 @@ identity = "Arn"
 scope = "account"
 [step.input]
 Catalog = "AWS"
-ProductId = "prod-inventoryseed"
+Products = [{ ProductId = "prod-inventoryseed" }]

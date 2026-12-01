@@ -109,6 +109,9 @@ pub struct SeedStep {
     pub response_checks: Vec<SeedOutputCheck>,
     pub expected_identity: Option<String>,
     pub scope: SeedScope,
+    /// Error code that means a dependency is not ready yet; the call is retried
+    /// with a bounded delay instead of being reported as rejected.
+    pub retry_on: Option<String>,
 }
 
 impl SeedStep {
@@ -130,6 +133,7 @@ impl SeedStep {
             response_checks: Vec::new(),
             expected_identity: None,
             scope: SeedScope::Regional,
+            retry_on: None,
         }
     }
 
@@ -145,6 +149,11 @@ impl SeedStep {
 
     pub fn with_scope(mut self, scope: SeedScope) -> Self {
         self.scope = scope;
+        self
+    }
+
+    pub fn with_retry_on(mut self, code: Option<String>) -> Self {
+        self.retry_on = code;
         self
     }
 
@@ -164,6 +173,7 @@ impl SeedStep {
             response_checks: Vec::new(),
             expected_identity: None,
             scope: SeedScope::Regional,
+            retry_on: None,
         }
     }
 }

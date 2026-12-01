@@ -56,6 +56,18 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is recommendedActions; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists the recommended actions based that match specified filters. Management accounts and delegated administrators can retrieve recommended actions that include associated member accounts. You can associate a member account using…",
             ),
         ),
+        (
+            "ListOrganizationEnrollmentConfigurations",
+            deferred(
+                "Deferred: this organization-wide list is restricted to the management account or a delegated administrator and returns enrollment configuration applied at organization, OU, and account scopes; no delegated-administrator context or complete organization resource boundary is represented by the regional inventory plan.",
+            ),
+        ),
+        (
+            "ListOrganizationalUnits",
+            deferred(
+                "Deferred: this organization-wide list is restricted to the management account or a delegated administrator and traverses the organization root and OUs; no delegated-administrator context or complete organization resource boundary is represented by the regional inventory plan.",
+            ),
+        ),
     ])
 }
 

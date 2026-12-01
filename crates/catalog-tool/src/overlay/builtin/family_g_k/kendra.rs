@@ -5,17 +5,13 @@ use crate::overlay::{
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        (
+        policy::regional_query(
             "ListIndices",
-            policy::query(
-                policy::enumerate(
-                    "IndexConfigurationSummaryItems",
-                    policy::key("Id")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["Id"],
-            )?,
-        ),
+            "IndexConfigurationSummaryItems",
+            policy::key("Id")?,
+            Some(("NextToken", "NextToken")),
+            &["Id"],
+        )?,
         ("ListDataSources", child("SummaryItems", "Id")?),
         ("ListFaqs", child("FaqSummaryItems", "Id")?),
         ("ListExperiences", child("SummaryItems", "Id")?),

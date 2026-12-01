@@ -88,6 +88,9 @@ fn given_only_sweep_when_resolved_then_only_profile_loader_sdks_are_present() ->
     let names = normal_sdk_dependencies("sweep")?;
     assert_eq!(
         names,
+        // aws-sdk-signin: aws-config's `credentials-login` provider (enabled in
+        // crates/aws/Cargo.toml by f9b961da) reads `login_session` profiles
+        // written by `aws login`, which the operator uses.
         BTreeSet::from([
             "aws-sdk-signin".to_owned(),
             "aws-sdk-sso".to_owned(),

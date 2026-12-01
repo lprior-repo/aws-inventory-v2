@@ -3,28 +3,20 @@ use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        (
+        policy::regional_query(
             "ListApplications",
-            policy::query(
-                policy::enumerate(
-                    "ApplicationSummaries",
-                    policy::arn("ApplicationARN")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["ApplicationARN"],
-            )?,
-        ),
-        (
+            "ApplicationSummaries",
+            policy::arn("ApplicationARN")?,
+            Some(("NextToken", "NextToken")),
+            &["ApplicationARN"],
+        )?,
+        policy::regional_query(
             "ListSnapshots",
-            policy::query(
-                policy::enumerate(
-                    "SnapshotInfoList",
-                    policy::arn("SnapshotArn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["SnapshotArn"],
-            )?,
-        ),
+            "SnapshotInfoList",
+            policy::arn("SnapshotArn")?,
+            Some(("NextToken", "NextToken")),
+            &["SnapshotArn"],
+        )?,
     ];
     policy::finish(
         "kinesis-analytics-v2",

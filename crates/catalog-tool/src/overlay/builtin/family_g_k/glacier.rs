@@ -34,7 +34,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "glacier",
         approved,
         DEFERRED,
-        "Vaults and existing provisioned-capacity units use the documented own-account dash. Capacity metadata has only its ID and dates, with no pagination. Purchases, archive retrieval and mutations remain denied; jobs and per-vault configuration need separate review.",
+        "ListJobs and ListMultipartUploads require accountId='-' and vaultName from callable ListVaults, but Glacier job and in-progress upload records are transient retrieval/content workflows rather than durable inventory resources. ListParts additionally requires uploadId from the deferred ListMultipartUploads operation and exposes part-level upload state. Vaults and provisioned-capacity units remain approved; purchases, archive retrieval and mutations remain denied.",
         &[
             (policy::DenyReason::Mutating, MUTATING),
             (policy::DenyReason::Content, CONTENT),

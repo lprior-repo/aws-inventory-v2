@@ -23,7 +23,8 @@ pub(super) fn convert(
     };
     Ok(step
         .with_response_checks(checks(raw)?)
-        .with_scope(raw.scope))
+        .with_scope(raw.scope)
+        .with_retry_on(raw.retry_on.map(str::to_owned)))
 }
 
 fn inputs(

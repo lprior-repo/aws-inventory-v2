@@ -1,63 +1,72 @@
-use super::super::construction::Decision;
+use super::super::construction::Decisions;
 use crate::classes::DenyReason;
 
-pub(super) const DECISIONS: &[(&str, Decision)] = &[
-    ("UpdateImage", Decision::Denied(DenyReason::Mutating)),
-    ("UpdateImageVersion", Decision::Denied(DenyReason::Mutating)),
-    (
-        "UpdateInferenceComponent",
-        Decision::Denied(DenyReason::Mutating),
-    ),
-    (
-        "UpdateInferenceComponentRuntimeConfig",
-        Decision::Denied(DenyReason::Mutating),
-    ),
-    (
-        "UpdateInferenceExperiment",
-        Decision::Denied(DenyReason::Mutating),
-    ),
-    ("UpdateMlflowApp", Decision::Denied(DenyReason::Mutating)),
-    (
-        "UpdateMlflowTrackingServer",
-        Decision::Denied(DenyReason::Mutating),
-    ),
-    ("UpdateModelCard", Decision::Denied(DenyReason::Mutating)),
-    ("UpdateModelPackage", Decision::Denied(DenyReason::Mutating)),
-    (
-        "UpdateMonitoringAlert",
-        Decision::Denied(DenyReason::Mutating),
-    ),
-    (
-        "UpdateMonitoringSchedule",
-        Decision::Denied(DenyReason::Mutating),
-    ),
-    (
-        "UpdateNotebookInstance",
-        Decision::Denied(DenyReason::Mutating),
-    ),
-    (
-        "UpdateNotebookInstanceLifecycleConfig",
-        Decision::Denied(DenyReason::Mutating),
-    ),
-    ("UpdatePartnerApp", Decision::Denied(DenyReason::Mutating)),
-    ("UpdatePipeline", Decision::Denied(DenyReason::Mutating)),
-    (
-        "UpdatePipelineExecution",
-        Decision::Denied(DenyReason::Mutating),
-    ),
-    (
-        "UpdatePipelineVersion",
-        Decision::Denied(DenyReason::Mutating),
-    ),
-    ("UpdateProject", Decision::Denied(DenyReason::Mutating)),
-    ("UpdateSpace", Decision::Denied(DenyReason::Mutating)),
-    ("UpdateTrainingJob", Decision::Denied(DenyReason::Mutating)),
-    ("UpdateTrial", Decision::Denied(DenyReason::Mutating)),
-    (
-        "UpdateTrialComponent",
-        Decision::Denied(DenyReason::Mutating),
-    ),
-    ("UpdateUserProfile", Decision::Denied(DenyReason::Mutating)),
-    ("UpdateWorkforce", Decision::Denied(DenyReason::Mutating)),
-    ("UpdateWorkteam", Decision::Denied(DenyReason::Mutating)),
-];
+pub(super) const DECISIONS: Decisions = Decisions {
+    deferred: &[
+        (
+            "DescribeCapacityReservation",
+            "Requires a capacity-reservation ARN not emitted by a reviewed SageMaker inventory enumeration.",
+        ),
+        (
+            "DescribeGlobalInferenceGateway",
+            "Requires a gateway identifier not produced by a reviewed inventory binding.",
+        ),
+        (
+            "DescribeInferenceRouter",
+            "Requires an inference-router name not produced by a reviewed inventory binding.",
+        ),
+        (
+            "DescribeResourceAssociations",
+            "Requires a capacity-reservation ARN and returns association data without an approved complete resource identity.",
+        ),
+        (
+            "GetCapacityReservationUsage",
+            "Returns usage data for a capacity reservation without a reviewed inventory-owned ARN binding.",
+        ),
+        (
+            "GetEndpointPolicy",
+            "Requires a SageMaker endpoint identifier and returns policy content; no complete safe resource binding is reviewed.",
+        ),
+    ],
+    denied: &[(
+        DenyReason::Mutating,
+        &[
+            "UpdateImage",
+            "UpdateImageVersion",
+            "UpdateInferenceComponent",
+            "UpdateInferenceComponentRuntimeConfig",
+            "UpdateInferenceExperiment",
+            "UpdateMlflowApp",
+            "UpdateMlflowTrackingServer",
+            "UpdateModelCard",
+            "UpdateModelPackage",
+            "UpdateMonitoringAlert",
+            "UpdateMonitoringSchedule",
+            "UpdateNotebookInstance",
+            "UpdateNotebookInstanceLifecycleConfig",
+            "UpdatePartnerApp",
+            "UpdatePipeline",
+            "UpdatePipelineExecution",
+            "UpdatePipelineVersion",
+            "UpdateProject",
+            "UpdateSpace",
+            "UpdateTrainingJob",
+            "UpdateTrial",
+            "UpdateTrialComponent",
+            "UpdateUserProfile",
+            "UpdateWorkforce",
+            "UpdateWorkteam",
+            "AddInferenceGateway",
+            "CreateGlobalInferenceGateway",
+            "CreateInferenceRouter",
+            "DeleteEndpointPolicy",
+            "DeleteGlobalInferenceGateway",
+            "DeleteInferenceRouter",
+            "MoveClusterNodes",
+            "PutEndpointPolicy",
+            "RemoveInferenceGateway",
+            "UpdateGlobalInferenceGateway",
+            "UpdateInferenceRouter",
+        ],
+    )],
+};

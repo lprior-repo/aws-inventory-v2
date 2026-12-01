@@ -7,9 +7,12 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "iam-toolbox",
         approved,
         DEFERRED,
-        "Authorization troubleshooting returns request/evaluation context, not an account-wide resource listing; caller-provided request ID and sensitive-context review are unresolved. No callable policy is approved.",
+        "GetRequestAuthorizationDetails requires caller-provided authorizationId with no callable parent; requestContext, evaluations and policies describe a caller-specific authorization analysis, not account-owned resource inventory, and may contain sensitive policy/context data.",
         &[],
     )
 }
 
-const DEFERRED: &[&str] = &["GetRequestAuthorizationDetails"];
+const DEFERRED: &[&str] = &[
+    "GetRequestAuthorizationDetails",
+    "GetRequestAuthorizationPolicy",
+];

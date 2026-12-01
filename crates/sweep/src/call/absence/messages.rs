@@ -1,3 +1,4 @@
+use super::Verdict;
 use aws_wire::response::{ResponseContext, errors};
 
 enum Rule {
@@ -5,7 +6,12 @@ enum Rule {
     Billing,
     FirewallManager,
     SecurityHub,
+    AccountMessage(&'static str),
+    QuickSightSubscription,
+    OperationNotSupported,
     Literal(&'static str),
+    Prefix(&'static str),
+    Any(&'static [&'static str]),
 }
 
 impl Rule {
@@ -34,49 +40,78 @@ impl Rule {
                     region,
                 ],
             ),
-            Self::SecurityHub => equals(
+            Self::SecurityHub => {
+                equals(
+                    message,
+                    &[
+                        "Account ",
+                        account,
+                        " is not subscribed to Security Hub CSPM in Region ",
+                        region,
+                    ],
+                ) || equals(message, &["Account ", account, SECURITY_HUB_CSPM_DISABLED])
+            }
+            Self::AccountMessage(suffix) => equals(message, &["Account ", account, suffix]),
+            Self::QuickSightSubscription => equals(
                 message,
                 &[
-                    "Account ",
+                    "Account: ",
                     account,
-                    " is not subscribed to Security Hub CSPM in Region ",
-                    region,
+                    " does not have QuickSight subscription.",
                 ],
             ),
+            Self::OperationNotSupported => equals(
+                message,
+                &["The operation ", operation, " is not supported."],
+            ),
             Self::Literal(expected) => message == expected,
+            Self::Prefix(expected) => message.starts_with(expected),
+            Self::Any(expected) => expected.contains(&message),
         }
     }
 }
 
-pub(super) fn confirms(
+pub(super) fn verdict(
     service: &str,
     operation: &str,
     code: &str,
     context: ResponseContext<'_>,
     account: &str,
     region: &str,
-) -> bool {
-    let Some(rule) = rule(service, operation, code) else {
-        return false;
-    };
-    matches!(errors::message(context), Ok(Some(message)) if rule.matches(operation, account, region, &message))
+) -> Option<Verdict> {
+    let (verdict, rule) = rule(service, operation, code)?;
+    match errors::message(context) {
+        Ok(Some(message)) if rule.matches(operation, account, region, &message) => Some(verdict),
+        _ => None,
+    }
 }
 
 const SECURITY_LAKE_DISABLED: &str = "The request failed because Security Lake isn't enabled for your account in any Regions. Enable Security Lake for your account and then try again.";
 const CACHE_GROUPS_UNAVAILABLE: &str =
     "Use of cache security groups is not permitted in this API version for your account.";
 const CLUSTER_GROUPS_DISCONTINUED: &str = "Amazon Redshift has discontinued cluster security groups. For security group configuration, associate VPC security groups when creating or modifying your cluster.";
+const CALL_ANALYTICS_UNSUPPORTED: &str = "Call Analytics isn't supported in this region. Check the region that you're using and try your request again.";
+const TRANSCRIBE_NOT_AUTHORIZED: &str = "Your account isn't authorized to call this operation. Check your account permissions and try your request again.";
+const BEDROCK_NOT_PERMITTED: &str =
+    "You don't have the permissions to perform the requested operation.";
+const UNKNOWN_OPERATION: &[&str] = &["Unknown Operation", "Unknown operation"];
+const CODEGURU_SECURITY_RETIRED: &str = "Amazon CodeGuru Security is no longer supported.";
+const VPCE_NOT_ALLOWLISTED: &str = "Account not allowlisted for VPCE usage";
+const GLOBAL_TABLE_NOT_FOUND: &str = "Global table with name:";
+const DOCDB_ENGINE_UNRECOGNIZED: &str = "Unrecognized engine name: docdb";
+const SECURITY_HUB_CSPM_DISABLED: &str = " is not subscribed to AWS Security Hub CSPM";
 
-fn rule(service: &str, operation: &str, code: &str) -> Option<Rule> {
+fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
+    use Verdict::{Absent, Denied, Unsupported};
     match (service, operation, code) {
         ("account", "GetGovCloudAccountInformation", "ResourceNotFoundException") => {
-            Some(Rule::GovCloud)
+            Some((Absent, Rule::GovCloud))
         }
         (
             "billingconductor",
             "ListBillingGroups" | "ListCustomLineItems" | "ListPricingPlans" | "ListPricingRules",
             "AccessDeniedException",
-        ) => Some(Rule::Billing),
+        ) => Some((Absent, Rule::Billing)),
         (
             "fms",
             "GetNotificationChannel"
@@ -85,32 +120,231 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<Rule> {
             | "ListProtocolsLists"
             | "ListResourceSets",
             "AccessDeniedException",
-        ) => Some(Rule::FirewallManager),
-        ("macie2", "ListCustomDataIdentifiers" | "ListMembers", "AccessDeniedException") => {
-            Some(Rule::Literal("Macie is not enabled."))
+        ) => Some((Absent, Rule::FirewallManager)),
+        (
+            "macie2",
+            "ListAllowLists" | "ListCustomDataIdentifiers" | "ListMembers" | "GetMacieSession",
+            "AccessDeniedException",
+        ) => Some((Absent, Rule::Literal("Macie is not enabled."))),
+        ("macie2", "ListAllowLists", "ValidationException") => {
+            Some((Absent, Rule::Literal("Macie is not enabled.")))
         }
         (
             "securityhub",
             "DescribeActionTargets"
             | "DescribeHub"
             | "GetEnabledStandards"
+            | "GetInsights"
             | "ListAutomationRules"
+            | "ListEnabledProductsForImport"
             | "ListFindingAggregators"
             | "ListMembers",
             "InvalidAccessException",
-        ) => Some(Rule::SecurityHub),
+        ) => Some((Absent, Rule::SecurityHub)),
+        ("securityhub", "ListConnectors", "InvalidAccessException") => Some((
+            Absent,
+            Rule::AccountMessage(" is not subscribed to AWS Security Hub"),
+        )),
+        (
+            "quicksight",
+            "ListAnalyses" | "ListDashboards" | "ListFolders" | "ListTemplates" | "ListThemes",
+            "UnsupportedUserEditionException",
+        ) => Some((
+            Absent,
+            Rule::AccountMessage(" is not subscribed for QuickSight"),
+        )),
+        (
+            "securityhub",
+            "ListConnectorsV2" | "ListAggregatorsV2" | "ListAutomationRulesV2",
+            "ConflictException",
+        ) => Some((
+            Absent,
+            Rule::Literal("Security Hub V2 is not enabled for the account"),
+        )),
+        ("securityhub", "ListFreeTrialStatusesV2", "ValidationException") => {
+            Some((Absent, Rule::Literal("Organization not found")))
+        }
         ("snow-device-management", "ListDevices", "AccessDeniedException") => {
-            Some(Rule::Literal("No devices found in this region."))
+            Some((Absent, Rule::Literal("No devices found in this region.")))
         }
         ("securitylake", "ListSubscribers", "ResourceNotFoundException") => {
-            Some(Rule::Literal(SECURITY_LAKE_DISABLED))
+            Some((Absent, Rule::Literal(SECURITY_LAKE_DISABLED)))
         }
         ("elasticache", "DescribeCacheSecurityGroups", "InvalidParameterValue") => {
-            Some(Rule::Literal(CACHE_GROUPS_UNAVAILABLE))
+            Some((Absent, Rule::Literal(CACHE_GROUPS_UNAVAILABLE)))
         }
         ("redshift", "DescribeClusterSecurityGroups", "InvalidParameterValue") => {
-            Some(Rule::Literal(CLUSTER_GROUPS_DISCONTINUED))
+            Some((Absent, Rule::Literal(CLUSTER_GROUPS_DISCONTINUED)))
         }
+        ("quicksight", "ListSpaces" | "ListAgents", "PreconditionNotMetException") => {
+            Some((Absent, Rule::QuickSightSubscription))
+        }
+        ("quicksight", "ListApprovalPolicies", "AccessDeniedException") => Some((
+            Absent,
+            Rule::Prefix("Governance approval workflows is not enabled for this account"),
+        )),
+        ("fsx", "DescribeFileCaches", "BadRequest") => Some((
+            Absent,
+            Rule::Literal("The requested feature is not enabled for this AWS account."),
+        )),
+        ("shield", "ListProtections" | "ListProtectionGroups", "ResourceNotFoundException") => {
+            Some((Absent, Rule::Literal("The subscription does not exist.")))
+        }
+        ("odb", "ListAutonomousDatabases", "AccessDeniedException") => Some((
+            Absent,
+            Rule::Prefix(
+                "Can't process the request because the account isn't onboarded to the service.",
+            ),
+        )),
+        ("odb", "ListAutonomousDatabases", "ValidationException") => Some((
+            Unsupported,
+            Rule::Prefix(
+                "Oracle Database@AWS doesn't support Autonomous Database in the current Region.",
+            ),
+        )),
+        ("notifications", "ListManagedNotificationConfigurations", "ValidationException") => {
+            Some((
+                Unsupported,
+                Rule::Prefix(
+                    "API ListManagedNotificationConfigurationsActivity is not available in ",
+                ),
+            ))
+        }
+        ("iotsitewise", "ListWorkspaces", "InvalidRequestException") => Some((
+            Unsupported,
+            Rule::Literal("This feature is not supported yet"),
+        )),
+        ("iotsitewise", "ListComputationModels", "InvalidRequestException") => {
+            Some((Unsupported, Rule::Literal("Feature not supported yet.")))
+        }
+        ("chime-sdk-voice", "ListPhoneNumbers", "BadRequestException") => Some((
+            Unsupported,
+            Rule::Literal("The operation is not supported in this AWS Region"),
+        )),
+        ("chime-sdk-voice", "ListVoiceConnectorGroups", "ForbiddenException") => {
+            Some((Unsupported, Rule::Literal("Request is not permitted")))
+        }
+        ("gamelift", "ListContainerFleets", "UnsupportedRegionException") => Some((
+            Unsupported,
+            Rule::Literal("This region does not support GameLift Containers."),
+        )),
+        ("gamelift", "DescribeMatchmakingRuleSets", "UnsupportedRegionException") => {
+            Some((Unsupported, Rule::Literal("This region is not supported.")))
+        }
+        (
+            "transcribe",
+            "ListCallAnalyticsJobs" | "ListCallAnalyticsCategories",
+            "BadRequestException",
+        ) => Some((Unsupported, Rule::Literal(CALL_ANALYTICS_UNSUPPORTED))),
+        ("transcribe", "ListLanguageModels", "BadRequestException") => {
+            Some((Denied, Rule::Literal(TRANSCRIBE_NOT_AUTHORIZED)))
+        }
+        ("memorydb", "DescribeMultiRegionClusters", "InvalidParameterValueException") => Some((
+            Unsupported,
+            Rule::Literal("This API operation is currently unavailable."),
+        )),
+        ("medialive", "ListClusters" | "ListNetworks", "NotFoundException") => Some((
+            Unsupported,
+            Rule::Literal("Unable to determine service/operation name to be authorized"),
+        )),
+        (
+            "bedrock",
+            "ListCustomModels"
+            | "ListCustomModelDeployments"
+            | "ListModelCopyJobs"
+            | "ListModelCustomizationJobs",
+            "ValidationException",
+        ) => Some((Unsupported, Rule::Any(UNKNOWN_OPERATION))),
+        ("bedrock", "ListAdvancedPromptOptimizationJobs", "ValidationException") => {
+            Some((Denied, Rule::Literal(BEDROCK_NOT_PERMITTED)))
+        }
+        ("codebuild", "ListFleets", "InvalidInputException") => {
+            Some((Unsupported, Rule::Literal("Unknown operation ListFleets")))
+        }
+        ("ec2", "DescribeCapacityBlocks" | "DescribeCapacityBlockStatus", "Unsupported") => {
+            Some((Unsupported, Rule::OperationNotSupported))
+        }
+        ("codeguru-security", "ListScans", "FeatureNoLongerAvailableException") => {
+            Some((Unsupported, Rule::Literal(CODEGURU_SECURITY_RETIRED)))
+        }
+        ("dynamodb", "DescribeTableReplicaAutoScaling", "ResourceNotFoundException") => {
+            Some((Absent, Rule::Prefix(GLOBAL_TABLE_NOT_FOUND)))
+        }
+        ("docdb", "DescribeDBClusters", "InvalidParameterValue") => {
+            Some((Unsupported, Rule::Literal(DOCDB_ENGINE_UNRECOGNIZED)))
+        }
+        ("device-farm", "ListVPCEConfigurations", "ServiceAccountException") => {
+            Some((Absent, Rule::Literal(VPCE_NOT_ALLOWLISTED)))
+        }
+        // Reserved Instances Listings not opted in
+        ("ec2", "DescribeReservedInstancesListings", "OptInRequired") => Some((
+            Absent,
+            Rule::Literal("You are not authorized to use the requested product"),
+        )),
+        // Control Tower not set up
+        ("controltower", "ListEnabledControls", "ResourceNotFoundException") => Some((
+            Absent,
+            Rule::Literal("you must create a landing zone first"),
+        )),
+        ("controltower", "ListEnabledBaselines", "ValidationException") => Some((
+            Absent,
+            Rule::Literal("could not assume the 'AWSControlTowerAdmin' role"),
+        )),
+        // Direct Connect not authorized
+        ("direct-connect", "DescribeInterconnects", "DirectConnectClientException") => Some((
+            Absent,
+            Rule::Literal("is not an authorized Direct Connect partner"),
+        )),
+        // ObservabilityAdmin not enabled
+        (
+            "observabilityadmin",
+            "ListTelemetryRules" | "ListTelemetryRulesForOrganization",
+            "ValidationException",
+        ) => Some((Absent, Rule::Literal("Telemetry evaluation is not enabled"))),
+        // License Manager Linux Subscriptions not onboarded
+        (
+            "license-manager-linux-subscriptions",
+            "ListRegisteredSubscriptionProviders"
+            | "ListLinuxSubscriptions"
+            | "ListLinuxSubscriptionInstances",
+            "ValidationException",
+        ) => Some((
+            Absent,
+            Rule::Literal("Account needs to be onboarded to Linux subscriptions"),
+        )),
+        // SSM Contacts not set up
+        ("ssm-contacts", "ListRotations", "ValidationException") => {
+            Some((Absent, Rule::Literal("Account not found for the request")))
+        }
+        // QuickSight not subscribed
+        ("quicksight", "ListOAuthClientApplications", "ResourceNotFoundException") => {
+            Some((Absent, Rule::Literal("is not subscribed to QuickSight")))
+        }
+        ("quicksight", "ListNamespaces" | "ListVPCConnections", "ResourceNotFoundException") => {
+            Some((Absent, Rule::Literal("Account information for account")))
+        }
+        ("quicksight", "ListCustomPermissions", "ResourceNotFoundException") => Some((
+            Absent,
+            Rule::Literal("Namespace default not found in account"),
+        )),
+        // Redshift Serverless not set up
+        ("redshift-serverless", "ListTableRestoreStatus", "ResourceNotFoundException") => {
+            Some((Absent, Rule::Literal("Workgroup and namespace not found")))
+        }
+        // EFS no replications found
+        ("efs", "DescribeReplicationConfigurations", "ReplicationNotFound") => {
+            Some((Absent, Rule::Literal("No replications found")))
+        }
+        // SESv2 sandbox mode
+        ("sesv2", "ListImportJobs", "BadRequestException") => Some((
+            Absent,
+            Rule::Literal("Your account is still in the sandbox"),
+        )),
+        // Snowball ListClusters not available
+        ("snowball", "ListClusters", "ValidationException") => Some((
+            Unsupported,
+            Rule::Literal("The ListClusters operation is not available for this account"),
+        )),
         _ => None,
     }
 }

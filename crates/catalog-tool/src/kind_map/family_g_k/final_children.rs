@@ -1,3 +1,4 @@
+use crate::kind_map::source::operation;
 use crate::kind_map::{
     ApiOnlyMapping, CfnMapping, OperationMapping, RelationMapping, RelationPath, RelationSource,
     RelationTarget, RelationTargetsMapping,
@@ -41,116 +42,84 @@ pub(super) const API_ONLY: &[ApiOnlyMapping<'static>] = &[
 ];
 
 pub(super) const OPERATIONS: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "guardduty",
-        operation: "ListFilters",
-        kind: "AWS::GuardDuty::Filter",
-    },
-    OperationMapping {
-        service: "guardduty",
-        operation: "ListPublishingDestinations",
-        kind: "AWS::GuardDuty::PublishingDestination",
-    },
-    OperationMapping {
-        service: "identitystore",
-        operation: "ListGroups",
-        kind: "AWS::IdentityStore::Group",
-    },
-    OperationMapping {
-        service: "greengrass",
-        operation: "ListConnectorDefinitionVersions",
-        kind: "AWS::Greengrass::ConnectorDefinitionVersion",
-    },
-    OperationMapping {
-        service: "greengrass",
-        operation: "ListCoreDefinitionVersions",
-        kind: "AWS::Greengrass::CoreDefinitionVersion",
-    },
-    OperationMapping {
-        service: "greengrass",
-        operation: "ListDeviceDefinitionVersions",
-        kind: "AWS::Greengrass::DeviceDefinitionVersion",
-    },
-    OperationMapping {
-        service: "greengrass",
-        operation: "ListFunctionDefinitionVersions",
-        kind: "AWS::Greengrass::FunctionDefinitionVersion",
-    },
-    OperationMapping {
-        service: "greengrass",
-        operation: "ListLoggerDefinitionVersions",
-        kind: "AWS::Greengrass::LoggerDefinitionVersion",
-    },
-    OperationMapping {
-        service: "greengrass",
-        operation: "ListResourceDefinitionVersions",
-        kind: "AWS::Greengrass::ResourceDefinitionVersion",
-    },
-    OperationMapping {
-        service: "greengrass",
-        operation: "ListSubscriptionDefinitionVersions",
-        kind: "AWS::Greengrass::SubscriptionDefinitionVersion",
-    },
-    OperationMapping {
-        service: "greengrass",
-        operation: "ListGroupVersions",
-        kind: "AWS::Greengrass::GroupVersion",
-    },
-    OperationMapping {
-        service: "keyspaces",
-        operation: "ListTypes",
-        kind: "AWS::Cassandra::Type",
-    },
-    OperationMapping {
-        service: "kafka",
-        operation: "ListTopics",
-        kind: "AWS::MSK::Topic",
-    },
-    OperationMapping {
-        service: "kafka",
-        operation: "ListChannels",
-        kind: "AWS::MSK::Channel",
-    },
-    OperationMapping {
-        service: "kafka",
-        operation: "ListConfigurationRevisions",
-        kind: "AWS::ApiOnly::MSKConfigurationRevision",
-    },
-    OperationMapping {
-        service: "kendra",
-        operation: "ListDataSources",
-        kind: "AWS::Kendra::DataSource",
-    },
-    OperationMapping {
-        service: "kendra",
-        operation: "ListFaqs",
-        kind: "AWS::Kendra::Faq",
-    },
-    OperationMapping {
-        service: "kendra",
-        operation: "ListExperiences",
-        kind: "AWS::ApiOnly::KendraExperience",
-    },
-    OperationMapping {
-        service: "kendra",
-        operation: "ListQuerySuggestionsBlockLists",
-        kind: "AWS::Kendra::QuerySuggestionsBlockList",
-    },
-    OperationMapping {
-        service: "kendra",
-        operation: "ListThesauri",
-        kind: "AWS::Kendra::Thesaurus",
-    },
-    OperationMapping {
-        service: "kendra",
-        operation: "ListFeaturedResultsSets",
-        kind: "AWS::Kendra::FeaturedResultsSet",
-    },
-    OperationMapping {
-        service: "kendra",
-        operation: "ListAccessControlConfigurations",
-        kind: "AWS::ApiOnly::KendraAccessControlConfiguration",
-    },
+    operation("guardduty", "ListFilters", "AWS::GuardDuty::Filter"),
+    operation(
+        "guardduty",
+        "ListPublishingDestinations",
+        "AWS::GuardDuty::PublishingDestination",
+    ),
+    operation("identitystore", "ListGroups", "AWS::IdentityStore::Group"),
+    operation(
+        "greengrass",
+        "ListConnectorDefinitionVersions",
+        "AWS::Greengrass::ConnectorDefinitionVersion",
+    ),
+    operation(
+        "greengrass",
+        "ListCoreDefinitionVersions",
+        "AWS::Greengrass::CoreDefinitionVersion",
+    ),
+    operation(
+        "greengrass",
+        "ListDeviceDefinitionVersions",
+        "AWS::Greengrass::DeviceDefinitionVersion",
+    ),
+    operation(
+        "greengrass",
+        "ListFunctionDefinitionVersions",
+        "AWS::Greengrass::FunctionDefinitionVersion",
+    ),
+    operation(
+        "greengrass",
+        "ListLoggerDefinitionVersions",
+        "AWS::Greengrass::LoggerDefinitionVersion",
+    ),
+    operation(
+        "greengrass",
+        "ListResourceDefinitionVersions",
+        "AWS::Greengrass::ResourceDefinitionVersion",
+    ),
+    operation(
+        "greengrass",
+        "ListSubscriptionDefinitionVersions",
+        "AWS::Greengrass::SubscriptionDefinitionVersion",
+    ),
+    operation(
+        "greengrass",
+        "ListGroupVersions",
+        "AWS::Greengrass::GroupVersion",
+    ),
+    operation("keyspaces", "ListTypes", "AWS::Cassandra::Type"),
+    operation("kafka", "ListTopics", "AWS::MSK::Topic"),
+    operation("kafka", "ListChannels", "AWS::MSK::Channel"),
+    operation(
+        "kafka",
+        "ListConfigurationRevisions",
+        "AWS::ApiOnly::MSKConfigurationRevision",
+    ),
+    operation("kendra", "ListDataSources", "AWS::Kendra::DataSource"),
+    operation("kendra", "ListFaqs", "AWS::Kendra::Faq"),
+    operation(
+        "kendra",
+        "ListExperiences",
+        "AWS::ApiOnly::KendraExperience",
+    ),
+    operation(
+        "kendra",
+        "ListQuerySuggestionsBlockLists",
+        "AWS::Kendra::QuerySuggestionsBlockList",
+    ),
+    operation("kendra", "ListThesauri", "AWS::Kendra::Thesaurus"),
+    operation(
+        "kendra",
+        "ListFeaturedResultsSets",
+        "AWS::Kendra::FeaturedResultsSet",
+    ),
+    operation(
+        "kendra",
+        "ListAccessControlConfigurations",
+        "AWS::ApiOnly::KendraAccessControlConfiguration",
+    ),
 ];
 
 pub(super) const REQUEST_RELATIONS: &[RelationMapping<'static>] = &[

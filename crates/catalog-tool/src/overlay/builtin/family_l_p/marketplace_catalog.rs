@@ -11,6 +11,7 @@ const GROUPS: &[Group] = &[
             "CancelChangeSet",
             "DeleteResourcePolicy",
             "PutResourcePolicy",
+            "StartAssessment",
             "StartChangeSet",
             "TagResource",
             "UntagResource",

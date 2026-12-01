@@ -38,7 +38,9 @@ mod sagemaker;
 mod sagemaker_a2i_runtime;
 mod sagemaker_edge;
 mod sagemaker_featurestore_runtime;
+mod sagemaker_gateway_runtime;
 mod sagemaker_geospatial;
+mod sagemaker_inference_router_runtime;
 mod sagemaker_metrics;
 mod sagemaker_runtime;
 mod sagemaker_runtime_http2;
@@ -128,6 +130,8 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
         sagemaker_metrics::overlay(),
         sagemaker_runtime::overlay(),
         sagemaker_runtime_http2::overlay(),
+        sagemaker_gateway_runtime::overlay(),
+        sagemaker_inference_router_runtime::overlay(),
         sagemakerjobruntime::overlay(),
         sagemakertrainingsessionruntime::overlay(),
         savingsplans::overlay(),

@@ -23,7 +23,10 @@ impl PageContext<'_, '_> {
         self,
         mut store: inventory_engine::inventory::PgStore,
         expected: &BTreeSet<(String, String)>,
-    ) -> TestResult<(inventory_engine::inventory::PgStore, BTreeSet<(String, String)>)> {
+    ) -> TestResult<(
+        inventory_engine::inventory::PgStore,
+        BTreeSet<(String, String)>,
+    )> {
         let Self {
             service,
             catalog,

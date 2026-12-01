@@ -1,13 +1,15 @@
 use super::super::{lowering, path, service};
 use crate::classes::DenyReason;
 use crate::overlay::{
-    Binding, FixedValue, Identity, MemberPath, NameError, OperationOverlay, Scope, ServiceOverlay,
+    Binding, ContextSource, FixedValue, Identity, MemberPath, NameError, OperationName,
+    OperationOverlay, Scope, ServiceOverlay,
 };
 use inventory_core::record::Time;
 
 pub(super) enum ResourceIdentity {
     Arn(&'static str),
     Key(&'static [&'static str]),
+    CorrelatedRequest(&'static [&'static str], &'static [&'static str]),
     Correlated(&'static str, &'static [&'static str]),
     Template(&'static str, &'static [&'static str]),
 }
@@ -15,6 +17,7 @@ pub(super) enum ResourceIdentity {
 pub(super) enum Input {
     Account(&'static str),
     Parent(&'static str, &'static str, &'static str),
+    Context(&'static str, &'static str, &'static str),
     String(&'static str, &'static str),
     Timestamp(&'static str, i64, u32),
     Boolean(&'static str, bool),
@@ -39,27 +42,29 @@ pub(super) struct Inventory {
     pub queryable: &'static [&'static str],
 }
 
-pub(super) enum Decision {
-    Deferred(&'static str),
-    Denied(DenyReason),
+pub(super) struct Decisions {
+    pub(super) deferred: &'static [(&'static str, &'static str)],
+    pub(super) denied: &'static [(DenyReason, &'static [&'static str])],
 }
 
 pub(super) fn reviewed(
     key: &str,
     inventory: &[&[Inventory]],
-    decisions: &[&[(&'static str, Decision)]],
+    decisions: &[Decisions],
 ) -> Result<ServiceOverlay, NameError> {
     let calls = inventory.iter().flat_map(|rows| rows.iter()).map(operation);
-    let blocked = decisions
-        .iter()
-        .flat_map(|rows| rows.iter())
-        .map(|(name, decision)| {
-            let overlay = match decision {
-                Decision::Deferred(reason) => lowering::deferred(reason),
-                Decision::Denied(reason) => lowering::denied(*reason),
-            };
-            Ok((*name, overlay))
+    let blocked = decisions.iter().flat_map(|group| {
+        let deferred = group
+            .deferred
+            .iter()
+            .map(|(name, reason)| Ok((*name, lowering::deferred(reason))));
+        let denied = group.denied.iter().flat_map(|(reason, names)| {
+            names
+                .iter()
+                .map(|name| Ok((*name, lowering::denied(*reason))))
         });
+        deferred.chain(denied)
+    });
     service(
         key,
         calls
@@ -95,6 +100,9 @@ fn identity(spec: &ResourceIdentity) -> Result<Identity, NameError> {
         ResourceIdentity::Correlated(request, selected) => {
             lowering::identity_correlated(path, &[*request], selected)?
         }
+        ResourceIdentity::CorrelatedRequest(requests, selected) => {
+            lowering::identity_correlated(path, requests, selected)?
+        }
         ResourceIdentity::Template(template, _) => Identity::Template((*template).to_owned()),
     })
 }
@@ -103,6 +111,7 @@ fn queryable(spec: &Inventory) -> Result<Vec<MemberPath>, NameError> {
     let members = match &spec.identity {
         ResourceIdentity::Arn(member) => std::slice::from_ref(member),
         ResourceIdentity::Correlated(_, members)
+        | ResourceIdentity::CorrelatedRequest(_, members)
         | ResourceIdentity::Key(members)
         | ResourceIdentity::Template(_, members) => *members,
     };
@@ -121,6 +130,16 @@ fn bind_input(mut overlay: OperationOverlay, input: &Input) -> Result<OperationO
         Input::Parent(member, operation, source) => {
             let (member, binding) = lowering::from_entry(path, path, member, operation, source)?;
             overlay.bind.insert(member, binding);
+        }
+        Input::Context(member, operation, source) => {
+            overlay.bind.insert(
+                path(member)?,
+                Binding::Context {
+                    operation: OperationName::new(operation)?,
+                    source: ContextSource::Request,
+                    path: path(source)?,
+                },
+            );
         }
         _ => {
             if let Some((member, value)) = fixed_input(input)? {
@@ -153,7 +172,7 @@ fn fixed_input(input: &Input) -> Result<Option<(&str, FixedValue)>, NameError> {
         Input::Filter(member, key, value, values) => {
             (*member, lowering::filter(key, value, values)?)
         }
-        Input::Account(_) | Input::Parent(..) => return Ok(None),
+        Input::Account(_) | Input::Parent(..) | Input::Context(..) => return Ok(None),
     };
     Ok(Some(value))
 }

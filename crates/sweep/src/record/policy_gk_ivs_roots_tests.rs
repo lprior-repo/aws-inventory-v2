@@ -16,7 +16,6 @@ use inventory_core::{
     inventory::{AccountId, DiscoveryContext, OperationId, Region, RegionId, ScopeKey, ServiceId},
     record::{Key, Record, Value, ValueRef},
 };
-use inventory_engine::inventory::InventoryStore;
 use scenario::Scenario;
 use serde_json::{Value as Json, json};
 

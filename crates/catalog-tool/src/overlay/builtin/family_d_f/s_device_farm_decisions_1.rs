@@ -1,7 +1,7 @@
 pub(super) const ENTRIES: &[(&str, &str)] = &[
     (
         "ListJobs",
-        "Requires arn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Gets information about jobs for a given test run.",
+        "Requires a test-run ARN; ListRuns itself requires ProjectArn from ListProjects, which is denied as Secret, so no callable run parent can supply this input. Pinned operation: Gets information about jobs for a given test run.",
     ),
     (
         "ListNetworkProfiles",
@@ -13,11 +13,11 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "ListOfferingTransactions",
-        "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns a list of all historical purchases, renewals, and system renewal transactions for an AWS account.",
+        "Returns purchase and renewal history, which is billing history rather than owned-resource inventory. Pinned operation: Returns a list of all historical purchases, renewals, and system renewal transactions for an AWS account.",
     ),
     (
         "ListOfferings",
-        "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns a list of products or offerings that the user can manage through the API.",
+        "Returns Device Farm offerings, a managed product catalog rather than account-owned inventory. Pinned operation: Returns a list of products or offerings that the user can manage through the API.",
     ),
     (
         "ListRemoteAccessSessions",
@@ -25,15 +25,15 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "ListRuns",
-        "Requires arn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Gets information about runs, given an AWS Device Farm project ARN.",
+        "Requires ProjectArn; ListProjects, the required project parent, is denied as Secret. Pinned operation: Gets information about runs, given an AWS Device Farm project ARN.",
     ),
     (
         "ListSamples",
-        "Requires arn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Gets information about samples, given an AWS Device Farm job ARN.",
+        "Requires a job ARN; ListJobs requires a run ARN from ListRuns, which in turn requires ProjectArn from denied ListProjects. Pinned operation: Gets information about samples, given an AWS Device Farm job ARN.",
     ),
     (
         "ListSuites",
-        "Requires arn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Gets information about test suites for a given job.",
+        "Requires a job ARN; ListJobs has no callable parent because ListRuns requires ProjectArn from denied ListProjects. Pinned operation: Gets information about test suites for a given job.",
     ),
     (
         "ListTagsForResource",
@@ -49,11 +49,11 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "ListTests",
-        "Requires arn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Gets information about tests in a given test suite.",
+        "Requires a suite ARN; the suite-to-job-to-run chain is blocked because ListRuns requires ProjectArn from denied ListProjects. Pinned operation: Gets information about tests in a given test suite.",
     ),
     (
         "ListUniqueProblems",
-        "Requires arn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Gets information about unique problems, such as exceptions or crashes.",
+        "Returns exception and crash problem findings rather than owned resource metadata; its required ARN also has no callable parent because ListProjects is denied as Secret. Pinned operation: Gets information about unique problems, such as exceptions or crashes.",
     ),
     (
         "PurchaseOffering",

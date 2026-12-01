@@ -119,7 +119,7 @@ pub(super) enum Checkpoint {
     AfterFailure,
 }
 
-type Rows = Vec<Vec<String>>;
+type Rows = Vec<Vec<Option<String>>>;
 pub(super) type Snapshot = Vec<(String, Rows)>;
 
 pub(super) async fn snapshot(
@@ -140,14 +140,14 @@ pub(super) async fn snapshot(
         );
     }
     let mut tables = [
-        "inventory.work_queue",
-        "inventory.work_tokens",
-        "inventory.resources",
-        "inventory.resource_facets",
-        "inventory.resource_scopes",
-        "inventory.resource_parents",
-        "inventory.unresolved_refs",
-        "inventory.edges",
+        "work_queue",
+        "work_tokens",
+        "resources",
+        "resource_facets",
+        "resource_scopes",
+        "resource_parents",
+        "unresolved_refs",
+        "edges",
     ]
     .into_iter()
     .map(str::to_owned)
@@ -159,32 +159,32 @@ pub(super) async fn snapshot(
     for table in tables {
         let columns =
             sqlx::query_scalar::<_, String>(
-                "SELECT column_name FROM information_schema.columns WHERE table_name=$1 ORDER BY ordinal_position"
+                "SELECT column_name FROM information_schema.columns WHERE table_schema='inventory' AND table_name=$1 ORDER BY ordinal_position"
             )
             .bind(&table)
             .fetch_all(&reader)
             .await?;
         assert!(
             !columns.is_empty(),
-            "atomicity snapshot table is absent: {table}"
+            "atomicity snapshot table is absent: inventory.{table}"
         );
-        let finalize = table == "inventory.work_queue" && matches!(checkpoint, Checkpoint::AfterFailure);
+        let finalize = table == "work_queue" && matches!(checkpoint, Checkpoint::AfterFailure);
         let projection = columns
             .iter()
             .map(|column| match (finalize, column.as_str()) {
                 (true, "state") => {
-                    "to_jsonb(CASE WHEN sweep_id=$1 AND state=1 THEN 2 ELSE state END)::text".to_owned()
+                    "to_jsonb(CASE WHEN sweep_id=$1 AND state=1 THEN 2 ELSE state END)::text"
+                        .to_owned()
                 }
                 (true, "lease_until") => {
-                    "to_jsonb(CASE WHEN sweep_id=$1 AND state=1 THEN 0 ELSE lease_until END)::text".to_owned()
+                    "to_jsonb(CASE WHEN sweep_id=$1 AND state=1 THEN 0 ELSE lease_until END)::text"
+                        .to_owned()
                 }
                 _ => format!("to_jsonb(\"{}\")::text", column),
             })
             .collect::<Vec<_>>()
             .join(",");
-        let sql = format!(
-            "SELECT {projection} FROM {table} ORDER BY {projection}"
-        );
+        let sql = format!("SELECT {projection} FROM inventory.\"{table}\" ORDER BY {projection}");
         let query = sqlx::query(sqlx::AssertSqlSafe(sql));
         let query = if finalize {
             query.bind(scenario.sweep.as_str())
@@ -197,7 +197,7 @@ pub(super) async fn snapshot(
             .into_iter()
             .map(|row| {
                 (0..row.len())
-                    .map(|index| row.try_get::<String, _>(index))
+                    .map(|index| row.try_get::<Option<String>, _>(index))
                     .collect::<Result<Vec<_>, _>>()
             })
             .collect::<Result<Rows, _>>()?;

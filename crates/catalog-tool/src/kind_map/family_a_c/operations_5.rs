@@ -1,104 +1,99 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "appstream",
-        operation: "ListExportImageTasks",
-        kind: "AWS::ApiOnly::AppStreamExportImageTask",
-    },
-    OperationMapping {
-        service: "appsync",
-        operation: "GetApi",
-        kind: "AWS::AppSync::Api",
-    },
-    OperationMapping {
-        service: "appsync",
-        operation: "GetDomainName",
-        kind: "AWS::AppSync::DomainName",
-    },
-    OperationMapping {
-        service: "appsync",
-        operation: "GetGraphqlApi",
-        kind: "AWS::AppSync::GraphQLApi",
-    },
-    OperationMapping {
-        service: "appsync",
-        operation: "ListApis",
-        kind: "AWS::AppSync::Api",
-    },
-    OperationMapping {
-        service: "appsync",
-        operation: "ListChannelNamespaces",
-        kind: "AWS::AppSync::ChannelNamespace",
-    },
-    OperationMapping {
-        service: "appsync",
-        operation: "ListDomainNames",
-        kind: "AWS::AppSync::DomainName",
-    },
-    OperationMapping {
-        service: "appsync",
-        operation: "ListGraphqlApis",
-        kind: "AWS::AppSync::GraphQLApi",
-    },
-    OperationMapping {
-        service: "arc-region-switch",
-        operation: "ListPlans",
-        kind: "AWS::ARCRegionSwitch::Plan",
-    },
-    OperationMapping {
-        service: "arc-zonal-shift",
-        operation: "ListManagedResources",
-        kind: "AWS::ApiOnly::ARCZonalShiftManagedResource",
-    },
-    OperationMapping {
-        service: "arc-zonal-shift",
-        operation: "ListZonalShifts",
-        kind: "AWS::ApiOnly::ARCZonalShiftZonalShift",
-    },
-    OperationMapping {
-        service: "athena",
-        operation: "ListCapacityReservations",
-        kind: "AWS::Athena::CapacityReservation",
-    },
-    OperationMapping {
-        service: "athena",
-        operation: "ListDataCatalogs",
-        kind: "AWS::Athena::DataCatalog",
-    },
-    OperationMapping {
-        service: "athena",
-        operation: "ListWorkGroups",
-        kind: "AWS::Athena::WorkGroup",
-    },
-    OperationMapping {
-        service: "auditmanager",
-        operation: "ListAssessmentReports",
-        kind: "AWS::ApiOnly::AuditManagerAssessmentReport",
-    },
-    OperationMapping {
-        service: "auditmanager",
-        operation: "ListAssessments",
-        kind: "AWS::AuditManager::Assessment",
-    },
-    OperationMapping {
-        service: "auto-scaling-plans",
-        operation: "DescribeScalingPlans",
-        kind: "AWS::AutoScalingPlans::ScalingPlan",
-    },
-    OperationMapping {
-        service: "auto-scaling",
-        operation: "DescribeAutoScalingGroups",
-        kind: "AWS::AutoScaling::AutoScalingGroup",
-    },
-    OperationMapping {
-        service: "auto-scaling",
-        operation: "DescribePolicies",
-        kind: "AWS::AutoScaling::ScalingPolicy",
-    },
-    OperationMapping {
-        service: "auto-scaling",
-        operation: "DescribeScheduledActions",
-        kind: "AWS::AutoScaling::ScheduledAction",
-    },
+    operation(
+        "appmonetization",
+        "ListApps",
+        "AWS::ApiOnly::AppMonetizationApp",
+    ),
+    operation(
+        "appmonetization",
+        "ListOneTimePrices",
+        "AWS::ApiOnly::AppMonetizationOneTimePrice",
+    ),
+    operation(
+        "appmonetization",
+        "ListPlans",
+        "AWS::ApiOnly::AppMonetizationPlan",
+    ),
+    operation(
+        "appstream",
+        "ListExportImageTasks",
+        "AWS::ApiOnly::AppStreamExportImageTask",
+    ),
+    operation("appsync", "GetApi", "AWS::AppSync::Api"),
+    operation("appsync", "GetDomainName", "AWS::AppSync::DomainName"),
+    operation("appsync", "GetGraphqlApi", "AWS::AppSync::GraphQLApi"),
+    operation("appsync", "ListApis", "AWS::AppSync::Api"),
+    operation(
+        "appsync",
+        "ListChannelNamespaces",
+        "AWS::AppSync::ChannelNamespace",
+    ),
+    operation("appsync", "ListDomainNames", "AWS::AppSync::DomainName"),
+    operation("appsync", "ListGraphqlApis", "AWS::AppSync::GraphQLApi"),
+    operation(
+        "arc-region-switch",
+        "ListPlans",
+        "AWS::ARCRegionSwitch::Plan",
+    ),
+    operation(
+        "arc-zonal-shift",
+        "ListManagedResources",
+        "AWS::ApiOnly::ARCZonalShiftManagedResource",
+    ),
+    operation(
+        "arc-zonal-shift",
+        "ListZonalShifts",
+        "AWS::ApiOnly::ARCZonalShiftZonalShift",
+    ),
+    operation(
+        "athena",
+        "ListCapacityReservations",
+        "AWS::Athena::CapacityReservation",
+    ),
+    operation("athena", "ListDataCatalogs", "AWS::Athena::DataCatalog"),
+    operation("athena", "ListWorkGroups", "AWS::Athena::WorkGroup"),
+    operation(
+        "auditmanager",
+        "ListAssessmentReports",
+        "AWS::ApiOnly::AuditManagerAssessmentReport",
+    ),
+    operation(
+        "auditmanager",
+        "ListAssessments",
+        "AWS::AuditManager::Assessment",
+    ),
+    operation(
+        "auto-scaling-plans",
+        "DescribeScalingPlans",
+        "AWS::AutoScalingPlans::ScalingPlan",
+    ),
+    operation(
+        "auto-scaling",
+        "DescribeAutoScalingGroups",
+        "AWS::AutoScaling::AutoScalingGroup",
+    ),
+    operation(
+        "auto-scaling",
+        "DescribeAutoScalingInstances",
+        "AWS::EC2::Instance",
+    ),
+    operation(
+        "auto-scaling",
+        "DescribeNotificationConfigurations",
+        "AWS::ApiOnly::AutoScalingNotificationConfiguration",
+    ),
+    operation(
+        "auto-scaling",
+        "DescribePolicies",
+        "AWS::AutoScaling::ScalingPolicy",
+    ),
+    operation(
+        "auto-scaling",
+        "DescribeScheduledActions",
+        "AWS::AutoScaling::ScheduledAction",
+    ),
+    operation("auto-scaling", "DescribeWarmPool", "AWS::EC2::Instance"),
 ];
