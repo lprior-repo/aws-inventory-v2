@@ -1,5 +1,6 @@
-use super::{Postgres, ProjectionResource, ResourceKey, StoreError, Transaction, validate_limit};
-use inventory_core::inventory::{AccountId, Kind, Region, ResourceId};
+use super::{
+    Postgres, ProjectionResource, ResourceKey, StoreError, Transaction, key, validate_limit,
+};
 use sqlx::{Row, postgres::PgRow};
 
 pub(super) async fn read(
@@ -29,12 +30,7 @@ pub(super) async fn one(
 fn decode(row: PgRow) -> Result<ProjectionResource, StoreError> {
     let hash: Vec<u8> = row.try_get("content_hash")?;
     Ok(ProjectionResource {
-        key: ResourceKey {
-            account: AccountId::parse(&row.try_get::<String, _>("account")?)?,
-            region: Region::parse(&row.try_get::<String, _>("region")?)?,
-            kind: Kind::parse(&row.try_get::<String, _>("kind")?)?,
-            id: ResourceId::parse(&row.try_get::<String, _>("id")?)?,
-        },
+        key: key(&row, ["account", "region", "kind", "id"])?,
         name: row.try_get("name")?,
         content_hash: hash
             .try_into()

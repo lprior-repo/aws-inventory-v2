@@ -1,9 +1,9 @@
 use super::{
-    Postgres, ProjectionEdgeCursor, ProjectionEdgePage, ResourceKey, StoreError, Transaction,
-    validate_limit,
+    Postgres, ProjectionEdgeCursor, ProjectionEdgePage, ResourceKey, StoreError, Transaction, key,
+    page, validate_limit,
 };
 use crate::inventory::ProjectionEdgeHeader;
-use inventory_core::inventory::{AccountId, Kind, Region, Relation, ResourceId};
+use inventory_core::inventory::Relation;
 use sqlx::{
     Row,
     postgres::{PgArguments, PgRow},
@@ -22,7 +22,8 @@ pub(super) async fn read(
     let rows = request(key, after.as_ref(), limit)
         .fetch_all(&mut **tx)
         .await?;
-    page(rows, limit)
+    let (edges, next) = page(rows, limit, decode, cursor)?;
+    Ok(ProjectionEdgePage { edges, next })
 }
 
 fn request<'a>(
@@ -48,37 +49,15 @@ fn request<'a>(
         .bind(i64::from(limit).saturating_add(1))
 }
 
-fn page(rows: Vec<PgRow>, limit: u16) -> Result<ProjectionEdgePage, StoreError> {
-    let more = rows.len() > usize::from(limit);
-    let edges = rows
-        .into_iter()
-        .take(usize::from(limit))
-        .map(decode)
-        .collect::<Result<Vec<_>, _>>()?;
-    let next = if more { edges.last().map(cursor) } else { None };
-    Ok(ProjectionEdgePage { edges, next })
-}
-
 fn decode(row: PgRow) -> Result<ProjectionEdgeHeader, StoreError> {
     Ok(ProjectionEdgeHeader {
-        from: key(&row, true)?,
-        to: key(&row, false)?,
+        from: key(
+            &row,
+            ["from_account", "from_region", "from_kind", "from_id"],
+        )?,
+        to: key(&row, ["to_account", "to_region", "to_kind", "to_id"])?,
         relation: Relation::parse(&row.try_get::<String, _>("relation")?)?,
         source: row.try_get("source")?,
-    })
-}
-
-fn key(row: &PgRow, from: bool) -> Result<ResourceKey, StoreError> {
-    let names = if from {
-        ("from_account", "from_region", "from_kind", "from_id")
-    } else {
-        ("to_account", "to_region", "to_kind", "to_id")
-    };
-    Ok(ResourceKey {
-        account: AccountId::parse(&row.try_get::<String, _>(names.0)?)?,
-        region: Region::parse(&row.try_get::<String, _>(names.1)?)?,
-        kind: Kind::parse(&row.try_get::<String, _>(names.2)?)?,
-        id: ResourceId::parse(&row.try_get::<String, _>(names.3)?)?,
     })
 }
 

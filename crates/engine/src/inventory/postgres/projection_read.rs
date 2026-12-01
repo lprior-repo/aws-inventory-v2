@@ -7,8 +7,8 @@ use crate::inventory::{
     ProjectionEdgeCursor, ProjectionEdgePage, ProjectionResource, ProjectionSnapshotRead,
     ProjectionTagCursor, ProjectionTagPage, StoreError,
 };
-use inventory_core::inventory::ResourceKey;
-use sqlx::{Postgres, Transaction};
+use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use sqlx::{Postgres, Row, Transaction, postgres::PgRow};
 
 pub struct PgProjectionSnapshot {
     tx: Transaction<'static, Postgres>,
@@ -73,4 +73,32 @@ fn validate_limit(limit: u16) -> Result<(), StoreError> {
         return Err(StoreError::Invalid("projection page size exceeds bounds"));
     }
     Ok(())
+}
+
+// Query limit is one extra row. Do not decode that lookahead or derive the
+// continuation from it: the cursor names the last delivered row.
+fn page<T, C>(
+    rows: Vec<PgRow>,
+    limit: u16,
+    decode: impl FnMut(PgRow) -> Result<T, StoreError>,
+    cursor: impl FnOnce(&T) -> C,
+) -> Result<(Vec<T>, Option<C>), StoreError> {
+    let limit = usize::from(limit);
+    let more = rows.len() > limit;
+    let items = rows
+        .into_iter()
+        .take(limit)
+        .map(decode)
+        .collect::<Result<Vec<_>, _>>()?;
+    let next = if more { items.last().map(cursor) } else { None };
+    Ok((items, next))
+}
+
+fn key(row: &PgRow, [account, region, kind, id]: [&str; 4]) -> Result<ResourceKey, StoreError> {
+    Ok(ResourceKey {
+        account: AccountId::parse(&row.try_get::<String, _>(account)?)?,
+        region: Region::parse(&row.try_get::<String, _>(region)?)?,
+        kind: Kind::parse(&row.try_get::<String, _>(kind)?)?,
+        id: ResourceId::parse(&row.try_get::<String, _>(id)?)?,
+    })
 }
