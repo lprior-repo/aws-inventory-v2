@@ -111,17 +111,25 @@ async fn verify_plans_and_order(
                 "{name} {size}: {plan:?}"
             );
         }
-        for (first, second, expected) in [(left, right, to_left), (right, left, to_right)] {
-            let query = cypher::layer(&[first.clone(), second.clone()], &[], 1, direction)?;
+        for (first, second, expected) in [
+            (left, right, [to_left, to_right]),
+            (right, left, [to_right, to_left]),
+        ] {
+            let frontier = [first.clone(), second.clone()];
+            let query = cypher::layer(&frontier, &[], 2, direction)?;
             let rows: Value = redis::cmd(cypher::READ_COMMAND)
                 .arg(GRAPH)
                 .arg(query)
                 .query_async(connection)
                 .await?;
-            assert_eq!(
-                response::edges(&rows, 1)?.as_slice(),
-                std::slice::from_ref(expected)
-            );
+            assert_eq!(response::edges(&rows, 2)?, expected.map(Clone::clone));
+            let query = cypher::layer(&frontier, &[], 1, direction)?;
+            let rows: Value = redis::cmd(cypher::READ_COMMAND)
+                .arg(GRAPH)
+                .arg(query)
+                .query_async(connection)
+                .await?;
+            assert_eq!(response::edges(&rows, 1)?.len(), 1);
         }
     }
     Ok(())

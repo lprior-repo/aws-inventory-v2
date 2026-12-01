@@ -205,7 +205,9 @@ pub(crate) fn layer(
     if !valid || limit > MAX_EDGES.saturating_add(1) {
         return Err(GraphError::Limits);
     }
-    let ordered = frontier.len() > 1;
+    // A one-row layer only probes depth or exhausted edge capacity; its witness
+    // cannot be admitted. Preserve frontier order whenever rows can be admitted.
+    let ordered = frontier.len() > 1 && limit > 1;
     let frontier = key_list(frontier)?;
     let expanded = key_list(expanded)?;
     let mut query = Query::new();
@@ -505,3 +507,7 @@ mod paged_tests;
 #[cfg(test)]
 #[path = "cypher/query_tests.rs"]
 mod query_tests;
+
+#[cfg(test)]
+#[path = "cypher/frontier_probe.rs"]
+mod frontier_probe;
