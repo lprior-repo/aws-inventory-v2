@@ -33,10 +33,10 @@ impl NegativeCache {
         if self.hosts.contains(hostname) {
             return;
         }
-        if self.hosts.len() == MAX_CACHED_NEGATIVE_HOSTS {
-            if let Some(oldest) = self.insertion_order.pop_front() {
-                self.hosts.remove(&oldest);
-            }
+        if self.hosts.len() == MAX_CACHED_NEGATIVE_HOSTS
+            && let Some(oldest) = self.insertion_order.pop_front()
+        {
+            self.hosts.remove(&oldest);
         }
         let owned = hostname.to_owned();
         self.hosts.insert(owned.clone());

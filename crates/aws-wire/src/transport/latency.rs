@@ -50,10 +50,7 @@ impl Default for Histogram {
 
 impl Histogram {
     pub(super) fn record(&self, elapsed: Duration) {
-        let nanos = match u64::try_from(elapsed.as_nanos()) {
-            Ok(nanos) => nanos,
-            Err(_) => u64::MAX,
-        };
+        let nanos = u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX);
         let bucket = bucket_index(nanos);
         if let Some(bucket_counter) = self.buckets.get(bucket) {
             add(bucket_counter, 1);
@@ -80,18 +77,16 @@ impl Histogram {
         let rank = samples
             .saturating_mul(numerator)
             .saturating_add(denominator.saturating_sub(1));
-        let rank = match rank.checked_div(denominator) {
-            Some(rank) => rank,
-            None => u64::MAX,
-        };
+        let rank = rank.checked_div(denominator).unwrap_or(u64::MAX);
         let mut seen = 0_u64;
-        match self.buckets.iter().enumerate().find_map(|(index, bucket)| {
-            seen = seen.saturating_add(bucket.load(Ordering::Relaxed));
-            (seen >= rank).then(|| bucket_upper_bound(index))
-        }) {
-            Some(value) => value,
-            None => u64::MAX,
-        }
+        self.buckets
+            .iter()
+            .enumerate()
+            .find_map(|(index, bucket)| {
+                seen = seen.saturating_add(bucket.load(Ordering::Relaxed));
+                (seen >= rank).then(|| bucket_upper_bound(index))
+            })
+            .unwrap_or(u64::MAX)
     }
 }
 
@@ -169,10 +164,7 @@ fn bucket_upper_bound(bucket: usize) -> u64 {
     if bucket >= LOG_BUCKETS.saturating_sub(1) {
         return u64::MAX;
     }
-    let shift = match u32::try_from(bucket.saturating_add(1)) {
-        Ok(shift) => shift,
-        Err(_) => 63,
-    };
+    let shift = u32::try_from(bucket.saturating_add(1)).unwrap_or(63);
     match 1_u64.checked_shl(shift) {
         Some(upper_bound) => upper_bound.saturating_sub(1),
         None => u64::MAX,
