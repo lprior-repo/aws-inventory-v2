@@ -27,6 +27,7 @@ struct Sim {
     events: RefCell<Vec<Event>>,
     scripts: RefCell<VecDeque<Script>>,
     seed: RefCell<Option<Vec<Option<Millis>>>>,
+    freshness_queries: Cell<usize>,
     default_script: Script,
     running: Cell<bool>,
     overlaps: Cell<u32>,
@@ -42,6 +43,7 @@ impl Sim {
             events: RefCell::new(Vec::new()),
             scripts: RefCell::new(VecDeque::new()),
             seed: RefCell::new(None),
+            freshness_queries: Cell::new(0),
             default_script: Script {
                 duration: default_duration,
                 outcome: RunOutcome::Completed,
@@ -83,6 +85,8 @@ impl Environment for Sim {
     }
 
     async fn last_completed(&self, profiles: usize) -> Vec<Option<Millis>> {
+        self.freshness_queries
+            .set(self.freshness_queries.get().saturating_add(1));
         self.seed
             .borrow()
             .clone()
@@ -468,6 +472,57 @@ fn given_invalid_configuration_when_building_the_scheduler_then_it_is_refused() 
         Some(CadenceError::TooManyProfiles)
     );
     assert!(Scheduler::new(ms(1), MAX_PROFILES, now).is_ok());
+}
+
+#[tokio::test]
+async fn invalid_profile_counts_are_rejected_before_loading_freshness() {
+    for (profiles, expected) in [
+        (0, CadenceError::NoProfiles),
+        (
+            MAX_PROFILES.saturating_add(1),
+            CadenceError::TooManyProfiles,
+        ),
+        (usize::MAX, CadenceError::TooManyProfiles),
+    ] {
+        let sim = Sim::new(0);
+        sim.seed_freshness(Vec::new());
+        let result = serve(&sim, ms(1), profiles).await;
+        assert_eq!(sim.freshness_queries.get(), 0);
+        assert_eq!(result, Err(expected));
+        assert!(sim.events().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn invalid_intervals_are_rejected_before_loading_freshness() {
+    for (interval, expected) in [
+        (Duration::ZERO, CadenceError::ZeroInterval),
+        (Duration::from_nanos(999_999), CadenceError::ZeroInterval),
+        (Duration::MAX, CadenceError::IntervalTooLong),
+    ] {
+        let sim = Sim::new(0);
+        let result = serve(&sim, interval, 1).await;
+        assert_eq!(sim.freshness_queries.get(), 0);
+        assert_eq!(result, Err(expected));
+        assert!(sim.events().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn valid_cadence_boundaries_load_freshness_once() -> TestResult {
+    for profiles in [1, MAX_PROFILES] {
+        for interval in [ms(1), ms(u64::MAX)] {
+            let sim = Sim::new(0);
+            sim.stop_after_runs.set(Some(0));
+            assert_eq!(
+                serve(&sim, interval, profiles).await?,
+                ServeReport::default()
+            );
+            assert_eq!(sim.freshness_queries.get(), 1);
+            assert!(sim.events().is_empty());
+        }
+    }
+    Ok(())
 }
 
 #[test]
