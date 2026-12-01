@@ -85,7 +85,7 @@ fn embedded_baseline_preserves_all_59_exact_scalar_relationships() -> TestResult
     );
     assert_eq!(
         actual,
-        "29b39b7fefbb57a328967340feda721ec7835036d09260199db7c3f7d3652545"
+        "d0c78c208512d77855273c227e2943230fdcd2439421f37e246a4dc99266564c"
     );
     Ok(())
 }

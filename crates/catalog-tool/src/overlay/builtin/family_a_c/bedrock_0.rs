@@ -753,9 +753,17 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListPromptRouters",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is promptRouterSummaries; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves a list of prompt routers.",
-            ),
+            OperationOverlay {
+                fixed: [(path("type")?, FixedValue::String("custom".to_owned()))]
+                    .into_iter()
+                    .collect(),
+                ..read(
+                    "promptRouterSummaries",
+                    Identity::Arn(path("promptRouterArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
         ),
         (
             "ListProvisionedModelThroughputs",

@@ -68,10 +68,10 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         approved,
         DEFERRED,
         "ListGroundStations exposes AWS-managed station reference data, so ListAntennas cannot bind from an owned parent. ListContacts and ListEphemerides require caller-supplied time windows, and ListContactVersions lacks a callable contact parent. ListGroundStationReservations is reservation/purchase history, not owned resource configuration.",
-            &[
-                (policy::DenyReason::Mutating, MUTATING),
-                (policy::DenyReason::Secret, SECRET),
-            ],
+        &[
+            (policy::DenyReason::Mutating, MUTATING),
+            (policy::DenyReason::Secret, SECRET),
+        ],
     )
 }
 

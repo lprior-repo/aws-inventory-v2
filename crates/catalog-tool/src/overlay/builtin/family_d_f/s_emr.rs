@@ -1,4 +1,6 @@
-use super::support::{arn, bound, correlated, fixed_value, inventory, key, queried, reviewed, token};
+use super::support::{
+    arn, bound, correlated, fixed_value, inventory, key, queried, reviewed, token,
+};
 use crate::classes::DenyReason;
 use crate::overlay::{FixedValue, NameError, ServiceOverlay};
 

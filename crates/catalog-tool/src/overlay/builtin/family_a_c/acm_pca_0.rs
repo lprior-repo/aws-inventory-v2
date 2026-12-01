@@ -1,4 +1,5 @@
 use super::support::*;
+use crate::overlay::IdentityField;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
@@ -147,10 +148,27 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListPermissions",
-            deferred_missing_binding(
-                &["CertificateAuthorityArn"],
-                "List all permissions on a private CA, if any, granted to the Certificate Manager (ACM) service principal (acm.amazonaws.com). These permissions allow ACM to issue and renew ACM certificates that reside in the same Amazon Web…",
-            ),
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("CertificateAuthorityArn")?,
+                    Binding::From {
+                        operation: name("ListCertificateAuthorities")?,
+                        path: path("Arn")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                ..read(
+                    "Permissions",
+                    Identity::CorrelatedKey(vec![
+                        IdentityField::Request(path("CertificateAuthorityArn")?),
+                        IdentityField::Selected(path("Principal")?),
+                    ]),
+                    Scope::Region,
+                    token("NextToken", "NextToken")?,
+                )?
+            },
         ),
         (
             "ListTags",

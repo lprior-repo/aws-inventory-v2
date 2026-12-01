@@ -45,8 +45,27 @@ pub(super) const SOURCE: MappingSource<'static> = MappingSource {
         CfnMapping::canonical("AWS::CloudWatch::Alarm"),
         CfnMapping::canonical("AWS::CloudWatch::CompositeAlarm"),
         CfnMapping::canonical("AWS::CloudWatch::LogAlarm"),
+        CfnMapping::canonical("AWS::ACMPCA::Permission"),
+        CfnMapping::canonical("AWS::Amplify::App"),
+        CfnMapping::canonical("AWS::Amplify::Branch"),
+        CfnMapping::canonical("AWS::Amplify::Domain"),
+        CfnMapping::canonical("AWS::AmplifyUIBuilder::Component"),
+        CfnMapping::canonical("AWS::AmplifyUIBuilder::Form"),
+        CfnMapping::canonical("AWS::AmplifyUIBuilder::Theme"),
+        CfnMapping::canonical("AWS::AppSync::DataSource"),
+        CfnMapping::canonical("AWS::AppSync::FunctionConfiguration"),
+        CfnMapping::canonical("AWS::AppSync::Resolver"),
+        CfnMapping::canonical("AWS::ApiGatewayV2::RoutingRule"),
+        CfnMapping::canonical("AWS::CloudFront::ConnectionFunction"),
+        CfnMapping::canonical("AWS::ApiGateway::Model"),
+        CfnMapping::canonical("AWS::AppSync::Type"),
+        CfnMapping::canonical("AWS::Bedrock::FlowAlias"),
     ],
     api_only: &[
+        ApiOnlyMapping {
+            kind: "AWS::ApiOnly::AthenaDatabase",
+            reason: "Athena database summaries identify catalog-scoped Glue/Athena metadata; the pinned CloudFormation set has no exact Athena database resource type.",
+        },
         ApiOnlyMapping {
             kind: "AWS::ApiOnly::CleanRoomsConfiguredAudienceModelAssociation",
             reason: "Membership-owned configured audience model association summaries have their own ARN; the pinned CFN set has no exact association resource.",
@@ -62,6 +81,58 @@ pub(super) const SOURCE: MappingSource<'static> = MappingSource {
         ApiOnlyMapping {
             kind: "AWS::ApiOnly::BatchJob",
             reason: "Batch job lifecycle summaries describe existing job executions, not job definitions or payloads; no exact job execution type exists in pinned CFN.",
+        },
+        ApiOnlyMapping {
+            kind: "AWS::ApiOnly::BedrockAgentActionGroup",
+            reason: "Agent action groups are customer-owned configuration children exposed by the Bedrock API, but the pinned CloudFormation set has no standalone resource type.",
+        },
+        ApiOnlyMapping {
+            kind: "AWS::ApiOnly::BedrockAgentCollaborator",
+            reason: "Agent collaborator records are customer-owned collaboration configuration children exposed by the Bedrock API, but the pinned CloudFormation set has no standalone resource type.",
+        },
+        ApiOnlyMapping {
+            kind: "AWS::ApiOnly::BedrockAgentKnowledgeBaseAssociation",
+            reason: "Agent-to-knowledge-base associations are customer-owned configuration children exposed by the Bedrock API, but the pinned CloudFormation set has no standalone resource type.",
+        },
+        ApiOnlyMapping {
+            kind: "AWS::ApiOnly::BedrockAgentCoreRuntimeEndpoint",
+            reason: "AgentCore runtime endpoints are customer-owned endpoint configuration children without an exact standalone CloudFormation resource type.",
+        },
+        ApiOnlyMapping {
+            kind: "AWS::ApiOnly::BedrockAgentCoreGatewayRateLimit",
+            reason: "AgentCore gateway rate limits are customer-owned gateway configuration children without an exact standalone CloudFormation resource type.",
+        },
+        ApiOnlyMapping {
+            kind: "AWS::ApiOnly::BedrockAgentCoreGatewayTarget",
+            reason: "AgentCore gateway targets are customer-owned gateway configuration children without an exact standalone CloudFormation resource type.",
+        },
+        ApiOnlyMapping {
+            kind: "AWS::ApiOnly::BedrockAgentCoreHarnessEndpoint",
+            reason: "AgentCore harness endpoints are customer-owned endpoint configuration children without an exact standalone CloudFormation resource type.",
+        },
+        ApiOnlyMapping {
+            kind: "AWS::ApiOnly::BedrockAgentCorePaymentConnector",
+            reason: "Payment connectors are customer-owned AgentCore configuration children without an exact standalone CloudFormation resource type.",
+        },
+        ApiOnlyMapping {
+            kind: "AWS::ApiOnly::BedrockAgentCorePolicy",
+            reason: "Policy summaries are customer-owned AgentCore policy resources without an exact standalone CloudFormation resource type.",
+        },
+        ApiOnlyMapping {
+            kind: "AWS::ApiOnly::ApiGatewayPortalProductPage",
+            reason: "Portal product pages are customer-owned API Gateway documentation resources without an exact standalone CloudFormation resource type.",
+        },
+        ApiOnlyMapping {
+            kind: "AWS::ApiOnly::ApiGatewayPortalProductRestEndpointPage",
+            reason: "Portal REST endpoint pages are customer-owned API Gateway documentation resources without an exact standalone CloudFormation resource type.",
+        },
+        ApiOnlyMapping {
+            kind: "AWS::ApiOnly::CloudFormationStackResource",
+            reason: "CloudFormation stack resource summaries are customer-owned stack records without a standalone CloudFormation resource type.",
+        },
+        ApiOnlyMapping {
+            kind: "AWS::ApiOnly::BedrockAgentVpcConfiguration",
+            reason: "Bedrock VPC configurations are customer-owned knowledge-base connection settings without a standalone CloudFormation resource type.",
         },
     ],
     operations: &[
@@ -274,6 +345,151 @@ pub(super) const SOURCE: MappingSource<'static> = MappingSource {
             service: "cloudwatch",
             operation: "DescribeAlarms",
             kind: "AWS::CloudWatch::Alarm",
+        },
+        OperationMapping {
+            service: "appsync",
+            operation: "ListDataSources",
+            kind: "AWS::AppSync::DataSource",
+        },
+        OperationMapping {
+            service: "appsync",
+            operation: "ListFunctions",
+            kind: "AWS::AppSync::FunctionConfiguration",
+        },
+        OperationMapping {
+            service: "appsync",
+            operation: "ListResolvers",
+            kind: "AWS::AppSync::Resolver",
+        },
+        OperationMapping {
+            service: "appsync",
+            operation: "ListTypes",
+            kind: "AWS::AppSync::Type",
+        },
+        OperationMapping {
+            service: "amplify",
+            operation: "ListApps",
+            kind: "AWS::Amplify::App",
+        },
+        OperationMapping {
+            service: "amplify",
+            operation: "ListBranches",
+            kind: "AWS::Amplify::Branch",
+        },
+        OperationMapping {
+            service: "amplify",
+            operation: "ListDomainAssociations",
+            kind: "AWS::Amplify::Domain",
+        },
+        OperationMapping {
+            service: "amplifyuibuilder",
+            operation: "ListComponents",
+            kind: "AWS::AmplifyUIBuilder::Component",
+        },
+        OperationMapping {
+            service: "amplifyuibuilder",
+            operation: "ListForms",
+            kind: "AWS::AmplifyUIBuilder::Form",
+        },
+        OperationMapping {
+            service: "amplifyuibuilder",
+            operation: "ListThemes",
+            kind: "AWS::AmplifyUIBuilder::Theme",
+        },
+        OperationMapping {
+            service: "apigatewayv2",
+            operation: "ListRoutingRules",
+            kind: "AWS::ApiGatewayV2::RoutingRule",
+        },
+        OperationMapping {
+            service: "acm-pca",
+            operation: "ListPermissions",
+            kind: "AWS::ACMPCA::Permission",
+        },
+        OperationMapping {
+            service: "cloudfront",
+            operation: "ListConnectionFunctions",
+            kind: "AWS::CloudFront::ConnectionFunction",
+        },
+        OperationMapping {
+            service: "athena",
+            operation: "ListDatabases",
+            kind: "AWS::ApiOnly::AthenaDatabase",
+        },
+        OperationMapping {
+            service: "apigateway",
+            operation: "GetModels",
+            kind: "AWS::ApiGateway::Model",
+        },
+        OperationMapping {
+            service: "bedrock-agent",
+            operation: "ListAgentActionGroups",
+            kind: "AWS::ApiOnly::BedrockAgentActionGroup",
+        },
+        OperationMapping {
+            service: "bedrock-agent",
+            operation: "ListAgentCollaborators",
+            kind: "AWS::ApiOnly::BedrockAgentCollaborator",
+        },
+        OperationMapping {
+            service: "bedrock-agent",
+            operation: "ListAgentKnowledgeBases",
+            kind: "AWS::ApiOnly::BedrockAgentKnowledgeBaseAssociation",
+        },
+        OperationMapping {
+            service: "bedrock-agent",
+            operation: "ListFlowAliases",
+            kind: "AWS::Bedrock::FlowAlias",
+        },
+        OperationMapping {
+            service: "bedrock-agentcore-control",
+            operation: "ListAgentRuntimeEndpoints",
+            kind: "AWS::ApiOnly::BedrockAgentCoreRuntimeEndpoint",
+        },
+        OperationMapping {
+            service: "bedrock-agentcore-control",
+            operation: "ListGatewayRateLimits",
+            kind: "AWS::ApiOnly::BedrockAgentCoreGatewayRateLimit",
+        },
+        OperationMapping {
+            service: "bedrock-agentcore-control",
+            operation: "ListGatewayTargets",
+            kind: "AWS::ApiOnly::BedrockAgentCoreGatewayTarget",
+        },
+        OperationMapping {
+            service: "bedrock-agentcore-control",
+            operation: "ListHarnessEndpoints",
+            kind: "AWS::ApiOnly::BedrockAgentCoreHarnessEndpoint",
+        },
+        OperationMapping {
+            service: "bedrock-agentcore-control",
+            operation: "ListPaymentConnectors",
+            kind: "AWS::ApiOnly::BedrockAgentCorePaymentConnector",
+        },
+        OperationMapping {
+            service: "bedrock-agentcore-control",
+            operation: "ListPolicySummaries",
+            kind: "AWS::ApiOnly::BedrockAgentCorePolicy",
+        },
+        OperationMapping {
+            service: "apigatewayv2",
+            operation: "ListProductPages",
+            kind: "AWS::ApiOnly::ApiGatewayPortalProductPage",
+        },
+        OperationMapping {
+            service: "apigatewayv2",
+            operation: "ListProductRestEndpointPages",
+            kind: "AWS::ApiOnly::ApiGatewayPortalProductRestEndpointPage",
+        },
+        OperationMapping {
+            service: "cloudformation",
+            operation: "ListStackResources",
+            kind: "AWS::ApiOnly::CloudFormationStackResource",
+        },
+        OperationMapping {
+            service: "bedrock-agent",
+            operation: "ListVpcConfigurations",
+            kind: "AWS::ApiOnly::BedrockAgentVpcConfiguration",
         },
     ],
     additional_emissions: &[

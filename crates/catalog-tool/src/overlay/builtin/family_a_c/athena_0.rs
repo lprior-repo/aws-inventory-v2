@@ -322,10 +322,28 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListDatabases",
-            deferred_missing_binding(
-                &["CatalogName"],
-                "Lists the databases in the specified data catalog.",
-            ),
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("CatalogName")?,
+                    Binding::From {
+                        operation: name("ListDataCatalogs")?,
+                        path: path("CatalogName")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                exclude_response_members: vec![path("DatabaseList.Parameters")?],
+                ..read(
+                    "DatabaseList",
+                    Identity::CorrelatedKey(vec![
+                        IdentityField::Request(path("CatalogName")?),
+                        IdentityField::Selected(path("Name")?),
+                    ]),
+                    Scope::Region,
+                    token("NextToken", "NextToken")?,
+                )?
+            },
         ),
         (
             "ListEngineVersions",
@@ -369,7 +387,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListNotebookMetadata",
             deferred_missing_binding(
                 &["WorkGroup"],
-                "Displays the notebook files for the specified workgroup in paginated format.",
+                "ListNotebookMetadata is valid only for Spark-enabled workgroups, but ListWorkGroups also returns non-Spark workgroups and no plan can safely select the applicable parents.",
             ),
         ),
         (
@@ -425,9 +443,8 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListTableMetadata",
-            deferred_missing_binding(
-                &["CatalogName", "DatabaseName"],
-                "Lists the metadata for the tables in the specified data catalog database.",
+            deferred(
+                "The catalog list includes GLUE, FEDERATED, HIVE, and LAMBDA catalogs, and this operation cannot filter to customer-owned table metadata.",
             ),
         ),
         (

@@ -8,11 +8,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         approved,
         DEFERRED,
         "DescribeAffectedAccountsForOrganization requires EventArn, whose only discovery path is the denied event-content operation. DescribeEventAggregates and the organization aggregates summarize customer events rather than owned resources. DescribeTags, DescribeTagsForOrganization and tag-key/onboarding calls lack an owned-resource identity; they are tag-service metadata, not inventory.",
-            &[
-                (policy::DenyReason::Mutating, MUTATING),
-                (policy::DenyReason::Content, CONTENT),
-                (policy::DenyReason::ReferenceData, REFERENCEDATA),
-            ],
+        &[
+            (policy::DenyReason::Mutating, MUTATING),
+            (policy::DenyReason::Content, CONTENT),
+            (policy::DenyReason::ReferenceData, REFERENCEDATA),
+        ],
     )
 }
 

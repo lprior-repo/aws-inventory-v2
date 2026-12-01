@@ -62,8 +62,24 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         reason: "AppIntegrations event integration client association metadata has its own association ARN and is distinct from EventIntegration; no matching pinned CFN association type.",
     },
     ApiOnlyMapping {
+        kind: "AWS::ApiOnly::AppMonetizationApp",
+        reason: "App Monetization apps are caller-owned top-level monetization resources with no exact CloudFormation type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::AppMonetizationOneTimePrice",
+        reason: "App Monetization one-time prices are customer-authored price and metric-capacity configuration with no exact CloudFormation type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::AppMonetizationPlan",
+        reason: "App Monetization plans are customer-authored pricing and included-usage configuration with no exact CloudFormation type.",
+    },
+    ApiOnlyMapping {
         kind: "AWS::ApiOnly::ApplicationCostProfilerReportDefinition",
         reason: "Application Cost Profiler report schedules and destination settings are not CUR report definitions despite similar names; no exact pinned profiler-report type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::ApplicationSignalsGroupingAttributeDefinition",
+        reason: "Application Signals grouping attribute definitions are account-owned nested grouping configuration; the pinned CFN type represents the aggregate configuration, not an individual definition.",
     },
     ApiOnlyMapping {
         kind: "AWS::ApiOnly::AppRunnerConnection",

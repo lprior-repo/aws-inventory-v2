@@ -2,6 +2,21 @@ use crate::kind_map::OperationMapping;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
     OperationMapping {
+        service: "appmonetization",
+        operation: "ListApps",
+        kind: "AWS::ApiOnly::AppMonetizationApp",
+    },
+    OperationMapping {
+        service: "appmonetization",
+        operation: "ListOneTimePrices",
+        kind: "AWS::ApiOnly::AppMonetizationOneTimePrice",
+    },
+    OperationMapping {
+        service: "appmonetization",
+        operation: "ListPlans",
+        kind: "AWS::ApiOnly::AppMonetizationPlan",
+    },
+    OperationMapping {
         service: "appstream",
         operation: "ListExportImageTasks",
         kind: "AWS::ApiOnly::AppStreamExportImageTask",
@@ -93,6 +108,16 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
     },
     OperationMapping {
         service: "auto-scaling",
+        operation: "DescribeAutoScalingInstances",
+        kind: "AWS::EC2::Instance",
+    },
+    OperationMapping {
+        service: "auto-scaling",
+        operation: "DescribeNotificationConfigurations",
+        kind: "AWS::ApiOnly::AutoScalingNotificationConfiguration",
+    },
+    OperationMapping {
+        service: "auto-scaling",
         operation: "DescribePolicies",
         kind: "AWS::AutoScaling::ScalingPolicy",
     },
@@ -100,5 +125,10 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         service: "auto-scaling",
         operation: "DescribeScheduledActions",
         kind: "AWS::AutoScaling::ScheduledAction",
+    },
+    OperationMapping {
+        service: "auto-scaling",
+        operation: "DescribeWarmPool",
+        kind: "AWS::EC2::Instance",
     },
 ];

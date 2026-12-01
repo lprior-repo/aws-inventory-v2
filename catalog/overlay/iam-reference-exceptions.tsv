@@ -1,8 +1,13 @@
 # service	operation	signing name	reason
+api-gateway	GetModels	apigateway	unconfirmed: absent from the service authorization reference at 2026-11-30
 applicationcostprofiler	GetReportDefinition	application-cost-profiler	unconfirmed: absent from the service authorization reference at 2026-11-30
 applicationcostprofiler	ListReportDefinitions	application-cost-profiler	unconfirmed: absent from the service authorization reference at 2026-11-30
 appmonetization	ListApps	appmonetization	unconfirmed: absent from the service authorization reference at 2026-11-30
-cloudextensions	ListExtensions	cloudextensions	unconfirmed: absent from the service authorization reference at 2026-11-30
+appmonetization	ListOneTimePrices	appmonetization	unconfirmed: absent from the service authorization reference at 2026-11-30
+appmonetization	ListPlans	appmonetization	unconfirmed: absent from the service authorization reference at 2026-11-30
+bedrock-agent	ListVpcConfigurations	bedrock	unconfirmed: absent from the service authorization reference at 2026-11-30
+braket	SearchSpendingLimits	braket	unconfirmed: absent from the service authorization reference at 2026-11-30
+cloudextensions	ListProfileEntries	cloudextensions	unconfirmed: absent from the service authorization reference at 2026-11-30
 cloudextensions	ListProfiles	cloudextensions	unconfirmed: absent from the service authorization reference at 2026-11-30
 cloudhsm	DescribeHapg	cloudhsm	unconfirmed: absent from the service authorization reference at 2026-11-30
 cloudhsm	DescribeHsm	cloudhsm	unconfirmed: absent from the service authorization reference at 2026-11-30
