@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "workspaces_instances/op_create_workspace_instance.rs"]
 mod op_create_workspace_instance;
 
@@ -19,10 +17,7 @@ fn client(context: &Context) -> Result<aws_sdk_workspacesinstances::Client, SdkS
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateWorkspaceInstance" | "create_workspace_instance" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateWorkspaceInstance" | "create_workspace_instance")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

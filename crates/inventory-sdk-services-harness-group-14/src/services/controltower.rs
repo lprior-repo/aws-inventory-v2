@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "controltower/op_create_landing_zone.rs"]
 mod op_create_landing_zone;
 #[path = "controltower/op_enable_baseline.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_controltower::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateLandingZone" | "create_landing_zone" => true,
-        "EnableBaseline" | "enable_baseline" => true,
-        "EnableControl" | "enable_control" => true,
-        "ListBaselines" | "list_baselines" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateLandingZone" | "create_landing_zone" | "EnableBaseline" | "enable_baseline" | "EnableControl" | "enable_control" | "ListBaselines" | "list_baselines")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

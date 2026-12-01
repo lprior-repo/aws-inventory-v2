@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "networkmanager/op_create_connect_attachment.rs"]
 mod op_create_connect_attachment;
 #[path = "networkmanager/op_create_connect_peer.rs"]
@@ -37,19 +36,7 @@ fn client(context: &Context) -> Result<aws_sdk_networkmanager::Client, SdkServic
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateConnectAttachment" | "create_connect_attachment" => true,
-        "CreateConnectPeer" | "create_connect_peer" => true,
-        "CreateConnection" | "create_connection" => true,
-        "CreateCoreNetwork" | "create_core_network" => true,
-        "CreateDevice" | "create_device" => true,
-        "CreateGlobalNetwork" | "create_global_network" => true,
-        "CreateLink" | "create_link" => true,
-        "CreateSite" | "create_site" => true,
-        "CreateTransitGatewayPeering" | "create_transit_gateway_peering" => true,
-        "CreateVpcAttachment" | "create_vpc_attachment" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateConnectAttachment" | "create_connect_attachment" | "CreateConnectPeer" | "create_connect_peer" | "CreateConnection" | "create_connection" | "CreateCoreNetwork" | "create_core_network" | "CreateDevice" | "create_device" | "CreateGlobalNetwork" | "create_global_network" | "CreateLink" | "create_link" | "CreateSite" | "create_site" | "CreateTransitGatewayPeering" | "create_transit_gateway_peering" | "CreateVpcAttachment" | "create_vpc_attachment")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

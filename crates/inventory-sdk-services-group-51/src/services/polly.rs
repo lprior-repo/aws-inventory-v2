@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "polly/op_list_lexicons.rs"]
 mod op_list_lexicons;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_polly::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListLexicons" | "list_lexicons" => true,
-        _ => false,
-    }
+    matches!(operation, "ListLexicons" | "list_lexicons")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

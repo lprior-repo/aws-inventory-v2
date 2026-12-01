@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "apigatewayv2/op_get_api.rs"]
 mod op_get_api;
 #[path = "apigatewayv2/op_get_apis.rs"]
@@ -43,22 +42,7 @@ fn client(context: &Context) -> Result<aws_sdk_apigatewayv2::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetApi" | "get_api" => true,
-        "GetApis" | "get_apis" => true,
-        "GetAuthorizers" | "get_authorizers" => true,
-        "GetDomainName" | "get_domain_name" => true,
-        "GetDomainNames" | "get_domain_names" => true,
-        "GetRoutes" | "get_routes" => true,
-        "GetVpcLink" | "get_vpc_link" => true,
-        "GetVpcLinks" | "get_vpc_links" => true,
-        "ListPortalProducts" | "list_portal_products" => true,
-        "ListPortals" | "list_portals" => true,
-        "ListProductPages" | "list_product_pages" => true,
-        "ListProductRestEndpointPages" | "list_product_rest_endpoint_pages" => true,
-        "ListRoutingRules" | "list_routing_rules" => true,
-        _ => false,
-    }
+    matches!(operation, "GetApi" | "get_api" | "GetApis" | "get_apis" | "GetAuthorizers" | "get_authorizers" | "GetDomainName" | "get_domain_name" | "GetDomainNames" | "get_domain_names" | "GetRoutes" | "get_routes" | "GetVpcLink" | "get_vpc_link" | "GetVpcLinks" | "get_vpc_links" | "ListPortalProducts" | "list_portal_products" | "ListPortals" | "list_portals" | "ListProductPages" | "list_product_pages" | "ListProductRestEndpointPages" | "list_product_rest_endpoint_pages" | "ListRoutingRules" | "list_routing_rules")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

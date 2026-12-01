@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "s3vectors/op_list_indexes.rs"]
 mod op_list_indexes;
 #[path = "s3vectors/op_list_tags_for_resource.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_s3vectors::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListIndexes" | "list_indexes" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        "ListVectorBuckets" | "list_vector_buckets" => true,
-        _ => false,
-    }
+    matches!(operation, "ListIndexes" | "list_indexes" | "ListTagsForResource" | "list_tags_for_resource" | "ListVectorBuckets" | "list_vector_buckets")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

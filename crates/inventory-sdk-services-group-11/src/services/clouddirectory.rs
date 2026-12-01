@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "clouddirectory/op_list_development_schema_arns.rs"]
 mod op_list_development_schema_arns;
 #[path = "clouddirectory/op_list_directories.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_clouddirectory::Client, SdkServic
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListDevelopmentSchemaArns" | "list_development_schema_arns" => true,
-        "ListDirectories" | "list_directories" => true,
-        "ListPublishedSchemaArns" | "list_published_schema_arns" => true,
-        _ => false,
-    }
+    matches!(operation, "ListDevelopmentSchemaArns" | "list_development_schema_arns" | "ListDirectories" | "list_directories" | "ListPublishedSchemaArns" | "list_published_schema_arns")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

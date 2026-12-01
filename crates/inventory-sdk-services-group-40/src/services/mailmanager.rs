@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "mailmanager/op_get_archive.rs"]
 mod op_get_archive;
 #[path = "mailmanager/op_list_addon_instances.rs"]
@@ -35,18 +34,7 @@ fn client(context: &Context) -> Result<aws_sdk_mailmanager::Client, SdkServiceEr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetArchive" | "get_archive" => true,
-        "ListAddonInstances" | "list_addon_instances" => true,
-        "ListAddonSubscriptions" | "list_addon_subscriptions" => true,
-        "ListAddressLists" | "list_address_lists" => true,
-        "ListArchives" | "list_archives" => true,
-        "ListIngressPoints" | "list_ingress_points" => true,
-        "ListRelays" | "list_relays" => true,
-        "ListRuleSets" | "list_rule_sets" => true,
-        "ListTrafficPolicies" | "list_traffic_policies" => true,
-        _ => false,
-    }
+    matches!(operation, "GetArchive" | "get_archive" | "ListAddonInstances" | "list_addon_instances" | "ListAddonSubscriptions" | "list_addon_subscriptions" | "ListAddressLists" | "list_address_lists" | "ListArchives" | "list_archives" | "ListIngressPoints" | "list_ingress_points" | "ListRelays" | "list_relays" | "ListRuleSets" | "list_rule_sets" | "ListTrafficPolicies" | "list_traffic_policies")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

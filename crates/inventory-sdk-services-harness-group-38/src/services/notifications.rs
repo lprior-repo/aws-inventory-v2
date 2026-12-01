@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "notifications/op_create_event_rule.rs"]
 mod op_create_event_rule;
 #[path = "notifications/op_create_notification_configuration.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_notifications::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateEventRule" | "create_event_rule" => true,
-        "CreateNotificationConfiguration" | "create_notification_configuration" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateEventRule" | "create_event_rule" | "CreateNotificationConfiguration" | "create_notification_configuration")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

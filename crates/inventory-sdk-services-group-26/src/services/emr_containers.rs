@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "emr_containers/op_list_security_configurations.rs"]
 mod op_list_security_configurations;
 #[path = "emr_containers/op_list_virtual_clusters.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_emrcontainers::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListSecurityConfigurations" | "list_security_configurations" => true,
-        "ListVirtualClusters" | "list_virtual_clusters" => true,
-        _ => false,
-    }
+    matches!(operation, "ListSecurityConfigurations" | "list_security_configurations" | "ListVirtualClusters" | "list_virtual_clusters")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

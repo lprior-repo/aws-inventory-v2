@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "s3_control/op_create_access_grant.rs"]
 mod op_create_access_grant;
 #[path = "s3_control/op_create_access_grants_instance.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_s3control::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateAccessGrant" | "create_access_grant" => true,
-        "CreateAccessGrantsInstance" | "create_access_grants_instance" => true,
-        "CreateAccessGrantsLocation" | "create_access_grants_location" => true,
-        "CreateJob" | "create_job" => true,
-        "PutStorageLensConfiguration" | "put_storage_lens_configuration" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateAccessGrant" | "create_access_grant" | "CreateAccessGrantsInstance" | "create_access_grants_instance" | "CreateAccessGrantsLocation" | "create_access_grants_location" | "CreateJob" | "create_job" | "PutStorageLensConfiguration" | "put_storage_lens_configuration")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

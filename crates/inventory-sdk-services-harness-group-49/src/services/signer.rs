@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "signer/op_put_signing_profile.rs"]
 mod op_put_signing_profile;
 #[path = "signer/op_start_signing_job.rs"]
@@ -21,11 +19,7 @@ fn client(context: &Context) -> Result<aws_sdk_signer::Client, SdkServiceError> 
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "PutSigningProfile" | "put_signing_profile" => true,
-        "StartSigningJob" | "start_signing_job" => true,
-        _ => false,
-    }
+    matches!(operation, "PutSigningProfile" | "put_signing_profile" | "StartSigningJob" | "start_signing_job")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

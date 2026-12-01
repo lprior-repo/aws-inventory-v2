@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "iot/op_create_command.rs"]
 mod op_create_command;
 #[path = "iot/op_create_job.rs"]
@@ -25,13 +23,7 @@ fn client(context: &Context) -> Result<aws_sdk_iot::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateCommand" | "create_command" => true,
-        "CreateJob" | "create_job" => true,
-        "CreateThing" | "create_thing" => true,
-        "CreateTopicRule" | "create_topic_rule" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateCommand" | "create_command" | "CreateJob" | "create_job" | "CreateThing" | "create_thing" | "CreateTopicRule" | "create_topic_rule")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

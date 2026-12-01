@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "guardduty/op_list_custom_detection_rule_associations.rs"]
 mod op_list_custom_detection_rule_associations;
 #[path = "guardduty/op_list_custom_detection_rules.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_guardduty::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListCustomDetectionRuleAssociations" | "list_custom_detection_rule_associations" => true,
-        "ListCustomDetectionRules" | "list_custom_detection_rules" => true,
-        "ListDetectors" | "list_detectors" => true,
-        "ListFilters" | "list_filters" => true,
-        "ListMalwareProtectionPlans" | "list_malware_protection_plans" => true,
-        "ListPublishingDestinations" | "list_publishing_destinations" => true,
-        _ => false,
-    }
+    matches!(operation, "ListCustomDetectionRuleAssociations" | "list_custom_detection_rule_associations" | "ListCustomDetectionRules" | "list_custom_detection_rules" | "ListDetectors" | "list_detectors" | "ListFilters" | "list_filters" | "ListMalwareProtectionPlans" | "list_malware_protection_plans" | "ListPublishingDestinations" | "list_publishing_destinations")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

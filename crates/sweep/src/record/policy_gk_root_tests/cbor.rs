@@ -1,6 +1,6 @@
 use super::TestResult;
 use inventory_core::catalog::runtime::{CallablePlan, RuntimeProtocol};
-use minicbor::{data::Type, Decoder, Encoder};
+use minicbor::{Decoder, Encoder, data::Type};
 use serde_json::{Map, Number, Value as Json};
 
 const TIMESTAMP_MEMBERS: &[&str] = &["CreationTime"];

@@ -8,21 +8,17 @@ pub(super) fn convert_get_provisioned_model_throughput(output: &aws_sdk_bedrock:
     let excluded_fields: &[u32] = &[];
     let mut fields = std::collections::BTreeMap::new();
     let field_id = inventory_core::record::FieldId::new(33803).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
-        if let Some(member) = output.commitment_duration.as_ref() {
-            fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::convert_shape_0016(member, 0, exclusions, excluded_fields)?)));
-        }
+    if let Some(member) = output.commitment_duration.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_000::convert_shape_0006(member, 0)?)));
     }
     let field_id = inventory_core::record::FieldId::new(33804).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
-        if let Some(member) = output.commitment_expiration_time.as_ref() {
-            fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::convert_shape_0187(member, 0, exclusions, excluded_fields)?)));
-        }
+    if let Some(member) = output.commitment_expiration_time.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_003::convert_shape_0124(member, 0)?)));
     }
     let field_id = inventory_core::record::FieldId::new(34576).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
         let member = &output.creation_time;
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::convert_shape_0187(member, 0, exclusions, excluded_fields)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_003::convert_shape_0124(member, 0)?)));
     }
     let field_id = inventory_core::record::FieldId::new(35483).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
@@ -32,13 +28,11 @@ pub(super) fn convert_get_provisioned_model_throughput(output: &aws_sdk_bedrock:
     let field_id = inventory_core::record::FieldId::new(35485).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
         let member = &output.desired_model_units;
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::convert_shape_0133(member, 0, exclusions, excluded_fields)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_002::convert_shape_0084(member, 0)?)));
     }
     let field_id = inventory_core::record::FieldId::new(37097).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
-        if let Some(member) = output.failure_message.as_ref() {
-            fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-        }
+    if let Some(member) = output.failure_message.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
     }
     let field_id = inventory_core::record::FieldId::new(37502).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
@@ -48,7 +42,7 @@ pub(super) fn convert_get_provisioned_model_throughput(output: &aws_sdk_bedrock:
     let field_id = inventory_core::record::FieldId::new(39679).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
         let member = &output.last_modified_time;
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::convert_shape_0187(member, 0, exclusions, excluded_fields)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_003::convert_shape_0124(member, 0)?)));
     }
     let field_id = inventory_core::record::FieldId::new(41021).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
@@ -58,7 +52,7 @@ pub(super) fn convert_get_provisioned_model_throughput(output: &aws_sdk_bedrock:
     let field_id = inventory_core::record::FieldId::new(41073).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
         let member = &output.model_units;
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::convert_shape_0133(member, 0, exclusions, excluded_fields)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_002::convert_shape_0084(member, 0)?)));
     }
     let field_id = inventory_core::record::FieldId::new(43186).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
@@ -73,7 +67,7 @@ pub(super) fn convert_get_provisioned_model_throughput(output: &aws_sdk_bedrock:
     let field_id = inventory_core::record::FieldId::new(46358).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
         let member = &output.status;
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::convert_shape_0153(member, 0, exclusions, excluded_fields)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_002::convert_shape_0095(member, 0)?)));
     }
     inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
@@ -85,7 +79,7 @@ pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkS
 let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
 let allowed_field_ids: &[u32] = &[43187];
 if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
-let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(43187).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_provisioned_model_id(Some(convert_provisionedmodelid_50726f766973696f6e65644d6f64656c4964_18(field_value)?)), None if true => return Err(input_value_error("missing required field provisionedModelId")), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(43187).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_provisioned_model_id(Some(convert_provisionedmodelid_50726f766973696f6e65644d6f64656c4964_18(field_value)?)), None => return Err(input_value_error("missing required field provisionedModelId")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
     let output = context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await

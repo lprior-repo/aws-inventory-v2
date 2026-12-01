@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "gamelift/op_create_alias.rs"]
 mod op_create_alias;
 #[path = "gamelift/op_create_fleet.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_gamelift::Client, SdkServiceError
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateAlias" | "create_alias" => true,
-        "CreateFleet" | "create_fleet" => true,
-        "CreateLocation" | "create_location" => true,
-        "CreateMatchmakingRuleSet" | "create_matchmaking_rule_set" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateAlias" | "create_alias" | "CreateFleet" | "create_fleet" | "CreateLocation" | "create_location" | "CreateMatchmakingRuleSet" | "create_matchmaking_rule_set")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

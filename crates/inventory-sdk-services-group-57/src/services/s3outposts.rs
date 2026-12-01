@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "s3outposts/op_list_endpoints.rs"]
 mod op_list_endpoints;
 #[path = "s3outposts/op_list_outposts_with_s3.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_s3outposts::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListEndpoints" | "list_endpoints" => true,
-        "ListOutpostsWithS3" | "list_outposts_with_s3" => true,
-        _ => false,
-    }
+    matches!(operation, "ListEndpoints" | "list_endpoints" | "ListOutpostsWithS3" | "list_outposts_with_s3")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

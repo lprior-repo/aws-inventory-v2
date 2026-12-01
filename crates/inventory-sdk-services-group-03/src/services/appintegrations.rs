@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "appintegrations/op_get_application.rs"]
 mod op_get_application;
 #[path = "appintegrations/op_get_event_integration.rs"]
@@ -33,17 +32,7 @@ fn client(context: &Context) -> Result<aws_sdk_appintegrations::Client, SdkServi
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetApplication" | "get_application" => true,
-        "GetEventIntegration" | "get_event_integration" => true,
-        "ListApplicationAssociations" | "list_application_associations" => true,
-        "ListApplications" | "list_applications" => true,
-        "ListDataIntegrationAssociations" | "list_data_integration_associations" => true,
-        "ListDataIntegrations" | "list_data_integrations" => true,
-        "ListEventIntegrationAssociations" | "list_event_integration_associations" => true,
-        "ListEventIntegrations" | "list_event_integrations" => true,
-        _ => false,
-    }
+    matches!(operation, "GetApplication" | "get_application" | "GetEventIntegration" | "get_event_integration" | "ListApplicationAssociations" | "list_application_associations" | "ListApplications" | "list_applications" | "ListDataIntegrationAssociations" | "list_data_integration_associations" | "ListDataIntegrations" | "list_data_integrations" | "ListEventIntegrationAssociations" | "list_event_integration_associations" | "ListEventIntegrations" | "list_event_integrations")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

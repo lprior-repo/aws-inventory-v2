@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "cognito_sync/op_list_identity_pool_usage.rs"]
 mod op_list_identity_pool_usage;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_cognitosync::Client, SdkServiceEr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListIdentityPoolUsage" | "list_identity_pool_usage" => true,
-        _ => false,
-    }
+    matches!(operation, "ListIdentityPoolUsage" | "list_identity_pool_usage")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

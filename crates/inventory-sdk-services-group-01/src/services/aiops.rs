@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "aiops/op_get_investigation_group.rs"]
 mod op_get_investigation_group;
 #[path = "aiops/op_list_investigation_groups.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_aiops::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetInvestigationGroup" | "get_investigation_group" => true,
-        "ListInvestigationGroups" | "list_investigation_groups" => true,
-        _ => false,
-    }
+    matches!(operation, "GetInvestigationGroup" | "get_investigation_group" | "ListInvestigationGroups" | "list_investigation_groups")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

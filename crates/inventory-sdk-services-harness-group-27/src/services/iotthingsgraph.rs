@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "iotthingsgraph/op_create_flow_template.rs"]
 mod op_create_flow_template;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_iotthingsgraph::Client, SdkServic
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateFlowTemplate" | "create_flow_template" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateFlowTemplate" | "create_flow_template")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

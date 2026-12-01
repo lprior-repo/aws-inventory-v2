@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "wisdom/op_get_assistant.rs"]
 mod op_get_assistant;
 #[path = "wisdom/op_get_assistant_association.rs"]
@@ -33,17 +32,7 @@ fn client(context: &Context) -> Result<aws_sdk_wisdom::Client, SdkServiceError> 
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetAssistant" | "get_assistant" => true,
-        "GetAssistantAssociation" | "get_assistant_association" => true,
-        "GetKnowledgeBase" | "get_knowledge_base" => true,
-        "ListAssistantAssociations" | "list_assistant_associations" => true,
-        "ListAssistants" | "list_assistants" => true,
-        "ListImportJobs" | "list_import_jobs" => true,
-        "ListKnowledgeBases" | "list_knowledge_bases" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        _ => false,
-    }
+    matches!(operation, "GetAssistant" | "get_assistant" | "GetAssistantAssociation" | "get_assistant_association" | "GetKnowledgeBase" | "get_knowledge_base" | "ListAssistantAssociations" | "list_assistant_associations" | "ListAssistants" | "list_assistants" | "ListImportJobs" | "list_import_jobs" | "ListKnowledgeBases" | "list_knowledge_bases" | "ListTagsForResource" | "list_tags_for_resource")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

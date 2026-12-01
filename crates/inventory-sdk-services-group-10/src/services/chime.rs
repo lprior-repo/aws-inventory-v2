@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "chime/op_list_accounts.rs"]
 mod op_list_accounts;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_chime::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListAccounts" | "list_accounts" => true,
-        _ => false,
-    }
+    matches!(operation, "ListAccounts" | "list_accounts")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -11,16 +11,12 @@ pub(super) fn convert_list_user_pool_clients(output: &aws_sdk_cognitoidentitypro
     let excluded_fields: &[u32] = &[];
     let mut fields = std::collections::BTreeMap::new();
     let field_id = inventory_core::record::FieldId::new(17477).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
-        if let Some(member) = output.next_token.as_ref() {
-            fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-        }
+    if let Some(member) = output.next_token.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
     }
     let field_id = inventory_core::record::FieldId::new(29457).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
-        if let Some(member) = output.user_pool_clients.as_ref() {
-            fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::convert_shape_0054(member, 0, exclusions, excluded_fields)?)));
-        }
+    if let Some(member) = output.user_pool_clients.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_000::convert_shape_0036(member, 0, exclusions, excluded_fields)?)));
     }
     inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
@@ -32,10 +28,10 @@ pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkS
 let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
 let allowed_field_ids: &[u32] = &[4302, 16053, 17477, 29461];
 if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
-let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4302).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_client_type(Some(convert_clienttypetype_436c69656e745479706554797065_14(field_value)?)), None if false => return Err(input_value_error("missing required field ClientType")), None => builder, };
-let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(16053).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_max_results(Some(convert_querylimit_51756572794c696d6974_10(field_value)?)), None if false => return Err(input_value_error("missing required field MaxResults")), None => builder, };
-let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(17477).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_next_token(Some(convert_paginationkey_506167696e6174696f6e4b6579_13(field_value)?)), None if false => return Err(input_value_error("missing required field NextToken")), None => builder, };
-let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(29461).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_user_pool_id(Some(convert_userpoolidtype_55736572506f6f6c496454797065_14(field_value)?)), None if true => return Err(input_value_error("missing required field UserPoolId")), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4302).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_client_type(Some(convert_clienttypetype_436c69656e745479706554797065_14(field_value)?)), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(16053).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_max_results(Some(convert_querylimit_51756572794c696d6974_10(field_value)?)), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(17477).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_next_token(Some(convert_paginationkey_506167696e6174696f6e4b6579_13(field_value)?)), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(29461).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_user_pool_id(Some(convert_userpoolidtype_55736572506f6f6c496454797065_14(field_value)?)), None => return Err(input_value_error("missing required field UserPoolId")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
     let output = context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await

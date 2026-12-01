@@ -4,7 +4,7 @@ use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
 
 fn convert_assetmodelversionfilter_41737365744d6f64656c56657273696f6e46696c746572_23(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("AssetModelVersionFilter")) } }
-fn convert_listassetmodelstypefilter_4c69737441737365744d6f64656c735479706546696c746572_25(value: &inventory_core::record::Value) -> Result<Vec<aws_sdk_iotsitewise::types::AssetModelType>, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::List(values) => values.iter().map(|value| convert_assetmodeltype_41737365744d6f64656c54797065_14(value)).collect::<Result<Vec<aws_sdk_iotsitewise::types::AssetModelType>, inventory_sdk_runtime::SdkServiceError>>(), _ => Err(input_value_error("ListAssetModelsTypeFilter")) } }
+fn convert_listassetmodelstypefilter_4c69737441737365744d6f64656c735479706546696c746572_25(value: &inventory_core::record::Value) -> Result<Vec<aws_sdk_iotsitewise::types::AssetModelType>, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::List(values) => values.iter().map(convert_assetmodeltype_41737365744d6f64656c54797065_14).collect::<Result<Vec<aws_sdk_iotsitewise::types::AssetModelType>, inventory_sdk_runtime::SdkServiceError>>(), _ => Err(input_value_error("ListAssetModelsTypeFilter")) } }
 fn convert_assetmodeltype_41737365744d6f64656c54797065_14(value: &inventory_core::record::Value) -> Result<aws_sdk_iotsitewise::types::AssetModelType, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_iotsitewise::types::AssetModelType::from(value.as_str())), _ => Err(input_value_error("AssetModelType")) } }
 fn convert_maxresults_4d6178526573756c7473_10(value: &inventory_core::record::Value) -> Result<i32, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Int(value) => <i32>::try_from(*value).map_err(|_| input_value_error("MaxResults")), _ => Err(input_value_error("MaxResults")) } }
 fn convert_nexttoken_4e657874546f6b656e_9(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("NextToken")) } }
@@ -14,13 +14,11 @@ pub(super) fn convert_list_asset_models(output: &aws_sdk_iotsitewise::operation:
     let field_id = inventory_core::record::FieldId::new(31974).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
         let member = &output.asset_model_summaries;
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::convert_shape_0020(member, 0, exclusions, excluded_fields)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_000::convert_shape_0017(member, 0, exclusions, excluded_fields)?)));
     }
     let field_id = inventory_core::record::FieldId::new(41342).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
-        if let Some(member) = output.next_token.as_ref() {
-            fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-        }
+    if let Some(member) = output.next_token.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
     }
     inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
@@ -32,10 +30,10 @@ pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkS
 let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
 let allowed_field_ids: &[u32] = &[31976, 31977, 40582, 41342];
 if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
-let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31976).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_asset_model_types(Some(convert_listassetmodelstypefilter_4c69737441737365744d6f64656c735479706546696c746572_25(field_value)?)), None if false => return Err(input_value_error("missing required field assetModelTypes")), None => builder, };
-let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31977).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_asset_model_version(Some(convert_assetmodelversionfilter_41737365744d6f64656c56657273696f6e46696c746572_23(field_value)?)), None if false => return Err(input_value_error("missing required field assetModelVersion")), None => builder, };
-let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(40582).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_max_results(Some(convert_maxresults_4d6178526573756c7473_10(field_value)?)), None if false => return Err(input_value_error("missing required field maxResults")), None => builder, };
-let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(41342).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_next_token(Some(convert_nexttoken_4e657874546f6b656e_9(field_value)?)), None if false => return Err(input_value_error("missing required field nextToken")), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31976).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_asset_model_types(Some(convert_listassetmodelstypefilter_4c69737441737365744d6f64656c735479706546696c746572_25(field_value)?)), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31977).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_asset_model_version(Some(convert_assetmodelversionfilter_41737365744d6f64656c56657273696f6e46696c746572_23(field_value)?)), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(40582).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_max_results(Some(convert_maxresults_4d6178526573756c7473_10(field_value)?)), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(41342).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_next_token(Some(convert_nexttoken_4e657874546f6b656e_9(field_value)?)), None => builder, };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
     let output = context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await

@@ -25,6 +25,7 @@ async fn given_account_alias_observed_from_two_home_regions_when_collected_then_
             )
             .await?;
         scenario = scenario.reopen().await?;
+        let lease = scenario.claim("ListAccountAliases").await?;
         let request = scenario.request(plan, &lease)?;
         let wire = scenario
             .apply(&catalog, plan, lease, &request, &xml(

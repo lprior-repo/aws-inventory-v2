@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "observabilityadmin/op_list_centralization_rules_for_organization.rs"]
 mod op_list_centralization_rules_for_organization;
 #[path = "observabilityadmin/op_list_dataset_integrations.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_observabilityadmin::Client, SdkSe
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListCentralizationRulesForOrganization" | "list_centralization_rules_for_organization" => true,
-        "ListDatasetIntegrations" | "list_dataset_integrations" => true,
-        "ListS3TableIntegrations" | "list_s3_table_integrations" => true,
-        "ListTelemetryPipelines" | "list_telemetry_pipelines" => true,
-        "ListTelemetryRules" | "list_telemetry_rules" => true,
-        "ListTelemetryRulesForOrganization" | "list_telemetry_rules_for_organization" => true,
-        _ => false,
-    }
+    matches!(operation, "ListCentralizationRulesForOrganization" | "list_centralization_rules_for_organization" | "ListDatasetIntegrations" | "list_dataset_integrations" | "ListS3TableIntegrations" | "list_s3_table_integrations" | "ListTelemetryPipelines" | "list_telemetry_pipelines" | "ListTelemetryRules" | "list_telemetry_rules" | "ListTelemetryRulesForOrganization" | "list_telemetry_rules_for_organization")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

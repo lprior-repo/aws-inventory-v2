@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "accessanalyzer/op_get_analyzer.rs"]
 mod op_get_analyzer;
 #[path = "accessanalyzer/op_get_archive_rule.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_accessanalyzer::Client, SdkServic
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetAnalyzer" | "get_analyzer" => true,
-        "GetArchiveRule" | "get_archive_rule" => true,
-        "ListAnalyzers" | "list_analyzers" => true,
-        "ListArchiveRules" | "list_archive_rules" => true,
-        _ => false,
-    }
+    matches!(operation, "GetAnalyzer" | "get_analyzer" | "GetArchiveRule" | "get_archive_rule" | "ListAnalyzers" | "list_analyzers" | "ListArchiveRules" | "list_archive_rules")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -8,10 +8,8 @@ pub(super) fn convert_put_retention_configuration(output: &aws_sdk_config::opera
     let excluded_fields: &[u32] = &[];
     let mut fields = std::collections::BTreeMap::new();
     let field_id = inventory_core::record::FieldId::new(22661).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
-        if let Some(member) = output.retention_configuration.as_ref() {
-            fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::convert_shape_0022(member, 0, exclusions, excluded_fields)?)));
-        }
+    if let Some(member) = output.retention_configuration.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_000::convert_shape_0016(member, 0, exclusions, excluded_fields)?)));
     }
     inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
@@ -23,7 +21,7 @@ pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkS
 let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
 let allowed_field_ids: &[u32] = &[22673];
 if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
-let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(22673).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_retention_period_in_days(Some(convert_retentionperiodindays_526574656e74696f6e506572696f64496e44617973_21(field_value)?)), None if true => return Err(input_value_error("missing required field RetentionPeriodInDays")), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(22673).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_retention_period_in_days(Some(convert_retentionperiodindays_526574656e74696f6e506572696f64496e44617973_21(field_value)?)), None => return Err(input_value_error("missing required field RetentionPeriodInDays")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
     let output = context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "entityresolution/op_list_id_mapping_jobs.rs"]
 mod op_list_id_mapping_jobs;
 #[path = "entityresolution/op_list_id_mapping_workflows.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_entityresolution::Client, SdkServ
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListIdMappingJobs" | "list_id_mapping_jobs" => true,
-        "ListIdMappingWorkflows" | "list_id_mapping_workflows" => true,
-        "ListIdNamespaces" | "list_id_namespaces" => true,
-        "ListMatchingJobs" | "list_matching_jobs" => true,
-        "ListMatchingWorkflows" | "list_matching_workflows" => true,
-        "ListSchemaMappings" | "list_schema_mappings" => true,
-        _ => false,
-    }
+    matches!(operation, "ListIdMappingJobs" | "list_id_mapping_jobs" | "ListIdMappingWorkflows" | "list_id_mapping_workflows" | "ListIdNamespaces" | "list_id_namespaces" | "ListMatchingJobs" | "list_matching_jobs" | "ListMatchingWorkflows" | "list_matching_workflows" | "ListSchemaMappings" | "list_schema_mappings")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

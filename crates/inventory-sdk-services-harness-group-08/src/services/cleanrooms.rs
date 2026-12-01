@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "cleanrooms/op_create_analysis_template.rs"]
 mod op_create_analysis_template;
 #[path = "cleanrooms/op_create_collaboration.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_cleanrooms::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateAnalysisTemplate" | "create_analysis_template" => true,
-        "CreateCollaboration" | "create_collaboration" => true,
-        "CreateConfiguredTable" | "create_configured_table" => true,
-        "CreateConfiguredTableAssociation" | "create_configured_table_association" => true,
-        "CreateMembership" | "create_membership" => true,
-        "CreatePrivacyBudgetTemplate" | "create_privacy_budget_template" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateAnalysisTemplate" | "create_analysis_template" | "CreateCollaboration" | "create_collaboration" | "CreateConfiguredTable" | "create_configured_table" | "CreateConfiguredTableAssociation" | "create_configured_table_association" | "CreateMembership" | "create_membership" | "CreatePrivacyBudgetTemplate" | "create_privacy_budget_template")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

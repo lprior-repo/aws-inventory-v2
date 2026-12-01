@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "bcm_dashboards/op_list_dashboards.rs"]
 mod op_list_dashboards;
 #[path = "bcm_dashboards/op_list_scheduled_reports.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_bcmdashboards::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListDashboards" | "list_dashboards" => true,
-        "ListScheduledReports" | "list_scheduled_reports" => true,
-        _ => false,
-    }
+    matches!(operation, "ListDashboards" | "list_dashboards" | "ListScheduledReports" | "list_scheduled_reports")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

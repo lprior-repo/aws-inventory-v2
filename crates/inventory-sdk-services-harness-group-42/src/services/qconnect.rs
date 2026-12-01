@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "qconnect/op_create_ai_prompt.rs"]
 mod op_create_ai_prompt;
 #[path = "qconnect/op_create_assistant.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_qconnect::Client, SdkServiceError
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateAIPrompt" | "create_ai_prompt" => true,
-        "CreateAssistant" | "create_assistant" => true,
-        "CreateAssistantAssociation" | "create_assistant_association" => true,
-        "CreateKnowledgeBase" | "create_knowledge_base" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateAIPrompt" | "create_ai_prompt" | "CreateAssistant" | "create_assistant" | "CreateAssistantAssociation" | "create_assistant_association" | "CreateKnowledgeBase" | "create_knowledge_base")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

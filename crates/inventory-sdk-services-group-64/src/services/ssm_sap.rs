@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "ssm_sap/op_list_applications.rs"]
 mod op_list_applications;
 #[path = "ssm_sap/op_list_components.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_ssmsap::Client, SdkServiceError> 
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListApplications" | "list_applications" => true,
-        "ListComponents" | "list_components" => true,
-        "ListDatabases" | "list_databases" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        _ => false,
-    }
+    matches!(operation, "ListApplications" | "list_applications" | "ListComponents" | "list_components" | "ListDatabases" | "list_databases" | "ListTagsForResource" | "list_tags_for_resource")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

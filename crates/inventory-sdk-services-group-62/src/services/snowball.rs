@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "snowball/op_list_clusters.rs"]
 mod op_list_clusters;
 #[path = "snowball/op_list_long_term_pricing.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_snowball::Client, SdkServiceError
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListClusters" | "list_clusters" => true,
-        "ListLongTermPricing" | "list_long_term_pricing" => true,
-        _ => false,
-    }
+    matches!(operation, "ListClusters" | "list_clusters" | "ListLongTermPricing" | "list_long_term_pricing")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

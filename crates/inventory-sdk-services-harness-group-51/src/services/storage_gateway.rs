@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "storage_gateway/op_activate_gateway.rs"]
 mod op_activate_gateway;
 #[path = "storage_gateway/op_create_nfs_file_share.rs"]
@@ -21,11 +19,7 @@ fn client(context: &Context) -> Result<aws_sdk_storagegateway::Client, SdkServic
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ActivateGateway" | "activate_gateway" => true,
-        "CreateNFSFileShare" | "create_nfs_file_share" => true,
-        _ => false,
-    }
+    matches!(operation, "ActivateGateway" | "activate_gateway" | "CreateNFSFileShare" | "create_nfs_file_share")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

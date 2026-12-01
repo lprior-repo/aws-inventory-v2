@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "batch/op_describe_compute_environments.rs"]
 mod op_describe_compute_environments;
 #[path = "batch/op_describe_job_queues.rs"]
@@ -33,17 +32,7 @@ fn client(context: &Context) -> Result<aws_sdk_batch::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeComputeEnvironments" | "describe_compute_environments" => true,
-        "DescribeJobQueues" | "describe_job_queues" => true,
-        "DescribeServiceEnvironments" | "describe_service_environments" => true,
-        "ListConsumableResources" | "list_consumable_resources" => true,
-        "ListJobs" | "list_jobs" => true,
-        "ListQuotaShares" | "list_quota_shares" => true,
-        "ListSchedulingPolicies" | "list_scheduling_policies" => true,
-        "ListServiceJobs" | "list_service_jobs" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeComputeEnvironments" | "describe_compute_environments" | "DescribeJobQueues" | "describe_job_queues" | "DescribeServiceEnvironments" | "describe_service_environments" | "ListConsumableResources" | "list_consumable_resources" | "ListJobs" | "list_jobs" | "ListQuotaShares" | "list_quota_shares" | "ListSchedulingPolicies" | "list_scheduling_policies" | "ListServiceJobs" | "list_service_jobs")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "greengrass/op_create_group.rs"]
 mod op_create_group;
 #[path = "greengrass/op_create_group_version.rs"]
@@ -21,11 +19,7 @@ fn client(context: &Context) -> Result<aws_sdk_greengrass::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateGroup" | "create_group" => true,
-        "CreateGroupVersion" | "create_group_version" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateGroup" | "create_group" | "CreateGroupVersion" | "create_group_version")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

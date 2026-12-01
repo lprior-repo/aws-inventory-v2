@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "opensearchserverless/op_list_access_policies.rs"]
 mod op_list_access_policies;
 #[path = "opensearchserverless/op_list_collection_groups.rs"]
@@ -31,16 +30,7 @@ fn client(context: &Context) -> Result<aws_sdk_opensearchserverless::Client, Sdk
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListAccessPolicies" | "list_access_policies" => true,
-        "ListCollectionGroups" | "list_collection_groups" => true,
-        "ListCollections" | "list_collections" => true,
-        "ListLifecyclePolicies" | "list_lifecycle_policies" => true,
-        "ListSecurityConfigs" | "list_security_configs" => true,
-        "ListSecurityPolicies" | "list_security_policies" => true,
-        "ListVpcEndpoints" | "list_vpc_endpoints" => true,
-        _ => false,
-    }
+    matches!(operation, "ListAccessPolicies" | "list_access_policies" | "ListCollectionGroups" | "list_collection_groups" | "ListCollections" | "list_collections" | "ListLifecyclePolicies" | "list_lifecycle_policies" | "ListSecurityConfigs" | "list_security_configs" | "ListSecurityPolicies" | "list_security_policies" | "ListVpcEndpoints" | "list_vpc_endpoints")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

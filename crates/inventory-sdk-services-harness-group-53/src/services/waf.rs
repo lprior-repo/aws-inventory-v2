@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "waf/op_create_ip_set.rs"]
 mod op_create_ip_set;
 #[path = "waf/op_get_change_token.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_waf::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateIPSet" | "create_ip_set" => true,
-        "GetChangeToken" | "get_change_token" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateIPSet" | "create_ip_set" | "GetChangeToken" | "get_change_token")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

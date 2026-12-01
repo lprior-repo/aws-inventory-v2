@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "pca_connector_ad/op_create_connector.rs"]
 mod op_create_connector;
 #[path = "pca_connector_ad/op_create_directory_registration.rs"]
@@ -23,12 +21,7 @@ fn client(context: &Context) -> Result<aws_sdk_pcaconnectorad::Client, SdkServic
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateConnector" | "create_connector" => true,
-        "CreateDirectoryRegistration" | "create_directory_registration" => true,
-        "CreateTemplate" | "create_template" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateConnector" | "create_connector" | "CreateDirectoryRegistration" | "create_directory_registration" | "CreateTemplate" | "create_template")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

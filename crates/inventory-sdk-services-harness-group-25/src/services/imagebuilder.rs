@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "imagebuilder/op_create_component.rs"]
 mod op_create_component;
 #[path = "imagebuilder/op_create_image_recipe.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_imagebuilder::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateComponent" | "create_component" => true,
-        "CreateImageRecipe" | "create_image_recipe" => true,
-        "CreateInfrastructureConfiguration" | "create_infrastructure_configuration" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateComponent" | "create_component" | "CreateImageRecipe" | "create_image_recipe" | "CreateInfrastructureConfiguration" | "create_infrastructure_configuration")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

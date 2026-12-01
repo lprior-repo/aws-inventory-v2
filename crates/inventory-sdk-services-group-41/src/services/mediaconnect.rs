@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "mediaconnect/op_describe_bridge.rs"]
 mod op_describe_bridge;
 #[path = "mediaconnect/op_describe_gateway.rs"]
@@ -51,26 +50,7 @@ fn client(context: &Context) -> Result<aws_sdk_mediaconnect::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeBridge" | "describe_bridge" => true,
-        "DescribeGateway" | "describe_gateway" => true,
-        "DescribeGatewayInstance" | "describe_gateway_instance" => true,
-        "GetDestinationEndpoint" | "get_destination_endpoint" => true,
-        "GetRouterInput" | "get_router_input" => true,
-        "GetRouterNetworkInterface" | "get_router_network_interface" => true,
-        "GetRouterOutput" | "get_router_output" => true,
-        "GetSourceEndpoint" | "get_source_endpoint" => true,
-        "ListBridges" | "list_bridges" => true,
-        "ListDestinationEndpoints" | "list_destination_endpoints" => true,
-        "ListFlows" | "list_flows" => true,
-        "ListGatewayInstances" | "list_gateway_instances" => true,
-        "ListGateways" | "list_gateways" => true,
-        "ListRouterInputs" | "list_router_inputs" => true,
-        "ListRouterNetworkInterfaces" | "list_router_network_interfaces" => true,
-        "ListRouterOutputs" | "list_router_outputs" => true,
-        "ListSourceEndpoints" | "list_source_endpoints" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeBridge" | "describe_bridge" | "DescribeGateway" | "describe_gateway" | "DescribeGatewayInstance" | "describe_gateway_instance" | "GetDestinationEndpoint" | "get_destination_endpoint" | "GetRouterInput" | "get_router_input" | "GetRouterNetworkInterface" | "get_router_network_interface" | "GetRouterOutput" | "get_router_output" | "GetSourceEndpoint" | "get_source_endpoint" | "ListBridges" | "list_bridges" | "ListDestinationEndpoints" | "list_destination_endpoints" | "ListFlows" | "list_flows" | "ListGatewayInstances" | "list_gateway_instances" | "ListGateways" | "list_gateways" | "ListRouterInputs" | "list_router_inputs" | "ListRouterNetworkInterfaces" | "list_router_network_interfaces" | "ListRouterOutputs" | "list_router_outputs" | "ListSourceEndpoints" | "list_source_endpoints")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

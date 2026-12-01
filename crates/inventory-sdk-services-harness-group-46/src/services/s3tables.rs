@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "s3tables/op_create_namespace.rs"]
 mod op_create_namespace;
 #[path = "s3tables/op_create_table.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_s3tables::Client, SdkServiceError
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateNamespace" | "create_namespace" => true,
-        "CreateTable" | "create_table" => true,
-        "CreateTableBucket" | "create_table_bucket" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateNamespace" | "create_namespace" | "CreateTable" | "create_table" | "CreateTableBucket" | "create_table_bucket")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

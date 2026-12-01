@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "lakeformation/op_describe_resource.rs"]
 mod op_describe_resource;
 #[path = "lakeformation/op_list_lf_tag_expressions.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_lakeformation::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeResource" | "describe_resource" => true,
-        "ListLFTagExpressions" | "list_lf_tag_expressions" => true,
-        "ListLFTags" | "list_lf_tags" => true,
-        "ListResources" | "list_resources" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeResource" | "describe_resource" | "ListLFTagExpressions" | "list_lf_tag_expressions" | "ListLFTags" | "list_lf_tags" | "ListResources" | "list_resources")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

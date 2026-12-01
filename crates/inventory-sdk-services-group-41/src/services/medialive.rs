@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "medialive/op_list_channel_placement_groups.rs"]
 mod op_list_channel_placement_groups;
 #[path = "medialive/op_list_channels.rs"]
@@ -47,24 +46,7 @@ fn client(context: &Context) -> Result<aws_sdk_medialive::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListChannelPlacementGroups" | "list_channel_placement_groups" => true,
-        "ListChannels" | "list_channels" => true,
-        "ListCloudWatchAlarmTemplateGroups" | "list_cloud_watch_alarm_template_groups" => true,
-        "ListCloudWatchAlarmTemplates" | "list_cloud_watch_alarm_templates" => true,
-        "ListClusters" | "list_clusters" => true,
-        "ListEventBridgeRuleTemplateGroups" | "list_event_bridge_rule_template_groups" => true,
-        "ListEventBridgeRuleTemplates" | "list_event_bridge_rule_templates" => true,
-        "ListInputDevices" | "list_input_devices" => true,
-        "ListInputSecurityGroups" | "list_input_security_groups" => true,
-        "ListInputs" | "list_inputs" => true,
-        "ListMultiplexes" | "list_multiplexes" => true,
-        "ListNetworks" | "list_networks" => true,
-        "ListNodes" | "list_nodes" => true,
-        "ListSdiSources" | "list_sdi_sources" => true,
-        "ListSignalMaps" | "list_signal_maps" => true,
-        _ => false,
-    }
+    matches!(operation, "ListChannelPlacementGroups" | "list_channel_placement_groups" | "ListChannels" | "list_channels" | "ListCloudWatchAlarmTemplateGroups" | "list_cloud_watch_alarm_template_groups" | "ListCloudWatchAlarmTemplates" | "list_cloud_watch_alarm_templates" | "ListClusters" | "list_clusters" | "ListEventBridgeRuleTemplateGroups" | "list_event_bridge_rule_template_groups" | "ListEventBridgeRuleTemplates" | "list_event_bridge_rule_templates" | "ListInputDevices" | "list_input_devices" | "ListInputSecurityGroups" | "list_input_security_groups" | "ListInputs" | "list_inputs" | "ListMultiplexes" | "list_multiplexes" | "ListNetworks" | "list_networks" | "ListNodes" | "list_nodes" | "ListSdiSources" | "list_sdi_sources" | "ListSignalMaps" | "list_signal_maps")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

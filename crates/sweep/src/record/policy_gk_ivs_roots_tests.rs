@@ -9,7 +9,7 @@ use crate::{
         page::{child, consumer_index::ConsumerIndex},
         routing,
     },
-    input, record, request,
+    input,
 };
 use inventory_core::{
     catalog::runtime::{CallablePlan, PlanScope, RuntimeCatalog},

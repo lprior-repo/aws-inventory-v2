@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "frauddetector/op_describe_detector.rs"]
 mod op_describe_detector;
 #[path = "frauddetector/op_get_batch_import_jobs.rs"]
@@ -37,19 +36,7 @@ fn client(context: &Context) -> Result<aws_sdk_frauddetector::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeDetector" | "describe_detector" => true,
-        "GetBatchImportJobs" | "get_batch_import_jobs" => true,
-        "GetBatchPredictionJobs" | "get_batch_prediction_jobs" => true,
-        "GetDetectors" | "get_detectors" => true,
-        "GetEntityTypes" | "get_entity_types" => true,
-        "GetEventTypes" | "get_event_types" => true,
-        "GetLabels" | "get_labels" => true,
-        "GetListsMetadata" | "get_lists_metadata" => true,
-        "GetModels" | "get_models" => true,
-        "GetOutcomes" | "get_outcomes" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeDetector" | "describe_detector" | "GetBatchImportJobs" | "get_batch_import_jobs" | "GetBatchPredictionJobs" | "get_batch_prediction_jobs" | "GetDetectors" | "get_detectors" | "GetEntityTypes" | "get_entity_types" | "GetEventTypes" | "get_event_types" | "GetLabels" | "get_labels" | "GetListsMetadata" | "get_lists_metadata" | "GetModels" | "get_models" | "GetOutcomes" | "get_outcomes")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "appintegrations/op_create_data_integration.rs"]
 mod op_create_data_integration;
 #[path = "appintegrations/op_create_data_integration_association.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_appintegrations::Client, SdkServi
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateDataIntegration" | "create_data_integration" => true,
-        "CreateDataIntegrationAssociation" | "create_data_integration_association" => true,
-        "CreateEventIntegration" | "create_event_integration" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateDataIntegration" | "create_data_integration" | "CreateDataIntegrationAssociation" | "create_data_integration_association" | "CreateEventIntegration" | "create_event_integration")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

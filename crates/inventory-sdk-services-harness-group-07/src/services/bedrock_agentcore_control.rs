@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "bedrock_agentcore_control/op_create_workload_identity.rs"]
 mod op_create_workload_identity;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_bedrockagentcorecontrol::Client, 
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateWorkloadIdentity" | "create_workload_identity" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateWorkloadIdentity" | "create_workload_identity")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -12,10 +12,8 @@ pub(super) fn convert_create_usage_limit(output: &aws_sdk_redshiftserverless::op
     let excluded_fields: &[u32] = &[];
     let mut fields = std::collections::BTreeMap::new();
     let field_id = inventory_core::record::FieldId::new(48270).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
-        if let Some(member) = output.usage_limit.as_ref() {
-            fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::convert_shape_0046(member, 0, exclusions, excluded_fields)?)));
-        }
+    if let Some(member) = output.usage_limit.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_000::convert_shape_0036(member, 0, exclusions, excluded_fields)?)));
     }
     inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
@@ -27,11 +25,11 @@ pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkS
 let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
 let allowed_field_ids: &[u32] = &[31512, 32915, 42417, 44249, 48286];
 if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
-let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31512).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_amount(Some(convert_long_4c6f6e67_4(field_value)?)), None if true => return Err(input_value_error("missing required field amount")), None => builder, };
-let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32915).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_breach_action(Some(convert_usagelimitbreachaction_55736167654c696d6974427265616368416374696f6e_22(field_value)?)), None if false => return Err(input_value_error("missing required field breachAction")), None => builder, };
-let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(42417).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_period(Some(convert_usagelimitperiod_55736167654c696d6974506572696f64_16(field_value)?)), None if false => return Err(input_value_error("missing required field period")), None => builder, };
-let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(44249).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_resource_arn(Some(convert_string_537472696e67_6(field_value)?)), None if true => return Err(input_value_error("missing required field resourceArn")), None => builder, };
-let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(48286).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_usage_type(Some(convert_usagelimitusagetype_55736167654c696d6974557361676554797065_19(field_value)?)), None if true => return Err(input_value_error("missing required field usageType")), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31512).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_amount(Some(convert_long_4c6f6e67_4(field_value)?)), None => return Err(input_value_error("missing required field amount")), };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32915).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_breach_action(Some(convert_usagelimitbreachaction_55736167654c696d6974427265616368416374696f6e_22(field_value)?)), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(42417).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_period(Some(convert_usagelimitperiod_55736167654c696d6974506572696f64_16(field_value)?)), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(44249).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_resource_arn(Some(convert_string_537472696e67_6(field_value)?)), None => return Err(input_value_error("missing required field resourceArn")), };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(48286).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_usage_type(Some(convert_usagelimitusagetype_55736167654c696d6974557361676554797065_19(field_value)?)), None => return Err(input_value_error("missing required field usageType")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
     let output = context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await

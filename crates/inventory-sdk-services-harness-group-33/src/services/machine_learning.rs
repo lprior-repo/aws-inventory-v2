@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "machine_learning/op_create_data_source_from_s3.rs"]
 mod op_create_data_source_from_s3;
 #[path = "machine_learning/op_create_ml_model.rs"]
@@ -21,11 +19,7 @@ fn client(context: &Context) -> Result<aws_sdk_machinelearning::Client, SdkServi
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateDataSourceFromS3" | "create_data_source_from_s3" => true,
-        "CreateMLModel" | "create_ml_model" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateDataSourceFromS3" | "create_data_source_from_s3" | "CreateMLModel" | "create_ml_model")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

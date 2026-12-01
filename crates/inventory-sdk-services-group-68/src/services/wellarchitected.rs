@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "wellarchitected/op_list_agent_goals.rs"]
 mod op_list_agent_goals;
 #[path = "wellarchitected/op_list_agent_profiles.rs"]
@@ -31,16 +30,7 @@ fn client(context: &Context) -> Result<aws_sdk_wellarchitected::Client, SdkServi
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListAgentGoals" | "list_agent_goals" => true,
-        "ListAgentProfiles" | "list_agent_profiles" => true,
-        "ListLenses" | "list_lenses" => true,
-        "ListProfiles" | "list_profiles" => true,
-        "ListReviewTemplates" | "list_review_templates" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        "ListWorkloads" | "list_workloads" => true,
-        _ => false,
-    }
+    matches!(operation, "ListAgentGoals" | "list_agent_goals" | "ListAgentProfiles" | "list_agent_profiles" | "ListLenses" | "list_lenses" | "ListProfiles" | "list_profiles" | "ListReviewTemplates" | "list_review_templates" | "ListTagsForResource" | "list_tags_for_resource" | "ListWorkloads" | "list_workloads")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

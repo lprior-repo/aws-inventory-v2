@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "s3/op_create_bucket.rs"]
 mod op_create_bucket;
 #[path = "s3/op_put_bucket_policy.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_s3::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateBucket" | "create_bucket" => true,
-        "PutBucketPolicy" | "put_bucket_policy" => true,
-        "PutBucketVersioning" | "put_bucket_versioning" => true,
-        "PutObject" | "put_object" => true,
-        "PutPublicAccessBlock" | "put_public_access_block" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateBucket" | "create_bucket" | "PutBucketPolicy" | "put_bucket_policy" | "PutBucketVersioning" | "put_bucket_versioning" | "PutObject" | "put_object" | "PutPublicAccessBlock" | "put_public_access_block")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "iam/op_add_role_to_instance_profile.rs"]
 mod op_add_role_to_instance_profile;
 #[path = "iam/op_attach_role_policy.rs"]
@@ -57,29 +56,7 @@ fn client(context: &Context) -> Result<aws_sdk_iam::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "AddRoleToInstanceProfile" | "add_role_to_instance_profile" => true,
-        "AttachRolePolicy" | "attach_role_policy" => true,
-        "CreateAccessKey" | "create_access_key" => true,
-        "CreateAccountAlias" | "create_account_alias" => true,
-        "CreateGroup" | "create_group" => true,
-        "CreateInstanceProfile" | "create_instance_profile" => true,
-        "CreateLoginProfile" | "create_login_profile" => true,
-        "CreateOpenIDConnectProvider" | "create_open_id_connect_provider" => true,
-        "CreatePolicy" | "create_policy" => true,
-        "CreatePolicyVersion" | "create_policy_version" => true,
-        "CreateRole" | "create_role" => true,
-        "CreateSAMLProvider" | "create_saml_provider" => true,
-        "CreateServiceSpecificCredential" | "create_service_specific_credential" => true,
-        "CreateUser" | "create_user" => true,
-        "PutGroupPolicy" | "put_group_policy" => true,
-        "PutRolePolicy" | "put_role_policy" => true,
-        "PutUserPolicy" | "put_user_policy" => true,
-        "TagRole" | "tag_role" => true,
-        "UploadSSHPublicKey" | "upload_ssh_public_key" => true,
-        "UploadServerCertificate" | "upload_server_certificate" => true,
-        _ => false,
-    }
+    matches!(operation, "AddRoleToInstanceProfile" | "add_role_to_instance_profile" | "AttachRolePolicy" | "attach_role_policy" | "CreateAccessKey" | "create_access_key" | "CreateAccountAlias" | "create_account_alias" | "CreateGroup" | "create_group" | "CreateInstanceProfile" | "create_instance_profile" | "CreateLoginProfile" | "create_login_profile" | "CreateOpenIDConnectProvider" | "create_open_id_connect_provider" | "CreatePolicy" | "create_policy" | "CreatePolicyVersion" | "create_policy_version" | "CreateRole" | "create_role" | "CreateSAMLProvider" | "create_saml_provider" | "CreateServiceSpecificCredential" | "create_service_specific_credential" | "CreateUser" | "create_user" | "PutGroupPolicy" | "put_group_policy" | "PutRolePolicy" | "put_role_policy" | "PutUserPolicy" | "put_user_policy" | "TagRole" | "tag_role" | "UploadSSHPublicKey" | "upload_ssh_public_key" | "UploadServerCertificate" | "upload_server_certificate")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

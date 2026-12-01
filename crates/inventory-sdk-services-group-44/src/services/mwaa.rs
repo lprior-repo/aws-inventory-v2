@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "mwaa/op_list_environments.rs"]
 mod op_list_environments;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_mwaa::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListEnvironments" | "list_environments" => true,
-        _ => false,
-    }
+    matches!(operation, "ListEnvironments" | "list_environments")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

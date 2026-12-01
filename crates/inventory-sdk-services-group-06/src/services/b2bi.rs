@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "b2bi/op_get_partnership.rs"]
 mod op_get_partnership;
 #[path = "b2bi/op_get_profile.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_b2bi::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetPartnership" | "get_partnership" => true,
-        "GetProfile" | "get_profile" => true,
-        "ListCapabilities" | "list_capabilities" => true,
-        "ListPartnerships" | "list_partnerships" => true,
-        "ListProfiles" | "list_profiles" => true,
-        _ => false,
-    }
+    matches!(operation, "GetPartnership" | "get_partnership" | "GetProfile" | "get_profile" | "ListCapabilities" | "list_capabilities" | "ListPartnerships" | "list_partnerships" | "ListProfiles" | "list_profiles")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "appsync/op_create_api.rs"]
 mod op_create_api;
 #[path = "appsync/op_create_channel_namespace.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_appsync::Client, SdkServiceError>
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateApi" | "create_api" => true,
-        "CreateChannelNamespace" | "create_channel_namespace" => true,
-        "CreateDomainName" | "create_domain_name" => true,
-        "CreateGraphqlApi" | "create_graphql_api" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateApi" | "create_api" | "CreateChannelNamespace" | "create_channel_namespace" | "CreateDomainName" | "create_domain_name" | "CreateGraphqlApi" | "create_graphql_api")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

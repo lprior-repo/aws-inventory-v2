@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "shield/op_list_attacks.rs"]
 mod op_list_attacks;
 #[path = "shield/op_list_protection_groups.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_shield::Client, SdkServiceError> 
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListAttacks" | "list_attacks" => true,
-        "ListProtectionGroups" | "list_protection_groups" => true,
-        "ListProtections" | "list_protections" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        _ => false,
-    }
+    matches!(operation, "ListAttacks" | "list_attacks" | "ListProtectionGroups" | "list_protection_groups" | "ListProtections" | "list_protections" | "ListTagsForResource" | "list_tags_for_resource")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

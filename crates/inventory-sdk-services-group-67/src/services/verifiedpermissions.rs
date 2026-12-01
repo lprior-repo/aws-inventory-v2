@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "verifiedpermissions/op_get_identity_source.rs"]
 mod op_get_identity_source;
 #[path = "verifiedpermissions/op_get_policy_store.rs"]
@@ -35,18 +34,7 @@ fn client(context: &Context) -> Result<aws_sdk_verifiedpermissions::Client, SdkS
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetIdentitySource" | "get_identity_source" => true,
-        "GetPolicyStore" | "get_policy_store" => true,
-        "GetPolicyStoreAlias" | "get_policy_store_alias" => true,
-        "ListIdentitySources" | "list_identity_sources" => true,
-        "ListPolicies" | "list_policies" => true,
-        "ListPolicyStoreAliases" | "list_policy_store_aliases" => true,
-        "ListPolicyStores" | "list_policy_stores" => true,
-        "ListPolicyTemplates" | "list_policy_templates" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        _ => false,
-    }
+    matches!(operation, "GetIdentitySource" | "get_identity_source" | "GetPolicyStore" | "get_policy_store" | "GetPolicyStoreAlias" | "get_policy_store_alias" | "ListIdentitySources" | "list_identity_sources" | "ListPolicies" | "list_policies" | "ListPolicyStoreAliases" | "list_policy_store_aliases" | "ListPolicyStores" | "list_policy_stores" | "ListPolicyTemplates" | "list_policy_templates" | "ListTagsForResource" | "list_tags_for_resource")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

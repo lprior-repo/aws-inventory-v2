@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "sso_admin/op_list_account_assignments.rs"]
 mod op_list_account_assignments;
 #[path = "sso_admin/op_list_accounts_for_provisioned_permission_set.rs"]
@@ -35,18 +34,7 @@ fn client(context: &Context) -> Result<aws_sdk_ssoadmin::Client, SdkServiceError
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListAccountAssignments" | "list_account_assignments" => true,
-        "ListAccountsForProvisionedPermissionSet" | "list_accounts_for_provisioned_permission_set" => true,
-        "ListApplicationAccessScopes" | "list_application_access_scopes" => true,
-        "ListApplicationAssignments" | "list_application_assignments" => true,
-        "ListApplicationAuthenticationMethods" | "list_application_authentication_methods" => true,
-        "ListApplications" | "list_applications" => true,
-        "ListInstances" | "list_instances" => true,
-        "ListPermissionSets" | "list_permission_sets" => true,
-        "ListTrustedTokenIssuers" | "list_trusted_token_issuers" => true,
-        _ => false,
-    }
+    matches!(operation, "ListAccountAssignments" | "list_account_assignments" | "ListAccountsForProvisionedPermissionSet" | "list_accounts_for_provisioned_permission_set" | "ListApplicationAccessScopes" | "list_application_access_scopes" | "ListApplicationAssignments" | "list_application_assignments" | "ListApplicationAuthenticationMethods" | "list_application_authentication_methods" | "ListApplications" | "list_applications" | "ListInstances" | "list_instances" | "ListPermissionSets" | "list_permission_sets" | "ListTrustedTokenIssuers" | "list_trusted_token_issuers")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

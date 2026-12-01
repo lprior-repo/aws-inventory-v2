@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "sns/op_create_topic.rs"]
 mod op_create_topic;
 #[path = "sns/op_subscribe.rs"]
@@ -21,11 +19,7 @@ fn client(context: &Context) -> Result<aws_sdk_sns::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateTopic" | "create_topic" => true,
-        "Subscribe" | "subscribe" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateTopic" | "create_topic" | "Subscribe" | "subscribe")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

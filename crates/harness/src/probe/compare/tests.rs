@@ -647,9 +647,10 @@ async fn given_sdk_context_when_one_shot_list_probe_runs_then_items_and_request_
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let server = Server::new().await?;
     let context = Context::new(&server)?;
+    let account = AccountId::parse("123456789012")?;
     let (answer, requests) = server
         .capture_with(
-            context.once(&catalog, "bindings", "ListChildren", None),
+            context.once(&catalog, "bindings", "ListChildren", Some(&account)),
             server::response,
         )
         .await?;

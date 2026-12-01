@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "gameliftstreams/op_create_application.rs"]
 mod op_create_application;
 #[path = "gameliftstreams/op_create_stream_group.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_gameliftstreams::Client, SdkServi
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateApplication" | "create_application" => true,
-        "CreateStreamGroup" | "create_stream_group" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateApplication" | "create_application" | "CreateStreamGroup" | "create_stream_group")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

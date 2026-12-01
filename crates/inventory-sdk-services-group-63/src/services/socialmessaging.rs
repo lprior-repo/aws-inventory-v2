@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "socialmessaging/op_list_linked_whats_app_business_accounts.rs"]
 mod op_list_linked_whats_app_business_accounts;
 #[path = "socialmessaging/op_list_tags_for_resource.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_socialmessaging::Client, SdkServi
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListLinkedWhatsAppBusinessAccounts" | "list_linked_whats_app_business_accounts" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        _ => false,
-    }
+    matches!(operation, "ListLinkedWhatsAppBusinessAccounts" | "list_linked_whats_app_business_accounts" | "ListTagsForResource" | "list_tags_for_resource")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

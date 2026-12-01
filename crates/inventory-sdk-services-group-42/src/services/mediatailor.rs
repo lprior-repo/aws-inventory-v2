@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "mediatailor/op_list_channels.rs"]
 mod op_list_channels;
 #[path = "mediatailor/op_list_source_locations.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_mediatailor::Client, SdkServiceEr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListChannels" | "list_channels" => true,
-        "ListSourceLocations" | "list_source_locations" => true,
-        _ => false,
-    }
+    matches!(operation, "ListChannels" | "list_channels" | "ListSourceLocations" | "list_source_locations")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

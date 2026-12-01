@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "medical_imaging/op_get_datastore.rs"]
 mod op_get_datastore;
 #[path = "medical_imaging/op_list_datastores.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_medicalimaging::Client, SdkServic
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetDatastore" | "get_datastore" => true,
-        "ListDatastores" | "list_datastores" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        _ => false,
-    }
+    matches!(operation, "GetDatastore" | "get_datastore" | "ListDatastores" | "list_datastores" | "ListTagsForResource" | "list_tags_for_resource")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

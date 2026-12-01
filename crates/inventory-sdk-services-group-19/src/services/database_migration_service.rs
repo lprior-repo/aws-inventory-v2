@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "database_migration_service/op_describe_connections.rs"]
 mod op_describe_connections;
 #[path = "database_migration_service/op_describe_data_migrations.rs"]
@@ -43,22 +42,7 @@ fn client(context: &Context) -> Result<aws_sdk_databasemigration::Client, SdkSer
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeConnections" | "describe_connections" => true,
-        "DescribeDataMigrations" | "describe_data_migrations" => true,
-        "DescribeDataProviders" | "describe_data_providers" => true,
-        "DescribeEventSubscriptions" | "describe_event_subscriptions" => true,
-        "DescribeFleetAdvisorCollectors" | "describe_fleet_advisor_collectors" => true,
-        "DescribeFleetAdvisorDatabases" | "describe_fleet_advisor_databases" => true,
-        "DescribeInstanceProfiles" | "describe_instance_profiles" => true,
-        "DescribeMigrationProjects" | "describe_migration_projects" => true,
-        "DescribePendingMaintenanceActions" | "describe_pending_maintenance_actions" => true,
-        "DescribeReplicationSubnetGroups" | "describe_replication_subnet_groups" => true,
-        "DescribeReplicationTaskAssessmentRuns" | "describe_replication_task_assessment_runs" => true,
-        "DescribeReplicationTaskIndividualAssessments" | "describe_replication_task_individual_assessments" => true,
-        "DescribeReplications" | "describe_replications" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeConnections" | "describe_connections" | "DescribeDataMigrations" | "describe_data_migrations" | "DescribeDataProviders" | "describe_data_providers" | "DescribeEventSubscriptions" | "describe_event_subscriptions" | "DescribeFleetAdvisorCollectors" | "describe_fleet_advisor_collectors" | "DescribeFleetAdvisorDatabases" | "describe_fleet_advisor_databases" | "DescribeInstanceProfiles" | "describe_instance_profiles" | "DescribeMigrationProjects" | "describe_migration_projects" | "DescribePendingMaintenanceActions" | "describe_pending_maintenance_actions" | "DescribeReplicationSubnetGroups" | "describe_replication_subnet_groups" | "DescribeReplicationTaskAssessmentRuns" | "describe_replication_task_assessment_runs" | "DescribeReplicationTaskIndividualAssessments" | "describe_replication_task_individual_assessments" | "DescribeReplications" | "describe_replications")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

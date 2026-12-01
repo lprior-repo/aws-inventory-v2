@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "drs/op_describe_jobs.rs"]
 mod op_describe_jobs;
 #[path = "drs/op_describe_launch_configuration_templates.rs"]
@@ -39,20 +38,7 @@ fn client(context: &Context) -> Result<aws_sdk_drs::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeJobs" | "describe_jobs" => true,
-        "DescribeLaunchConfigurationTemplates" | "describe_launch_configuration_templates" => true,
-        "DescribeRecoveryInstances" | "describe_recovery_instances" => true,
-        "DescribeRecoverySnapshots" | "describe_recovery_snapshots" => true,
-        "DescribeReplicationConfigurationTemplates" | "describe_replication_configuration_templates" => true,
-        "DescribeSourceNetworks" | "describe_source_networks" => true,
-        "DescribeSourceServers" | "describe_source_servers" => true,
-        "ListRecoveryPlanExecutionSteps" | "list_recovery_plan_execution_steps" => true,
-        "ListRecoveryPlanExecutions" | "list_recovery_plan_executions" => true,
-        "ListRecoveryPlanSteps" | "list_recovery_plan_steps" => true,
-        "ListRecoveryPlans" | "list_recovery_plans" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeJobs" | "describe_jobs" | "DescribeLaunchConfigurationTemplates" | "describe_launch_configuration_templates" | "DescribeRecoveryInstances" | "describe_recovery_instances" | "DescribeRecoverySnapshots" | "describe_recovery_snapshots" | "DescribeReplicationConfigurationTemplates" | "describe_replication_configuration_templates" | "DescribeSourceNetworks" | "describe_source_networks" | "DescribeSourceServers" | "describe_source_servers" | "ListRecoveryPlanExecutionSteps" | "list_recovery_plan_execution_steps" | "ListRecoveryPlanExecutions" | "list_recovery_plan_executions" | "ListRecoveryPlanSteps" | "list_recovery_plan_steps" | "ListRecoveryPlans" | "list_recovery_plans")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "codeconnections/op_create_connection.rs"]
 mod op_create_connection;
 #[path = "codeconnections/op_create_host.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_codeconnections::Client, SdkServi
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateConnection" | "create_connection" => true,
-        "CreateHost" | "create_host" => true,
-        "CreateRepositoryLink" | "create_repository_link" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateConnection" | "create_connection" | "CreateHost" | "create_host" | "CreateRepositoryLink" | "create_repository_link")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

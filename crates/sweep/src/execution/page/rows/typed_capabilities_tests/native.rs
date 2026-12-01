@@ -1,4 +1,4 @@
-use super::fixture::{bytes, decode};
+use super::fixture::bytes;
 use super::*;
 use catalog_tool::smithy;
 use std::collections::BTreeSet;

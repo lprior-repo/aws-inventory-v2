@@ -93,7 +93,12 @@ fn unreferenced_shape_has_no_emitted_converter() -> Result<(), CodegenError> {
         .map(|(_, source)| source.as_str())
         .collect::<String>();
     // Then only the operation-reachable converter is present.
+    assert_eq!(
+        helper_source
+            .matches("pub(crate) fn convert_shape_")
+            .count(),
+        1
+    );
     assert!(helper_source.contains("convert_shape_0000"));
-    assert!(!helper_source.contains("UnreferencedValue"));
     Ok(())
 }

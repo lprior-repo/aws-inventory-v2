@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "rum/op_create_app_monitor.rs"]
 mod op_create_app_monitor;
 
@@ -19,10 +17,7 @@ fn client(context: &Context) -> Result<aws_sdk_rum::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateAppMonitor" | "create_app_monitor" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateAppMonitor" | "create_app_monitor")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

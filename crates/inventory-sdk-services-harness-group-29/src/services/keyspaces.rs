@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "keyspaces/op_create_keyspace.rs"]
 mod op_create_keyspace;
 #[path = "keyspaces/op_create_table.rs"]
@@ -23,12 +21,7 @@ fn client(context: &Context) -> Result<aws_sdk_keyspaces::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateKeyspace" | "create_keyspace" => true,
-        "CreateTable" | "create_table" => true,
-        "CreateType" | "create_type" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateKeyspace" | "create_keyspace" | "CreateTable" | "create_table" | "CreateType" | "create_type")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

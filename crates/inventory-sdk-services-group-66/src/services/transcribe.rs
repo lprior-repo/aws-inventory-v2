@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "transcribe/op_describe_language_model.rs"]
 mod op_describe_language_model;
 #[path = "transcribe/op_get_call_analytics_category.rs"]
@@ -39,20 +38,7 @@ fn client(context: &Context) -> Result<aws_sdk_transcribe::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeLanguageModel" | "describe_language_model" => true,
-        "GetCallAnalyticsCategory" | "get_call_analytics_category" => true,
-        "ListCallAnalyticsCategories" | "list_call_analytics_categories" => true,
-        "ListCallAnalyticsJobs" | "list_call_analytics_jobs" => true,
-        "ListLanguageModels" | "list_language_models" => true,
-        "ListMedicalScribeJobs" | "list_medical_scribe_jobs" => true,
-        "ListMedicalTranscriptionJobs" | "list_medical_transcription_jobs" => true,
-        "ListMedicalVocabularies" | "list_medical_vocabularies" => true,
-        "ListTranscriptionJobs" | "list_transcription_jobs" => true,
-        "ListVocabularies" | "list_vocabularies" => true,
-        "ListVocabularyFilters" | "list_vocabulary_filters" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeLanguageModel" | "describe_language_model" | "GetCallAnalyticsCategory" | "get_call_analytics_category" | "ListCallAnalyticsCategories" | "list_call_analytics_categories" | "ListCallAnalyticsJobs" | "list_call_analytics_jobs" | "ListLanguageModels" | "list_language_models" | "ListMedicalScribeJobs" | "list_medical_scribe_jobs" | "ListMedicalTranscriptionJobs" | "list_medical_transcription_jobs" | "ListMedicalVocabularies" | "list_medical_vocabularies" | "ListTranscriptionJobs" | "list_transcription_jobs" | "ListVocabularies" | "list_vocabularies" | "ListVocabularyFilters" | "list_vocabulary_filters")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

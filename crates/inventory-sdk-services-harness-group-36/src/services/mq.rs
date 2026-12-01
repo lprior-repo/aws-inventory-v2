@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "mq/op_create_broker.rs"]
 mod op_create_broker;
 #[path = "mq/op_create_configuration.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_mq::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateBroker" | "create_broker" => true,
-        "CreateConfiguration" | "create_configuration" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateBroker" | "create_broker" | "CreateConfiguration" | "create_configuration")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

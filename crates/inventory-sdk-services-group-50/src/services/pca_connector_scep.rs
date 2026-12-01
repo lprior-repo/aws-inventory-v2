@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "pca_connector_scep/op_list_challenge_metadata.rs"]
 mod op_list_challenge_metadata;
 #[path = "pca_connector_scep/op_list_connectors.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_pcaconnectorscep::Client, SdkServ
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListChallengeMetadata" | "list_challenge_metadata" => true,
-        "ListConnectors" | "list_connectors" => true,
-        _ => false,
-    }
+    matches!(operation, "ListChallengeMetadata" | "list_challenge_metadata" | "ListConnectors" | "list_connectors")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

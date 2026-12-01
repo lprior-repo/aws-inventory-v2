@@ -1,7 +1,6 @@
 use super::super::super::{PageParts, PageRequest, assembly, call};
 use super::*;
 use crate::{
-    SweepError,
     execution::{page, test_transport::Resources},
     sdk_test_support::{ReplayResponse, SdkReplay},
 };

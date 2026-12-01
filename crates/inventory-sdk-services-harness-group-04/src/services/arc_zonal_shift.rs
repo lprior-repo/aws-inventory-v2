@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "arc_zonal_shift/op_start_zonal_shift.rs"]
 mod op_start_zonal_shift;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_arczonalshift::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "StartZonalShift" | "start_zonal_shift" => true,
-        _ => false,
-    }
+    matches!(operation, "StartZonalShift" | "start_zonal_shift")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

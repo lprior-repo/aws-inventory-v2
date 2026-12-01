@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "verifiedpermissions/op_create_identity_source.rs"]
 mod op_create_identity_source;
 #[path = "verifiedpermissions/op_create_policy.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_verifiedpermissions::Client, SdkS
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateIdentitySource" | "create_identity_source" => true,
-        "CreatePolicy" | "create_policy" => true,
-        "CreatePolicyStore" | "create_policy_store" => true,
-        "CreatePolicyStoreAlias" | "create_policy_store_alias" => true,
-        "CreatePolicyTemplate" | "create_policy_template" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateIdentitySource" | "create_identity_source" | "CreatePolicy" | "create_policy" | "CreatePolicyStore" | "create_policy_store" | "CreatePolicyStoreAlias" | "create_policy_store_alias" | "CreatePolicyTemplate" | "create_policy_template")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

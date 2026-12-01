@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "opensearch/op_add_direct_query_data_source.rs"]
 mod op_add_direct_query_data_source;
 #[path = "opensearch/op_create_application.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_opensearch::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "AddDirectQueryDataSource" | "add_direct_query_data_source" => true,
-        "CreateApplication" | "create_application" => true,
-        "CreateDomain" | "create_domain" => true,
-        "CreateVpcEndpoint" | "create_vpc_endpoint" => true,
-        _ => false,
-    }
+    matches!(operation, "AddDirectQueryDataSource" | "add_direct_query_data_source" | "CreateApplication" | "create_application" | "CreateDomain" | "create_domain" | "CreateVpcEndpoint" | "create_vpc_endpoint")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

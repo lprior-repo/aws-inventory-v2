@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "kafka/op_create_channel.rs"]
 mod op_create_channel;
 #[path = "kafka/op_create_cluster_v2.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_kafka::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateChannel" | "create_channel" => true,
-        "CreateClusterV2" | "create_cluster_v2" => true,
-        "CreateConfiguration" | "create_configuration" => true,
-        "CreateReplicator" | "create_replicator" => true,
-        "CreateTopic" | "create_topic" => true,
-        "UpdateConfiguration" | "update_configuration" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateChannel" | "create_channel" | "CreateClusterV2" | "create_cluster_v2" | "CreateConfiguration" | "create_configuration" | "CreateReplicator" | "create_replicator" | "CreateTopic" | "create_topic" | "UpdateConfiguration" | "update_configuration")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

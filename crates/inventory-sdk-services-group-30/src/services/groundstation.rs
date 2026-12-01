@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "groundstation/op_get_mission_profile.rs"]
 mod op_get_mission_profile;
 #[path = "groundstation/op_list_configs.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_groundstation::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetMissionProfile" | "get_mission_profile" => true,
-        "ListConfigs" | "list_configs" => true,
-        "ListDataflowEndpointGroups" | "list_dataflow_endpoint_groups" => true,
-        "ListMissionProfiles" | "list_mission_profiles" => true,
-        "ListSatellites" | "list_satellites" => true,
-        _ => false,
-    }
+    matches!(operation, "GetMissionProfile" | "get_mission_profile" | "ListConfigs" | "list_configs" | "ListDataflowEndpointGroups" | "list_dataflow_endpoint_groups" | "ListMissionProfiles" | "list_mission_profiles" | "ListSatellites" | "list_satellites")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

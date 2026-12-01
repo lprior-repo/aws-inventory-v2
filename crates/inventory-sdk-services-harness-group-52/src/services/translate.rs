@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "translate/op_import_terminology.rs"]
 mod op_import_terminology;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_translate::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ImportTerminology" | "import_terminology" => true,
-        _ => false,
-    }
+    matches!(operation, "ImportTerminology" | "import_terminology")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "identitystore/op_describe_identity_store.rs"]
 mod op_describe_identity_store;
 #[path = "identitystore/op_list_groups.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_identitystore::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeIdentityStore" | "describe_identity_store" => true,
-        "ListGroups" | "list_groups" => true,
-        "ListIdentityStores" | "list_identity_stores" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeIdentityStore" | "describe_identity_store" | "ListGroups" | "list_groups" | "ListIdentityStores" | "list_identity_stores")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

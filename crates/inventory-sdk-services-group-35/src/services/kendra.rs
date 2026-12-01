@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "kendra/op_list_access_control_configurations.rs"]
 mod op_list_access_control_configurations;
 #[path = "kendra/op_list_data_sources.rs"]
@@ -33,17 +32,7 @@ fn client(context: &Context) -> Result<aws_sdk_kendra::Client, SdkServiceError> 
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListAccessControlConfigurations" | "list_access_control_configurations" => true,
-        "ListDataSources" | "list_data_sources" => true,
-        "ListExperiences" | "list_experiences" => true,
-        "ListFaqs" | "list_faqs" => true,
-        "ListFeaturedResultsSets" | "list_featured_results_sets" => true,
-        "ListIndices" | "list_indices" => true,
-        "ListQuerySuggestionsBlockLists" | "list_query_suggestions_block_lists" => true,
-        "ListThesauri" | "list_thesauri" => true,
-        _ => false,
-    }
+    matches!(operation, "ListAccessControlConfigurations" | "list_access_control_configurations" | "ListDataSources" | "list_data_sources" | "ListExperiences" | "list_experiences" | "ListFaqs" | "list_faqs" | "ListFeaturedResultsSets" | "list_featured_results_sets" | "ListIndices" | "list_indices" | "ListQuerySuggestionsBlockLists" | "list_query_suggestions_block_lists" | "ListThesauri" | "list_thesauri")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

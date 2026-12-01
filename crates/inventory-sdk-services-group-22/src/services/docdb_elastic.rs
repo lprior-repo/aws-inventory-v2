@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "docdb_elastic/op_list_cluster_snapshots.rs"]
 mod op_list_cluster_snapshots;
 #[path = "docdb_elastic/op_list_clusters.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_docdbelastic::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListClusterSnapshots" | "list_cluster_snapshots" => true,
-        "ListClusters" | "list_clusters" => true,
-        "ListPendingMaintenanceActions" | "list_pending_maintenance_actions" => true,
-        _ => false,
-    }
+    matches!(operation, "ListClusterSnapshots" | "list_cluster_snapshots" | "ListClusters" | "list_clusters" | "ListPendingMaintenanceActions" | "list_pending_maintenance_actions")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

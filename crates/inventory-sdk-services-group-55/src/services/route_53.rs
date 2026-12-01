@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "route_53/op_get_dnssec.rs"]
 mod op_get_dnssec;
 #[path = "route_53/op_get_health_check.rs"]
@@ -51,26 +50,7 @@ fn client(context: &Context) -> Result<aws_sdk_route53::Client, SdkServiceError>
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetDNSSEC" | "get_dnssec" => true,
-        "GetHealthCheck" | "get_health_check" => true,
-        "GetHostedZone" | "get_hosted_zone" => true,
-        "GetQueryLoggingConfig" | "get_query_logging_config" => true,
-        "GetReusableDelegationSet" | "get_reusable_delegation_set" => true,
-        "GetTrafficPolicyInstance" | "get_traffic_policy_instance" => true,
-        "ListCidrCollections" | "list_cidr_collections" => true,
-        "ListCidrLocations" | "list_cidr_locations" => true,
-        "ListHealthChecks" | "list_health_checks" => true,
-        "ListHostedZones" | "list_hosted_zones" => true,
-        "ListHostedZonesByName" | "list_hosted_zones_by_name" => true,
-        "ListQueryLoggingConfigs" | "list_query_logging_configs" => true,
-        "ListReusableDelegationSets" | "list_reusable_delegation_sets" => true,
-        "ListTrafficPolicies" | "list_traffic_policies" => true,
-        "ListTrafficPolicyInstances" | "list_traffic_policy_instances" => true,
-        "ListTrafficPolicyInstancesByHostedZone" | "list_traffic_policy_instances_by_hosted_zone" => true,
-        "ListTrafficPolicyInstancesByPolicy" | "list_traffic_policy_instances_by_policy" => true,
-        _ => false,
-    }
+    matches!(operation, "GetDNSSEC" | "get_dnssec" | "GetHealthCheck" | "get_health_check" | "GetHostedZone" | "get_hosted_zone" | "GetQueryLoggingConfig" | "get_query_logging_config" | "GetReusableDelegationSet" | "get_reusable_delegation_set" | "GetTrafficPolicyInstance" | "get_traffic_policy_instance" | "ListCidrCollections" | "list_cidr_collections" | "ListCidrLocations" | "list_cidr_locations" | "ListHealthChecks" | "list_health_checks" | "ListHostedZones" | "list_hosted_zones" | "ListHostedZonesByName" | "list_hosted_zones_by_name" | "ListQueryLoggingConfigs" | "list_query_logging_configs" | "ListReusableDelegationSets" | "list_reusable_delegation_sets" | "ListTrafficPolicies" | "list_traffic_policies" | "ListTrafficPolicyInstances" | "list_traffic_policy_instances" | "ListTrafficPolicyInstancesByHostedZone" | "list_traffic_policy_instances_by_hosted_zone" | "ListTrafficPolicyInstancesByPolicy" | "list_traffic_policy_instances_by_policy")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

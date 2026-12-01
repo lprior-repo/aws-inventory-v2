@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "auto_scaling/op_create_auto_scaling_group.rs"]
 mod op_create_auto_scaling_group;
 #[path = "auto_scaling/op_put_scaling_policy.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_autoscaling::Client, SdkServiceEr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateAutoScalingGroup" | "create_auto_scaling_group" => true,
-        "PutScalingPolicy" | "put_scaling_policy" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateAutoScalingGroup" | "create_auto_scaling_group" | "PutScalingPolicy" | "put_scaling_policy")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

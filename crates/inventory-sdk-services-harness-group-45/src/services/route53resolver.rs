@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "route53resolver/op_associate_firewall_rule_group.rs"]
 mod op_associate_firewall_rule_group;
 #[path = "route53resolver/op_associate_resolver_query_log_config.rs"]
@@ -37,19 +36,7 @@ fn client(context: &Context) -> Result<aws_sdk_route53resolver::Client, SdkServi
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "AssociateFirewallRuleGroup" | "associate_firewall_rule_group" => true,
-        "AssociateResolverQueryLogConfig" | "associate_resolver_query_log_config" => true,
-        "AssociateResolverRule" | "associate_resolver_rule" => true,
-        "CreateFirewallDomainList" | "create_firewall_domain_list" => true,
-        "CreateFirewallRuleGroup" | "create_firewall_rule_group" => true,
-        "CreateOutpostResolver" | "create_outpost_resolver" => true,
-        "CreateResolverEndpoint" | "create_resolver_endpoint" => true,
-        "CreateResolverQueryLogConfig" | "create_resolver_query_log_config" => true,
-        "CreateResolverRule" | "create_resolver_rule" => true,
-        "UpdateResolverDnssecConfig" | "update_resolver_dnssec_config" => true,
-        _ => false,
-    }
+    matches!(operation, "AssociateFirewallRuleGroup" | "associate_firewall_rule_group" | "AssociateResolverQueryLogConfig" | "associate_resolver_query_log_config" | "AssociateResolverRule" | "associate_resolver_rule" | "CreateFirewallDomainList" | "create_firewall_domain_list" | "CreateFirewallRuleGroup" | "create_firewall_rule_group" | "CreateOutpostResolver" | "create_outpost_resolver" | "CreateResolverEndpoint" | "create_resolver_endpoint" | "CreateResolverQueryLogConfig" | "create_resolver_query_log_config" | "CreateResolverRule" | "create_resolver_rule" | "UpdateResolverDnssecConfig" | "update_resolver_dnssec_config")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

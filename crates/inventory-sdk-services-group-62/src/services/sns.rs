@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "sns/op_get_data_protection_policy.rs"]
 mod op_get_data_protection_policy;
 #[path = "sns/op_get_subscription_attributes.rs"]
@@ -35,18 +34,7 @@ fn client(context: &Context) -> Result<aws_sdk_sns::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetDataProtectionPolicy" | "get_data_protection_policy" => true,
-        "GetSubscriptionAttributes" | "get_subscription_attributes" => true,
-        "GetTopicAttributes" | "get_topic_attributes" => true,
-        "ListOriginationNumbers" | "list_origination_numbers" => true,
-        "ListPlatformApplications" | "list_platform_applications" => true,
-        "ListSubscriptions" | "list_subscriptions" => true,
-        "ListSubscriptionsByTopic" | "list_subscriptions_by_topic" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        "ListTopics" | "list_topics" => true,
-        _ => false,
-    }
+    matches!(operation, "GetDataProtectionPolicy" | "get_data_protection_policy" | "GetSubscriptionAttributes" | "get_subscription_attributes" | "GetTopicAttributes" | "get_topic_attributes" | "ListOriginationNumbers" | "list_origination_numbers" | "ListPlatformApplications" | "list_platform_applications" | "ListSubscriptions" | "list_subscriptions" | "ListSubscriptionsByTopic" | "list_subscriptions_by_topic" | "ListTagsForResource" | "list_tags_for_resource" | "ListTopics" | "list_topics")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

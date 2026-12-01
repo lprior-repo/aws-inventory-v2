@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "imagebuilder/op_list_component_build_versions.rs"]
 mod op_list_component_build_versions;
 #[path = "imagebuilder/op_list_components.rs"]
@@ -41,21 +40,7 @@ fn client(context: &Context) -> Result<aws_sdk_imagebuilder::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListComponentBuildVersions" | "list_component_build_versions" => true,
-        "ListComponents" | "list_components" => true,
-        "ListContainerRecipes" | "list_container_recipes" => true,
-        "ListDistributionConfigurations" | "list_distribution_configurations" => true,
-        "ListImagePackages" | "list_image_packages" => true,
-        "ListImagePipelines" | "list_image_pipelines" => true,
-        "ListImageRecipes" | "list_image_recipes" => true,
-        "ListImages" | "list_images" => true,
-        "ListInfrastructureConfigurations" | "list_infrastructure_configurations" => true,
-        "ListLifecyclePolicies" | "list_lifecycle_policies" => true,
-        "ListWorkflowBuildVersions" | "list_workflow_build_versions" => true,
-        "ListWorkflows" | "list_workflows" => true,
-        _ => false,
-    }
+    matches!(operation, "ListComponentBuildVersions" | "list_component_build_versions" | "ListComponents" | "list_components" | "ListContainerRecipes" | "list_container_recipes" | "ListDistributionConfigurations" | "list_distribution_configurations" | "ListImagePackages" | "list_image_packages" | "ListImagePipelines" | "list_image_pipelines" | "ListImageRecipes" | "list_image_recipes" | "ListImages" | "list_images" | "ListInfrastructureConfigurations" | "list_infrastructure_configurations" | "ListLifecyclePolicies" | "list_lifecycle_policies" | "ListWorkflowBuildVersions" | "list_workflow_build_versions" | "ListWorkflows" | "list_workflows")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

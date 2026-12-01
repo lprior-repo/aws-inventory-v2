@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "opensearch/op_list_applications.rs"]
 mod op_list_applications;
 #[path = "opensearch/op_list_direct_query_data_sources.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_opensearch::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListApplications" | "list_applications" => true,
-        "ListDirectQueryDataSources" | "list_direct_query_data_sources" => true,
-        "ListDomainNames" | "list_domain_names" => true,
-        "ListVpcEndpoints" | "list_vpc_endpoints" => true,
-        _ => false,
-    }
+    matches!(operation, "ListApplications" | "list_applications" | "ListDirectQueryDataSources" | "list_direct_query_data_sources" | "ListDomainNames" | "list_domain_names" | "ListVpcEndpoints" | "list_vpc_endpoints")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

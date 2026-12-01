@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "chime_sdk_media_pipelines/op_create_media_capture_pipeline.rs"]
 mod op_create_media_capture_pipeline;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_chimesdkmediapipelines::Client, S
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateMediaCapturePipeline" | "create_media_capture_pipeline" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateMediaCapturePipeline" | "create_media_capture_pipeline")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

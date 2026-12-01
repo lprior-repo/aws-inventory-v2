@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "acm/op_create_acme_domain_validation.rs"]
 mod op_create_acme_domain_validation;
 #[path = "acm/op_create_acme_endpoint.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_acm::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateAcmeDomainValidation" | "create_acme_domain_validation" => true,
-        "CreateAcmeEndpoint" | "create_acme_endpoint" => true,
-        "CreateAcmeExternalAccountBinding" | "create_acme_external_account_binding" => true,
-        "RequestCertificate" | "request_certificate" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateAcmeDomainValidation" | "create_acme_domain_validation" | "CreateAcmeEndpoint" | "create_acme_endpoint" | "CreateAcmeExternalAccountBinding" | "create_acme_external_account_binding" | "RequestCertificate" | "request_certificate")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

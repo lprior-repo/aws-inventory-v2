@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "ssm_incidents/op_create_response_plan.rs"]
 mod op_create_response_plan;
 #[path = "ssm_incidents/op_start_incident.rs"]
@@ -21,11 +19,7 @@ fn client(context: &Context) -> Result<aws_sdk_ssmincidents::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateResponsePlan" | "create_response_plan" => true,
-        "StartIncident" | "start_incident" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateResponsePlan" | "create_response_plan" | "StartIncident" | "start_incident")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

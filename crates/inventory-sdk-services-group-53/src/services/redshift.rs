@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "redshift/op_describe_cluster_db_revisions.rs"]
 mod op_describe_cluster_db_revisions;
 #[path = "redshift/op_describe_cluster_parameter_groups.rs"]
@@ -61,31 +60,7 @@ fn client(context: &Context) -> Result<aws_sdk_redshift::Client, SdkServiceError
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeClusterDbRevisions" | "describe_cluster_db_revisions" => true,
-        "DescribeClusterParameterGroups" | "describe_cluster_parameter_groups" => true,
-        "DescribeClusterSecurityGroups" | "describe_cluster_security_groups" => true,
-        "DescribeClusterSnapshots" | "describe_cluster_snapshots" => true,
-        "DescribeClusterSubnetGroups" | "describe_cluster_subnet_groups" => true,
-        "DescribeDataSharesForProducer" | "describe_data_shares_for_producer" => true,
-        "DescribeEndpointAccess" | "describe_endpoint_access" => true,
-        "DescribeEndpointAuthorization" | "describe_endpoint_authorization" => true,
-        "DescribeEventSubscriptions" | "describe_event_subscriptions" => true,
-        "DescribeHsmClientCertificates" | "describe_hsm_client_certificates" => true,
-        "DescribeHsmConfigurations" | "describe_hsm_configurations" => true,
-        "DescribeInboundIntegrations" | "describe_inbound_integrations" => true,
-        "DescribeIntegrations" | "describe_integrations" => true,
-        "DescribeQev2IdcApplications" | "describe_qev2_idc_applications" => true,
-        "DescribeRedshiftIdcApplications" | "describe_redshift_idc_applications" => true,
-        "DescribeReservedNodeExchangeStatus" | "describe_reserved_node_exchange_status" => true,
-        "DescribeReservedNodes" | "describe_reserved_nodes" => true,
-        "DescribeScheduledActions" | "describe_scheduled_actions" => true,
-        "DescribeSnapshotCopyGrants" | "describe_snapshot_copy_grants" => true,
-        "DescribeSnapshotSchedules" | "describe_snapshot_schedules" => true,
-        "DescribeUsageLimits" | "describe_usage_limits" => true,
-        "ListRecommendations" | "list_recommendations" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeClusterDbRevisions" | "describe_cluster_db_revisions" | "DescribeClusterParameterGroups" | "describe_cluster_parameter_groups" | "DescribeClusterSecurityGroups" | "describe_cluster_security_groups" | "DescribeClusterSnapshots" | "describe_cluster_snapshots" | "DescribeClusterSubnetGroups" | "describe_cluster_subnet_groups" | "DescribeDataSharesForProducer" | "describe_data_shares_for_producer" | "DescribeEndpointAccess" | "describe_endpoint_access" | "DescribeEndpointAuthorization" | "describe_endpoint_authorization" | "DescribeEventSubscriptions" | "describe_event_subscriptions" | "DescribeHsmClientCertificates" | "describe_hsm_client_certificates" | "DescribeHsmConfigurations" | "describe_hsm_configurations" | "DescribeInboundIntegrations" | "describe_inbound_integrations" | "DescribeIntegrations" | "describe_integrations" | "DescribeQev2IdcApplications" | "describe_qev2_idc_applications" | "DescribeRedshiftIdcApplications" | "describe_redshift_idc_applications" | "DescribeReservedNodeExchangeStatus" | "describe_reserved_node_exchange_status" | "DescribeReservedNodes" | "describe_reserved_nodes" | "DescribeScheduledActions" | "describe_scheduled_actions" | "DescribeSnapshotCopyGrants" | "describe_snapshot_copy_grants" | "DescribeSnapshotSchedules" | "describe_snapshot_schedules" | "DescribeUsageLimits" | "describe_usage_limits" | "ListRecommendations" | "list_recommendations")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

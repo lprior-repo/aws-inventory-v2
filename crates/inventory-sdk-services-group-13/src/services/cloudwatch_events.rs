@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "cloudwatch_events/op_describe_api_destination.rs"]
 mod op_describe_api_destination;
 #[path = "cloudwatch_events/op_describe_archive.rs"]
@@ -39,20 +38,7 @@ fn client(context: &Context) -> Result<aws_sdk_cloudwatchevents::Client, SdkServ
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeApiDestination" | "describe_api_destination" => true,
-        "DescribeArchive" | "describe_archive" => true,
-        "DescribeConnection" | "describe_connection" => true,
-        "DescribeEventBus" | "describe_event_bus" => true,
-        "ListApiDestinations" | "list_api_destinations" => true,
-        "ListArchives" | "list_archives" => true,
-        "ListConnections" | "list_connections" => true,
-        "ListEventBuses" | "list_event_buses" => true,
-        "ListEventSources" | "list_event_sources" => true,
-        "ListReplays" | "list_replays" => true,
-        "ListRules" | "list_rules" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeApiDestination" | "describe_api_destination" | "DescribeArchive" | "describe_archive" | "DescribeConnection" | "describe_connection" | "DescribeEventBus" | "describe_event_bus" | "ListApiDestinations" | "list_api_destinations" | "ListArchives" | "list_archives" | "ListConnections" | "list_connections" | "ListEventBuses" | "list_event_buses" | "ListEventSources" | "list_event_sources" | "ListReplays" | "list_replays" | "ListRules" | "list_rules")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

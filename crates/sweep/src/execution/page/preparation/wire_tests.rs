@@ -147,17 +147,9 @@ async fn given_discovered_inventory_when_probe_lease_is_invalid_then_data_call_i
         account: Some(&account),
         endpoint_override: None,
     };
-    let credentials = crate::credentials::TestCredentials::new("us-east-1");
     let (answer, captured) = tokio::time::timeout(Duration::from_secs(5), async {
         tokio::join!(
-            crate::call_once(
-                &catalog,
-                &credentials,
-                bootstrap.client,
-                bootstrap.executor,
-                plan,
-                scope,
-            ),
+            crate::call_once(&catalog, bootstrap.client, bootstrap.executor, plan, scope,),
             serve(listener, r#"{"Endpoints":[]}"#)
         )
     })

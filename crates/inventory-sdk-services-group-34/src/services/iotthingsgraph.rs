@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "iotthingsgraph/op_search_flow_templates.rs"]
 mod op_search_flow_templates;
 #[path = "iotthingsgraph/op_search_system_instances.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_iotthingsgraph::Client, SdkServic
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "SearchFlowTemplates" | "search_flow_templates" => true,
-        "SearchSystemInstances" | "search_system_instances" => true,
-        "SearchSystemTemplates" | "search_system_templates" => true,
-        _ => false,
-    }
+    matches!(operation, "SearchFlowTemplates" | "search_flow_templates" | "SearchSystemInstances" | "search_system_instances" | "SearchSystemTemplates" | "search_system_templates")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

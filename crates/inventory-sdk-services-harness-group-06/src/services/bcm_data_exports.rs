@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "bcm_data_exports/op_create_export.rs"]
 mod op_create_export;
 
@@ -19,10 +17,7 @@ fn client(context: &Context) -> Result<aws_sdk_bcmdataexports::Client, SdkServic
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateExport" | "create_export" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateExport" | "create_export")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

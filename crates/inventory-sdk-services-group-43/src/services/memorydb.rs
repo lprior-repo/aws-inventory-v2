@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "memorydb/op_describe_acls.rs"]
 mod op_describe_acls;
 #[path = "memorydb/op_describe_clusters.rs"]
@@ -31,16 +30,7 @@ fn client(context: &Context) -> Result<aws_sdk_memorydb::Client, SdkServiceError
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeACLs" | "describe_acls" => true,
-        "DescribeClusters" | "describe_clusters" => true,
-        "DescribeMultiRegionClusters" | "describe_multi_region_clusters" => true,
-        "DescribeParameterGroups" | "describe_parameter_groups" => true,
-        "DescribeSnapshots" | "describe_snapshots" => true,
-        "DescribeSubnetGroups" | "describe_subnet_groups" => true,
-        "DescribeUsers" | "describe_users" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeACLs" | "describe_acls" | "DescribeClusters" | "describe_clusters" | "DescribeMultiRegionClusters" | "describe_multi_region_clusters" | "DescribeParameterGroups" | "describe_parameter_groups" | "DescribeSnapshots" | "describe_snapshots" | "DescribeSubnetGroups" | "describe_subnet_groups" | "DescribeUsers" | "describe_users")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

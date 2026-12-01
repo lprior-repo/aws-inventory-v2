@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "mediaconnect/op_create_bridge.rs"]
 mod op_create_bridge;
 #[path = "mediaconnect/op_create_flow.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_mediaconnect::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateBridge" | "create_bridge" => true,
-        "CreateFlow" | "create_flow" => true,
-        "CreateGateway" | "create_gateway" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateBridge" | "create_bridge" | "CreateFlow" | "create_flow" | "CreateGateway" | "create_gateway")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

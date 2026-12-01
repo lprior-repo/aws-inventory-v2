@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "xray/op_get_group.rs"]
 mod op_get_group;
 #[path = "xray/op_get_groups.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_xray::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetGroup" | "get_group" => true,
-        "GetGroups" | "get_groups" => true,
-        "GetIndexingRules" | "get_indexing_rules" => true,
-        "GetSamplingRules" | "get_sampling_rules" => true,
-        "ListResourcePolicies" | "list_resource_policies" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        _ => false,
-    }
+    matches!(operation, "GetGroup" | "get_group" | "GetGroups" | "get_groups" | "GetIndexingRules" | "get_indexing_rules" | "GetSamplingRules" | "get_sampling_rules" | "ListResourcePolicies" | "list_resource_policies" | "ListTagsForResource" | "list_tags_for_resource")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

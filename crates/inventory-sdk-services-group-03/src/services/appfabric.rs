@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "appfabric/op_get_app_bundle.rs"]
 mod op_get_app_bundle;
 #[path = "appfabric/op_list_app_authorizations.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_appfabric::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetAppBundle" | "get_app_bundle" => true,
-        "ListAppAuthorizations" | "list_app_authorizations" => true,
-        "ListAppBundles" | "list_app_bundles" => true,
-        "ListIngestionDestinations" | "list_ingestion_destinations" => true,
-        "ListIngestions" | "list_ingestions" => true,
-        _ => false,
-    }
+    matches!(operation, "GetAppBundle" | "get_app_bundle" | "ListAppAuthorizations" | "list_app_authorizations" | "ListAppBundles" | "list_app_bundles" | "ListIngestionDestinations" | "list_ingestion_destinations" | "ListIngestions" | "list_ingestions")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

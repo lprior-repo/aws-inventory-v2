@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "partnercentral_revenue_measurement/op_create_marketplace_revenue_share.rs"]
 mod op_create_marketplace_revenue_share;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_partnercentralrevenuemeasurement:
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateMarketplaceRevenueShare" | "create_marketplace_revenue_share" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateMarketplaceRevenueShare" | "create_marketplace_revenue_share")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

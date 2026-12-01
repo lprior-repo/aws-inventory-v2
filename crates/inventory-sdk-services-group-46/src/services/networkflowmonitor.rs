@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "networkflowmonitor/op_list_monitors.rs"]
 mod op_list_monitors;
 #[path = "networkflowmonitor/op_list_performance_monitors.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_networkflowmonitor::Client, SdkSe
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListMonitors" | "list_monitors" => true,
-        "ListPerformanceMonitors" | "list_performance_monitors" => true,
-        "ListScopes" | "list_scopes" => true,
-        _ => false,
-    }
+    matches!(operation, "ListMonitors" | "list_monitors" | "ListPerformanceMonitors" | "list_performance_monitors" | "ListScopes" | "list_scopes")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

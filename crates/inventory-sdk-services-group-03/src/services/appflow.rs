@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "appflow/op_describe_connector_profiles.rs"]
 mod op_describe_connector_profiles;
 #[path = "appflow/op_describe_flow.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_appflow::Client, SdkServiceError>
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeConnectorProfiles" | "describe_connector_profiles" => true,
-        "DescribeFlow" | "describe_flow" => true,
-        "ListConnectors" | "list_connectors" => true,
-        "ListFlows" | "list_flows" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeConnectorProfiles" | "describe_connector_profiles" | "DescribeFlow" | "describe_flow" | "ListConnectors" | "list_connectors" | "ListFlows" | "list_flows")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

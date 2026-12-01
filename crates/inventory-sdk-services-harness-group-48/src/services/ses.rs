@@ -23,13 +23,7 @@ fn client(context: &Context) -> Result<aws_sdk_ses::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateConfigurationSet" | "create_configuration_set" => true,
-        "CreateReceiptFilter" | "create_receipt_filter" => true,
-        "CreateReceiptRuleSet" | "create_receipt_rule_set" => true,
-        "CreateTemplate" | "create_template" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateConfigurationSet" | "create_configuration_set" | "CreateReceiptFilter" | "create_receipt_filter" | "CreateReceiptRuleSet" | "create_receipt_rule_set" | "CreateTemplate" | "create_template")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "networkmanager/op_describe_global_networks.rs"]
 mod op_describe_global_networks;
 #[path = "networkmanager/op_get_connections.rs"]
@@ -39,20 +38,7 @@ fn client(context: &Context) -> Result<aws_sdk_networkmanager::Client, SdkServic
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeGlobalNetworks" | "describe_global_networks" => true,
-        "GetConnections" | "get_connections" => true,
-        "GetDevices" | "get_devices" => true,
-        "GetLinks" | "get_links" => true,
-        "GetSites" | "get_sites" => true,
-        "ListAttachments" | "list_attachments" => true,
-        "ListConnectPeers" | "list_connect_peers" => true,
-        "ListContextStores" | "list_context_stores" => true,
-        "ListPeerings" | "list_peerings" => true,
-        "ListSseConnectTransitGatewayAttachments" | "list_sse_connect_transit_gateway_attachments" => true,
-        "ListSseConnects" | "list_sse_connects" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeGlobalNetworks" | "describe_global_networks" | "GetConnections" | "get_connections" | "GetDevices" | "get_devices" | "GetLinks" | "get_links" | "GetSites" | "get_sites" | "ListAttachments" | "list_attachments" | "ListConnectPeers" | "list_connect_peers" | "ListContextStores" | "list_context_stores" | "ListPeerings" | "list_peerings" | "ListSseConnectTransitGatewayAttachments" | "list_sse_connect_transit_gateway_attachments" | "ListSseConnects" | "list_sse_connects")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

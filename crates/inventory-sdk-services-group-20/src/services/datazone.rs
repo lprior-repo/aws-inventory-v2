@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "datazone/op_list_data_sources.rs"]
 mod op_list_data_sources;
 #[path = "datazone/op_list_domains.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_datazone::Client, SdkServiceError
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListDataSources" | "list_data_sources" => true,
-        "ListDomains" | "list_domains" => true,
-        "ListEnvironmentProfiles" | "list_environment_profiles" => true,
-        "ListEnvironments" | "list_environments" => true,
-        "ListProjectProfiles" | "list_project_profiles" => true,
-        "ListProjects" | "list_projects" => true,
-        _ => false,
-    }
+    matches!(operation, "ListDataSources" | "list_data_sources" | "ListDomains" | "list_domains" | "ListEnvironmentProfiles" | "list_environment_profiles" | "ListEnvironments" | "list_environments" | "ListProjectProfiles" | "list_project_profiles" | "ListProjects" | "list_projects")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

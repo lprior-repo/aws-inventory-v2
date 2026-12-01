@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "ram/op_get_resource_share_invitations.rs"]
 mod op_get_resource_share_invitations;
 #[path = "ram/op_get_resource_shares.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_ram::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetResourceShareInvitations" | "get_resource_share_invitations" => true,
-        "GetResourceShares" | "get_resource_shares" => true,
-        "ListPermissionAssociations" | "list_permission_associations" => true,
-        "ListPermissions" | "list_permissions" => true,
-        "ListReplacePermissionAssociationsWork" | "list_replace_permission_associations_work" => true,
-        "ListSourceAssociations" | "list_source_associations" => true,
-        _ => false,
-    }
+    matches!(operation, "GetResourceShareInvitations" | "get_resource_share_invitations" | "GetResourceShares" | "get_resource_shares" | "ListPermissionAssociations" | "list_permission_associations" | "ListPermissions" | "list_permissions" | "ListReplacePermissionAssociationsWork" | "list_replace_permission_associations_work" | "ListSourceAssociations" | "list_source_associations")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

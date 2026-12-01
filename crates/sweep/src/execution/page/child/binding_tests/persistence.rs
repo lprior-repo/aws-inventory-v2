@@ -35,7 +35,10 @@ async fn seed(
     Ok(())
 }
 
-pub(super) fn request(plan: &CallablePlan<'_>, lease: &WorkLease) -> TestResult<PageRequest> {
+pub(super) fn build_page_request(
+    plan: &CallablePlan<'_>,
+    lease: &WorkLease,
+) -> TestResult<PageRequest> {
     let home = RegionId::parse("us-east-1")?;
     let region =
         routing::request_region(plan, lease.scope().region(), &home, lease.scope().branch())?;
@@ -195,12 +198,10 @@ async fn run(
         let plan = catalog
             .lookup("bindings", lease.scope().operation().as_str())
             .ok_or("leased plan absent")?;
-        let request = request(plan, &lease)?;
-        let body = response(
-            plan,
-            &crate::sdk_test_support::value_from_record(&request.record)?,
-            &mut requests,
-        )?;
+        let request = build_page_request(plan, &lease)?;
+        let wire = wire(plan, &request).await?;
+        let payload: Json = serde_json::from_slice(wire.body())?;
+        let body = response(plan, &payload, &mut requests)?;
         apply(&store, catalog, plan, lease, &request, body).await?;
     }
     let store = crate::test_store::open_with_catalog(database, catalog.raw_bytes()).await?;

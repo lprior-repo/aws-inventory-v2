@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "connect/op_describe_instance.rs"]
 mod op_describe_instance;
 #[path = "connect/op_list_agent_statuses.rs"]
@@ -49,25 +48,7 @@ fn client(context: &Context) -> Result<aws_sdk_connect::Client, SdkServiceError>
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeInstance" | "describe_instance" => true,
-        "ListAgentStatuses" | "list_agent_statuses" => true,
-        "ListContactFlowModules" | "list_contact_flow_modules" => true,
-        "ListContactFlows" | "list_contact_flows" => true,
-        "ListHoursOfOperations" | "list_hours_of_operations" => true,
-        "ListInstances" | "list_instances" => true,
-        "ListPhoneNumbersV2" | "list_phone_numbers_v2" => true,
-        "ListPrompts" | "list_prompts" => true,
-        "ListQueues" | "list_queues" => true,
-        "ListQuickConnects" | "list_quick_connects" => true,
-        "ListRoutingProfiles" | "list_routing_profiles" => true,
-        "ListSecurityProfiles" | "list_security_profiles" => true,
-        "ListTrafficDistributionGroups" | "list_traffic_distribution_groups" => true,
-        "ListUserHierarchyGroups" | "list_user_hierarchy_groups" => true,
-        "ListUsers" | "list_users" => true,
-        "ListViews" | "list_views" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeInstance" | "describe_instance" | "ListAgentStatuses" | "list_agent_statuses" | "ListContactFlowModules" | "list_contact_flow_modules" | "ListContactFlows" | "list_contact_flows" | "ListHoursOfOperations" | "list_hours_of_operations" | "ListInstances" | "list_instances" | "ListPhoneNumbersV2" | "list_phone_numbers_v2" | "ListPrompts" | "list_prompts" | "ListQueues" | "list_queues" | "ListQuickConnects" | "list_quick_connects" | "ListRoutingProfiles" | "list_routing_profiles" | "ListSecurityProfiles" | "list_security_profiles" | "ListTrafficDistributionGroups" | "list_traffic_distribution_groups" | "ListUserHierarchyGroups" | "list_user_hierarchy_groups" | "ListUsers" | "list_users" | "ListViews" | "list_views")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "rds/op_create_db_cluster.rs"]
 mod op_create_db_cluster;
 #[path = "rds/op_create_db_cluster_parameter_group.rs"]
@@ -33,17 +32,7 @@ fn client(context: &Context) -> Result<aws_sdk_rds::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateDBCluster" | "create_db_cluster" => true,
-        "CreateDBClusterParameterGroup" | "create_db_cluster_parameter_group" => true,
-        "CreateDBProxy" | "create_db_proxy" => true,
-        "CreateDBSecurityGroup" | "create_db_security_group" => true,
-        "CreateDBShardGroup" | "create_db_shard_group" => true,
-        "CreateEventSubscription" | "create_event_subscription" => true,
-        "CreateGlobalCluster" | "create_global_cluster" => true,
-        "CreateIntegration" | "create_integration" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateDBCluster" | "create_db_cluster" | "CreateDBClusterParameterGroup" | "create_db_cluster_parameter_group" | "CreateDBProxy" | "create_db_proxy" | "CreateDBSecurityGroup" | "create_db_security_group" | "CreateDBShardGroup" | "create_db_shard_group" | "CreateEventSubscription" | "create_event_subscription" | "CreateGlobalCluster" | "create_global_cluster" | "CreateIntegration" | "create_integration")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

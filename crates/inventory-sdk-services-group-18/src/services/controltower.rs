@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "controltower/op_list_control_operations.rs"]
 mod op_list_control_operations;
 #[path = "controltower/op_list_enabled_baselines.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_controltower::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListControlOperations" | "list_control_operations" => true,
-        "ListEnabledBaselines" | "list_enabled_baselines" => true,
-        "ListEnabledControls" | "list_enabled_controls" => true,
-        "ListLandingZoneOperations" | "list_landing_zone_operations" => true,
-        _ => false,
-    }
+    matches!(operation, "ListControlOperations" | "list_control_operations" | "ListEnabledBaselines" | "list_enabled_baselines" | "ListEnabledControls" | "list_enabled_controls" | "ListLandingZoneOperations" | "list_landing_zone_operations")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

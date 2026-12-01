@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "migrationhubstrategy/op_list_analyzable_servers.rs"]
 mod op_list_analyzable_servers;
 #[path = "migrationhubstrategy/op_list_application_components.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_migrationhubstrategy::Client, Sdk
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListAnalyzableServers" | "list_analyzable_servers" => true,
-        "ListApplicationComponents" | "list_application_components" => true,
-        "ListCollectors" | "list_collectors" => true,
-        "ListImportFileTask" | "list_import_file_task" => true,
-        "ListServers" | "list_servers" => true,
-        _ => false,
-    }
+    matches!(operation, "ListAnalyzableServers" | "list_analyzable_servers" | "ListApplicationComponents" | "list_application_components" | "ListCollectors" | "list_collectors" | "ListImportFileTask" | "list_import_file_task" | "ListServers" | "list_servers")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

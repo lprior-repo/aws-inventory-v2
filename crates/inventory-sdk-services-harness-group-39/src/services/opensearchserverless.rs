@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "opensearchserverless/op_create_access_policy.rs"]
 mod op_create_access_policy;
 #[path = "opensearchserverless/op_create_collection.rs"]
@@ -31,16 +30,7 @@ fn client(context: &Context) -> Result<aws_sdk_opensearchserverless::Client, Sdk
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateAccessPolicy" | "create_access_policy" => true,
-        "CreateCollection" | "create_collection" => true,
-        "CreateCollectionGroup" | "create_collection_group" => true,
-        "CreateLifecyclePolicy" | "create_lifecycle_policy" => true,
-        "CreateSecurityConfig" | "create_security_config" => true,
-        "CreateSecurityPolicy" | "create_security_policy" => true,
-        "CreateVpcEndpoint" | "create_vpc_endpoint" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateAccessPolicy" | "create_access_policy" | "CreateCollection" | "create_collection" | "CreateCollectionGroup" | "create_collection_group" | "CreateLifecyclePolicy" | "create_lifecycle_policy" | "CreateSecurityConfig" | "create_security_config" | "CreateSecurityPolicy" | "create_security_policy" | "CreateVpcEndpoint" | "create_vpc_endpoint")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

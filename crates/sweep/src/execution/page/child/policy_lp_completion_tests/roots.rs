@@ -54,7 +54,7 @@ async fn given_serverless_policy_type_domains_when_every_branch_resumes_then_sam
             .ok_or("unexpected serverless work")?;
         let callable = plan(&catalog, "opensearchserverless", &operation)?;
         let second = lease.token().is_some();
-        let (request, wire) = scenario.request(callable, &lease)?;
+        let (request, wire) = scenario.request(callable, &lease).await?;
         let native: Json = serde_json::from_slice(wire.body())?;
         let kind = text(&native, "type")?;
         assert!(case.3.contains(&kind.as_str()));
@@ -187,7 +187,7 @@ async fn mediaconnect_pages(
         let operation = lease.scope().operation().as_str().to_owned();
         let callable = plan(catalog, "mediaconnect", &operation)?;
         let second = lease.token().is_some();
-        let (request, wire) = scenario.request(callable, &lease)?;
+        let (request, wire) = scenario.request(callable, &lease).await?;
         assert_cursor(&wire, second)?;
         assert!(seen.insert((operation.clone(), second)));
         let body = if operation == "ListGateways" {

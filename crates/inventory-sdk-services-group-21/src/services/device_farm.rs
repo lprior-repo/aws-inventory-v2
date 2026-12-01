@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "device_farm/op_list_device_instances.rs"]
 mod op_list_device_instances;
 #[path = "device_farm/op_list_instance_profiles.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_devicefarm::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListDeviceInstances" | "list_device_instances" => true,
-        "ListInstanceProfiles" | "list_instance_profiles" => true,
-        "ListTestGridProjects" | "list_test_grid_projects" => true,
-        "ListVPCEConfigurations" | "list_vpce_configurations" => true,
-        _ => false,
-    }
+    matches!(operation, "ListDeviceInstances" | "list_device_instances" | "ListInstanceProfiles" | "list_instance_profiles" | "ListTestGridProjects" | "list_test_grid_projects" | "ListVPCEConfigurations" | "list_vpce_configurations")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

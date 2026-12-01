@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "cleanroomsml/op_get_audience_model.rs"]
 mod op_get_audience_model;
 #[path = "cleanroomsml/op_get_configured_model_algorithm.rs"]
@@ -31,16 +30,7 @@ fn client(context: &Context) -> Result<aws_sdk_cleanroomsml::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetAudienceModel" | "get_audience_model" => true,
-        "GetConfiguredModelAlgorithm" | "get_configured_model_algorithm" => true,
-        "ListAudienceGenerationJobs" | "list_audience_generation_jobs" => true,
-        "ListAudienceModels" | "list_audience_models" => true,
-        "ListConfiguredAudienceModels" | "list_configured_audience_models" => true,
-        "ListConfiguredModelAlgorithms" | "list_configured_model_algorithms" => true,
-        "ListTrainingDatasets" | "list_training_datasets" => true,
-        _ => false,
-    }
+    matches!(operation, "GetAudienceModel" | "get_audience_model" | "GetConfiguredModelAlgorithm" | "get_configured_model_algorithm" | "ListAudienceGenerationJobs" | "list_audience_generation_jobs" | "ListAudienceModels" | "list_audience_models" | "ListConfiguredAudienceModels" | "list_configured_audience_models" | "ListConfiguredModelAlgorithms" | "list_configured_model_algorithms" | "ListTrainingDatasets" | "list_training_datasets")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

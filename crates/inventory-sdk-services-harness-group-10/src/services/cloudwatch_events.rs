@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "cloudwatch_events/op_create_api_destination.rs"]
 mod op_create_api_destination;
 #[path = "cloudwatch_events/op_create_archive.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_cloudwatchevents::Client, SdkServ
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateApiDestination" | "create_api_destination" => true,
-        "CreateArchive" | "create_archive" => true,
-        "CreateConnection" | "create_connection" => true,
-        "CreateEventBus" | "create_event_bus" => true,
-        "PutRule" | "put_rule" => true,
-        "StartReplay" | "start_replay" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateApiDestination" | "create_api_destination" | "CreateArchive" | "create_archive" | "CreateConnection" | "create_connection" | "CreateEventBus" | "create_event_bus" | "PutRule" | "put_rule" | "StartReplay" | "start_replay")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "lex_models_v2/op_build_bot_locale.rs"]
 mod op_build_bot_locale;
 #[path = "lex_models_v2/op_create_bot.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_lexmodelsv2::Client, SdkServiceEr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "BuildBotLocale" | "build_bot_locale" => true,
-        "CreateBot" | "create_bot" => true,
-        "CreateBotLocale" | "create_bot_locale" => true,
-        "CreateBotVersion" | "create_bot_version" => true,
-        _ => false,
-    }
+    matches!(operation, "BuildBotLocale" | "build_bot_locale" | "CreateBot" | "create_bot" | "CreateBotLocale" | "create_bot_locale" | "CreateBotVersion" | "create_bot_version")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

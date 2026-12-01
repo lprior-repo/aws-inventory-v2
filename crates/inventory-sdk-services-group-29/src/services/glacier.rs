@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "glacier/op_list_provisioned_capacity.rs"]
 mod op_list_provisioned_capacity;
 #[path = "glacier/op_list_vaults.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_glacier::Client, SdkServiceError>
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListProvisionedCapacity" | "list_provisioned_capacity" => true,
-        "ListVaults" | "list_vaults" => true,
-        _ => false,
-    }
+    matches!(operation, "ListProvisionedCapacity" | "list_provisioned_capacity" | "ListVaults" | "list_vaults")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

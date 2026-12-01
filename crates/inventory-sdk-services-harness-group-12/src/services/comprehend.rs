@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "comprehend/op_create_document_classifier.rs"]
 mod op_create_document_classifier;
 #[path = "comprehend/op_create_endpoint.rs"]
@@ -21,11 +19,7 @@ fn client(context: &Context) -> Result<aws_sdk_comprehend::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateDocumentClassifier" | "create_document_classifier" => true,
-        "CreateEndpoint" | "create_endpoint" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateDocumentClassifier" | "create_document_classifier" | "CreateEndpoint" | "create_endpoint")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

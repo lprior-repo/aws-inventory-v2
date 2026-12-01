@@ -25,10 +25,13 @@ async fn given_two_outposts_when_bucket_pages_fan_out_then_wire_signing_headers_
         let fields = child_fields(&catalog, parent, plan, row)?;
         let endpoint = crate::execution::routing::resolve(plan, &RegionId::parse("us-east-1")?)?;
         assert_eq!(
-            endpoint.url.host_str(),
+            endpoint.url.parse::<http::Uri>()?.host(),
             Some("s3-outposts.us-east-1.amazonaws.com")
         );
-        assert_eq!(endpoint.path_mode, inventory_core::catalog::runtime::EndpointPathMode::S3);
+        assert_eq!(
+            endpoint.path_mode,
+            inventory_core::catalog::runtime::EndpointPathMode::S3
+        );
         let first = request(plan, &fields)?;
         assert_eq!(first.method, http::Method::GET);
         assert_eq!(
@@ -171,10 +174,7 @@ fn given_optional_route53_id_prefixes_when_child_requests_bind_then_only_request
             let original_id = resource_id(&row, parent.identity(), None)?;
             assert_eq!(original_id.as_str(), identifier);
             let encoded = request(child, &child_fields(&catalog, parent, child, &row)?)?;
-            assert_eq!(
-                encoded.uri.path(),
-                format!("/2013-04-01/{segment}/Z123456")
-            );
+            assert_eq!(encoded.uri.path(), format!("/2013-04-01/{segment}/Z123456"));
             assert!(!encoded.uri.path().contains("%2F"));
             assert_eq!(resource_id(&row, parent.identity(), None)?, original_id);
             if list == "ListHostedZones" {
@@ -233,10 +233,13 @@ fn given_s3_global_and_directory_buckets_when_routes_resolve_then_request_destin
     assert_eq!(request_region.as_str(), "us-west-2");
     let endpoint = crate::execution::routing::resolve(mrap, &request_region)?;
     assert_eq!(
-        endpoint.url.host_str(),
+        endpoint.url.parse::<http::Uri>()?.host(),
         Some("123456789012.s3-control.us-west-2.amazonaws.com")
     );
-    assert_eq!(endpoint.path_mode, inventory_core::catalog::runtime::EndpointPathMode::S3);
+    assert_eq!(
+        endpoint.path_mode,
+        inventory_core::catalog::runtime::EndpointPathMode::S3
+    );
     let (_, mrap_wire) = run_sdk_in_region(
         mrap,
         request_region.as_str(),
@@ -264,7 +267,7 @@ fn given_s3_global_and_directory_buckets_when_routes_resolve_then_request_destin
     );
     let express = crate::execution::routing::resolve(directory, &RegionId::parse("us-east-1")?)?;
     assert_eq!(
-        express.url.host_str(),
+        express.url.parse::<http::Uri>()?.host(),
         Some("s3express-control.us-east-1.amazonaws.com")
     );
     assert_eq!(express.signing_name, "s3express");

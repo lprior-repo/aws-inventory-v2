@@ -45,7 +45,7 @@ async fn ga_request_parent_relations_reject_hostile_scope_and_type_without_selec
             .await?
             .ok_or("root lease absent")?;
         let root_request = actual_request(parent, &root_lease)?;
-        let response = response("Accelerators", "AcceleratorArn", parent_arn)?;
+        let response = response_record("Accelerators", "AcceleratorArn", parent_arn)?;
         let context = Context::new(parent, &sweep, &account, &home, &consumers);
         let ancestry = crate::execution::page::preparation::ancestry(
             root_lease.context(),
@@ -93,7 +93,7 @@ async fn ga_request_parent_relations_reject_hostile_scope_and_type_without_selec
             lease.context(),
             lease.scope().context(),
         )?;
-        let response = response(
+        let response = response_record(
             "Listeners",
             "ListenerArn",
             "arn:aws:globalaccelerator::123456789012:accelerator/parent/listener/child",
@@ -212,25 +212,20 @@ async fn ga_request_parent_relations_reject_hostile_scope_and_type_without_selec
     }
     Ok(())
 }
-fn response(
+fn response_record(
     list: &str,
     field: &str,
     value: &str,
-) -> Result<call::DecodedResponse, Box<dyn std::error::Error>> {
+) -> Result<Record, Box<dyn std::error::Error>> {
     let fields = production_fields()?;
     let item = Value::Map(BTreeMap::from([(
         catalog_key(&fields, field)?,
         Value::Text(value.to_owned()),
     )]));
-    let record = Record::encode(&Value::Map(BTreeMap::from([(
+    Ok(Record::encode(&Value::Map(BTreeMap::from([(
         catalog_key(&fields, list)?,
         Value::List(vec![item]),
-    )])))?;
-    Ok(call::DecodedResponse {
-        http_version: None,
-        record,
-        headers: http::HeaderMap::new(),
-    })
+    )])))?)
 }
 
 fn catalog_key(

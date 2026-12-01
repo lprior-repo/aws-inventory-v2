@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "translate/op_describe_text_translation_job.rs"]
 mod op_describe_text_translation_job;
 #[path = "translate/op_list_parallel_data.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_translate::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeTextTranslationJob" | "describe_text_translation_job" => true,
-        "ListParallelData" | "list_parallel_data" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        "ListTerminologies" | "list_terminologies" => true,
-        "ListTextTranslationJobs" | "list_text_translation_jobs" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeTextTranslationJob" | "describe_text_translation_job" | "ListParallelData" | "list_parallel_data" | "ListTagsForResource" | "list_tags_for_resource" | "ListTerminologies" | "list_terminologies" | "ListTextTranslationJobs" | "list_text_translation_jobs")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

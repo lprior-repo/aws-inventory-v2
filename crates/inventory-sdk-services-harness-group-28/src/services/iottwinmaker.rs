@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "iottwinmaker/op_create_entity.rs"]
 mod op_create_entity;
 #[path = "iottwinmaker/op_create_scene.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_iottwinmaker::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateEntity" | "create_entity" => true,
-        "CreateScene" | "create_scene" => true,
-        "CreateSyncJob" | "create_sync_job" => true,
-        "CreateWorkspace" | "create_workspace" => true,
-        "UpdateWorkspace" | "update_workspace" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateEntity" | "create_entity" | "CreateScene" | "create_scene" | "CreateSyncJob" | "create_sync_job" | "CreateWorkspace" | "create_workspace" | "UpdateWorkspace" | "update_workspace")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "servicediscovery/op_list_operations.rs"]
 mod op_list_operations;
 #[path = "servicediscovery/op_list_services.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_servicediscovery::Client, SdkServ
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListOperations" | "list_operations" => true,
-        "ListServices" | "list_services" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        _ => false,
-    }
+    matches!(operation, "ListOperations" | "list_operations" | "ListServices" | "list_services" | "ListTagsForResource" | "list_tags_for_resource")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

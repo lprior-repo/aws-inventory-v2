@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "pinpoint_email/op_create_configuration_set.rs"]
 mod op_create_configuration_set;
 #[path = "pinpoint_email/op_create_email_identity.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_pinpointemail::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateConfigurationSet" | "create_configuration_set" => true,
-        "CreateEmailIdentity" | "create_email_identity" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateConfigurationSet" | "create_configuration_set" | "CreateEmailIdentity" | "create_email_identity")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

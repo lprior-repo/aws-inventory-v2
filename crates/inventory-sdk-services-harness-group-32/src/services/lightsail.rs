@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "lightsail/op_allocate_static_ip.rs"]
 mod op_allocate_static_ip;
 #[path = "lightsail/op_create_bucket.rs"]
@@ -43,22 +42,7 @@ fn client(context: &Context) -> Result<aws_sdk_lightsail::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "AllocateStaticIp" | "allocate_static_ip" => true,
-        "CreateBucket" | "create_bucket" => true,
-        "CreateCertificate" | "create_certificate" => true,
-        "CreateDisk" | "create_disk" => true,
-        "CreateDiskSnapshot" | "create_disk_snapshot" => true,
-        "CreateDistribution" | "create_distribution" => true,
-        "CreateDomain" | "create_domain" => true,
-        "CreateInstanceSnapshot" | "create_instance_snapshot" => true,
-        "CreateInstances" | "create_instances" => true,
-        "CreateLoadBalancer" | "create_load_balancer" => true,
-        "CreateRelationalDatabase" | "create_relational_database" => true,
-        "CreateRelationalDatabaseSnapshot" | "create_relational_database_snapshot" => true,
-        "PutAlarm" | "put_alarm" => true,
-        _ => false,
-    }
+    matches!(operation, "AllocateStaticIp" | "allocate_static_ip" | "CreateBucket" | "create_bucket" | "CreateCertificate" | "create_certificate" | "CreateDisk" | "create_disk" | "CreateDiskSnapshot" | "create_disk_snapshot" | "CreateDistribution" | "create_distribution" | "CreateDomain" | "create_domain" | "CreateInstanceSnapshot" | "create_instance_snapshot" | "CreateInstances" | "create_instances" | "CreateLoadBalancer" | "create_load_balancer" | "CreateRelationalDatabase" | "create_relational_database" | "CreateRelationalDatabaseSnapshot" | "create_relational_database_snapshot" | "PutAlarm" | "put_alarm")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

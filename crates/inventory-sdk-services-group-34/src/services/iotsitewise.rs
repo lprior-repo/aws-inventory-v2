@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "iotsitewise/op_list_access_policies.rs"]
 mod op_list_access_policies;
 #[path = "iotsitewise/op_list_applications.rs"]
@@ -51,26 +50,7 @@ fn client(context: &Context) -> Result<aws_sdk_iotsitewise::Client, SdkServiceEr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListAccessPolicies" | "list_access_policies" => true,
-        "ListApplications" | "list_applications" => true,
-        "ListAssetModelCompositeModels" | "list_asset_model_composite_models" => true,
-        "ListAssetModelProperties" | "list_asset_model_properties" => true,
-        "ListAssetModels" | "list_asset_models" => true,
-        "ListAssetProperties" | "list_asset_properties" => true,
-        "ListAssets" | "list_assets" => true,
-        "ListComputationModels" | "list_computation_models" => true,
-        "ListDashboards" | "list_dashboards" => true,
-        "ListDatasets" | "list_datasets" => true,
-        "ListGateways" | "list_gateways" => true,
-        "ListPipelines" | "list_pipelines" => true,
-        "ListPortals" | "list_portals" => true,
-        "ListProjects" | "list_projects" => true,
-        "ListTasks" | "list_tasks" => true,
-        "ListTimeSeries" | "list_time_series" => true,
-        "ListWorkspaces" | "list_workspaces" => true,
-        _ => false,
-    }
+    matches!(operation, "ListAccessPolicies" | "list_access_policies" | "ListApplications" | "list_applications" | "ListAssetModelCompositeModels" | "list_asset_model_composite_models" | "ListAssetModelProperties" | "list_asset_model_properties" | "ListAssetModels" | "list_asset_models" | "ListAssetProperties" | "list_asset_properties" | "ListAssets" | "list_assets" | "ListComputationModels" | "list_computation_models" | "ListDashboards" | "list_dashboards" | "ListDatasets" | "list_datasets" | "ListGateways" | "list_gateways" | "ListPipelines" | "list_pipelines" | "ListPortals" | "list_portals" | "ListProjects" | "list_projects" | "ListTasks" | "list_tasks" | "ListTimeSeries" | "list_time_series" | "ListWorkspaces" | "list_workspaces")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

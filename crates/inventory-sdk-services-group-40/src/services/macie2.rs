@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "macie2/op_list_allow_lists.rs"]
 mod op_list_allow_lists;
 #[path = "macie2/op_list_classification_jobs.rs"]
@@ -31,16 +30,7 @@ fn client(context: &Context) -> Result<aws_sdk_macie2::Client, SdkServiceError> 
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListAllowLists" | "list_allow_lists" => true,
-        "ListClassificationJobs" | "list_classification_jobs" => true,
-        "ListClassificationScopes" | "list_classification_scopes" => true,
-        "ListCustomDataIdentifiers" | "list_custom_data_identifiers" => true,
-        "ListFindingsFilters" | "list_findings_filters" => true,
-        "ListMembers" | "list_members" => true,
-        "ListSensitivityInspectionTemplates" | "list_sensitivity_inspection_templates" => true,
-        _ => false,
-    }
+    matches!(operation, "ListAllowLists" | "list_allow_lists" | "ListClassificationJobs" | "list_classification_jobs" | "ListClassificationScopes" | "list_classification_scopes" | "ListCustomDataIdentifiers" | "list_custom_data_identifiers" | "ListFindingsFilters" | "list_findings_filters" | "ListMembers" | "list_members" | "ListSensitivityInspectionTemplates" | "list_sensitivity_inspection_templates")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "elastic_load_balancing_v2/op_describe_account_limits.rs"]
 mod op_describe_account_limits;
 #[path = "elastic_load_balancing_v2/op_describe_listener_certificates.rs"]
@@ -35,18 +34,7 @@ fn client(context: &Context) -> Result<aws_sdk_elasticloadbalancingv2::Client, S
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeAccountLimits" | "describe_account_limits" => true,
-        "DescribeListenerCertificates" | "describe_listener_certificates" => true,
-        "DescribeListeners" | "describe_listeners" => true,
-        "DescribeLoadBalancers" | "describe_load_balancers" => true,
-        "DescribeRules" | "describe_rules" => true,
-        "DescribeTargetGroups" | "describe_target_groups" => true,
-        "DescribeTrustStoreAssociations" | "describe_trust_store_associations" => true,
-        "DescribeTrustStoreRevocations" | "describe_trust_store_revocations" => true,
-        "DescribeTrustStores" | "describe_trust_stores" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeAccountLimits" | "describe_account_limits" | "DescribeListenerCertificates" | "describe_listener_certificates" | "DescribeListeners" | "describe_listeners" | "DescribeLoadBalancers" | "describe_load_balancers" | "DescribeRules" | "describe_rules" | "DescribeTargetGroups" | "describe_target_groups" | "DescribeTrustStoreAssociations" | "describe_trust_store_associations" | "DescribeTrustStoreRevocations" | "describe_trust_store_revocations" | "DescribeTrustStores" | "describe_trust_stores")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

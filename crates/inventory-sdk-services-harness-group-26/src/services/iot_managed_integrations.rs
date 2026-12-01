@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "iot_managed_integrations/op_create_account_association.rs"]
 mod op_create_account_association;
 #[path = "iot_managed_integrations/op_create_cloud_connector.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_iotmanagedintegrations::Client, S
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateAccountAssociation" | "create_account_association" => true,
-        "CreateCloudConnector" | "create_cloud_connector" => true,
-        "CreateConnectorDestination" | "create_connector_destination" => true,
-        "CreateCredentialLocker" | "create_credential_locker" => true,
-        "CreateEventLogConfiguration" | "create_event_log_configuration" => true,
-        "CreateManagedThing" | "create_managed_thing" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateAccountAssociation" | "create_account_association" | "CreateCloudConnector" | "create_cloud_connector" | "CreateConnectorDestination" | "create_connector_destination" | "CreateCredentialLocker" | "create_credential_locker" | "CreateEventLogConfiguration" | "create_event_log_configuration" | "CreateManagedThing" | "create_managed_thing")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

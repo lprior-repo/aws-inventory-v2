@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "apiportal/op_get_product.rs"]
 mod op_get_product;
 #[path = "apiportal/op_list_managed_apis.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_apiportal::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetProduct" | "get_product" => true,
-        "ListManagedApis" | "list_managed_apis" => true,
-        "ListPortals" | "list_portals" => true,
-        "ListProducts" | "list_products" => true,
-        _ => false,
-    }
+    matches!(operation, "GetProduct" | "get_product" | "ListManagedApis" | "list_managed_apis" | "ListPortals" | "list_portals" | "ListProducts" | "list_products")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

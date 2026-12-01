@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "glue/op_describe_integrations.rs"]
 mod op_describe_integrations;
 #[path = "glue/op_get_databases.rs"]
@@ -53,27 +52,7 @@ fn client(context: &Context) -> Result<aws_sdk_glue::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeIntegrations" | "describe_integrations" => true,
-        "GetDatabases" | "get_databases" => true,
-        "GetSecurityConfigurations" | "get_security_configurations" => true,
-        "GetTriggers" | "get_triggers" => true,
-        "ListBlueprints" | "list_blueprints" => true,
-        "ListCrawlers" | "list_crawlers" => true,
-        "ListDataQualityEvaluationConfigs" | "list_data_quality_evaluation_configs" => true,
-        "ListDataQualityRulesets" | "list_data_quality_rulesets" => true,
-        "ListDevEndpoints" | "list_dev_endpoints" => true,
-        "ListGlossaries" | "list_glossaries" => true,
-        "ListGlossaryTerms" | "list_glossary_terms" => true,
-        "ListJobs" | "list_jobs" => true,
-        "ListMLTransforms" | "list_ml_transforms" => true,
-        "ListRegistries" | "list_registries" => true,
-        "ListSchemaVersions" | "list_schema_versions" => true,
-        "ListSchemas" | "list_schemas" => true,
-        "ListUsageProfiles" | "list_usage_profiles" => true,
-        "ListWorkflows" | "list_workflows" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeIntegrations" | "describe_integrations" | "GetDatabases" | "get_databases" | "GetSecurityConfigurations" | "get_security_configurations" | "GetTriggers" | "get_triggers" | "ListBlueprints" | "list_blueprints" | "ListCrawlers" | "list_crawlers" | "ListDataQualityEvaluationConfigs" | "list_data_quality_evaluation_configs" | "ListDataQualityRulesets" | "list_data_quality_rulesets" | "ListDevEndpoints" | "list_dev_endpoints" | "ListGlossaries" | "list_glossaries" | "ListGlossaryTerms" | "list_glossary_terms" | "ListJobs" | "list_jobs" | "ListMLTransforms" | "list_ml_transforms" | "ListRegistries" | "list_registries" | "ListSchemaVersions" | "list_schema_versions" | "ListSchemas" | "list_schemas" | "ListUsageProfiles" | "list_usage_profiles" | "ListWorkflows" | "list_workflows")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

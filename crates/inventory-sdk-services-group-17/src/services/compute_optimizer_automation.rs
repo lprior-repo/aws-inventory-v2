@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "compute_optimizer_automation/op_list_automation_events.rs"]
 mod op_list_automation_events;
 #[path = "compute_optimizer_automation/op_list_automation_rules.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_computeoptimizerautomation::Clien
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListAutomationEvents" | "list_automation_events" => true,
-        "ListAutomationRules" | "list_automation_rules" => true,
-        _ => false,
-    }
+    matches!(operation, "ListAutomationEvents" | "list_automation_events" | "ListAutomationRules" | "list_automation_rules")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "amp/op_create_anomaly_detector.rs"]
 mod op_create_anomaly_detector;
 #[path = "amp/op_create_scraper.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_amp::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateAnomalyDetector" | "create_anomaly_detector" => true,
-        "CreateScraper" | "create_scraper" => true,
-        "CreateWorkspace" | "create_workspace" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateAnomalyDetector" | "create_anomaly_detector" | "CreateScraper" | "create_scraper" | "CreateWorkspace" | "create_workspace")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

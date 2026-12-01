@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "pinpoint_sms_voice/op_list_configuration_sets.rs"]
 mod op_list_configuration_sets;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_pinpointsmsvoice::Client, SdkServ
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListConfigurationSets" | "list_configuration_sets" => true,
-        _ => false,
-    }
+    matches!(operation, "ListConfigurationSets" | "list_configuration_sets")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

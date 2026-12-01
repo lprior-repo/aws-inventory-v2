@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "guardduty/op_create_detector.rs"]
 mod op_create_detector;
 #[path = "guardduty/op_create_filter.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_guardduty::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateDetector" | "create_detector" => true,
-        "CreateFilter" | "create_filter" => true,
-        "CreateMalwareProtectionPlan" | "create_malware_protection_plan" => true,
-        "CreatePublishingDestination" | "create_publishing_destination" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateDetector" | "create_detector" | "CreateFilter" | "create_filter" | "CreateMalwareProtectionPlan" | "create_malware_protection_plan" | "CreatePublishingDestination" | "create_publishing_destination")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "sesv2/op_get_dedicated_ips.rs"]
 mod op_get_dedicated_ips;
 #[path = "sesv2/op_list_configuration_sets.rs"]
@@ -49,25 +48,7 @@ fn client(context: &Context) -> Result<aws_sdk_sesv2::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetDedicatedIps" | "get_dedicated_ips" => true,
-        "ListConfigurationSets" | "list_configuration_sets" => true,
-        "ListContactLists" | "list_contact_lists" => true,
-        "ListCustomVerificationEmailTemplates" | "list_custom_verification_email_templates" => true,
-        "ListDedicatedIpPools" | "list_dedicated_ip_pools" => true,
-        "ListDeliverabilityTestReports" | "list_deliverability_test_reports" => true,
-        "ListEmailIdentities" | "list_email_identities" => true,
-        "ListEmailIdentityCertificates" | "list_email_identity_certificates" => true,
-        "ListEmailTemplates" | "list_email_templates" => true,
-        "ListExportJobs" | "list_export_jobs" => true,
-        "ListImportJobs" | "list_import_jobs" => true,
-        "ListMultiRegionEndpoints" | "list_multi_region_endpoints" => true,
-        "ListRecommendations" | "list_recommendations" => true,
-        "ListReputationEntities" | "list_reputation_entities" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        "ListTenants" | "list_tenants" => true,
-        _ => false,
-    }
+    matches!(operation, "GetDedicatedIps" | "get_dedicated_ips" | "ListConfigurationSets" | "list_configuration_sets" | "ListContactLists" | "list_contact_lists" | "ListCustomVerificationEmailTemplates" | "list_custom_verification_email_templates" | "ListDedicatedIpPools" | "list_dedicated_ip_pools" | "ListDeliverabilityTestReports" | "list_deliverability_test_reports" | "ListEmailIdentities" | "list_email_identities" | "ListEmailIdentityCertificates" | "list_email_identity_certificates" | "ListEmailTemplates" | "list_email_templates" | "ListExportJobs" | "list_export_jobs" | "ListImportJobs" | "list_import_jobs" | "ListMultiRegionEndpoints" | "list_multi_region_endpoints" | "ListRecommendations" | "list_recommendations" | "ListReputationEntities" | "list_reputation_entities" | "ListTagsForResource" | "list_tags_for_resource" | "ListTenants" | "list_tenants")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

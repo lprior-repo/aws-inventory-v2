@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "databrew/op_list_jobs.rs"]
 mod op_list_jobs;
 #[path = "databrew/op_list_projects.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_databrew::Client, SdkServiceError
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListJobs" | "list_jobs" => true,
-        "ListProjects" | "list_projects" => true,
-        "ListRulesets" | "list_rulesets" => true,
-        "ListSchedules" | "list_schedules" => true,
-        _ => false,
-    }
+    matches!(operation, "ListJobs" | "list_jobs" | "ListProjects" | "list_projects" | "ListRulesets" | "list_rulesets" | "ListSchedules" | "list_schedules")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

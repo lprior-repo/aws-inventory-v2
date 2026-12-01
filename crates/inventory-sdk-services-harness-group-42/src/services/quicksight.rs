@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "quicksight/op_create_data_set.rs"]
 mod op_create_data_set;
 #[path = "quicksight/op_create_data_source.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_quicksight::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateDataSet" | "create_data_set" => true,
-        "CreateDataSource" | "create_data_source" => true,
-        "CreateGroup" | "create_group" => true,
-        "CreateRefreshSchedule" | "create_refresh_schedule" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateDataSet" | "create_data_set" | "CreateDataSource" | "create_data_source" | "CreateGroup" | "create_group" | "CreateRefreshSchedule" | "create_refresh_schedule")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

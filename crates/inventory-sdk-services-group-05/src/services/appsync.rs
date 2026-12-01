@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "appsync/op_get_api.rs"]
 mod op_get_api;
 #[path = "appsync/op_get_domain_name.rs"]
@@ -39,20 +38,7 @@ fn client(context: &Context) -> Result<aws_sdk_appsync::Client, SdkServiceError>
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetApi" | "get_api" => true,
-        "GetDomainName" | "get_domain_name" => true,
-        "GetGraphqlApi" | "get_graphql_api" => true,
-        "ListApis" | "list_apis" => true,
-        "ListChannelNamespaces" | "list_channel_namespaces" => true,
-        "ListDataSources" | "list_data_sources" => true,
-        "ListDomainNames" | "list_domain_names" => true,
-        "ListFunctions" | "list_functions" => true,
-        "ListGraphqlApis" | "list_graphql_apis" => true,
-        "ListResolvers" | "list_resolvers" => true,
-        "ListTypes" | "list_types" => true,
-        _ => false,
-    }
+    matches!(operation, "GetApi" | "get_api" | "GetDomainName" | "get_domain_name" | "GetGraphqlApi" | "get_graphql_api" | "ListApis" | "list_apis" | "ListChannelNamespaces" | "list_channel_namespaces" | "ListDataSources" | "list_data_sources" | "ListDomainNames" | "list_domain_names" | "ListFunctions" | "list_functions" | "ListGraphqlApis" | "list_graphql_apis" | "ListResolvers" | "list_resolvers" | "ListTypes" | "list_types")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

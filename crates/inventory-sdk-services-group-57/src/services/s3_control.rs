@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "s3_control/op_get_access_grant.rs"]
 mod op_get_access_grant;
 #[path = "s3_control/op_get_access_grants_instance.rs"]
@@ -49,25 +48,7 @@ fn client(context: &Context) -> Result<aws_sdk_s3control::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetAccessGrant" | "get_access_grant" => true,
-        "GetAccessGrantsInstance" | "get_access_grants_instance" => true,
-        "GetAccessGrantsLocation" | "get_access_grants_location" => true,
-        "GetStorageLensGroup" | "get_storage_lens_group" => true,
-        "ListAccessGrants" | "list_access_grants" => true,
-        "ListAccessGrantsInstances" | "list_access_grants_instances" => true,
-        "ListAccessGrantsLocations" | "list_access_grants_locations" => true,
-        "ListAccessPoints" | "list_access_points" => true,
-        "ListAccessPointsForDirectoryBuckets" | "list_access_points_for_directory_buckets" => true,
-        "ListAccessPointsForObjectLambda" | "list_access_points_for_object_lambda" => true,
-        "ListJobs" | "list_jobs" => true,
-        "ListMultiRegionAccessPoints" | "list_multi_region_access_points" => true,
-        "ListRegionalBuckets" | "list_regional_buckets" => true,
-        "ListStorageLensConfigurations" | "list_storage_lens_configurations" => true,
-        "ListStorageLensGroups" | "list_storage_lens_groups" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        _ => false,
-    }
+    matches!(operation, "GetAccessGrant" | "get_access_grant" | "GetAccessGrantsInstance" | "get_access_grants_instance" | "GetAccessGrantsLocation" | "get_access_grants_location" | "GetStorageLensGroup" | "get_storage_lens_group" | "ListAccessGrants" | "list_access_grants" | "ListAccessGrantsInstances" | "list_access_grants_instances" | "ListAccessGrantsLocations" | "list_access_grants_locations" | "ListAccessPoints" | "list_access_points" | "ListAccessPointsForDirectoryBuckets" | "list_access_points_for_directory_buckets" | "ListAccessPointsForObjectLambda" | "list_access_points_for_object_lambda" | "ListJobs" | "list_jobs" | "ListMultiRegionAccessPoints" | "list_multi_region_access_points" | "ListRegionalBuckets" | "list_regional_buckets" | "ListStorageLensConfigurations" | "list_storage_lens_configurations" | "ListStorageLensGroups" | "list_storage_lens_groups" | "ListTagsForResource" | "list_tags_for_resource")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

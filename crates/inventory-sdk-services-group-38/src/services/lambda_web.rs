@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "lambda_web/op_list_web_functions.rs"]
 mod op_list_web_functions;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_lambdaweb::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListWebFunctions" | "list_web_functions" => true,
-        _ => false,
-    }
+    matches!(operation, "ListWebFunctions" | "list_web_functions")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

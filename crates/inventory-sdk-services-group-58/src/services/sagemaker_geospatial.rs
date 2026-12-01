@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "sagemaker_geospatial/op_list_earth_observation_jobs.rs"]
 mod op_list_earth_observation_jobs;
 #[path = "sagemaker_geospatial/op_list_tags_for_resource.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_sagemakergeospatial::Client, SdkS
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListEarthObservationJobs" | "list_earth_observation_jobs" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        "ListVectorEnrichmentJobs" | "list_vector_enrichment_jobs" => true,
-        _ => false,
-    }
+    matches!(operation, "ListEarthObservationJobs" | "list_earth_observation_jobs" | "ListTagsForResource" | "list_tags_for_resource" | "ListVectorEnrichmentJobs" | "list_vector_enrichment_jobs")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

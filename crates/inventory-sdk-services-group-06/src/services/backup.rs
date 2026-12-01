@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "backup/op_describe_backup_vault.rs"]
 mod op_describe_backup_vault;
 #[path = "backup/op_describe_framework.rs"]
@@ -59,30 +58,7 @@ fn client(context: &Context) -> Result<aws_sdk_backup::Client, SdkServiceError> 
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeBackupVault" | "describe_backup_vault" => true,
-        "DescribeFramework" | "describe_framework" => true,
-        "DescribeReportPlan" | "describe_report_plan" => true,
-        "ListBackupAccessPoints" | "list_backup_access_points" => true,
-        "ListBackupJobs" | "list_backup_jobs" => true,
-        "ListBackupPlans" | "list_backup_plans" => true,
-        "ListBackupSelections" | "list_backup_selections" => true,
-        "ListBackupVaults" | "list_backup_vaults" => true,
-        "ListCopyJobs" | "list_copy_jobs" => true,
-        "ListFrameworks" | "list_frameworks" => true,
-        "ListIndexedRecoveryPoints" | "list_indexed_recovery_points" => true,
-        "ListLegalHolds" | "list_legal_holds" => true,
-        "ListProtectedResources" | "list_protected_resources" => true,
-        "ListRecoveryPointsByBackupVault" | "list_recovery_points_by_backup_vault" => true,
-        "ListReportJobs" | "list_report_jobs" => true,
-        "ListReportPlans" | "list_report_plans" => true,
-        "ListRestoreJobs" | "list_restore_jobs" => true,
-        "ListRestoreTestingPlans" | "list_restore_testing_plans" => true,
-        "ListRestoreTestingSelections" | "list_restore_testing_selections" => true,
-        "ListScanJobs" | "list_scan_jobs" => true,
-        "ListTieringConfigurations" | "list_tiering_configurations" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeBackupVault" | "describe_backup_vault" | "DescribeFramework" | "describe_framework" | "DescribeReportPlan" | "describe_report_plan" | "ListBackupAccessPoints" | "list_backup_access_points" | "ListBackupJobs" | "list_backup_jobs" | "ListBackupPlans" | "list_backup_plans" | "ListBackupSelections" | "list_backup_selections" | "ListBackupVaults" | "list_backup_vaults" | "ListCopyJobs" | "list_copy_jobs" | "ListFrameworks" | "list_frameworks" | "ListIndexedRecoveryPoints" | "list_indexed_recovery_points" | "ListLegalHolds" | "list_legal_holds" | "ListProtectedResources" | "list_protected_resources" | "ListRecoveryPointsByBackupVault" | "list_recovery_points_by_backup_vault" | "ListReportJobs" | "list_report_jobs" | "ListReportPlans" | "list_report_plans" | "ListRestoreJobs" | "list_restore_jobs" | "ListRestoreTestingPlans" | "list_restore_testing_plans" | "ListRestoreTestingSelections" | "list_restore_testing_selections" | "ListScanJobs" | "list_scan_jobs" | "ListTieringConfigurations" | "list_tiering_configurations")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

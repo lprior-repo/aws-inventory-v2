@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "codedeploy/op_create_application.rs"]
 mod op_create_application;
 #[path = "codedeploy/op_create_deployment_config.rs"]
@@ -23,12 +21,7 @@ fn client(context: &Context) -> Result<aws_sdk_codedeploy::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateApplication" | "create_application" => true,
-        "CreateDeploymentConfig" | "create_deployment_config" => true,
-        "CreateDeploymentGroup" | "create_deployment_group" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateApplication" | "create_application" | "CreateDeploymentConfig" | "create_deployment_config" | "CreateDeploymentGroup" | "create_deployment_group")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

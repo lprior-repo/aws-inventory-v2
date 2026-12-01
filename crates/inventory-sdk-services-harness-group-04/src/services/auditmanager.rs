@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "auditmanager/op_create_assessment.rs"]
 mod op_create_assessment;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_auditmanager::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateAssessment" | "create_assessment" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateAssessment" | "create_assessment")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

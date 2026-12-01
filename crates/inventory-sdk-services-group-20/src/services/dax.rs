@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "dax/op_describe_clusters.rs"]
 mod op_describe_clusters;
 #[path = "dax/op_describe_parameter_groups.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_dax::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeClusters" | "describe_clusters" => true,
-        "DescribeParameterGroups" | "describe_parameter_groups" => true,
-        "DescribeSubnetGroups" | "describe_subnet_groups" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeClusters" | "describe_clusters" | "DescribeParameterGroups" | "describe_parameter_groups" | "DescribeSubnetGroups" | "describe_subnet_groups")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

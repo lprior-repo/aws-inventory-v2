@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "migrationhub_config/op_create_home_region_control.rs"]
 mod op_create_home_region_control;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_migrationhubconfig::Client, SdkSe
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateHomeRegionControl" | "create_home_region_control" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateHomeRegionControl" | "create_home_region_control")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

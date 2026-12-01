@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "cleanrooms/op_get_collaboration.rs"]
 mod op_get_collaboration;
 #[path = "cleanrooms/op_get_configured_table.rs"]
@@ -43,22 +42,7 @@ fn client(context: &Context) -> Result<aws_sdk_cleanrooms::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetCollaboration" | "get_collaboration" => true,
-        "GetConfiguredTable" | "get_configured_table" => true,
-        "GetMembership" | "get_membership" => true,
-        "ListAnalysisTemplates" | "list_analysis_templates" => true,
-        "ListCollaborations" | "list_collaborations" => true,
-        "ListConfiguredAudienceModelAssociations" | "list_configured_audience_model_associations" => true,
-        "ListConfiguredTableAssociations" | "list_configured_table_associations" => true,
-        "ListConfiguredTables" | "list_configured_tables" => true,
-        "ListIdMappingTables" | "list_id_mapping_tables" => true,
-        "ListIdNamespaceAssociations" | "list_id_namespace_associations" => true,
-        "ListIntermediateTables" | "list_intermediate_tables" => true,
-        "ListMemberships" | "list_memberships" => true,
-        "ListPrivacyBudgetTemplates" | "list_privacy_budget_templates" => true,
-        _ => false,
-    }
+    matches!(operation, "GetCollaboration" | "get_collaboration" | "GetConfiguredTable" | "get_configured_table" | "GetMembership" | "get_membership" | "ListAnalysisTemplates" | "list_analysis_templates" | "ListCollaborations" | "list_collaborations" | "ListConfiguredAudienceModelAssociations" | "list_configured_audience_model_associations" | "ListConfiguredTableAssociations" | "list_configured_table_associations" | "ListConfiguredTables" | "list_configured_tables" | "ListIdMappingTables" | "list_id_mapping_tables" | "ListIdNamespaceAssociations" | "list_id_namespace_associations" | "ListIntermediateTables" | "list_intermediate_tables" | "ListMemberships" | "list_memberships" | "ListPrivacyBudgetTemplates" | "list_privacy_budget_templates")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

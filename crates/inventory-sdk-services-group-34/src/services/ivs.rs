@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "ivs/op_list_ad_configurations.rs"]
 mod op_list_ad_configurations;
 #[path = "ivs/op_list_channels.rs"]
@@ -31,16 +30,7 @@ fn client(context: &Context) -> Result<aws_sdk_ivs::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListAdConfigurations" | "list_ad_configurations" => true,
-        "ListChannels" | "list_channels" => true,
-        "ListFailoverSlateConfigurations" | "list_failover_slate_configurations" => true,
-        "ListPlaybackKeyPairs" | "list_playback_key_pairs" => true,
-        "ListPlaybackRestrictionPolicies" | "list_playback_restriction_policies" => true,
-        "ListRecordingConfigurations" | "list_recording_configurations" => true,
-        "ListStreamKeys" | "list_stream_keys" => true,
-        _ => false,
-    }
+    matches!(operation, "ListAdConfigurations" | "list_ad_configurations" | "ListChannels" | "list_channels" | "ListFailoverSlateConfigurations" | "list_failover_slate_configurations" | "ListPlaybackKeyPairs" | "list_playback_key_pairs" | "ListPlaybackRestrictionPolicies" | "list_playback_restriction_policies" | "ListRecordingConfigurations" | "list_recording_configurations" | "ListStreamKeys" | "list_stream_keys")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "global_accelerator/op_create_accelerator.rs"]
 mod op_create_accelerator;
 #[path = "global_accelerator/op_create_endpoint_group.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_globalaccelerator::Client, SdkSer
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateAccelerator" | "create_accelerator" => true,
-        "CreateEndpointGroup" | "create_endpoint_group" => true,
-        "CreateListener" | "create_listener" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateAccelerator" | "create_accelerator" | "CreateEndpointGroup" | "create_endpoint_group" | "CreateListener" | "create_listener")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

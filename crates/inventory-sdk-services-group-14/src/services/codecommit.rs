@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "codecommit/op_get_repository.rs"]
 mod op_get_repository;
 #[path = "codecommit/op_list_approval_rule_templates.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_codecommit::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetRepository" | "get_repository" => true,
-        "ListApprovalRuleTemplates" | "list_approval_rule_templates" => true,
-        "ListBranches" | "list_branches" => true,
-        "ListRepositories" | "list_repositories" => true,
-        _ => false,
-    }
+    matches!(operation, "GetRepository" | "get_repository" | "ListApprovalRuleTemplates" | "list_approval_rule_templates" | "ListBranches" | "list_branches" | "ListRepositories" | "list_repositories")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

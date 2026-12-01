@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "firehose/op_list_delivery_streams.rs"]
 mod op_list_delivery_streams;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_firehose::Client, SdkServiceError
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListDeliveryStreams" | "list_delivery_streams" => true,
-        _ => false,
-    }
+    matches!(operation, "ListDeliveryStreams" | "list_delivery_streams")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

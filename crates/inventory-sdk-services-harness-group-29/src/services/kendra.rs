@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "kendra/op_create_index.rs"]
 mod op_create_index;
 
@@ -19,10 +17,7 @@ fn client(context: &Context) -> Result<aws_sdk_kendra::Client, SdkServiceError> 
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateIndex" | "create_index" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateIndex" | "create_index")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

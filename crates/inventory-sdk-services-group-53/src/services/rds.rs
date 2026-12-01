@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "rds/op_describe_account_attributes.rs"]
 mod op_describe_account_attributes;
 #[path = "rds/op_describe_blue_green_deployments.rs"]
@@ -71,36 +70,7 @@ fn client(context: &Context) -> Result<aws_sdk_rds::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeAccountAttributes" | "describe_account_attributes" => true,
-        "DescribeBlueGreenDeployments" | "describe_blue_green_deployments" => true,
-        "DescribeDBCapacityReservations" | "describe_db_capacity_reservations" => true,
-        "DescribeDBClusterAutomatedBackups" | "describe_db_cluster_automated_backups" => true,
-        "DescribeDBClusterEndpoints" | "describe_db_cluster_endpoints" => true,
-        "DescribeDBClusterParameterGroups" | "describe_db_cluster_parameter_groups" => true,
-        "DescribeDBClusterParameters" | "describe_db_cluster_parameters" => true,
-        "DescribeDBClusterSnapshots" | "describe_db_cluster_snapshots" => true,
-        "DescribeDBClusters" | "describe_db_clusters" => true,
-        "DescribeDBInstanceAutomatedBackups" | "describe_db_instance_automated_backups" => true,
-        "DescribeDBInstances" | "describe_db_instances" => true,
-        "DescribeDBParameterGroups" | "describe_db_parameter_groups" => true,
-        "DescribeDBParameters" | "describe_db_parameters" => true,
-        "DescribeDBProxies" | "describe_db_proxies" => true,
-        "DescribeDBProxyEndpoints" | "describe_db_proxy_endpoints" => true,
-        "DescribeDBSecurityGroups" | "describe_db_security_groups" => true,
-        "DescribeDBShardGroups" | "describe_db_shard_groups" => true,
-        "DescribeDBSnapshots" | "describe_db_snapshots" => true,
-        "DescribeDBSubnetGroups" | "describe_db_subnet_groups" => true,
-        "DescribeEventSubscriptions" | "describe_event_subscriptions" => true,
-        "DescribeExportTasks" | "describe_export_tasks" => true,
-        "DescribeGlobalClusters" | "describe_global_clusters" => true,
-        "DescribeIntegrations" | "describe_integrations" => true,
-        "DescribeOptionGroups" | "describe_option_groups" => true,
-        "DescribePendingMaintenanceActions" | "describe_pending_maintenance_actions" => true,
-        "DescribeReservedDBInstances" | "describe_reserved_db_instances" => true,
-        "DescribeTenantDatabases" | "describe_tenant_databases" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeAccountAttributes" | "describe_account_attributes" | "DescribeBlueGreenDeployments" | "describe_blue_green_deployments" | "DescribeDBCapacityReservations" | "describe_db_capacity_reservations" | "DescribeDBClusterAutomatedBackups" | "describe_db_cluster_automated_backups" | "DescribeDBClusterEndpoints" | "describe_db_cluster_endpoints" | "DescribeDBClusterParameterGroups" | "describe_db_cluster_parameter_groups" | "DescribeDBClusterParameters" | "describe_db_cluster_parameters" | "DescribeDBClusterSnapshots" | "describe_db_cluster_snapshots" | "DescribeDBClusters" | "describe_db_clusters" | "DescribeDBInstanceAutomatedBackups" | "describe_db_instance_automated_backups" | "DescribeDBInstances" | "describe_db_instances" | "DescribeDBParameterGroups" | "describe_db_parameter_groups" | "DescribeDBParameters" | "describe_db_parameters" | "DescribeDBProxies" | "describe_db_proxies" | "DescribeDBProxyEndpoints" | "describe_db_proxy_endpoints" | "DescribeDBSecurityGroups" | "describe_db_security_groups" | "DescribeDBShardGroups" | "describe_db_shard_groups" | "DescribeDBSnapshots" | "describe_db_snapshots" | "DescribeDBSubnetGroups" | "describe_db_subnet_groups" | "DescribeEventSubscriptions" | "describe_event_subscriptions" | "DescribeExportTasks" | "describe_export_tasks" | "DescribeGlobalClusters" | "describe_global_clusters" | "DescribeIntegrations" | "describe_integrations" | "DescribeOptionGroups" | "describe_option_groups" | "DescribePendingMaintenanceActions" | "describe_pending_maintenance_actions" | "DescribeReservedDBInstances" | "describe_reserved_db_instances" | "DescribeTenantDatabases" | "describe_tenant_databases")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

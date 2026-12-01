@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "customer_profiles/op_create_domain.rs"]
 mod op_create_domain;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_customerprofiles::Client, SdkServ
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateDomain" | "create_domain" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateDomain" | "create_domain")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

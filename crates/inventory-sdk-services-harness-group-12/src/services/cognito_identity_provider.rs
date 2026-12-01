@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "cognito_identity_provider/op_create_group.rs"]
 mod op_create_group;
 #[path = "cognito_identity_provider/op_create_identity_provider.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_cognitoidentityprovider::Client, 
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateGroup" | "create_group" => true,
-        "CreateIdentityProvider" | "create_identity_provider" => true,
-        "CreateResourceServer" | "create_resource_server" => true,
-        "CreateTerms" | "create_terms" => true,
-        "CreateUserPool" | "create_user_pool" => true,
-        "CreateUserPoolClient" | "create_user_pool_client" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateGroup" | "create_group" | "CreateIdentityProvider" | "create_identity_provider" | "CreateResourceServer" | "create_resource_server" | "CreateTerms" | "create_terms" | "CreateUserPool" | "create_user_pool" | "CreateUserPoolClient" | "create_user_pool_client")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

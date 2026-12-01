@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "route53profiles/op_associate_profile.rs"]
 mod op_associate_profile;
 #[path = "route53profiles/op_associate_resource_to_profile.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_route53profiles::Client, SdkServi
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "AssociateProfile" | "associate_profile" => true,
-        "AssociateResourceToProfile" | "associate_resource_to_profile" => true,
-        "CreateProfile" | "create_profile" => true,
-        _ => false,
-    }
+    matches!(operation, "AssociateProfile" | "associate_profile" | "AssociateResourceToProfile" | "associate_resource_to_profile" | "CreateProfile" | "create_profile")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

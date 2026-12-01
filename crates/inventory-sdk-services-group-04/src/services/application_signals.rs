@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "application_signals/op_get_service_level_objective.rs"]
 mod op_get_service_level_objective;
 #[path = "application_signals/op_list_grouping_attribute_definitions.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_applicationsignals::Client, SdkSe
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetServiceLevelObjective" | "get_service_level_objective" => true,
-        "ListGroupingAttributeDefinitions" | "list_grouping_attribute_definitions" => true,
-        "ListServiceLevelObjectives" | "list_service_level_objectives" => true,
-        _ => false,
-    }
+    matches!(operation, "GetServiceLevelObjective" | "get_service_level_objective" | "ListGroupingAttributeDefinitions" | "list_grouping_attribute_definitions" | "ListServiceLevelObjectives" | "list_service_level_objectives")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

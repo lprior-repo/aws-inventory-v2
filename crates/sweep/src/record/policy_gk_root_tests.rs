@@ -16,6 +16,7 @@ use cursor::Cursor;
 use inventory_core::{
     catalog::runtime::{PlanScope, RuntimeCatalog, RuntimeProtocol},
     inventory::{AccountId, DiscoveryContext, OperationId, Region, RegionId, ScopeKey, ServiceId},
+    record::Record,
 };
 use inventory_engine::inventory::{PageCommit, PgStore, SchemaRegistry, SweepId, WorkSpec};
 use serde_json::{Value as Json, json};
@@ -189,14 +190,18 @@ async fn consume(
         http::header::CONTENT_TYPE,
         http::HeaderValue::from_static(content_type),
     );
-    let mut replay = crate::sdk_test_support::SdkReplay::new([
-        crate::sdk_test_support::ReplayResponse::new(http::StatusCode::OK, headers, body),
-    ])
-    .await?;
+    let mut replay =
+        crate::sdk_test_support::SdkReplay::new([crate::sdk_test_support::ReplayResponse::new(
+            http::StatusCode::OK,
+            headers,
+            body,
+        )])
+        .await?;
     let context = replay
         .context(region.as_str(), case.service, case.operation)
         .await?
         .with_exclusions(plan.excluded_members());
+    let projection_context = child::Context::new(plan, sweep, account, home, consumers);
     let sdk_page = crate::sdk_test_support::invoke(
         &context,
         case.service,
@@ -214,7 +219,7 @@ async fn consume(
     let response = sdk_page.record;
     let (observations, children) = child::policy_dfgk_tests::project_children(
         catalog,
-        &context,
+        &projection_context,
         lease.scope(),
         &actual,
         &response,
@@ -258,7 +263,7 @@ async fn consume(
     }
     let unresolved = child::policy_dfgk_tests::projected_references(
         catalog,
-        &context,
+        &projection_context,
         lease.scope(),
         &actual,
         &response,

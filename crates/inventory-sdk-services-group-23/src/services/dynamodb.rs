@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "dynamodb/op_describe_backup.rs"]
 mod op_describe_backup;
 #[path = "dynamodb/op_describe_bulk_operation.rs"]
@@ -45,23 +44,7 @@ fn client(context: &Context) -> Result<aws_sdk_dynamodb::Client, SdkServiceError
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeBackup" | "describe_backup" => true,
-        "DescribeBulkOperation" | "describe_bulk_operation" => true,
-        "DescribeGlobalTable" | "describe_global_table" => true,
-        "DescribeGlobalTableSettings" | "describe_global_table_settings" => true,
-        "DescribeImport" | "describe_import" => true,
-        "DescribeKinesisStreamingDestination" | "describe_kinesis_streaming_destination" => true,
-        "DescribeTable" | "describe_table" => true,
-        "DescribeTableReplicaAutoScaling" | "describe_table_replica_auto_scaling" => true,
-        "ListBackups" | "list_backups" => true,
-        "ListBulkOperations" | "list_bulk_operations" => true,
-        "ListExports" | "list_exports" => true,
-        "ListGlobalTables" | "list_global_tables" => true,
-        "ListImports" | "list_imports" => true,
-        "ListTables" | "list_tables" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeBackup" | "describe_backup" | "DescribeBulkOperation" | "describe_bulk_operation" | "DescribeGlobalTable" | "describe_global_table" | "DescribeGlobalTableSettings" | "describe_global_table_settings" | "DescribeImport" | "describe_import" | "DescribeKinesisStreamingDestination" | "describe_kinesis_streaming_destination" | "DescribeTable" | "describe_table" | "DescribeTableReplicaAutoScaling" | "describe_table_replica_auto_scaling" | "ListBackups" | "list_backups" | "ListBulkOperations" | "list_bulk_operations" | "ListExports" | "list_exports" | "ListGlobalTables" | "list_global_tables" | "ListImports" | "list_imports" | "ListTables" | "list_tables")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -1,4 +1,6 @@
 use super::*;
+use inventory_core::record::Key;
+use serde_json::json;
 
 async fn sdk_decode(plan: &CallablePlan<'_>, body: &str) -> TestResult<Record> {
     let fields = crate::sdk_test_support::production_fields()?;

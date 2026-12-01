@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "elementalinference/op_create_dictionary.rs"]
 mod op_create_dictionary;
 #[path = "elementalinference/op_create_feed.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_elementalinference::Client, SdkSe
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateDictionary" | "create_dictionary" => true,
-        "CreateFeed" | "create_feed" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateDictionary" | "create_dictionary" | "CreateFeed" | "create_feed")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

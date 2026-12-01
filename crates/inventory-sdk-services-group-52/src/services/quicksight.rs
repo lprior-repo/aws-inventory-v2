@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "quicksight/op_list_action_connectors.rs"]
 mod op_list_action_connectors;
 #[path = "quicksight/op_list_agents.rs"]
@@ -67,34 +66,7 @@ fn client(context: &Context) -> Result<aws_sdk_quicksight::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListActionConnectors" | "list_action_connectors" => true,
-        "ListAgents" | "list_agents" => true,
-        "ListAnalyses" | "list_analyses" => true,
-        "ListApprovalPolicies" | "list_approval_policies" => true,
-        "ListApps" | "list_apps" => true,
-        "ListBrands" | "list_brands" => true,
-        "ListCustomPermissions" | "list_custom_permissions" => true,
-        "ListDashboards" | "list_dashboards" => true,
-        "ListDataSets" | "list_data_sets" => true,
-        "ListDataSources" | "list_data_sources" => true,
-        "ListDlpSettings" | "list_dlp_settings" => true,
-        "ListFlows" | "list_flows" => true,
-        "ListFolders" | "list_folders" => true,
-        "ListGroups" | "list_groups" => true,
-        "ListLimitsProfiles" | "list_limits_profiles" => true,
-        "ListNamespaces" | "list_namespaces" => true,
-        "ListOAuthClientApplications" | "list_o_auth_client_applications" => true,
-        "ListRefreshSchedules" | "list_refresh_schedules" => true,
-        "ListSpaces" | "list_spaces" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        "ListTemplates" | "list_templates" => true,
-        "ListThemes" | "list_themes" => true,
-        "ListTopics" | "list_topics" => true,
-        "ListTopicsV2" | "list_topics_v2" => true,
-        "ListVPCConnections" | "list_vpc_connections" => true,
-        _ => false,
-    }
+    matches!(operation, "ListActionConnectors" | "list_action_connectors" | "ListAgents" | "list_agents" | "ListAnalyses" | "list_analyses" | "ListApprovalPolicies" | "list_approval_policies" | "ListApps" | "list_apps" | "ListBrands" | "list_brands" | "ListCustomPermissions" | "list_custom_permissions" | "ListDashboards" | "list_dashboards" | "ListDataSets" | "list_data_sets" | "ListDataSources" | "list_data_sources" | "ListDlpSettings" | "list_dlp_settings" | "ListFlows" | "list_flows" | "ListFolders" | "list_folders" | "ListGroups" | "list_groups" | "ListLimitsProfiles" | "list_limits_profiles" | "ListNamespaces" | "list_namespaces" | "ListOAuthClientApplications" | "list_o_auth_client_applications" | "ListRefreshSchedules" | "list_refresh_schedules" | "ListSpaces" | "list_spaces" | "ListTagsForResource" | "list_tags_for_resource" | "ListTemplates" | "list_templates" | "ListThemes" | "list_themes" | "ListTopics" | "list_topics" | "ListTopicsV2" | "list_topics_v2" | "ListVPCConnections" | "list_vpc_connections")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

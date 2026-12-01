@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "application_discovery_service/op_describe_agents.rs"]
 mod op_describe_agents;
 #[path = "application_discovery_service/op_describe_continuous_exports.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_applicationdiscovery::Client, Sdk
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeAgents" | "describe_agents" => true,
-        "DescribeContinuousExports" | "describe_continuous_exports" => true,
-        "DescribeExportConfigurations" | "describe_export_configurations" => true,
-        "DescribeExportTasks" | "describe_export_tasks" => true,
-        "DescribeImportTasks" | "describe_import_tasks" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeAgents" | "describe_agents" | "DescribeContinuousExports" | "describe_continuous_exports" | "DescribeExportConfigurations" | "describe_export_configurations" | "DescribeExportTasks" | "describe_export_tasks" | "DescribeImportTasks" | "describe_import_tasks")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

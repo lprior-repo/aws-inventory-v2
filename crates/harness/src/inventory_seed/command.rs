@@ -50,8 +50,5 @@ fn credentials() -> Result<Credentials, SeedError> {
         Err(std::env::VarError::NotPresent) => None,
         Err(_) => return Err(SeedError::Invalid("AWS_SESSION_TOKEN must be UTF-8")),
     };
-    if key.trim().is_empty() || secret.trim().is_empty() {
-        return Err(SeedError::Invalid("seed run AWS credentials must be nonempty"));
-    }
     Ok(Credentials::new(key, secret, token, None, "harness-seed"))
 }

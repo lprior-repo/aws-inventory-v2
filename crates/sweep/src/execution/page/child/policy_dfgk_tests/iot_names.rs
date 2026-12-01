@@ -1,5 +1,6 @@
 use super::*;
 use inventory_core::inventory::{Kind, ResourceId};
+use std::collections::BTreeMap;
 
 type Node = (String, String, String, String);
 
@@ -85,11 +86,17 @@ async fn given_name_only_iot_roots_when_two_pages_resume_then_canonical_graph_no
                 let region_id = RegionId::parse(region)?;
                 let endpoint = routing::resolve(plan, &region_id)?;
                 assert_eq!(
-                    endpoint.url.host_str(),
+                    http::Uri::try_from(endpoint.url.as_str())?.host(),
                     Some(format!("iot.{region}.amazonaws.com").as_str())
                 );
                 scenario
-                    .apply(&catalog, plan, lease, &request, response(case, second_page))
+                    .apply(
+                        &catalog,
+                        plan,
+                        lease,
+                        &request,
+                        json_response(case, second_page),
+                    )
                     .await?;
             }
             assert_eq!(pages.len(), 4);
@@ -103,6 +110,18 @@ async fn given_name_only_iot_roots_when_two_pages_resume_then_canonical_graph_no
         }
     }
     assert_durable_nodes(scenario, expected).await
+}
+
+fn json_response(case: &NameCase, second_page: bool) -> Json {
+    let mut fields = serde_json::Map::new();
+    fields.insert(
+        case.items.to_owned(),
+        json!(["shared", if second_page { "page-two" } else { "page-one" }]),
+    );
+    if !second_page {
+        fields.insert("nextToken".to_owned(), json!("next-page"));
+    }
+    Json::Object(fields)
 }
 
 fn name_only_response(

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "medical_imaging/op_create_datastore.rs"]
 mod op_create_datastore;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_medicalimaging::Client, SdkServic
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateDatastore" | "create_datastore" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateDatastore" | "create_datastore")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "cleanroomsml/op_create_audience_model.rs"]
 mod op_create_audience_model;
 #[path = "cleanroomsml/op_create_configured_model_algorithm.rs"]
@@ -23,12 +21,7 @@ fn client(context: &Context) -> Result<aws_sdk_cleanroomsml::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateAudienceModel" | "create_audience_model" => true,
-        "CreateConfiguredModelAlgorithm" | "create_configured_model_algorithm" => true,
-        "CreateTrainingDataset" | "create_training_dataset" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateAudienceModel" | "create_audience_model" | "CreateConfiguredModelAlgorithm" | "create_configured_model_algorithm" | "CreateTrainingDataset" | "create_training_dataset")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

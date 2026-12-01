@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "route_53/op_create_cidr_collection.rs"]
 mod op_create_cidr_collection;
 #[path = "route_53/op_create_health_check.rs"]
@@ -33,17 +32,7 @@ fn client(context: &Context) -> Result<aws_sdk_route53::Client, SdkServiceError>
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateCidrCollection" | "create_cidr_collection" => true,
-        "CreateHealthCheck" | "create_health_check" => true,
-        "CreateHostedZone" | "create_hosted_zone" => true,
-        "CreateKeySigningKey" | "create_key_signing_key" => true,
-        "CreateReusableDelegationSet" | "create_reusable_delegation_set" => true,
-        "CreateTrafficPolicy" | "create_traffic_policy" => true,
-        "CreateTrafficPolicyInstance" | "create_traffic_policy_instance" => true,
-        "EnableHostedZoneDNSSEC" | "enable_hosted_zone_dnssec" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateCidrCollection" | "create_cidr_collection" | "CreateHealthCheck" | "create_health_check" | "CreateHostedZone" | "create_hosted_zone" | "CreateKeySigningKey" | "create_key_signing_key" | "CreateReusableDelegationSet" | "create_reusable_delegation_set" | "CreateTrafficPolicy" | "create_traffic_policy" | "CreateTrafficPolicyInstance" | "create_traffic_policy_instance" | "EnableHostedZoneDNSSEC" | "enable_hosted_zone_dnssec")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

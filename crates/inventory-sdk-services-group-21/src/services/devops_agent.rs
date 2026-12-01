@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "devops_agent/op_list_agent_spaces.rs"]
 mod op_list_agent_spaces;
 #[path = "devops_agent/op_list_asset_files.rs"]
@@ -37,19 +36,7 @@ fn client(context: &Context) -> Result<aws_sdk_devopsagent::Client, SdkServiceEr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListAgentSpaces" | "list_agent_spaces" => true,
-        "ListAssetFiles" | "list_asset_files" => true,
-        "ListAssetVersions" | "list_asset_versions" => true,
-        "ListAssets" | "list_assets" => true,
-        "ListAssociations" | "list_associations" => true,
-        "ListBacklogTasks" | "list_backlog_tasks" => true,
-        "ListGoals" | "list_goals" => true,
-        "ListPrivateConnections" | "list_private_connections" => true,
-        "ListServices" | "list_services" => true,
-        "ListTriggers" | "list_triggers" => true,
-        _ => false,
-    }
+    matches!(operation, "ListAgentSpaces" | "list_agent_spaces" | "ListAssetFiles" | "list_asset_files" | "ListAssetVersions" | "list_asset_versions" | "ListAssets" | "list_assets" | "ListAssociations" | "list_associations" | "ListBacklogTasks" | "list_backlog_tasks" | "ListGoals" | "list_goals" | "ListPrivateConnections" | "list_private_connections" | "ListServices" | "list_services" | "ListTriggers" | "list_triggers")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

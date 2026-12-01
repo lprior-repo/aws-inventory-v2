@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "api_gateway/op_create_api_key.rs"]
 mod op_create_api_key;
 #[path = "api_gateway/op_create_authorizer.rs"]
@@ -37,19 +36,7 @@ fn client(context: &Context) -> Result<aws_sdk_apigateway::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateApiKey" | "create_api_key" => true,
-        "CreateAuthorizer" | "create_authorizer" => true,
-        "CreateDomainName" | "create_domain_name" => true,
-        "CreateDomainNameAccessAssociation" | "create_domain_name_access_association" => true,
-        "CreateRequestValidator" | "create_request_validator" => true,
-        "CreateResource" | "create_resource" => true,
-        "CreateRestApi" | "create_rest_api" => true,
-        "CreateUsagePlan" | "create_usage_plan" => true,
-        "CreateVpcLink" | "create_vpc_link" => true,
-        "GenerateClientCertificate" | "generate_client_certificate" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateApiKey" | "create_api_key" | "CreateAuthorizer" | "create_authorizer" | "CreateDomainName" | "create_domain_name" | "CreateDomainNameAccessAssociation" | "create_domain_name_access_association" | "CreateRequestValidator" | "create_request_validator" | "CreateResource" | "create_resource" | "CreateRestApi" | "create_rest_api" | "CreateUsagePlan" | "create_usage_plan" | "CreateVpcLink" | "create_vpc_link" | "GenerateClientCertificate" | "generate_client_certificate")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

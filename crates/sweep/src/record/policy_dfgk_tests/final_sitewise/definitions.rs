@@ -79,11 +79,9 @@ async fn given_both_dataset_sources_and_unattached_series_when_real_pages_resume
         }
         if operation == "ListDatasets" {
             assert_eq!(query(&wire, "sourceType")?, source);
-            assert!(
-                wire.uri
-                    .query()
-                    .is_none_or(|query| !query.contains("workspaceName=") && !query.contains("datasetType="))
-            );
+            assert!(wire.uri.query().is_none_or(
+                |query| !query.contains("workspaceName=") && !query.contains("datasetType=")
+            ));
         }
         if matches!(operation.as_str(), "ListPipelines" | "ListTasks") {
             assert_eq!(

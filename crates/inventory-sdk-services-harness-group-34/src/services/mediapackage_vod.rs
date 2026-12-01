@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "mediapackage_vod/op_create_asset.rs"]
 mod op_create_asset;
 #[path = "mediapackage_vod/op_create_packaging_configuration.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_mediapackagevod::Client, SdkServi
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateAsset" | "create_asset" => true,
-        "CreatePackagingConfiguration" | "create_packaging_configuration" => true,
-        "CreatePackagingGroup" | "create_packaging_group" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateAsset" | "create_asset" | "CreatePackagingConfiguration" | "create_packaging_configuration" | "CreatePackagingGroup" | "create_packaging_group")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

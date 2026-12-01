@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "bedrock_data_automation/op_list_blueprints.rs"]
 mod op_list_blueprints;
 #[path = "bedrock_data_automation/op_list_data_automation_libraries.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_bedrockdataautomation::Client, Sd
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListBlueprints" | "list_blueprints" => true,
-        "ListDataAutomationLibraries" | "list_data_automation_libraries" => true,
-        "ListDataAutomationProjects" | "list_data_automation_projects" => true,
-        _ => false,
-    }
+    matches!(operation, "ListBlueprints" | "list_blueprints" | "ListDataAutomationLibraries" | "list_data_automation_libraries" | "ListDataAutomationProjects" | "list_data_automation_projects")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

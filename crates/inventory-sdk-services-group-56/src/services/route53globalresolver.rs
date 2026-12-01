@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "route53globalresolver/op_list_access_sources.rs"]
 mod op_list_access_sources;
 #[path = "route53globalresolver/op_list_dns_views.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_route53globalresolver::Client, Sd
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListAccessSources" | "list_access_sources" => true,
-        "ListDNSViews" | "list_dns_views" => true,
-        "ListFirewallDomainLists" | "list_firewall_domain_lists" => true,
-        "ListFirewallRules" | "list_firewall_rules" => true,
-        "ListGlobalResolvers" | "list_global_resolvers" => true,
-        "ListHostedZoneAssociations" | "list_hosted_zone_associations" => true,
-        _ => false,
-    }
+    matches!(operation, "ListAccessSources" | "list_access_sources" | "ListDNSViews" | "list_dns_views" | "ListFirewallDomainLists" | "list_firewall_domain_lists" | "ListFirewallRules" | "list_firewall_rules" | "ListGlobalResolvers" | "list_global_resolvers" | "ListHostedZoneAssociations" | "list_hosted_zone_associations")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

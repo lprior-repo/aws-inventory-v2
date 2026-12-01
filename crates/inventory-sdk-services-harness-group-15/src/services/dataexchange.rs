@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "dataexchange/op_create_data_grant.rs"]
 mod op_create_data_grant;
 #[path = "dataexchange/op_create_data_set.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_dataexchange::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateDataGrant" | "create_data_grant" => true,
-        "CreateDataSet" | "create_data_set" => true,
-        "CreateRevision" | "create_revision" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateDataGrant" | "create_data_grant" | "CreateDataSet" | "create_data_set" | "CreateRevision" | "create_revision")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

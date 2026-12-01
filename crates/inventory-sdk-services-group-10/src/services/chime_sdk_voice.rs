@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "chime_sdk_voice/op_get_sip_media_application.rs"]
 mod op_get_sip_media_application;
 #[path = "chime_sdk_voice/op_get_sip_rule.rs"]
@@ -37,19 +36,7 @@ fn client(context: &Context) -> Result<aws_sdk_chimesdkvoice::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetSipMediaApplication" | "get_sip_media_application" => true,
-        "GetSipRule" | "get_sip_rule" => true,
-        "GetVoiceConnector" | "get_voice_connector" => true,
-        "GetVoiceConnectorGroup" | "get_voice_connector_group" => true,
-        "ListPhoneNumbers" | "list_phone_numbers" => true,
-        "ListSipMediaApplications" | "list_sip_media_applications" => true,
-        "ListSipRules" | "list_sip_rules" => true,
-        "ListVoiceConnectorGroups" | "list_voice_connector_groups" => true,
-        "ListVoiceConnectors" | "list_voice_connectors" => true,
-        "ListVoiceProfileDomains" | "list_voice_profile_domains" => true,
-        _ => false,
-    }
+    matches!(operation, "GetSipMediaApplication" | "get_sip_media_application" | "GetSipRule" | "get_sip_rule" | "GetVoiceConnector" | "get_voice_connector" | "GetVoiceConnectorGroup" | "get_voice_connector_group" | "ListPhoneNumbers" | "list_phone_numbers" | "ListSipMediaApplications" | "list_sip_media_applications" | "ListSipRules" | "list_sip_rules" | "ListVoiceConnectorGroups" | "list_voice_connector_groups" | "ListVoiceConnectors" | "list_voice_connectors" | "ListVoiceProfileDomains" | "list_voice_profile_domains")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

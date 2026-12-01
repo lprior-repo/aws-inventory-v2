@@ -815,6 +815,7 @@ fn sparse_collections_enum_keys_and_boxed_recursion_compile_through_shared_modul
         });
 
     assert!(helper_source.contains("pub(crate) fn convert_shape_0002(value: &[Option<String>]"));
+    assert!(helper_source.contains("pub(crate) fn convert_shape_0005(value: &str"));
     assert!(helper_source.contains("None => Ok(inventory_core::record::Value::Null)"));
     assert!(helper_source.contains("None => inventory_core::record::Value::Null"));
     assert!(helper_source.contains("Key::Name(key.as_str().to_owned())"));

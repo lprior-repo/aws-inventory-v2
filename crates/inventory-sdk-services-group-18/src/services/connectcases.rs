@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "connectcases/op_get_domain.rs"]
 mod op_get_domain;
 #[path = "connectcases/op_list_domains.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_connectcases::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetDomain" | "get_domain" => true,
-        "ListDomains" | "list_domains" => true,
-        "ListLayouts" | "list_layouts" => true,
-        "ListTemplates" | "list_templates" => true,
-        _ => false,
-    }
+    matches!(operation, "GetDomain" | "get_domain" | "ListDomains" | "list_domains" | "ListLayouts" | "list_layouts" | "ListTemplates" | "list_templates")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

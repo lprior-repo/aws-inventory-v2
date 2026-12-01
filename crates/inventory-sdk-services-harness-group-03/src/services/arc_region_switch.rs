@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "arc_region_switch/op_create_plan.rs"]
 mod op_create_plan;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_arcregionswitch::Client, SdkServi
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreatePlan" | "create_plan" => true,
-        _ => false,
-    }
+    matches!(operation, "CreatePlan" | "create_plan")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

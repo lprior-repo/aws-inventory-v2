@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "organizations/op_create_organizational_unit.rs"]
 mod op_create_organizational_unit;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_organizations::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateOrganizationalUnit" | "create_organizational_unit" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateOrganizationalUnit" | "create_organizational_unit")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

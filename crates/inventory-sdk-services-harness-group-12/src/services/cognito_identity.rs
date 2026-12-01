@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "cognito_identity/op_create_identity_pool.rs"]
 mod op_create_identity_pool;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_cognitoidentity::Client, SdkServi
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateIdentityPool" | "create_identity_pool" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateIdentityPool" | "create_identity_pool")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

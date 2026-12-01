@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "athena/op_list_capacity_reservations.rs"]
 mod op_list_capacity_reservations;
 #[path = "athena/op_list_data_catalogs.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_athena::Client, SdkServiceError> 
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListCapacityReservations" | "list_capacity_reservations" => true,
-        "ListDataCatalogs" | "list_data_catalogs" => true,
-        "ListDatabases" | "list_databases" => true,
-        "ListNamedQueries" | "list_named_queries" => true,
-        "ListPreparedStatements" | "list_prepared_statements" => true,
-        "ListWorkGroups" | "list_work_groups" => true,
-        _ => false,
-    }
+    matches!(operation, "ListCapacityReservations" | "list_capacity_reservations" | "ListDataCatalogs" | "list_data_catalogs" | "ListDatabases" | "list_databases" | "ListNamedQueries" | "list_named_queries" | "ListPreparedStatements" | "list_prepared_statements" | "ListWorkGroups" | "list_work_groups")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "migrationhubstrategy/op_start_import_file_task.rs"]
 mod op_start_import_file_task;
 
@@ -19,10 +17,7 @@ fn client(context: &Context) -> Result<aws_sdk_migrationhubstrategy::Client, Sdk
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "StartImportFileTask" | "start_import_file_task" => true,
-        _ => false,
-    }
+    matches!(operation, "StartImportFileTask" | "start_import_file_task")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

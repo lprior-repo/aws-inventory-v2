@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "backupsearch/op_list_search_jobs.rs"]
 mod op_list_search_jobs;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_backupsearch::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListSearchJobs" | "list_search_jobs" => true,
-        _ => false,
-    }
+    matches!(operation, "ListSearchJobs" | "list_search_jobs")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

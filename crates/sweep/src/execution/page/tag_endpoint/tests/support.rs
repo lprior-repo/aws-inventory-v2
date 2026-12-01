@@ -1,3 +1,4 @@
+use super::*;
 use crate::sdk_test_support::{ReplayResponse, SdkReplay, value_from_record};
 use inventory_core::{
     inventory::{Region, ResourceId, Tag, TagCoverage, TagObservation},

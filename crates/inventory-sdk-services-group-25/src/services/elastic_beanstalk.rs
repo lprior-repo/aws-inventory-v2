@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "elastic_beanstalk/op_describe_application_versions.rs"]
 mod op_describe_application_versions;
 #[path = "elastic_beanstalk/op_describe_applications.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_elasticbeanstalk::Client, SdkServ
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeApplicationVersions" | "describe_application_versions" => true,
-        "DescribeApplications" | "describe_applications" => true,
-        "DescribeEnvironments" | "describe_environments" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeApplicationVersions" | "describe_application_versions" | "DescribeApplications" | "describe_applications" | "DescribeEnvironments" | "describe_environments")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

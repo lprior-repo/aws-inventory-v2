@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "securityhub/op_describe_action_targets.rs"]
 mod op_describe_action_targets;
 #[path = "securityhub/op_describe_hub.rs"]
@@ -53,27 +52,7 @@ fn client(context: &Context) -> Result<aws_sdk_securityhub::Client, SdkServiceEr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeActionTargets" | "describe_action_targets" => true,
-        "DescribeHub" | "describe_hub" => true,
-        "GetEnabledStandards" | "get_enabled_standards" => true,
-        "GetInsights" | "get_insights" => true,
-        "ListAggregatorsV2" | "list_aggregators_v2" => true,
-        "ListAutomationRules" | "list_automation_rules" => true,
-        "ListAutomationRulesV2" | "list_automation_rules_v2" => true,
-        "ListConfigurationPolicies" | "list_configuration_policies" => true,
-        "ListConnectors" | "list_connectors" => true,
-        "ListConnectorsV2" | "list_connectors_v2" => true,
-        "ListEnabledProductsForImport" | "list_enabled_products_for_import" => true,
-        "ListExportJobsV2" | "list_export_jobs_v2" => true,
-        "ListFindingAggregators" | "list_finding_aggregators" => true,
-        "ListFreeTrialStatusesV2" | "list_free_trial_statuses_v2" => true,
-        "ListInvitations" | "list_invitations" => true,
-        "ListMembers" | "list_members" => true,
-        "ListOrganizationAdminAccounts" | "list_organization_admin_accounts" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeActionTargets" | "describe_action_targets" | "DescribeHub" | "describe_hub" | "GetEnabledStandards" | "get_enabled_standards" | "GetInsights" | "get_insights" | "ListAggregatorsV2" | "list_aggregators_v2" | "ListAutomationRules" | "list_automation_rules" | "ListAutomationRulesV2" | "list_automation_rules_v2" | "ListConfigurationPolicies" | "list_configuration_policies" | "ListConnectors" | "list_connectors" | "ListConnectorsV2" | "list_connectors_v2" | "ListEnabledProductsForImport" | "list_enabled_products_for_import" | "ListExportJobsV2" | "list_export_jobs_v2" | "ListFindingAggregators" | "list_finding_aggregators" | "ListFreeTrialStatusesV2" | "list_free_trial_statuses_v2" | "ListInvitations" | "list_invitations" | "ListMembers" | "list_members" | "ListOrganizationAdminAccounts" | "list_organization_admin_accounts" | "ListTagsForResource" | "list_tags_for_resource")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

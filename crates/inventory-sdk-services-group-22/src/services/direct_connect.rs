@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "direct_connect/op_describe_connections.rs"]
 mod op_describe_connections;
 #[path = "direct_connect/op_describe_direct_connect_gateway_association_proposals.rs"]
@@ -35,18 +34,7 @@ fn client(context: &Context) -> Result<aws_sdk_directconnect::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeConnections" | "describe_connections" => true,
-        "DescribeDirectConnectGatewayAssociationProposals" | "describe_direct_connect_gateway_association_proposals" => true,
-        "DescribeDirectConnectGatewayAssociations" | "describe_direct_connect_gateway_associations" => true,
-        "DescribeDirectConnectGatewayAttachments" | "describe_direct_connect_gateway_attachments" => true,
-        "DescribeDirectConnectGateways" | "describe_direct_connect_gateways" => true,
-        "DescribeInterconnects" | "describe_interconnects" => true,
-        "DescribeLags" | "describe_lags" => true,
-        "DescribeVirtualInterfaces" | "describe_virtual_interfaces" => true,
-        "ListResiliencyGroups" | "list_resiliency_groups" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeConnections" | "describe_connections" | "DescribeDirectConnectGatewayAssociationProposals" | "describe_direct_connect_gateway_association_proposals" | "DescribeDirectConnectGatewayAssociations" | "describe_direct_connect_gateway_associations" | "DescribeDirectConnectGatewayAttachments" | "describe_direct_connect_gateway_attachments" | "DescribeDirectConnectGateways" | "describe_direct_connect_gateways" | "DescribeInterconnects" | "describe_interconnects" | "DescribeLags" | "describe_lags" | "DescribeVirtualInterfaces" | "describe_virtual_interfaces" | "ListResiliencyGroups" | "list_resiliency_groups")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -8,6 +8,10 @@ use aws_smithy_types::retry::{ErrorKind, ProvideErrorKind};
 use http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use inventory_engine::limiter::{ApiError, RetryAfter, RetryKind};
 
+// Ensure SdkServiceError fits in clippy's result_large_err threshold (128 bytes).
+// This is checked at compile time and will fail if the struct grows too large.
+const _: () = assert!(std::mem::size_of::<SdkServiceError>() <= 128);
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SdkErrorKind {
     Throttled,

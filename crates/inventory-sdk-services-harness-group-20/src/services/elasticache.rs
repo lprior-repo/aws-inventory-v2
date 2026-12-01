@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "elasticache/op_create_cache_subnet_group.rs"]
 mod op_create_cache_subnet_group;
 #[path = "elasticache/op_create_replication_group.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_elasticache::Client, SdkServiceEr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateCacheSubnetGroup" | "create_cache_subnet_group" => true,
-        "CreateReplicationGroup" | "create_replication_group" => true,
-        "CreateServerlessCache" | "create_serverless_cache" => true,
-        "CreateUserGroup" | "create_user_group" => true,
-        "DescribeReservedCacheNodesOfferings" | "describe_reserved_cache_nodes_offerings" => true,
-        "PurchaseReservedCacheNodesOffering" | "purchase_reserved_cache_nodes_offering" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateCacheSubnetGroup" | "create_cache_subnet_group" | "CreateReplicationGroup" | "create_replication_group" | "CreateServerlessCache" | "create_serverless_cache" | "CreateUserGroup" | "create_user_group" | "DescribeReservedCacheNodesOfferings" | "describe_reserved_cache_nodes_offerings" | "PurchaseReservedCacheNodesOffering" | "purchase_reserved_cache_nodes_offering")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

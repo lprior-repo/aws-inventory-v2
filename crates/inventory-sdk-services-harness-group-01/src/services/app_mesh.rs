@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "app_mesh/op_create_mesh.rs"]
 mod op_create_mesh;
 #[path = "app_mesh/op_create_virtual_node.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_appmesh::Client, SdkServiceError>
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateMesh" | "create_mesh" => true,
-        "CreateVirtualNode" | "create_virtual_node" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateMesh" | "create_mesh" | "CreateVirtualNode" | "create_virtual_node")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

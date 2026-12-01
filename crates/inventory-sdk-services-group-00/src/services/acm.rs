@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "acm/op_describe_certificate.rs"]
 mod op_describe_certificate;
 #[path = "acm/op_list_acme_domain_validations.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_acm::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeCertificate" | "describe_certificate" => true,
-        "ListAcmeDomainValidations" | "list_acme_domain_validations" => true,
-        "ListAcmeEndpoints" | "list_acme_endpoints" => true,
-        "ListAcmeExternalAccountBindings" | "list_acme_external_account_bindings" => true,
-        "ListCertificates" | "list_certificates" => true,
-        "ListTagsForCertificate" | "list_tags_for_certificate" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeCertificate" | "describe_certificate" | "ListAcmeDomainValidations" | "list_acme_domain_validations" | "ListAcmeEndpoints" | "list_acme_endpoints" | "ListAcmeExternalAccountBindings" | "list_acme_external_account_bindings" | "ListCertificates" | "list_certificates" | "ListTagsForCertificate" | "list_tags_for_certificate")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

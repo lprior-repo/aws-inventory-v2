@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "appconfig/op_create_application.rs"]
 mod op_create_application;
 #[path = "appconfig/op_create_configuration_profile.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_appconfig::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateApplication" | "create_application" => true,
-        "CreateConfigurationProfile" | "create_configuration_profile" => true,
-        "CreateEnvironment" | "create_environment" => true,
-        "CreateExperimentDefinition" | "create_experiment_definition" => true,
-        "CreateExtension" | "create_extension" => true,
-        "CreateExtensionAssociation" | "create_extension_association" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateApplication" | "create_application" | "CreateConfigurationProfile" | "create_configuration_profile" | "CreateEnvironment" | "create_environment" | "CreateExperimentDefinition" | "create_experiment_definition" | "CreateExtension" | "create_extension" | "CreateExtensionAssociation" | "create_extension_association")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

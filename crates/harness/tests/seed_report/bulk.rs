@@ -12,7 +12,7 @@ async fn execute(concurrency: usize) -> Result<(SeedRunReport, usize)> {
     )?;
     let bytes = std::fs::read(catalog_path())?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let credentials = Credentials::new("SEEDREPORT", "test-secret", None)?;
+    let credentials = Credentials::new("SEEDREPORT", "test-secret", None, None, "seed-report-test");
     let scenario = load(TOPICS)?;
     let (report, peak) = tokio::time::timeout(Duration::from_secs(15), async {
         tokio::join!(

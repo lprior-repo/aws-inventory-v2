@@ -1,4 +1,6 @@
 use std::error::Error;
+use std::future::Future;
+use std::thread;
 use std::time::Duration;
 
 use aws_credential_types::Credentials;
@@ -96,4 +98,26 @@ pub(crate) fn find_operation<'a>(
             })
         })?
         .ok_or_else(|| format!("{name} is absent from production catalog").into())
+}
+
+/// Generated `invoke` futures are large in debug builds and overflow the 2 MiB
+/// default test-thread stack; the body runs on a thread with an explicit stack.
+const TEST_STACK_BYTES: usize = 64 * 1024 * 1024;
+
+pub(crate) fn run_with_stack<F, Fut>(body: F) -> TestResult<()>
+where
+    F: FnOnce() -> Fut + Send + 'static,
+    Fut: Future<Output = TestResult<()>>,
+{
+    let handle = thread::Builder::new().stack_size(TEST_STACK_BYTES).spawn(
+        move || -> Result<(), String> {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())?;
+            runtime.block_on(body()).map_err(|error| error.to_string())
+        },
+    )?;
+    let outcome = handle.join().map_err(|_| "test body thread panicked")?;
+    outcome.map_err(Into::into)
 }

@@ -17,10 +17,7 @@ fn client(context: &Context) -> Result<aws_sdk_drs::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "InitializeService" | "initialize_service" => true,
-        _ => false,
-    }
+    matches!(operation, "InitializeService" | "initialize_service")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

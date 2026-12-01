@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "cloudformation/op_describe_stacks.rs"]
 mod op_describe_stacks;
 #[path = "cloudformation/op_list_generated_templates.rs"]
@@ -33,17 +32,7 @@ fn client(context: &Context) -> Result<aws_sdk_cloudformation::Client, SdkServic
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeStacks" | "describe_stacks" => true,
-        "ListGeneratedTemplates" | "list_generated_templates" => true,
-        "ListResourceScans" | "list_resource_scans" => true,
-        "ListStackResources" | "list_stack_resources" => true,
-        "ListStackSets" | "list_stack_sets" => true,
-        "ListStacks" | "list_stacks" => true,
-        "ListTypeVersions" | "list_type_versions" => true,
-        "ListTypes" | "list_types" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeStacks" | "describe_stacks" | "ListGeneratedTemplates" | "list_generated_templates" | "ListResourceScans" | "list_resource_scans" | "ListStackResources" | "list_stack_resources" | "ListStackSets" | "list_stack_sets" | "ListStacks" | "list_stacks" | "ListTypeVersions" | "list_type_versions" | "ListTypes" | "list_types")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

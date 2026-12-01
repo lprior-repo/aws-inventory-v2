@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "odb/op_list_autonomous_databases.rs"]
 mod op_list_autonomous_databases;
 #[path = "odb/op_list_cloud_autonomous_vm_clusters.rs"]
@@ -33,17 +32,7 @@ fn client(context: &Context) -> Result<aws_sdk_odb::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListAutonomousDatabases" | "list_autonomous_databases" => true,
-        "ListCloudAutonomousVmClusters" | "list_cloud_autonomous_vm_clusters" => true,
-        "ListCloudExadataInfrastructures" | "list_cloud_exadata_infrastructures" => true,
-        "ListCloudVmClusters" | "list_cloud_vm_clusters" => true,
-        "ListExadbVmClusters" | "list_exadb_vm_clusters" => true,
-        "ListExascaleDbStorageVaults" | "list_exascale_db_storage_vaults" => true,
-        "ListOdbNetworks" | "list_odb_networks" => true,
-        "ListOdbPeeringConnections" | "list_odb_peering_connections" => true,
-        _ => false,
-    }
+    matches!(operation, "ListAutonomousDatabases" | "list_autonomous_databases" | "ListCloudAutonomousVmClusters" | "list_cloud_autonomous_vm_clusters" | "ListCloudExadataInfrastructures" | "list_cloud_exadata_infrastructures" | "ListCloudVmClusters" | "list_cloud_vm_clusters" | "ListExadbVmClusters" | "list_exadb_vm_clusters" | "ListExascaleDbStorageVaults" | "list_exascale_db_storage_vaults" | "ListOdbNetworks" | "list_odb_networks" | "ListOdbPeeringConnections" | "list_odb_peering_connections")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

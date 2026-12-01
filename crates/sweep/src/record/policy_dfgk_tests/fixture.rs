@@ -4,9 +4,10 @@ use catalog_tool::{endpoints, kind_map, overlay, runtime_catalog, smithy};
 use inventory_core::{
     catalog::runtime::{BindingSource, PlanScope},
     inventory::{Observation, ResourceKey},
+    record::Value,
 };
 pub(super) use persistence::persist;
-use std::sync::LazyLock;
+use std::{collections::BTreeMap, sync::LazyLock};
 
 const SERVICES: &[(&str, &str, &[&str])] = &[
     ("elasticsearch-service", "2015-01-01", &["ListDomainNames"]),
@@ -148,6 +149,52 @@ pub(crate) fn decode(_plan: &CallablePlan<'_>, body: &[u8]) -> TestResult<Record
 
 pub(crate) fn rows(plan: &CallablePlan<'_>, body: &[u8]) -> TestResult<Vec<Record>> {
     Ok(item_records(&decode(plan, body)?, plan.items())?)
+}
+pub(super) fn request(
+    plan: &CallablePlan<'_>,
+    fields: &[input::InputField],
+) -> TestResult<crate::sdk_test_support::CapturedRequest> {
+    let account = AccountId::parse("123456789012")?;
+    let region = Region::Regional(RegionId::parse("us-east-1")?);
+    let base = if input::requires_parent(plan) {
+        Record::encode(&Value::Map(BTreeMap::new()))?
+    } else {
+        input::root_bindings(plan, Some(&account), Some(&region))?
+    };
+    let request = input::merge_input(&base, fields)?;
+    let body = match plan.protocol() {
+        inventory_core::catalog::runtime::RuntimeProtocol::AwsJson10
+        | inventory_core::catalog::runtime::RuntimeProtocol::AwsJson11
+        | inventory_core::catalog::runtime::RuntimeProtocol::RestJson1 => b"{}".to_vec(),
+        inventory_core::catalog::runtime::RuntimeProtocol::AwsQuery => format!(
+            "<{0}Response><{0}Result/></{0}Response>",
+            plan.operation_name()
+        )
+        .into_bytes(),
+        _ => return Err("unsupported DFGK SDK fixture protocol".into()),
+    };
+    std::thread::scope(|scope| {
+        let worker = scope.spawn(|| {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())?;
+            runtime
+                .block_on(crate::sdk_test_support::invoke_replay(
+                    plan,
+                    "us-east-1",
+                    &request,
+                    body,
+                ))
+                .map(|(_, captured)| captured)
+                .map_err(|error| error.to_string())
+        });
+        worker
+            .join()
+            .map_err(|_| -> Box<dyn std::error::Error> { "SDK replay worker panicked".into() })?
+            .map_err(std::io::Error::other)
+            .map_err(Into::into)
+    })
 }
 
 pub(super) fn parent_fields(

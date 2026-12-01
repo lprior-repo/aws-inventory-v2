@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "omics/op_create_run_cache.rs"]
 mod op_create_run_cache;
 #[path = "omics/op_create_run_group.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_omics::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateRunCache" | "create_run_cache" => true,
-        "CreateRunGroup" | "create_run_group" => true,
-        "CreateWorkflow" | "create_workflow" => true,
-        "CreateWorkflowVersion" | "create_workflow_version" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateRunCache" | "create_run_cache" | "CreateRunGroup" | "create_run_group" | "CreateWorkflow" | "create_workflow" | "CreateWorkflowVersion" | "create_workflow_version")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

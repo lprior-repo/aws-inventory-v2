@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "inspector2/op_create_cis_scan_configuration.rs"]
 mod op_create_cis_scan_configuration;
 #[path = "inspector2/op_create_filter.rs"]
@@ -21,11 +19,7 @@ fn client(context: &Context) -> Result<aws_sdk_inspector2::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateCisScanConfiguration" | "create_cis_scan_configuration" => true,
-        "CreateFilter" | "create_filter" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateCisScanConfiguration" | "create_cis_scan_configuration" | "CreateFilter" | "create_filter")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

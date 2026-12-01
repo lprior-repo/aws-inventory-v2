@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "payment_cryptography/op_create_alias.rs"]
 mod op_create_alias;
 #[path = "payment_cryptography/op_create_key.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_paymentcryptography::Client, SdkS
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateAlias" | "create_alias" => true,
-        "CreateKey" | "create_key" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateAlias" | "create_alias" | "CreateKey" | "create_key")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

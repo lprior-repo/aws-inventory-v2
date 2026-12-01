@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "iot/op_describe_authorizer.rs"]
 mod op_describe_authorizer;
 #[path = "iot/op_describe_billing_group.rs"]
@@ -105,53 +104,7 @@ fn client(context: &Context) -> Result<aws_sdk_iot::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeAuthorizer" | "describe_authorizer" => true,
-        "DescribeBillingGroup" | "describe_billing_group" => true,
-        "DescribeCertificateProvider" | "describe_certificate_provider" => true,
-        "DescribeCustomMetric" | "describe_custom_metric" => true,
-        "DescribeDefaultAuthorizer" | "describe_default_authorizer" => true,
-        "DescribeDimension" | "describe_dimension" => true,
-        "DescribeDomainConfiguration" | "describe_domain_configuration" => true,
-        "DescribeFleetMetric" | "describe_fleet_metric" => true,
-        "DescribeMitigationAction" | "describe_mitigation_action" => true,
-        "DescribeRoleAlias" | "describe_role_alias" => true,
-        "DescribeScheduledAudit" | "describe_scheduled_audit" => true,
-        "DescribeSecurityProfile" | "describe_security_profile" => true,
-        "DescribeThingGroup" | "describe_thing_group" => true,
-        "ListAttachedPolicies" | "list_attached_policies" => true,
-        "ListAuditSuppressions" | "list_audit_suppressions" => true,
-        "ListAuthorizers" | "list_authorizers" => true,
-        "ListBillingGroups" | "list_billing_groups" => true,
-        "ListCACertificates" | "list_ca_certificates" => true,
-        "ListCertificateProviders" | "list_certificate_providers" => true,
-        "ListCertificates" | "list_certificates" => true,
-        "ListCertificatesByCA" | "list_certificates_by_ca" => true,
-        "ListCommands" | "list_commands" => true,
-        "ListCustomMetrics" | "list_custom_metrics" => true,
-        "ListDimensions" | "list_dimensions" => true,
-        "ListDomainConfigurations" | "list_domain_configurations" => true,
-        "ListFleetMetrics" | "list_fleet_metrics" => true,
-        "ListJobTemplates" | "list_job_templates" => true,
-        "ListJobs" | "list_jobs" => true,
-        "ListMitigationActions" | "list_mitigation_actions" => true,
-        "ListOTAUpdates" | "list_ota_updates" => true,
-        "ListOutgoingCertificates" | "list_outgoing_certificates" => true,
-        "ListPackageVersions" | "list_package_versions" => true,
-        "ListPackages" | "list_packages" => true,
-        "ListPolicies" | "list_policies" => true,
-        "ListPolicyVersions" | "list_policy_versions" => true,
-        "ListProvisioningTemplateVersions" | "list_provisioning_template_versions" => true,
-        "ListProvisioningTemplates" | "list_provisioning_templates" => true,
-        "ListRoleAliases" | "list_role_aliases" => true,
-        "ListScheduledAudits" | "list_scheduled_audits" => true,
-        "ListSecurityProfiles" | "list_security_profiles" => true,
-        "ListStreams" | "list_streams" => true,
-        "ListThingGroups" | "list_thing_groups" => true,
-        "ListThingTypes" | "list_thing_types" => true,
-        "ListTopicRules" | "list_topic_rules" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeAuthorizer" | "describe_authorizer" | "DescribeBillingGroup" | "describe_billing_group" | "DescribeCertificateProvider" | "describe_certificate_provider" | "DescribeCustomMetric" | "describe_custom_metric" | "DescribeDefaultAuthorizer" | "describe_default_authorizer" | "DescribeDimension" | "describe_dimension" | "DescribeDomainConfiguration" | "describe_domain_configuration" | "DescribeFleetMetric" | "describe_fleet_metric" | "DescribeMitigationAction" | "describe_mitigation_action" | "DescribeRoleAlias" | "describe_role_alias" | "DescribeScheduledAudit" | "describe_scheduled_audit" | "DescribeSecurityProfile" | "describe_security_profile" | "DescribeThingGroup" | "describe_thing_group" | "ListAttachedPolicies" | "list_attached_policies" | "ListAuditSuppressions" | "list_audit_suppressions" | "ListAuthorizers" | "list_authorizers" | "ListBillingGroups" | "list_billing_groups" | "ListCACertificates" | "list_ca_certificates" | "ListCertificateProviders" | "list_certificate_providers" | "ListCertificates" | "list_certificates" | "ListCertificatesByCA" | "list_certificates_by_ca" | "ListCommands" | "list_commands" | "ListCustomMetrics" | "list_custom_metrics" | "ListDimensions" | "list_dimensions" | "ListDomainConfigurations" | "list_domain_configurations" | "ListFleetMetrics" | "list_fleet_metrics" | "ListJobTemplates" | "list_job_templates" | "ListJobs" | "list_jobs" | "ListMitigationActions" | "list_mitigation_actions" | "ListOTAUpdates" | "list_ota_updates" | "ListOutgoingCertificates" | "list_outgoing_certificates" | "ListPackageVersions" | "list_package_versions" | "ListPackages" | "list_packages" | "ListPolicies" | "list_policies" | "ListPolicyVersions" | "list_policy_versions" | "ListProvisioningTemplateVersions" | "list_provisioning_template_versions" | "ListProvisioningTemplates" | "list_provisioning_templates" | "ListRoleAliases" | "list_role_aliases" | "ListScheduledAudits" | "list_scheduled_audits" | "ListSecurityProfiles" | "list_security_profiles" | "ListStreams" | "list_streams" | "ListThingGroups" | "list_thing_groups" | "ListThingTypes" | "list_thing_types" | "ListTopicRules" | "list_topic_rules")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

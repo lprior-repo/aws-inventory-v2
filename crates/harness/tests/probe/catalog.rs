@@ -1,5 +1,4 @@
 use catalog_tool::{classes::DenyList, endpoints, kind_map, overlay, runtime_catalog, smithy};
-use inventory_core::catalog::runtime::RuntimeCatalog;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,

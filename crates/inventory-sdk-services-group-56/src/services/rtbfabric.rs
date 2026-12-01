@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "rtbfabric/op_list_requester_gateways.rs"]
 mod op_list_requester_gateways;
 #[path = "rtbfabric/op_list_responder_gateways.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_rtbfabric::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListRequesterGateways" | "list_requester_gateways" => true,
-        "ListResponderGateways" | "list_responder_gateways" => true,
-        _ => false,
-    }
+    matches!(operation, "ListRequesterGateways" | "list_requester_gateways" | "ListResponderGateways" | "list_responder_gateways")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "scheduler/op_create_schedule.rs"]
 mod op_create_schedule;
 #[path = "scheduler/op_create_schedule_group.rs"]
@@ -21,11 +19,7 @@ fn client(context: &Context) -> Result<aws_sdk_scheduler::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateSchedule" | "create_schedule" => true,
-        "CreateScheduleGroup" | "create_schedule_group" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateSchedule" | "create_schedule" | "CreateScheduleGroup" | "create_schedule_group")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

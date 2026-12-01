@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "s3vectors/op_create_index.rs"]
 mod op_create_index;
 #[path = "s3vectors/op_create_vector_bucket.rs"]
@@ -21,11 +19,7 @@ fn client(context: &Context) -> Result<aws_sdk_s3vectors::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateIndex" | "create_index" => true,
-        "CreateVectorBucket" | "create_vector_bucket" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateIndex" | "create_index" | "CreateVectorBucket" | "create_vector_bucket")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

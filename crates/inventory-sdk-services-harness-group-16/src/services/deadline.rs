@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "deadline/op_create_budget.rs"]
 mod op_create_budget;
 #[path = "deadline/op_create_farm.rs"]
@@ -37,19 +36,7 @@ fn client(context: &Context) -> Result<aws_sdk_deadline::Client, SdkServiceError
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateBudget" | "create_budget" => true,
-        "CreateFarm" | "create_farm" => true,
-        "CreateFleet" | "create_fleet" => true,
-        "CreateLimit" | "create_limit" => true,
-        "CreateQueue" | "create_queue" => true,
-        "CreateQueueFleetAssociation" | "create_queue_fleet_association" => true,
-        "CreateQueueLimitAssociation" | "create_queue_limit_association" => true,
-        "CreateStorageProfile" | "create_storage_profile" => true,
-        "GetFarm" | "get_farm" => true,
-        "GetQueue" | "get_queue" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateBudget" | "create_budget" | "CreateFarm" | "create_farm" | "CreateFleet" | "create_fleet" | "CreateLimit" | "create_limit" | "CreateQueue" | "create_queue" | "CreateQueueFleetAssociation" | "create_queue_fleet_association" | "CreateQueueLimitAssociation" | "create_queue_limit_association" | "CreateStorageProfile" | "create_storage_profile" | "GetFarm" | "get_farm" | "GetQueue" | "get_queue")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

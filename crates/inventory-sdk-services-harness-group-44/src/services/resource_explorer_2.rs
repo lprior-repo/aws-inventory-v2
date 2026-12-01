@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "resource_explorer_2/op_create_resource_explorer_setup.rs"]
 mod op_create_resource_explorer_setup;
 
@@ -19,10 +17,7 @@ fn client(context: &Context) -> Result<aws_sdk_resourceexplorer2::Client, SdkSer
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateResourceExplorerSetup" | "create_resource_explorer_setup" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateResourceExplorerSetup" | "create_resource_explorer_setup")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

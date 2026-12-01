@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "resource_explorer_2/op_get_index.rs"]
 mod op_get_index;
 #[path = "resource_explorer_2/op_list_streaming_access_for_services.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_resourceexplorer2::Client, SdkSer
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetIndex" | "get_index" => true,
-        "ListStreamingAccessForServices" | "list_streaming_access_for_services" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        "ListViews" | "list_views" => true,
-        _ => false,
-    }
+    matches!(operation, "GetIndex" | "get_index" | "ListStreamingAccessForServices" | "list_streaming_access_for_services" | "ListTagsForResource" | "list_tags_for_resource" | "ListViews" | "list_views")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

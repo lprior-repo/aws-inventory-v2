@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "mgn/op_create_application.rs"]
 mod op_create_application;
 #[path = "mgn/op_create_connector.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_mgn::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateApplication" | "create_application" => true,
-        "CreateConnector" | "create_connector" => true,
-        "CreateWave" | "create_wave" => true,
-        "InitializeService" | "initialize_service" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateApplication" | "create_application" | "CreateConnector" | "create_connector" | "CreateWave" | "create_wave" | "InitializeService" | "initialize_service")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -10,6 +10,18 @@ use crate::{
 use inventory_engine::inventory::{PgStore, WorkLease};
 use inventory_harness::postgres::TestDatabase;
 
+pub(super) fn decode(
+    _plan: &CallablePlan<'_>,
+    body: serde_json::Value,
+) -> TestResult<crate::call::DecodedResponse> {
+    let fields = crate::sdk_test_support::production_fields()?;
+    Ok(crate::call::DecodedResponse {
+        http_version: None,
+        record: crate::sdk_test_support::record_from_json(&fields, &body)?,
+        headers: http::HeaderMap::new(),
+    })
+}
+
 async fn wire_request(
     plan: &CallablePlan<'_>,
     lease: &WorkLease,

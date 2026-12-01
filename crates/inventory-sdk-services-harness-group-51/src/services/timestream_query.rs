@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "timestream_query/op_create_scheduled_query.rs"]
 mod op_create_scheduled_query;
 
@@ -29,10 +27,7 @@ async fn client(context: &Context) -> Result<aws_sdk_timestreamquery::Client, Sd
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateScheduledQuery" | "create_scheduled_query" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateScheduledQuery" | "create_scheduled_query")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

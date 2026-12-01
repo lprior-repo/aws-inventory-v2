@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "elasticache/op_describe_cache_clusters.rs"]
 mod op_describe_cache_clusters;
 #[path = "elasticache/op_describe_cache_parameter_groups.rs"]
@@ -41,21 +40,7 @@ fn client(context: &Context) -> Result<aws_sdk_elasticache::Client, SdkServiceEr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeCacheClusters" | "describe_cache_clusters" => true,
-        "DescribeCacheParameterGroups" | "describe_cache_parameter_groups" => true,
-        "DescribeCacheSecurityGroups" | "describe_cache_security_groups" => true,
-        "DescribeCacheSubnetGroups" | "describe_cache_subnet_groups" => true,
-        "DescribeGlobalReplicationGroups" | "describe_global_replication_groups" => true,
-        "DescribeReplicationGroups" | "describe_replication_groups" => true,
-        "DescribeReservedCacheNodes" | "describe_reserved_cache_nodes" => true,
-        "DescribeServerlessCacheSnapshots" | "describe_serverless_cache_snapshots" => true,
-        "DescribeServerlessCaches" | "describe_serverless_caches" => true,
-        "DescribeSnapshots" | "describe_snapshots" => true,
-        "DescribeUserGroups" | "describe_user_groups" => true,
-        "DescribeUsers" | "describe_users" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeCacheClusters" | "describe_cache_clusters" | "DescribeCacheParameterGroups" | "describe_cache_parameter_groups" | "DescribeCacheSecurityGroups" | "describe_cache_security_groups" | "DescribeCacheSubnetGroups" | "describe_cache_subnet_groups" | "DescribeGlobalReplicationGroups" | "describe_global_replication_groups" | "DescribeReplicationGroups" | "describe_replication_groups" | "DescribeReservedCacheNodes" | "describe_reserved_cache_nodes" | "DescribeServerlessCacheSnapshots" | "describe_serverless_cache_snapshots" | "DescribeServerlessCaches" | "describe_serverless_caches" | "DescribeSnapshots" | "describe_snapshots" | "DescribeUserGroups" | "describe_user_groups" | "DescribeUsers" | "describe_users")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

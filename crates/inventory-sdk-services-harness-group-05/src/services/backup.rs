@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "backup/op_create_backup_vault.rs"]
 mod op_create_backup_vault;
 #[path = "backup/op_create_framework.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_backup::Client, SdkServiceError> 
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateBackupVault" | "create_backup_vault" => true,
-        "CreateFramework" | "create_framework" => true,
-        "CreateLegalHold" | "create_legal_hold" => true,
-        "CreateTieringConfiguration" | "create_tiering_configuration" => true,
-        "StartBackupJob" | "start_backup_job" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateBackupVault" | "create_backup_vault" | "CreateFramework" | "create_framework" | "CreateLegalHold" | "create_legal_hold" | "CreateTieringConfiguration" | "create_tiering_configuration" | "StartBackupJob" | "start_backup_job")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

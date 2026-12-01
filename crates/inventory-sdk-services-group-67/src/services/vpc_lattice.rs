@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "vpc_lattice/op_get_domain_verification.rs"]
 mod op_get_domain_verification;
 #[path = "vpc_lattice/op_get_resource_configuration.rs"]
@@ -67,34 +66,7 @@ fn client(context: &Context) -> Result<aws_sdk_vpclattice::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetDomainVerification" | "get_domain_verification" => true,
-        "GetResourceConfiguration" | "get_resource_configuration" => true,
-        "GetResourceGateway" | "get_resource_gateway" => true,
-        "GetService" | "get_service" => true,
-        "GetServiceNetwork" | "get_service_network" => true,
-        "GetServiceNetworkResourceAssociation" | "get_service_network_resource_association" => true,
-        "GetServiceNetworkServiceAssociation" | "get_service_network_service_association" => true,
-        "GetServiceNetworkVpcAssociation" | "get_service_network_vpc_association" => true,
-        "GetTargetGroup" | "get_target_group" => true,
-        "ListAccessLogSubscriptions" | "list_access_log_subscriptions" => true,
-        "ListDomainVerifications" | "list_domain_verifications" => true,
-        "ListListeners" | "list_listeners" => true,
-        "ListResourceConfigurations" | "list_resource_configurations" => true,
-        "ListResourceEndpointAssociations" | "list_resource_endpoint_associations" => true,
-        "ListResourceGateways" | "list_resource_gateways" => true,
-        "ListRules" | "list_rules" => true,
-        "ListServiceNetworkResourceAssociations" | "list_service_network_resource_associations" => true,
-        "ListServiceNetworkServiceAssociations" | "list_service_network_service_associations" => true,
-        "ListServiceNetworkVpcAssociations" | "list_service_network_vpc_associations" => true,
-        "ListServiceNetworkVpcEndpointAssociations" | "list_service_network_vpc_endpoint_associations" => true,
-        "ListServiceNetworks" | "list_service_networks" => true,
-        "ListServices" | "list_services" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        "ListTargetGroups" | "list_target_groups" => true,
-        "ListTargets" | "list_targets" => true,
-        _ => false,
-    }
+    matches!(operation, "GetDomainVerification" | "get_domain_verification" | "GetResourceConfiguration" | "get_resource_configuration" | "GetResourceGateway" | "get_resource_gateway" | "GetService" | "get_service" | "GetServiceNetwork" | "get_service_network" | "GetServiceNetworkResourceAssociation" | "get_service_network_resource_association" | "GetServiceNetworkServiceAssociation" | "get_service_network_service_association" | "GetServiceNetworkVpcAssociation" | "get_service_network_vpc_association" | "GetTargetGroup" | "get_target_group" | "ListAccessLogSubscriptions" | "list_access_log_subscriptions" | "ListDomainVerifications" | "list_domain_verifications" | "ListListeners" | "list_listeners" | "ListResourceConfigurations" | "list_resource_configurations" | "ListResourceEndpointAssociations" | "list_resource_endpoint_associations" | "ListResourceGateways" | "list_resource_gateways" | "ListRules" | "list_rules" | "ListServiceNetworkResourceAssociations" | "list_service_network_resource_associations" | "ListServiceNetworkServiceAssociations" | "list_service_network_service_associations" | "ListServiceNetworkVpcAssociations" | "list_service_network_vpc_associations" | "ListServiceNetworkVpcEndpointAssociations" | "list_service_network_vpc_endpoint_associations" | "ListServiceNetworks" | "list_service_networks" | "ListServices" | "list_services" | "ListTagsForResource" | "list_tags_for_resource" | "ListTargetGroups" | "list_target_groups" | "ListTargets" | "list_targets")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

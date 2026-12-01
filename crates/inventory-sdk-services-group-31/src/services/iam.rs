@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "iam/op_get_instance_profile.rs"]
 mod op_get_instance_profile;
 #[path = "iam/op_get_login_profile.rs"]
@@ -67,34 +66,7 @@ fn client(context: &Context) -> Result<aws_sdk_iam::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetInstanceProfile" | "get_instance_profile" => true,
-        "GetLoginProfile" | "get_login_profile" => true,
-        "GetPolicy" | "get_policy" => true,
-        "GetRole" | "get_role" => true,
-        "GetUser" | "get_user" => true,
-        "ListAccessKeys" | "list_access_keys" => true,
-        "ListAccountAliases" | "list_account_aliases" => true,
-        "ListGroupPolicies" | "list_group_policies" => true,
-        "ListGroups" | "list_groups" => true,
-        "ListInstanceProfiles" | "list_instance_profiles" => true,
-        "ListInstanceProfilesForRole" | "list_instance_profiles_for_role" => true,
-        "ListMFADevices" | "list_mfa_devices" => true,
-        "ListOpenIDConnectProviders" | "list_open_id_connect_providers" => true,
-        "ListPolicies" | "list_policies" => true,
-        "ListPolicyVersions" | "list_policy_versions" => true,
-        "ListRolePolicies" | "list_role_policies" => true,
-        "ListRoleTags" | "list_role_tags" => true,
-        "ListRoles" | "list_roles" => true,
-        "ListSAMLProviders" | "list_saml_providers" => true,
-        "ListSSHPublicKeys" | "list_ssh_public_keys" => true,
-        "ListServerCertificates" | "list_server_certificates" => true,
-        "ListServiceSpecificCredentials" | "list_service_specific_credentials" => true,
-        "ListUserPolicies" | "list_user_policies" => true,
-        "ListUsers" | "list_users" => true,
-        "ListVirtualMFADevices" | "list_virtual_mfa_devices" => true,
-        _ => false,
-    }
+    matches!(operation, "GetInstanceProfile" | "get_instance_profile" | "GetLoginProfile" | "get_login_profile" | "GetPolicy" | "get_policy" | "GetRole" | "get_role" | "GetUser" | "get_user" | "ListAccessKeys" | "list_access_keys" | "ListAccountAliases" | "list_account_aliases" | "ListGroupPolicies" | "list_group_policies" | "ListGroups" | "list_groups" | "ListInstanceProfiles" | "list_instance_profiles" | "ListInstanceProfilesForRole" | "list_instance_profiles_for_role" | "ListMFADevices" | "list_mfa_devices" | "ListOpenIDConnectProviders" | "list_open_id_connect_providers" | "ListPolicies" | "list_policies" | "ListPolicyVersions" | "list_policy_versions" | "ListRolePolicies" | "list_role_policies" | "ListRoleTags" | "list_role_tags" | "ListRoles" | "list_roles" | "ListSAMLProviders" | "list_saml_providers" | "ListSSHPublicKeys" | "list_ssh_public_keys" | "ListServerCertificates" | "list_server_certificates" | "ListServiceSpecificCredentials" | "list_service_specific_credentials" | "ListUserPolicies" | "list_user_policies" | "ListUsers" | "list_users" | "ListVirtualMFADevices" | "list_virtual_mfa_devices")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

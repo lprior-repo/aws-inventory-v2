@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "fis/op_list_experiment_target_account_configurations.rs"]
 mod op_list_experiment_target_account_configurations;
 #[path = "fis/op_list_experiment_templates.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_fis::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListExperimentTargetAccountConfigurations" | "list_experiment_target_account_configurations" => true,
-        "ListExperimentTemplates" | "list_experiment_templates" => true,
-        "ListExperiments" | "list_experiments" => true,
-        "ListTargetAccountConfigurations" | "list_target_account_configurations" => true,
-        _ => false,
-    }
+    matches!(operation, "ListExperimentTargetAccountConfigurations" | "list_experiment_target_account_configurations" | "ListExperimentTemplates" | "list_experiment_templates" | "ListExperiments" | "list_experiments" | "ListTargetAccountConfigurations" | "list_target_account_configurations")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

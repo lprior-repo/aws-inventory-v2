@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "mediapackage/op_list_origin_endpoints.rs"]
 mod op_list_origin_endpoints;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_mediapackage::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListOriginEndpoints" | "list_origin_endpoints" => true,
-        _ => false,
-    }
+    matches!(operation, "ListOriginEndpoints" | "list_origin_endpoints")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

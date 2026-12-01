@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "appstream/op_create_app_block.rs"]
 mod op_create_app_block;
 #[path = "appstream/op_create_app_block_builder.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_appstream::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateAppBlock" | "create_app_block" => true,
-        "CreateAppBlockBuilder" | "create_app_block_builder" => true,
-        "CreateApplication" | "create_application" => true,
-        "CreateFleet" | "create_fleet" => true,
-        "CreateStack" | "create_stack" => true,
-        "CreateUsageReportSubscription" | "create_usage_report_subscription" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateAppBlock" | "create_app_block" | "CreateAppBlockBuilder" | "create_app_block_builder" | "CreateApplication" | "create_application" | "CreateFleet" | "create_fleet" | "CreateStack" | "create_stack" | "CreateUsageReportSubscription" | "create_usage_report_subscription")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

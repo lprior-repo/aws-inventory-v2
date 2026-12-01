@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "eventbridgev2/op_create_event_bus.rs"]
 mod op_create_event_bus;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_eventbridgev2::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateEventBus" | "create_event_bus" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateEventBus" | "create_event_bus")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "route53_recovery_control_config/op_create_cluster.rs"]
 mod op_create_cluster;
 #[path = "route53_recovery_control_config/op_create_control_panel.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_route53recoverycontrolconfig::Cli
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateCluster" | "create_cluster" => true,
-        "CreateControlPanel" | "create_control_panel" => true,
-        "CreateRoutingControl" | "create_routing_control" => true,
-        "CreateSafetyRule" | "create_safety_rule" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateCluster" | "create_cluster" | "CreateControlPanel" | "create_control_panel" | "CreateRoutingControl" | "create_routing_control" | "CreateSafetyRule" | "create_safety_rule")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

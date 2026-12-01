@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "direct_connect/op_create_connection.rs"]
 mod op_create_connection;
 #[path = "direct_connect/op_create_direct_connect_gateway.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_directconnect::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateConnection" | "create_connection" => true,
-        "CreateDirectConnectGateway" | "create_direct_connect_gateway" => true,
-        "CreatePrivateVirtualInterface" | "create_private_virtual_interface" => true,
-        "DescribeLocations" | "describe_locations" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateConnection" | "create_connection" | "CreateDirectConnectGateway" | "create_direct_connect_gateway" | "CreatePrivateVirtualInterface" | "create_private_virtual_interface" | "DescribeLocations" | "describe_locations")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

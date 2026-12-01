@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "wafv2/op_get_ip_set.rs"]
 mod op_get_ip_set;
 #[path = "wafv2/op_get_logging_configuration.rs"]
@@ -43,22 +42,7 @@ fn client(context: &Context) -> Result<aws_sdk_wafv2::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetIPSet" | "get_ip_set" => true,
-        "GetLoggingConfiguration" | "get_logging_configuration" => true,
-        "GetManagedRuleSet" | "get_managed_rule_set" => true,
-        "GetRegexPatternSet" | "get_regex_pattern_set" => true,
-        "GetRuleGroup" | "get_rule_group" => true,
-        "GetWebACL" | "get_web_acl" => true,
-        "ListIPSets" | "list_ip_sets" => true,
-        "ListLoggingConfigurations" | "list_logging_configurations" => true,
-        "ListManagedRuleSets" | "list_managed_rule_sets" => true,
-        "ListRegexPatternSets" | "list_regex_pattern_sets" => true,
-        "ListRuleGroups" | "list_rule_groups" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        "ListWebACLs" | "list_web_acls" => true,
-        _ => false,
-    }
+    matches!(operation, "GetIPSet" | "get_ip_set" | "GetLoggingConfiguration" | "get_logging_configuration" | "GetManagedRuleSet" | "get_managed_rule_set" | "GetRegexPatternSet" | "get_regex_pattern_set" | "GetRuleGroup" | "get_rule_group" | "GetWebACL" | "get_web_acl" | "ListIPSets" | "list_ip_sets" | "ListLoggingConfigurations" | "list_logging_configurations" | "ListManagedRuleSets" | "list_managed_rule_sets" | "ListRegexPatternSets" | "list_regex_pattern_sets" | "ListRuleGroups" | "list_rule_groups" | "ListTagsForResource" | "list_tags_for_resource" | "ListWebACLs" | "list_web_acls")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -17,10 +17,7 @@ fn client(context: &Context) -> Result<aws_sdk_frauddetector::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "PutDetector" | "put_detector" => true,
-        _ => false,
-    }
+    matches!(operation, "PutDetector" | "put_detector")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

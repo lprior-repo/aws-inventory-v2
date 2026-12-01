@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "ram/op_create_resource_share.rs"]
 mod op_create_resource_share;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_ram::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateResourceShare" | "create_resource_share" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateResourceShare" | "create_resource_share")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -6,9 +6,8 @@ mod monitor;
 mod twinmaker;
 use crate::execution::page::cursor;
 
-use fixture::{catalog, plan, Scenario, TestResult};
-use inventory_engine::inventory::InventoryStore;
-use serde_json::{json, Value as Json};
+use fixture::{Scenario, TestResult, catalog, plan};
+use serde_json::{Value as Json, json};
 
 fn arn(service: &str, resource: &str) -> String {
     format!("arn:aws:{service}:us-east-1:123456789012:{resource}")

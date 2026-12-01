@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "ivs_realtime/op_create_encoder_configuration.rs"]
 mod op_create_encoder_configuration;
 #[path = "ivs_realtime/op_create_ingest_configuration.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_ivsrealtime::Client, SdkServiceEr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateEncoderConfiguration" | "create_encoder_configuration" => true,
-        "CreateIngestConfiguration" | "create_ingest_configuration" => true,
-        "CreateStage" | "create_stage" => true,
-        "CreateStorageConfiguration" | "create_storage_configuration" => true,
-        "ImportPublicKey" | "import_public_key" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateEncoderConfiguration" | "create_encoder_configuration" | "CreateIngestConfiguration" | "create_ingest_configuration" | "CreateStage" | "create_stage" | "CreateStorageConfiguration" | "create_storage_configuration" | "ImportPublicKey" | "import_public_key")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

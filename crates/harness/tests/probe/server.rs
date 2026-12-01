@@ -15,7 +15,7 @@ pub type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 type Socket = tokio_rustls::server::TlsStream<TcpStream>;
 
 const ITEMS: &str = r#"{"Items":[{"Id":"one"},{"Id":"two"}],"NextToken":"do-not-fetch"}"#;
-const UNSUPPORTED: &str = r#"{"__type":"UnsupportedOperation","message":"not served"}"#;
+pub(super) const UNSUPPORTED: &str = r#"{"__type":"UnsupportedOperation","message":"not served"}"#;
 
 pub struct Server {
     listener: TcpListener,
@@ -197,15 +197,6 @@ pub fn response(request: &str) -> TestResult<(u16, &'static str)> {
             r#"{"Items":[{"Id":"child"}],"NextToken":"do-not-fetch"}"#,
         )),
         _ => Err("unexpected probe operation".into()),
-    }
-}
-pub fn outcome_response(request: &str) -> TestResult<(u16, &'static str)> {
-    match target(request)? {
-        "ListIdentityProviders" => Ok((200, "malformed JSON")),
-        "ListResourceServers" => Ok((400, UNSUPPORTED)),
-        "ListUserPoolClients" => Ok((200, r#"{"UserPoolClients":[]}"#)),
-        "ListUserPools" => Ok((200, r#"{"UserPools":[{"Id":"pool-1"},{"Id":"pool-2"}]}"#)),
-        _ => Err("unexpected Cognito outcome operation".into()),
     }
 }
 

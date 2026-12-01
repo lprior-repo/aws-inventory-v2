@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "cloudhsm/op_describe_hapg.rs"]
 mod op_describe_hapg;
 #[path = "cloudhsm/op_describe_hsm.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_cloudhsm::Client, SdkServiceError
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeHapg" | "describe_hapg" => true,
-        "DescribeHsm" | "describe_hsm" => true,
-        "ListHapgs" | "list_hapgs" => true,
-        "ListHsms" | "list_hsms" => true,
-        "ListLunaClients" | "list_luna_clients" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeHapg" | "describe_hapg" | "DescribeHsm" | "describe_hsm" | "ListHapgs" | "list_hapgs" | "ListHsms" | "list_hsms" | "ListLunaClients" | "list_luna_clients")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

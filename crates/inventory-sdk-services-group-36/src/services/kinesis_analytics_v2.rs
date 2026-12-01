@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "kinesis_analytics_v2/op_list_applications.rs"]
 mod op_list_applications;
 #[path = "kinesis_analytics_v2/op_list_snapshots.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_kinesisanalyticsv2::Client, SdkSe
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListApplications" | "list_applications" => true,
-        "ListSnapshots" | "list_snapshots" => true,
-        _ => false,
-    }
+    matches!(operation, "ListApplications" | "list_applications" | "ListSnapshots" | "list_snapshots")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

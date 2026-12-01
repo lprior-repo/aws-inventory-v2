@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "cloudformation/op_create_generated_template.rs"]
 mod op_create_generated_template;
 #[path = "cloudformation/op_create_stack.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_cloudformation::Client, SdkServic
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateGeneratedTemplate" | "create_generated_template" => true,
-        "CreateStack" | "create_stack" => true,
-        "CreateStackSet" | "create_stack_set" => true,
-        "DescribeType" | "describe_type" => true,
-        "RegisterType" | "register_type" => true,
-        "StartResourceScan" | "start_resource_scan" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateGeneratedTemplate" | "create_generated_template" | "CreateStack" | "create_stack" | "CreateStackSet" | "create_stack_set" | "DescribeType" | "describe_type" | "RegisterType" | "register_type" | "StartResourceScan" | "start_resource_scan")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

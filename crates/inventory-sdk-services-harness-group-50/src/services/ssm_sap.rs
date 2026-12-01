@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "ssm_sap/op_register_application.rs"]
 mod op_register_application;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_ssmsap::Client, SdkServiceError> 
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "RegisterApplication" | "register_application" => true,
-        _ => false,
-    }
+    matches!(operation, "RegisterApplication" | "register_application")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

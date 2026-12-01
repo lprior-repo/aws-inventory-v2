@@ -103,11 +103,7 @@ impl Scenario {
         Ok(lease)
     }
 
-    pub fn request(
-        &self,
-        plan: &CallablePlan<'_>,
-        lease: &WorkLease,
-    ) -> TestResult<Record> {
+    pub fn request(&self, plan: &CallablePlan<'_>, lease: &WorkLease) -> TestResult<Record> {
         let base = Record::from_bytes(lease.bindings().to_vec())?;
         let cursor = cursor::Cursor::decode(lease.token())?;
         let mut fields = cursor.request_fields(plan.pagination())?;
@@ -123,7 +119,7 @@ impl Scenario {
     pub fn last_request(&self) -> TestResult<crate::sdk_test_support::CapturedRequest> {
         self.last_request
             .lock()
-            .map_err(|error| -> Box<dyn std::error::Error> { Box::new(error) })?
+            .map_err(|error| std::io::Error::other(error.to_string()))?
             .clone()
             .ok_or_else(|| "SDK request capture absent".into())
     }
@@ -136,8 +132,12 @@ impl Scenario {
         request: &Record,
         body: &[u8],
     ) -> TestResult<crate::sdk_test_support::CapturedRequest> {
-        let region =
-            routing::request_region(plan, lease.scope().region(), &self.home, lease.scope().branch())?;
+        let region = routing::request_region(
+            plan,
+            lease.scope().region(),
+            &self.home,
+            lease.scope().branch(),
+        )?;
         let (sdk_page, wire) = crate::sdk_test_support::invoke_replay_result(
             plan,
             region.as_str(),
@@ -148,8 +148,7 @@ impl Scenario {
         *self
             .last_request
             .lock()
-            .map_err(|error| -> Box<dyn std::error::Error> { Box::new(error) })? =
-            Some(wire.clone());
+            .map_err(|error| std::io::Error::other(error.to_string()))? = Some(wire.clone());
         let response = sdk_page?.record;
         let branch = routing::execution_branch(plan, lease.scope().branch())?;
         for row in item_records(&response, plan.items())? {

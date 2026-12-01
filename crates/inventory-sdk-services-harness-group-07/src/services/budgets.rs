@@ -17,10 +17,7 @@ fn client(context: &Context) -> Result<aws_sdk_budgets::Client, SdkServiceError>
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateBudget" | "create_budget" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateBudget" | "create_budget")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

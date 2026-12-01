@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "kafkaconnect/op_describe_custom_plugin.rs"]
 mod op_describe_custom_plugin;
 #[path = "kafkaconnect/op_list_connector_operations.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_kafkaconnect::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeCustomPlugin" | "describe_custom_plugin" => true,
-        "ListConnectorOperations" | "list_connector_operations" => true,
-        "ListConnectors" | "list_connectors" => true,
-        "ListCustomPlugins" | "list_custom_plugins" => true,
-        "ListWorkerConfigurations" | "list_worker_configurations" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeCustomPlugin" | "describe_custom_plugin" | "ListConnectorOperations" | "list_connector_operations" | "ListConnectors" | "list_connectors" | "ListCustomPlugins" | "list_custom_plugins" | "ListWorkerConfigurations" | "list_worker_configurations")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

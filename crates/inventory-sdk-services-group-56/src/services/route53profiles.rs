@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "route53profiles/op_list_profile_associations.rs"]
 mod op_list_profile_associations;
 #[path = "route53profiles/op_list_profile_resource_associations.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_route53profiles::Client, SdkServi
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListProfileAssociations" | "list_profile_associations" => true,
-        "ListProfileResourceAssociations" | "list_profile_resource_associations" => true,
-        "ListProfiles" | "list_profiles" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        _ => false,
-    }
+    matches!(operation, "ListProfileAssociations" | "list_profile_associations" | "ListProfileResourceAssociations" | "list_profile_resource_associations" | "ListProfiles" | "list_profiles" | "ListTagsForResource" | "list_tags_for_resource")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

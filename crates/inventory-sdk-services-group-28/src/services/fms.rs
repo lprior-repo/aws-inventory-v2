@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "fms/op_get_notification_channel.rs"]
 mod op_get_notification_channel;
 #[path = "fms/op_list_apps_lists.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_fms::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetNotificationChannel" | "get_notification_channel" => true,
-        "ListAppsLists" | "list_apps_lists" => true,
-        "ListPolicies" | "list_policies" => true,
-        "ListProtocolsLists" | "list_protocols_lists" => true,
-        "ListResourceSetResources" | "list_resource_set_resources" => true,
-        "ListResourceSets" | "list_resource_sets" => true,
-        _ => false,
-    }
+    matches!(operation, "GetNotificationChannel" | "get_notification_channel" | "ListAppsLists" | "list_apps_lists" | "ListPolicies" | "list_policies" | "ListProtocolsLists" | "list_protocols_lists" | "ListResourceSetResources" | "list_resource_set_resources" | "ListResourceSets" | "list_resource_sets")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

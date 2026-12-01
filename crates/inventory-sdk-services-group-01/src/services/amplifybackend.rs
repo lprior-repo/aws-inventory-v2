@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "amplifybackend/op_list_s3_buckets.rs"]
 mod op_list_s3_buckets;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_amplifybackend::Client, SdkServic
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListS3Buckets" | "list_s3_buckets" => true,
-        _ => false,
-    }
+    matches!(operation, "ListS3Buckets" | "list_s3_buckets")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

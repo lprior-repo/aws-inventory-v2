@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "emr/op_list_clusters.rs"]
 mod op_list_clusters;
 #[path = "emr/op_list_instance_fleets.rs"]
@@ -33,17 +32,7 @@ fn client(context: &Context) -> Result<aws_sdk_emr::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListClusters" | "list_clusters" => true,
-        "ListInstanceFleets" | "list_instance_fleets" => true,
-        "ListInstanceGroups" | "list_instance_groups" => true,
-        "ListNotebookExecutions" | "list_notebook_executions" => true,
-        "ListSecurityConfigurations" | "list_security_configurations" => true,
-        "ListSteps" | "list_steps" => true,
-        "ListStudioSessionMappings" | "list_studio_session_mappings" => true,
-        "ListStudios" | "list_studios" => true,
-        _ => false,
-    }
+    matches!(operation, "ListClusters" | "list_clusters" | "ListInstanceFleets" | "list_instance_fleets" | "ListInstanceGroups" | "list_instance_groups" | "ListNotebookExecutions" | "list_notebook_executions" | "ListSecurityConfigurations" | "list_security_configurations" | "ListSteps" | "list_steps" | "ListStudioSessionMappings" | "list_studio_session_mappings" | "ListStudios" | "list_studios")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

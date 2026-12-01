@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "cloudtrail/op_create_channel.rs"]
 mod op_create_channel;
 #[path = "cloudtrail/op_create_dashboard.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_cloudtrail::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateChannel" | "create_channel" => true,
-        "CreateDashboard" | "create_dashboard" => true,
-        "CreateEventDataStore" | "create_event_data_store" => true,
-        "CreateTrail" | "create_trail" => true,
-        "StartImport" | "start_import" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateChannel" | "create_channel" | "CreateDashboard" | "create_dashboard" | "CreateEventDataStore" | "create_event_data_store" | "CreateTrail" | "create_trail" | "StartImport" | "start_import")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

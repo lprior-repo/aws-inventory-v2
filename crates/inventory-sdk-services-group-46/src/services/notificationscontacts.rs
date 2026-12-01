@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "notificationscontacts/op_get_email_contact.rs"]
 mod op_get_email_contact;
 #[path = "notificationscontacts/op_list_email_contacts.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_notificationscontacts::Client, Sd
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetEmailContact" | "get_email_contact" => true,
-        "ListEmailContacts" | "list_email_contacts" => true,
-        _ => false,
-    }
+    matches!(operation, "GetEmailContact" | "get_email_contact" | "ListEmailContacts" | "list_email_contacts")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

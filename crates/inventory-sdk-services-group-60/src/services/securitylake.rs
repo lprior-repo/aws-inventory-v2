@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "securitylake/op_list_data_lakes.rs"]
 mod op_list_data_lakes;
 #[path = "securitylake/op_list_subscribers.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_securitylake::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListDataLakes" | "list_data_lakes" => true,
-        "ListSubscribers" | "list_subscribers" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        _ => false,
-    }
+    matches!(operation, "ListDataLakes" | "list_data_lakes" | "ListSubscribers" | "list_subscribers" | "ListTagsForResource" | "list_tags_for_resource")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

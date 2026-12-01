@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "securityagent/op_list_agent_spaces.rs"]
 mod op_list_agent_spaces;
 #[path = "securityagent/op_list_applications.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_securityagent::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListAgentSpaces" | "list_agent_spaces" => true,
-        "ListApplications" | "list_applications" => true,
-        "ListIntegrations" | "list_integrations" => true,
-        "ListPrivateConnections" | "list_private_connections" => true,
-        "ListSecurityRequirementPacks" | "list_security_requirement_packs" => true,
-        "ListTargetDomains" | "list_target_domains" => true,
-        _ => false,
-    }
+    matches!(operation, "ListAgentSpaces" | "list_agent_spaces" | "ListApplications" | "list_applications" | "ListIntegrations" | "list_integrations" | "ListPrivateConnections" | "list_private_connections" | "ListSecurityRequirementPacks" | "list_security_requirement_packs" | "ListTargetDomains" | "list_target_domains")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

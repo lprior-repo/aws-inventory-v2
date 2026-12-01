@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "elasticsearch_service/op_describe_inbound_cross_cluster_search_connections.rs"]
 mod op_describe_inbound_cross_cluster_search_connections;
 #[path = "elasticsearch_service/op_describe_outbound_cross_cluster_search_connections.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_elasticsearch::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeInboundCrossClusterSearchConnections" | "describe_inbound_cross_cluster_search_connections" => true,
-        "DescribeOutboundCrossClusterSearchConnections" | "describe_outbound_cross_cluster_search_connections" => true,
-        "DescribePackages" | "describe_packages" => true,
-        "DescribeReservedElasticsearchInstances" | "describe_reserved_elasticsearch_instances" => true,
-        "ListDomainNames" | "list_domain_names" => true,
-        "ListVpcEndpoints" | "list_vpc_endpoints" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeInboundCrossClusterSearchConnections" | "describe_inbound_cross_cluster_search_connections" | "DescribeOutboundCrossClusterSearchConnections" | "describe_outbound_cross_cluster_search_connections" | "DescribePackages" | "describe_packages" | "DescribeReservedElasticsearchInstances" | "describe_reserved_elasticsearch_instances" | "ListDomainNames" | "list_domain_names" | "ListVpcEndpoints" | "list_vpc_endpoints")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

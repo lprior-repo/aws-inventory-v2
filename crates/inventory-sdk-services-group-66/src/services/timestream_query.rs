@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "timestream_query/op_describe_endpoints.rs"]
 mod op_describe_endpoints;
 #[path = "timestream_query/op_list_scheduled_queries.rs"]
@@ -33,12 +32,7 @@ async fn client(context: &Context) -> Result<aws_sdk_timestreamquery::Client, Sd
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeEndpoints" | "describe_endpoints" => true,
-        "ListScheduledQueries" | "list_scheduled_queries" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeEndpoints" | "describe_endpoints" | "ListScheduledQueries" | "list_scheduled_queries" | "ListTagsForResource" | "list_tags_for_resource")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

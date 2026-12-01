@@ -47,7 +47,6 @@ fn context<'c, 'm>(
     SeedContext {
         models,
         sdk_context,
-        config,
         mutation_permit: config.mutation_permit(),
     }
 }

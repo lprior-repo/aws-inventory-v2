@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "lambda_core/op_create_network_connector.rs"]
 mod op_create_network_connector;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_lambdacore::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateNetworkConnector" | "create_network_connector" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateNetworkConnector" | "create_network_connector")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

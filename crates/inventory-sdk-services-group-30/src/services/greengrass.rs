@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "greengrass/op_list_bulk_deployments.rs"]
 mod op_list_bulk_deployments;
 #[path = "greengrass/op_list_connector_definition_versions.rs"]
@@ -51,26 +50,7 @@ fn client(context: &Context) -> Result<aws_sdk_greengrass::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListBulkDeployments" | "list_bulk_deployments" => true,
-        "ListConnectorDefinitionVersions" | "list_connector_definition_versions" => true,
-        "ListConnectorDefinitions" | "list_connector_definitions" => true,
-        "ListCoreDefinitionVersions" | "list_core_definition_versions" => true,
-        "ListCoreDefinitions" | "list_core_definitions" => true,
-        "ListDeviceDefinitionVersions" | "list_device_definition_versions" => true,
-        "ListDeviceDefinitions" | "list_device_definitions" => true,
-        "ListFunctionDefinitionVersions" | "list_function_definition_versions" => true,
-        "ListFunctionDefinitions" | "list_function_definitions" => true,
-        "ListGroupVersions" | "list_group_versions" => true,
-        "ListGroups" | "list_groups" => true,
-        "ListLoggerDefinitionVersions" | "list_logger_definition_versions" => true,
-        "ListLoggerDefinitions" | "list_logger_definitions" => true,
-        "ListResourceDefinitionVersions" | "list_resource_definition_versions" => true,
-        "ListResourceDefinitions" | "list_resource_definitions" => true,
-        "ListSubscriptionDefinitionVersions" | "list_subscription_definition_versions" => true,
-        "ListSubscriptionDefinitions" | "list_subscription_definitions" => true,
-        _ => false,
-    }
+    matches!(operation, "ListBulkDeployments" | "list_bulk_deployments" | "ListConnectorDefinitionVersions" | "list_connector_definition_versions" | "ListConnectorDefinitions" | "list_connector_definitions" | "ListCoreDefinitionVersions" | "list_core_definition_versions" | "ListCoreDefinitions" | "list_core_definitions" | "ListDeviceDefinitionVersions" | "list_device_definition_versions" | "ListDeviceDefinitions" | "list_device_definitions" | "ListFunctionDefinitionVersions" | "list_function_definition_versions" | "ListFunctionDefinitions" | "list_function_definitions" | "ListGroupVersions" | "list_group_versions" | "ListGroups" | "list_groups" | "ListLoggerDefinitionVersions" | "list_logger_definition_versions" | "ListLoggerDefinitions" | "list_logger_definitions" | "ListResourceDefinitionVersions" | "list_resource_definition_versions" | "ListResourceDefinitions" | "list_resource_definitions" | "ListSubscriptionDefinitionVersions" | "list_subscription_definition_versions" | "ListSubscriptionDefinitions" | "list_subscription_definitions")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

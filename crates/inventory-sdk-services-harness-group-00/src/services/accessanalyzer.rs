@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "accessanalyzer/op_create_analyzer.rs"]
 mod op_create_analyzer;
 #[path = "accessanalyzer/op_create_archive_rule.rs"]
@@ -21,11 +19,7 @@ fn client(context: &Context) -> Result<aws_sdk_accessanalyzer::Client, SdkServic
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateAnalyzer" | "create_analyzer" => true,
-        "CreateArchiveRule" | "create_archive_rule" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateAnalyzer" | "create_analyzer" | "CreateArchiveRule" | "create_archive_rule")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

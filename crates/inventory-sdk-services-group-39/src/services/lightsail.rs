@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "lightsail/op_get_alarms.rs"]
 mod op_get_alarms;
 #[path = "lightsail/op_get_buckets.rs"]
@@ -61,31 +60,7 @@ fn client(context: &Context) -> Result<aws_sdk_lightsail::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetAlarms" | "get_alarms" => true,
-        "GetBuckets" | "get_buckets" => true,
-        "GetCertificates" | "get_certificates" => true,
-        "GetContainerServiceDeployments" | "get_container_service_deployments" => true,
-        "GetContainerServices" | "get_container_services" => true,
-        "GetDisk" | "get_disk" => true,
-        "GetDiskSnapshot" | "get_disk_snapshot" => true,
-        "GetDiskSnapshots" | "get_disk_snapshots" => true,
-        "GetDisks" | "get_disks" => true,
-        "GetDistributions" | "get_distributions" => true,
-        "GetDomain" | "get_domain" => true,
-        "GetDomains" | "get_domains" => true,
-        "GetInstance" | "get_instance" => true,
-        "GetInstanceSnapshot" | "get_instance_snapshot" => true,
-        "GetInstanceSnapshots" | "get_instance_snapshots" => true,
-        "GetInstances" | "get_instances" => true,
-        "GetLoadBalancer" | "get_load_balancer" => true,
-        "GetLoadBalancers" | "get_load_balancers" => true,
-        "GetRelationalDatabaseSnapshot" | "get_relational_database_snapshot" => true,
-        "GetRelationalDatabaseSnapshots" | "get_relational_database_snapshots" => true,
-        "GetStaticIp" | "get_static_ip" => true,
-        "GetStaticIps" | "get_static_ips" => true,
-        _ => false,
-    }
+    matches!(operation, "GetAlarms" | "get_alarms" | "GetBuckets" | "get_buckets" | "GetCertificates" | "get_certificates" | "GetContainerServiceDeployments" | "get_container_service_deployments" | "GetContainerServices" | "get_container_services" | "GetDisk" | "get_disk" | "GetDiskSnapshot" | "get_disk_snapshot" | "GetDiskSnapshots" | "get_disk_snapshots" | "GetDisks" | "get_disks" | "GetDistributions" | "get_distributions" | "GetDomain" | "get_domain" | "GetDomains" | "get_domains" | "GetInstance" | "get_instance" | "GetInstanceSnapshot" | "get_instance_snapshot" | "GetInstanceSnapshots" | "get_instance_snapshots" | "GetInstances" | "get_instances" | "GetLoadBalancer" | "get_load_balancer" | "GetLoadBalancers" | "get_load_balancers" | "GetRelationalDatabaseSnapshot" | "get_relational_database_snapshot" | "GetRelationalDatabaseSnapshots" | "get_relational_database_snapshots" | "GetStaticIp" | "get_static_ip" | "GetStaticIps" | "get_static_ips")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "comprehendmedical/op_start_entities_detection_v2_job.rs"]
 mod op_start_entities_detection_v2_job;
 #[path = "comprehendmedical/op_start_phi_detection_job.rs"]
@@ -21,11 +19,7 @@ fn client(context: &Context) -> Result<aws_sdk_comprehendmedical::Client, SdkSer
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "StartEntitiesDetectionV2Job" | "start_entities_detection_v2_job" => true,
-        "StartPHIDetectionJob" | "start_phi_detection_job" => true,
-        _ => false,
-    }
+    matches!(operation, "StartEntitiesDetectionV2Job" | "start_entities_detection_v2_job" | "StartPHIDetectionJob" | "start_phi_detection_job")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "application_insights/op_describe_application.rs"]
 mod op_describe_application;
 #[path = "application_insights/op_list_applications.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_applicationinsights::Client, SdkS
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeApplication" | "describe_application" => true,
-        "ListApplications" | "list_applications" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeApplication" | "describe_application" | "ListApplications" | "list_applications")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

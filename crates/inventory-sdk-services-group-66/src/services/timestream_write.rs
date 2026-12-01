@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "timestream_write/op_describe_batch_load_task.rs"]
 mod op_describe_batch_load_task;
 #[path = "timestream_write/op_describe_database.rs"]
@@ -43,17 +42,7 @@ async fn client(context: &Context) -> Result<aws_sdk_timestreamwrite::Client, Sd
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeBatchLoadTask" | "describe_batch_load_task" => true,
-        "DescribeDatabase" | "describe_database" => true,
-        "DescribeEndpoints" | "describe_endpoints" => true,
-        "DescribeTable" | "describe_table" => true,
-        "ListBatchLoadTasks" | "list_batch_load_tasks" => true,
-        "ListDatabases" | "list_databases" => true,
-        "ListTables" | "list_tables" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeBatchLoadTask" | "describe_batch_load_task" | "DescribeDatabase" | "describe_database" | "DescribeEndpoints" | "describe_endpoints" | "DescribeTable" | "describe_table" | "ListBatchLoadTasks" | "list_batch_load_tasks" | "ListDatabases" | "list_databases" | "ListTables" | "list_tables" | "ListTagsForResource" | "list_tags_for_resource")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "lex_model_building_service/op_put_bot.rs"]
 mod op_put_bot;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_lexmodelbuilding::Client, SdkServ
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "PutBot" | "put_bot" => true,
-        _ => false,
-    }
+    matches!(operation, "PutBot" | "put_bot")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

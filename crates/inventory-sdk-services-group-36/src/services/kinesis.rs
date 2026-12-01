@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "kinesis/op_describe_stream_summary.rs"]
 mod op_describe_stream_summary;
 #[path = "kinesis/op_list_channels.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_kinesis::Client, SdkServiceError>
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeStreamSummary" | "describe_stream_summary" => true,
-        "ListChannels" | "list_channels" => true,
-        "ListStreamConsumers" | "list_stream_consumers" => true,
-        "ListStreams" | "list_streams" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeStreamSummary" | "describe_stream_summary" | "ListChannels" | "list_channels" | "ListStreamConsumers" | "list_stream_consumers" | "ListStreams" | "list_streams")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

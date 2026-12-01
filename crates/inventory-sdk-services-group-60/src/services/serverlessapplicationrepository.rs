@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "serverlessapplicationrepository/op_list_applications.rs"]
 mod op_list_applications;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_serverlessapplicationrepository::
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListApplications" | "list_applications" => true,
-        _ => false,
-    }
+    matches!(operation, "ListApplications" | "list_applications")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "account/op_get_account_information.rs"]
 mod op_get_account_information;
 #[path = "account/op_get_gov_cloud_account_information.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_account::Client, SdkServiceError>
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetAccountInformation" | "get_account_information" => true,
-        "GetGovCloudAccountInformation" | "get_gov_cloud_account_information" => true,
-        "ListRegions" | "list_regions" => true,
-        _ => false,
-    }
+    matches!(operation, "GetAccountInformation" | "get_account_information" | "GetGovCloudAccountInformation" | "get_gov_cloud_account_information" | "ListRegions" | "list_regions")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

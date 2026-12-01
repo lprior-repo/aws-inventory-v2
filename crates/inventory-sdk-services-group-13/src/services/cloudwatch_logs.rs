@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "cloudwatch_logs/op_describe_deliveries.rs"]
 mod op_describe_deliveries;
 #[path = "cloudwatch_logs/op_describe_delivery_destinations.rs"]
@@ -49,25 +48,7 @@ fn client(context: &Context) -> Result<aws_sdk_cloudwatchlogs::Client, SdkServic
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeDeliveries" | "describe_deliveries" => true,
-        "DescribeDeliveryDestinations" | "describe_delivery_destinations" => true,
-        "DescribeDeliverySources" | "describe_delivery_sources" => true,
-        "DescribeDestinations" | "describe_destinations" => true,
-        "DescribeExportTasks" | "describe_export_tasks" => true,
-        "DescribeImportTasks" | "describe_import_tasks" => true,
-        "DescribeLogGroups" | "describe_log_groups" => true,
-        "DescribeLogStreams" | "describe_log_streams" => true,
-        "DescribeLookupTables" | "describe_lookup_tables" => true,
-        "DescribeMetricFilters" | "describe_metric_filters" => true,
-        "DescribeResourcePolicies" | "describe_resource_policies" => true,
-        "DescribeSubscriptionFilters" | "describe_subscription_filters" => true,
-        "ListIntegrations" | "list_integrations" => true,
-        "ListLogAnomalyDetectors" | "list_log_anomaly_detectors" => true,
-        "ListLogGroups" | "list_log_groups" => true,
-        "ListScheduledQueries" | "list_scheduled_queries" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeDeliveries" | "describe_deliveries" | "DescribeDeliveryDestinations" | "describe_delivery_destinations" | "DescribeDeliverySources" | "describe_delivery_sources" | "DescribeDestinations" | "describe_destinations" | "DescribeExportTasks" | "describe_export_tasks" | "DescribeImportTasks" | "describe_import_tasks" | "DescribeLogGroups" | "describe_log_groups" | "DescribeLogStreams" | "describe_log_streams" | "DescribeLookupTables" | "describe_lookup_tables" | "DescribeMetricFilters" | "describe_metric_filters" | "DescribeResourcePolicies" | "describe_resource_policies" | "DescribeSubscriptionFilters" | "describe_subscription_filters" | "ListIntegrations" | "list_integrations" | "ListLogAnomalyDetectors" | "list_log_anomaly_detectors" | "ListLogGroups" | "list_log_groups" | "ListScheduledQueries" | "list_scheduled_queries")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -3,7 +3,7 @@ mod hosted_zones;
 use super::{cursor, request_fields};
 use crate::{
     consumer_fixture, input,
-    sdk_test_support::{ReplayResponse, SdkReplay, value_from_record},
+    sdk_test_support::{ReplayResponse, SdkReplay, TestResult, value_from_record},
 };
 use inventory_core::catalog::runtime::{CallablePlan, RuntimeCatalog};
 use serde_json::{Value, json};

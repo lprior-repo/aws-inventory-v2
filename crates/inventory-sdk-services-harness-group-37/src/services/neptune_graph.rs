@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "neptune_graph/op_create_graph.rs"]
 mod op_create_graph;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_neptunegraph::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateGraph" | "create_graph" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateGraph" | "create_graph")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

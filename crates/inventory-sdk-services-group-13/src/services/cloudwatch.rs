@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "cloudwatch/op_describe_alarms.rs"]
 mod op_describe_alarms;
 #[path = "cloudwatch/op_describe_anomaly_detectors.rs"]
@@ -39,20 +38,7 @@ fn client(context: &Context) -> Result<aws_sdk_cloudwatch::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeAlarms" | "describe_alarms" => true,
-        "DescribeAnomalyDetectors" | "describe_anomaly_detectors" => true,
-        "DescribeInsightRules" | "describe_insight_rules" => true,
-        "GetDashboard" | "get_dashboard" => true,
-        "GetDataset" | "get_dataset" => true,
-        "GetMetricStream" | "get_metric_stream" => true,
-        "GetOTelEnrichment" | "get_o_tel_enrichment" => true,
-        "ListAlarmMuteRules" | "list_alarm_mute_rules" => true,
-        "ListDashboards" | "list_dashboards" => true,
-        "ListMetricDataQueryDefinitions" | "list_metric_data_query_definitions" => true,
-        "ListMetricStreams" | "list_metric_streams" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeAlarms" | "describe_alarms" | "DescribeAnomalyDetectors" | "describe_anomaly_detectors" | "DescribeInsightRules" | "describe_insight_rules" | "GetDashboard" | "get_dashboard" | "GetDataset" | "get_dataset" | "GetMetricStream" | "get_metric_stream" | "GetOTelEnrichment" | "get_o_tel_enrichment" | "ListAlarmMuteRules" | "list_alarm_mute_rules" | "ListDashboards" | "list_dashboards" | "ListMetricDataQueryDefinitions" | "list_metric_data_query_definitions" | "ListMetricStreams" | "list_metric_streams")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

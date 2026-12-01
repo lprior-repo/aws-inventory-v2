@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "cloudfront/op_create_cache_policy.rs"]
 mod op_create_cache_policy;
 #[path = "cloudfront/op_create_cloud_front_origin_access_identity.rs"]
@@ -33,17 +32,7 @@ fn client(context: &Context) -> Result<aws_sdk_cloudfront::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateCachePolicy" | "create_cache_policy" => true,
-        "CreateCloudFrontOriginAccessIdentity" | "create_cloud_front_origin_access_identity" => true,
-        "CreateConnectionGroup" | "create_connection_group" => true,
-        "CreateKeyGroup" | "create_key_group" => true,
-        "CreateKeyValueStore" | "create_key_value_store" => true,
-        "CreateOriginAccessControl" | "create_origin_access_control" => true,
-        "CreateOriginRequestPolicy" | "create_origin_request_policy" => true,
-        "CreateResponseHeadersPolicy" | "create_response_headers_policy" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateCachePolicy" | "create_cache_policy" | "CreateCloudFrontOriginAccessIdentity" | "create_cloud_front_origin_access_identity" | "CreateConnectionGroup" | "create_connection_group" | "CreateKeyGroup" | "create_key_group" | "CreateKeyValueStore" | "create_key_value_store" | "CreateOriginAccessControl" | "create_origin_access_control" | "CreateOriginRequestPolicy" | "create_origin_request_policy" | "CreateResponseHeadersPolicy" | "create_response_headers_policy")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

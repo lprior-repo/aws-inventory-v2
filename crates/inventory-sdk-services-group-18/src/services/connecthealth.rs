@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "connecthealth/op_list_datasets.rs"]
 mod op_list_datasets;
 #[path = "connecthealth/op_list_domains.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_connecthealth::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListDatasets" | "list_datasets" => true,
-        "ListDomains" | "list_domains" => true,
-        "ListSubscriptions" | "list_subscriptions" => true,
-        _ => false,
-    }
+    matches!(operation, "ListDatasets" | "list_datasets" | "ListDomains" | "list_domains" | "ListSubscriptions" | "list_subscriptions")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

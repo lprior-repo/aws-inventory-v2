@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "compute_optimizer/op_describe_recommendation_export_jobs.rs"]
 mod op_describe_recommendation_export_jobs;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_computeoptimizer::Client, SdkServ
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeRecommendationExportJobs" | "describe_recommendation_export_jobs" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeRecommendationExportJobs" | "describe_recommendation_export_jobs")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

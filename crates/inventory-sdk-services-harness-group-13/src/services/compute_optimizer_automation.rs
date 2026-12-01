@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "compute_optimizer_automation/op_create_automation_rule.rs"]
 mod op_create_automation_rule;
 #[path = "compute_optimizer_automation/op_update_enrollment_configuration.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_computeoptimizerautomation::Clien
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateAutomationRule" | "create_automation_rule" => true,
-        "UpdateEnrollmentConfiguration" | "update_enrollment_configuration" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateAutomationRule" | "create_automation_rule" | "UpdateEnrollmentConfiguration" | "update_enrollment_configuration")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

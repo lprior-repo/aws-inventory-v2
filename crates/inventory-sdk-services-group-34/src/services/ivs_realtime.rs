@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "ivs_realtime/op_list_compositions.rs"]
 mod op_list_compositions;
 #[path = "ivs_realtime/op_list_encoder_configurations.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_ivsrealtime::Client, SdkServiceEr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListCompositions" | "list_compositions" => true,
-        "ListEncoderConfigurations" | "list_encoder_configurations" => true,
-        "ListIngestConfigurations" | "list_ingest_configurations" => true,
-        "ListPublicKeys" | "list_public_keys" => true,
-        "ListStages" | "list_stages" => true,
-        "ListStorageConfigurations" | "list_storage_configurations" => true,
-        _ => false,
-    }
+    matches!(operation, "ListCompositions" | "list_compositions" | "ListEncoderConfigurations" | "list_encoder_configurations" | "ListIngestConfigurations" | "list_ingest_configurations" | "ListPublicKeys" | "list_public_keys" | "ListStages" | "list_stages" | "ListStorageConfigurations" | "list_storage_configurations")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "supplychain/op_list_data_lake_datasets.rs"]
 mod op_list_data_lake_datasets;
 #[path = "supplychain/op_list_data_lake_namespaces.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_supplychain::Client, SdkServiceEr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListDataLakeDatasets" | "list_data_lake_datasets" => true,
-        "ListDataLakeNamespaces" | "list_data_lake_namespaces" => true,
-        "ListInstances" | "list_instances" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        _ => false,
-    }
+    matches!(operation, "ListDataLakeDatasets" | "list_data_lake_datasets" | "ListDataLakeNamespaces" | "list_data_lake_namespaces" | "ListInstances" | "list_instances" | "ListTagsForResource" | "list_tags_for_resource")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "kms/op_create_alias.rs"]
 mod op_create_alias;
 #[path = "kms/op_create_grant.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_kms::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateAlias" | "create_alias" => true,
-        "CreateGrant" | "create_grant" => true,
-        "CreateKey" | "create_key" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateAlias" | "create_alias" | "CreateGrant" | "create_grant" | "CreateKey" | "create_key")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

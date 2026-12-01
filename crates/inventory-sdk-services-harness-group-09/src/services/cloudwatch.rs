@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "cloudwatch/op_put_alarm_mute_rule.rs"]
 mod op_put_alarm_mute_rule;
 #[path = "cloudwatch/op_put_anomaly_detector.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_cloudwatch::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "PutAlarmMuteRule" | "put_alarm_mute_rule" => true,
-        "PutAnomalyDetector" | "put_anomaly_detector" => true,
-        "PutDashboard" | "put_dashboard" => true,
-        "PutInsightRule" | "put_insight_rule" => true,
-        "PutMetricAlarm" | "put_metric_alarm" => true,
-        "PutMetricStream" | "put_metric_stream" => true,
-        _ => false,
-    }
+    matches!(operation, "PutAlarmMuteRule" | "put_alarm_mute_rule" | "PutAnomalyDetector" | "put_anomaly_detector" | "PutDashboard" | "put_dashboard" | "PutInsightRule" | "put_insight_rule" | "PutMetricAlarm" | "put_metric_alarm" | "PutMetricStream" | "put_metric_stream")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

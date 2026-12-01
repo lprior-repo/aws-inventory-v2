@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "cognito_identity_provider/op_list_cimd_policies.rs"]
 mod op_list_cimd_policies;
 #[path = "cognito_identity_provider/op_list_client_metadata_urls.rs"]
@@ -35,18 +34,7 @@ fn client(context: &Context) -> Result<aws_sdk_cognitoidentityprovider::Client, 
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListCIMDPolicies" | "list_cimd_policies" => true,
-        "ListClientMetadataURLs" | "list_client_metadata_urls" => true,
-        "ListGroups" | "list_groups" => true,
-        "ListIdentityProviders" | "list_identity_providers" => true,
-        "ListPointInTimeRecoveries" | "list_point_in_time_recoveries" => true,
-        "ListResourceServers" | "list_resource_servers" => true,
-        "ListTerms" | "list_terms" => true,
-        "ListUserPoolClients" | "list_user_pool_clients" => true,
-        "ListUserPools" | "list_user_pools" => true,
-        _ => false,
-    }
+    matches!(operation, "ListCIMDPolicies" | "list_cimd_policies" | "ListClientMetadataURLs" | "list_client_metadata_urls" | "ListGroups" | "list_groups" | "ListIdentityProviders" | "list_identity_providers" | "ListPointInTimeRecoveries" | "list_point_in_time_recoveries" | "ListResourceServers" | "list_resource_servers" | "ListTerms" | "list_terms" | "ListUserPoolClients" | "list_user_pool_clients" | "ListUserPools" | "list_user_pools")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

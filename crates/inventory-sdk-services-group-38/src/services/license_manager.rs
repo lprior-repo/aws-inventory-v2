@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "license_manager/op_get_license.rs"]
 mod op_get_license;
 #[path = "license_manager/op_get_license_asset_group.rs"]
@@ -35,18 +34,7 @@ fn client(context: &Context) -> Result<aws_sdk_licensemanager::Client, SdkServic
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetLicense" | "get_license" => true,
-        "GetLicenseAssetGroup" | "get_license_asset_group" => true,
-        "GetLicenseConfiguration" | "get_license_configuration" => true,
-        "GetLicenseManagerReportGenerator" | "get_license_manager_report_generator" => true,
-        "ListLicenseAssetGroups" | "list_license_asset_groups" => true,
-        "ListLicenseConfigurations" | "list_license_configurations" => true,
-        "ListLicenseManagerReportGenerators" | "list_license_manager_report_generators" => true,
-        "ListLicenses" | "list_licenses" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        _ => false,
-    }
+    matches!(operation, "GetLicense" | "get_license" | "GetLicenseAssetGroup" | "get_license_asset_group" | "GetLicenseConfiguration" | "get_license_configuration" | "GetLicenseManagerReportGenerator" | "get_license_manager_report_generator" | "ListLicenseAssetGroups" | "list_license_asset_groups" | "ListLicenseConfigurations" | "list_license_configurations" | "ListLicenseManagerReportGenerators" | "list_license_manager_report_generators" | "ListLicenses" | "list_licenses" | "ListTagsForResource" | "list_tags_for_resource")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

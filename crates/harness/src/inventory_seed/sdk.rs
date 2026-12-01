@@ -2,9 +2,7 @@ use super::{
     config::{MutationPermit, SeedError},
     model::SeedOperation,
 };
-#[cfg(test)]
-use inventory_core::record::Record;
-use inventory_core::record::{FieldId, Key, Value};
+use inventory_core::record::{FieldId, Key, Record, Value};
 use inventory_sdk_runtime::{Context, SdkServiceError};
 use std::collections::BTreeMap;
 

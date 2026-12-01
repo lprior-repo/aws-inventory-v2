@@ -12,8 +12,8 @@ const PARENT_LINE: &str = "GET /v2/apis?maxResults=20 HTTP/1.1";
 const CHILD_LINE: &str = "GET /v2/apis/first-api HTTP/1.1";
 
 #[tokio::test]
-async fn given_rest_child_when_probed_then_sdk_places_bound_values_on_path_and_query()
--> TestResult {
+async fn given_rest_child_when_probed_then_sdk_places_bound_values_on_path_and_query() -> TestResult
+{
     let (report, requests) = probe().await?;
     assert_eq!(request_lines(&requests), [PARENT_LINE, CHILD_LINE]);
     let child = requests.get(1).ok_or("child request missing")?;

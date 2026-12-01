@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "wickr/op_get_network.rs"]
 mod op_get_network;
 #[path = "wickr/op_list_bots.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_wickr::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetNetwork" | "get_network" => true,
-        "ListBots" | "list_bots" => true,
-        "ListNetworks" | "list_networks" => true,
-        _ => false,
-    }
+    matches!(operation, "GetNetwork" | "get_network" | "ListBots" | "list_bots" | "ListNetworks" | "list_networks")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

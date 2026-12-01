@@ -40,10 +40,11 @@ fn given_regional_and_cloudfront_waf_branches_when_requested_then_scope_region_c
             .iter()
             .find(|branch| branch.discriminator == branch_name)
             .ok_or("WAF branch absent")?;
+        let region = RegionId::parse(expected_region)?;
         let base = routing::branch_bindings(list, branch, &account, &scope)?;
         let endpoint = routing::resolve(list, &region)?;
         assert_eq!(
-            endpoint.url.host_str(),
+            endpoint.url.parse::<http::Uri>()?.host(),
             Some(format!("wafv2.{expected_region}.amazonaws.com").as_str())
         );
         let (_, first) = run_sdk_in_region(list, expected_region, &base, empty_response(list)?)?;
@@ -126,8 +127,12 @@ fn given_regional_and_cloudfront_waf_branches_when_requested_then_scope_region_c
                 (&base, &response),
             )?,
         )?;
-        let (_, encoded) =
-            run_sdk_in_region(detail, expected_region, &detail_input, empty_response(detail)?)?;
+        let (_, encoded) = run_sdk_in_region(
+            detail,
+            expected_region,
+            &detail_input,
+            empty_response(detail)?,
+        )?;
         let body: serde_json::Value = serde_json::from_slice(&encoded.body)?;
         assert_eq!(
             body.get("Scope").and_then(serde_json::Value::as_str),
@@ -142,7 +147,7 @@ fn given_regional_and_cloudfront_waf_branches_when_requested_then_scope_region_c
             Some("same-id")
         );
         let tag_region = routing::request_region(tags, &scope, &home, Some(branch_name))?;
-        assert_eq!(tag_region, region);
+        assert_eq!(tag_region.as_str(), expected_region);
         assert!(
             tags.branches()
                 .iter()

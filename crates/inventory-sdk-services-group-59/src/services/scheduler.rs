@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "scheduler/op_list_schedule_groups.rs"]
 mod op_list_schedule_groups;
 #[path = "scheduler/op_list_schedules.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_scheduler::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListScheduleGroups" | "list_schedule_groups" => true,
-        "ListSchedules" | "list_schedules" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        _ => false,
-    }
+    matches!(operation, "ListScheduleGroups" | "list_schedule_groups" | "ListSchedules" | "list_schedules" | "ListTagsForResource" | "list_tags_for_resource")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

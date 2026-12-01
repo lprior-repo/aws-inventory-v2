@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "eventbridge/op_describe_endpoint.rs"]
 mod op_describe_endpoint;
 #[path = "eventbridge/op_describe_event_bus.rs"]
@@ -41,21 +40,7 @@ fn client(context: &Context) -> Result<aws_sdk_eventbridge::Client, SdkServiceEr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeEndpoint" | "describe_endpoint" => true,
-        "DescribeEventBus" | "describe_event_bus" => true,
-        "DescribeEventSource" | "describe_event_source" => true,
-        "DescribeRule" | "describe_rule" => true,
-        "ListApiDestinations" | "list_api_destinations" => true,
-        "ListArchives" | "list_archives" => true,
-        "ListConnections" | "list_connections" => true,
-        "ListEndpoints" | "list_endpoints" => true,
-        "ListEventBuses" | "list_event_buses" => true,
-        "ListEventSources" | "list_event_sources" => true,
-        "ListReplays" | "list_replays" => true,
-        "ListRules" | "list_rules" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeEndpoint" | "describe_endpoint" | "DescribeEventBus" | "describe_event_bus" | "DescribeEventSource" | "describe_event_source" | "DescribeRule" | "describe_rule" | "ListApiDestinations" | "list_api_destinations" | "ListArchives" | "list_archives" | "ListConnections" | "list_connections" | "ListEndpoints" | "list_endpoints" | "ListEventBuses" | "list_event_buses" | "ListEventSources" | "list_event_sources" | "ListReplays" | "list_replays" | "ListRules" | "list_rules")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

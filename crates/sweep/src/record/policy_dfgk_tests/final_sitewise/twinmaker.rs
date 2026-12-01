@@ -22,7 +22,10 @@ async fn given_two_workspaces_when_scene_and_sync_job_pages_resume_then_same_nam
         let workspace = if operation == "ListWorkspaces" {
             String::new()
         } else {
-            let parent = lease.scope().parent().ok_or("TwinMaker child lost workspace")?;
+            let parent = lease
+                .scope()
+                .parent()
+                .ok_or("TwinMaker child lost workspace")?;
             let name = parent
                 .id
                 .as_str()
@@ -60,10 +63,16 @@ async fn given_two_workspaces_when_scene_and_sync_job_pages_resume_then_same_nam
             later.then_some("resume-twin")
         );
         if operation == "ListScenes" {
-            assert_eq!(wire.uri.path(), format!("/workspaces/{workspace}/scenes-list"));
+            assert_eq!(
+                wire.uri.path(),
+                format!("/workspaces/{workspace}/scenes-list")
+            );
         }
         if operation == "ListSyncJobs" {
-            assert_eq!(wire.uri.path(), format!("/workspaces/{workspace}/sync-jobs-list"));
+            assert_eq!(
+                wire.uri.path(),
+                format!("/workspaces/{workspace}/sync-jobs-list")
+            );
         }
     }
     assert_eq!(requests.len(), 10);

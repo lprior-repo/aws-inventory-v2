@@ -291,7 +291,7 @@ fn child_fields_optional<'catalog>(
     child: &CallablePlan<'catalog>,
     row: &Record,
 ) -> TestResult<Option<Vec<super::super::input::InputField>>> {
-    use super::super::execution::page::child::{resolve_binding, Context, RowContext};
+    use super::super::execution::page::child::{Context, RowContext, resolve_binding};
     use inventory_core::inventory::{DiscoveryContext, OperationId, Region, ScopeKey, ServiceId};
     let account = AccountId::parse("123456789012")?;
     let region = RegionId::parse("us-east-1")?;

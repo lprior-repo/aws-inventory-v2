@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "lookoutequipment/op_create_dataset.rs"]
 mod op_create_dataset;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_lookoutequipment::Client, SdkServ
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateDataset" | "create_dataset" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateDataset" | "create_dataset")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

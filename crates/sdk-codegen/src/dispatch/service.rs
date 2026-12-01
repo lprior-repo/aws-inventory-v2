@@ -199,16 +199,21 @@ fn service_source(service: &ServiceModel, has_helpers: bool) -> Result<String, C
         .map(operation_route)
         .collect::<Vec<_>>()
         .join("");
-    let support_arms = service
+    let support_patterns = service
         .operations
         .iter()
-        .map(operation_support)
+        .map(operation_name_pattern)
         .collect::<Vec<_>>()
-        .join("");
+        .join(" | ");
+    let support_body = if support_patterns.is_empty() {
+        "false".to_owned()
+    } else {
+        format!("matches!(operation, {support_patterns})")
+    };
     let cache = client_cache_source(service);
     let shared_module = if has_helpers { "mod shared;\n" } else { "" };
     Ok(format!(
-        "use inventory_core::record::Value;\nuse inventory_sdk_runtime::{{Context, Page, SdkServiceError}};\n\n{shared_module}{operation_modules}\n{cache}\npub(crate) fn supports(operation: &str) -> bool {{\n    match operation {{\n{support_arms}        _ => false,\n    }}\n}}\n\npub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {{\n    match operation {{\n{arms}        _ => Err(SdkServiceError::invalid_input(format!(\"unsupported operation {{operation}} for {{}}\", {}))),\n    }}\n}}\n",
+        "use inventory_core::record::Value;\nuse inventory_sdk_runtime::{{Context, Page, SdkServiceError}};\n\n{shared_module}{operation_modules}\n{cache}\npub(crate) fn supports(operation: &str) -> bool {{\n    {support_body}\n}}\n\npub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {{\n    match operation {{\n{arms}        _ => Err(SdkServiceError::invalid_input(format!(\"unsupported operation {{operation}} for {{}}\", {}))),\n    }}\n}}\n",
         rust_literal(&service.catalog_name)
     ))
 }
@@ -219,10 +224,6 @@ fn operation_route(operation: &OperationModel) -> String {
         operation_name_pattern(operation),
         operation.method
     )
-}
-
-fn operation_support(operation: &OperationModel) -> String {
-    format!("        {} => true,\n", operation_name_pattern(operation))
 }
 
 fn operation_name_pattern(operation: &OperationModel) -> String {
@@ -322,4 +323,63 @@ fn client_cache_source(service: &ServiceModel) -> String {
 
 fn rust_literal(value: &str) -> String {
     format!("{value:?}")
+}
+#[cfg(test)]
+mod tests {
+    use super::service_source;
+    use crate::model::{CodegenError, InputShape, OperationModel, OutputShape, ServiceModel};
+
+    fn operation() -> OperationModel {
+        OperationModel {
+            service: "example".to_owned(),
+            operation: "ReadValue".to_owned(),
+            aliases: vec!["ReadValueV1".to_owned()],
+            excluded_fields: Vec::new(),
+            sdk_crate: "aws_sdk_example".to_owned(),
+            sdk_module: "example".to_owned(),
+            method: "read_value".to_owned(),
+            input: InputShape {
+                operation: "ReadValue".to_owned(),
+                method: "read_value".to_owned(),
+                sdk_type: "aws_sdk_example::operation::read_value::ReadValueInput".to_owned(),
+                fields: Vec::new(),
+            },
+            output: OutputShape {
+                operation: "ReadValue".to_owned(),
+                method: "read_value".to_owned(),
+                sdk_type: "aws_sdk_example::operation::read_value::ReadValueOutput".to_owned(),
+                fields: Vec::new(),
+            },
+        }
+    }
+
+    fn service(operations: Vec<OperationModel>) -> ServiceModel {
+        ServiceModel {
+            catalog_name: "example".to_owned(),
+            sdk_package: "aws-sdk-example".to_owned(),
+            sdk_crate: "aws_sdk_example".to_owned(),
+            sdk_version: None,
+            sdk_module: "example".to_owned(),
+            model_path: std::path::PathBuf::new(),
+            operations,
+            shapes: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn support_patterns_match_primary_legacy_and_sdk_names() -> Result<(), CodegenError> {
+        let source = service_source(&service(vec![operation()]), false)?;
+        assert!(
+            source
+                .contains("matches!(operation, \"ReadValue\" | \"ReadValueV1\" | \"read_value\")")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn service_without_operations_reports_no_support() -> Result<(), CodegenError> {
+        let source = service_source(&service(Vec::new()), false)?;
+        assert!(source.contains("pub(crate) fn supports(operation: &str) -> bool {\n    false\n}"));
+        Ok(())
+    }
 }

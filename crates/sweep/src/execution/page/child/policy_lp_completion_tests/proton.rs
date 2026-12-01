@@ -85,7 +85,7 @@ async fn consume_pages<'a, 'catalog>(
             .ok_or("unexpected Proton work")?;
         let callable = plan(catalog, "proton", &operation)?;
         let second = lease.token().is_some();
-        let (request, wire) = scenario.request(callable, &lease)?;
+        let (request, wire) = scenario.request(callable, &lease).await?;
         let native: Json = serde_json::from_slice(wire.body())?;
         let base = Record::from_bytes(lease.bindings().to_vec())?;
         let continuation = proton_cursor(

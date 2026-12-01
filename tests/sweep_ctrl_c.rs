@@ -254,7 +254,7 @@ impl Peer {
             Err(error) => {
                 task.abort();
                 match task.await {
-                    Ok(_) => {}
+                    Ok(served) => served.context("fixture peer failed while stopping")?,
                     Err(join) if join.is_cancelled() => {}
                     Err(join) => return Err(join).context("joining aborted fixture peer"),
                 }

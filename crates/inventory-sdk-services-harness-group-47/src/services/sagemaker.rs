@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "sagemaker/op_add_association.rs"]
 mod op_add_association;
 #[path = "sagemaker/op_create_artifact.rs"]
@@ -53,27 +51,7 @@ fn client(context: &Context) -> Result<aws_sdk_sagemaker::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "AddAssociation" | "add_association" => true,
-        "CreateArtifact" | "create_artifact" => true,
-        "CreateCluster" | "create_cluster" => true,
-        "CreateClusterSchedulerConfig" | "create_cluster_scheduler_config" => true,
-        "CreateCodeRepository" | "create_code_repository" => true,
-        "CreateComputeQuota" | "create_compute_quota" => true,
-        "CreateDomain" | "create_domain" => true,
-        "CreateEndpoint" | "create_endpoint" => true,
-        "CreateEndpointConfig" | "create_endpoint_config" => true,
-        "CreateImage" | "create_image" => true,
-        "CreateImageVersion" | "create_image_version" => true,
-        "CreateInferenceRecommendationsJob" | "create_inference_recommendations_job" => true,
-        "CreateModel" | "create_model" => true,
-        "CreateModelPackage" | "create_model_package" => true,
-        "CreateModelPackageGroup" | "create_model_package_group" => true,
-        "CreatePipeline" | "create_pipeline" => true,
-        "CreateTransformJob" | "create_transform_job" => true,
-        "CreateTrialComponent" | "create_trial_component" => true,
-        _ => false,
-    }
+    matches!(operation, "AddAssociation" | "add_association" | "CreateArtifact" | "create_artifact" | "CreateCluster" | "create_cluster" | "CreateClusterSchedulerConfig" | "create_cluster_scheduler_config" | "CreateCodeRepository" | "create_code_repository" | "CreateComputeQuota" | "create_compute_quota" | "CreateDomain" | "create_domain" | "CreateEndpoint" | "create_endpoint" | "CreateEndpointConfig" | "create_endpoint_config" | "CreateImage" | "create_image" | "CreateImageVersion" | "create_image_version" | "CreateInferenceRecommendationsJob" | "create_inference_recommendations_job" | "CreateModel" | "create_model" | "CreateModelPackage" | "create_model_package" | "CreateModelPackageGroup" | "create_model_package_group" | "CreatePipeline" | "create_pipeline" | "CreateTransformJob" | "create_transform_job" | "CreateTrialComponent" | "create_trial_component")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

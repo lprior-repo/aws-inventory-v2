@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "ecs/op_create_capacity_provider.rs"]
 mod op_create_capacity_provider;
 #[path = "ecs/op_create_cluster.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_ecs::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateCapacityProvider" | "create_capacity_provider" => true,
-        "CreateCluster" | "create_cluster" => true,
-        "CreateDaemon" | "create_daemon" => true,
-        "CreateService" | "create_service" => true,
-        "RegisterDaemonTaskDefinition" | "register_daemon_task_definition" => true,
-        "RegisterTaskDefinition" | "register_task_definition" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateCapacityProvider" | "create_capacity_provider" | "CreateCluster" | "create_cluster" | "CreateDaemon" | "create_daemon" | "CreateService" | "create_service" | "RegisterDaemonTaskDefinition" | "register_daemon_task_definition" | "RegisterTaskDefinition" | "register_task_definition")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

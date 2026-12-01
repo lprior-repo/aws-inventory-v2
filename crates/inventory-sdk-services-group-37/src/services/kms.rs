@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "kms/op_describe_custom_key_stores.rs"]
 mod op_describe_custom_key_stores;
 #[path = "kms/op_list_aliases.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_kms::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeCustomKeyStores" | "describe_custom_key_stores" => true,
-        "ListAliases" | "list_aliases" => true,
-        "ListGrants" | "list_grants" => true,
-        "ListKeyPolicies" | "list_key_policies" => true,
-        "ListKeys" | "list_keys" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeCustomKeyStores" | "describe_custom_key_stores" | "ListAliases" | "list_aliases" | "ListGrants" | "list_grants" | "ListKeyPolicies" | "list_key_policies" | "ListKeys" | "list_keys")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

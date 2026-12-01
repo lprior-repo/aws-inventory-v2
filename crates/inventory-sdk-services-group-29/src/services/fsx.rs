@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "fsx/op_describe_backups.rs"]
 mod op_describe_backups;
 #[path = "fsx/op_describe_cluster_peers.rs"]
@@ -45,23 +44,7 @@ fn client(context: &Context) -> Result<aws_sdk_fsx::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeBackups" | "describe_backups" => true,
-        "DescribeClusterPeers" | "describe_cluster_peers" => true,
-        "DescribeDataRepositoryAssociations" | "describe_data_repository_associations" => true,
-        "DescribeDataRepositoryTasks" | "describe_data_repository_tasks" => true,
-        "DescribeFileCaches" | "describe_file_caches" => true,
-        "DescribeFileSystems" | "describe_file_systems" => true,
-        "DescribeS3AccessPointAttachments" | "describe_s3_access_point_attachments" => true,
-        "DescribeSnapmirrorPolicies" | "describe_snapmirror_policies" => true,
-        "DescribeSnapmirrorRelationships" | "describe_snapmirror_relationships" => true,
-        "DescribeSnapshotPolicies" | "describe_snapshot_policies" => true,
-        "DescribeSnapshots" | "describe_snapshots" => true,
-        "DescribeStorageVirtualMachinePeers" | "describe_storage_virtual_machine_peers" => true,
-        "DescribeStorageVirtualMachines" | "describe_storage_virtual_machines" => true,
-        "DescribeVolumes" | "describe_volumes" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeBackups" | "describe_backups" | "DescribeClusterPeers" | "describe_cluster_peers" | "DescribeDataRepositoryAssociations" | "describe_data_repository_associations" | "DescribeDataRepositoryTasks" | "describe_data_repository_tasks" | "DescribeFileCaches" | "describe_file_caches" | "DescribeFileSystems" | "describe_file_systems" | "DescribeS3AccessPointAttachments" | "describe_s3_access_point_attachments" | "DescribeSnapmirrorPolicies" | "describe_snapmirror_policies" | "DescribeSnapmirrorRelationships" | "describe_snapmirror_relationships" | "DescribeSnapshotPolicies" | "describe_snapshot_policies" | "DescribeSnapshots" | "describe_snapshots" | "DescribeStorageVirtualMachinePeers" | "describe_storage_virtual_machine_peers" | "DescribeStorageVirtualMachines" | "describe_storage_virtual_machines" | "DescribeVolumes" | "describe_volumes")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

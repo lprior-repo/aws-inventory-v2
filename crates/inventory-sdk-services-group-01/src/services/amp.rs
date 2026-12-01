@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "amp/op_describe_workspace.rs"]
 mod op_describe_workspace;
 #[path = "amp/op_list_anomaly_detectors.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_amp::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeWorkspace" | "describe_workspace" => true,
-        "ListAnomalyDetectors" | "list_anomaly_detectors" => true,
-        "ListRuleGroupsNamespaces" | "list_rule_groups_namespaces" => true,
-        "ListScrapers" | "list_scrapers" => true,
-        "ListWorkspaces" | "list_workspaces" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeWorkspace" | "describe_workspace" | "ListAnomalyDetectors" | "list_anomaly_detectors" | "ListRuleGroupsNamespaces" | "list_rule_groups_namespaces" | "ListScrapers" | "list_scrapers" | "ListWorkspaces" | "list_workspaces")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

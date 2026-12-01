@@ -103,6 +103,22 @@ mod tests {
     use aws_smithy_types::{body::SdkBody, config_bag::ConfigBag};
 
     use super::response_capture;
+    use std::fmt::Debug;
+
+    fn ensure_eq<T: Debug + PartialEq>(
+        actual: T,
+        expected: T,
+        message: &str,
+    ) -> Result<(), BoxError> {
+        if actual == expected {
+            Ok(())
+        } else {
+            Err(
+                std::io::Error::other(format!("{message}: expected {expected:?}, got {actual:?}"))
+                    .into(),
+            )
+        }
+    }
 
     #[test]
     fn successful_execution_captures_real_response_headers() -> Result<(), BoxError> {
@@ -117,18 +133,19 @@ mod tests {
         let context = FinalizerInterceptorContextRef::from(&context);
         let runtime_components = RuntimeComponentsBuilder::for_tests()
             .build()
-            .map_err(|error| Box::new(error) as BoxError)?;
+            .map_err(std::io::Error::other)?;
 
         interceptor.read_after_execution(&context, &runtime_components, &mut ConfigBag::base())?;
         let metadata = capture.take()?;
-        assert_eq!(
+        ensure_eq(
             metadata
                 .headers
                 .get("x-amz-request-id")
                 .map(|value| value.as_bytes()),
-            Some(b"captured-123".as_slice())
-        );
-        assert_eq!(metadata.http_version, None);
+            Some(b"captured-123".as_slice()),
+            "captured request ID",
+        )?;
+        ensure_eq(metadata.http_version, None, "HTTP version")?;
         Ok(())
     }
 }

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "inspector2/op_list_cis_scan_configurations.rs"]
 mod op_list_cis_scan_configurations;
 #[path = "inspector2/op_list_code_security_integrations.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_inspector2::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListCisScanConfigurations" | "list_cis_scan_configurations" => true,
-        "ListCodeSecurityIntegrations" | "list_code_security_integrations" => true,
-        "ListCodeSecurityScanConfigurations" | "list_code_security_scan_configurations" => true,
-        "ListConnectorScanConfigurations" | "list_connector_scan_configurations" => true,
-        "ListConnectors" | "list_connectors" => true,
-        "ListFilters" | "list_filters" => true,
-        _ => false,
-    }
+    matches!(operation, "ListCisScanConfigurations" | "list_cis_scan_configurations" | "ListCodeSecurityIntegrations" | "list_code_security_integrations" | "ListCodeSecurityScanConfigurations" | "list_code_security_scan_configurations" | "ListConnectorScanConfigurations" | "list_connector_scan_configurations" | "ListConnectors" | "list_connectors" | "ListFilters" | "list_filters")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

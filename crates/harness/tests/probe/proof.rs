@@ -14,7 +14,7 @@ pub async fn twice(catalog: &RuntimeCatalog<'_>) -> TestResult<(String, Vec<Stri
         Ok::<_, Box<dyn std::error::Error>>(first)
     };
     server
-        .capture_with(probe, super::server::outcome_response)
+        .capture_with(probe, super::outcome::outcome_response)
         .await
 }
 

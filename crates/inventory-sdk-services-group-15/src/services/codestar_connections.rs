@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "codestar_connections/op_get_connection.rs"]
 mod op_get_connection;
 #[path = "codestar_connections/op_get_repository_link.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_codestarconnections::Client, SdkS
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetConnection" | "get_connection" => true,
-        "GetRepositoryLink" | "get_repository_link" => true,
-        "ListConnections" | "list_connections" => true,
-        "ListHosts" | "list_hosts" => true,
-        "ListRepositoryLinks" | "list_repository_links" => true,
-        _ => false,
-    }
+    matches!(operation, "GetConnection" | "get_connection" | "GetRepositoryLink" | "get_repository_link" | "ListConnections" | "list_connections" | "ListHosts" | "list_hosts" | "ListRepositoryLinks" | "list_repository_links")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "service_catalog_appregistry/op_list_applications.rs"]
 mod op_list_applications;
 #[path = "service_catalog_appregistry/op_list_attribute_groups.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_servicecatalogappregistry::Client
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListApplications" | "list_applications" => true,
-        "ListAttributeGroups" | "list_attribute_groups" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        _ => false,
-    }
+    matches!(operation, "ListApplications" | "list_applications" | "ListAttributeGroups" | "list_attribute_groups" | "ListTagsForResource" | "list_tags_for_resource")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

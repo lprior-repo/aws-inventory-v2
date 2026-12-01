@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "lambda/op_get_capacity_provider.rs"]
 mod op_get_capacity_provider;
 #[path = "lambda/op_get_code_signing_config.rs"]
@@ -51,26 +50,7 @@ fn client(context: &Context) -> Result<aws_sdk_lambda::Client, SdkServiceError> 
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetCapacityProvider" | "get_capacity_provider" => true,
-        "GetCodeSigningConfig" | "get_code_signing_config" => true,
-        "GetEventSourceMapping" | "get_event_source_mapping" => true,
-        "GetFunctionConfiguration" | "get_function_configuration" => true,
-        "ListAliases" | "list_aliases" => true,
-        "ListCapacityProviders" | "list_capacity_providers" => true,
-        "ListCodeSigningConfigs" | "list_code_signing_configs" => true,
-        "ListEventSourceMappings" | "list_event_source_mappings" => true,
-        "ListFunctionEventInvokeConfigs" | "list_function_event_invoke_configs" => true,
-        "ListFunctionUrlConfigs" | "list_function_url_configs" => true,
-        "ListFunctionVersionsByCapacityProvider" | "list_function_versions_by_capacity_provider" => true,
-        "ListFunctions" | "list_functions" => true,
-        "ListFunctionsByCodeSigningConfig" | "list_functions_by_code_signing_config" => true,
-        "ListLayerVersions" | "list_layer_versions" => true,
-        "ListLayers" | "list_layers" => true,
-        "ListProvisionedConcurrencyConfigs" | "list_provisioned_concurrency_configs" => true,
-        "ListVersionsByFunction" | "list_versions_by_function" => true,
-        _ => false,
-    }
+    matches!(operation, "GetCapacityProvider" | "get_capacity_provider" | "GetCodeSigningConfig" | "get_code_signing_config" | "GetEventSourceMapping" | "get_event_source_mapping" | "GetFunctionConfiguration" | "get_function_configuration" | "ListAliases" | "list_aliases" | "ListCapacityProviders" | "list_capacity_providers" | "ListCodeSigningConfigs" | "list_code_signing_configs" | "ListEventSourceMappings" | "list_event_source_mappings" | "ListFunctionEventInvokeConfigs" | "list_function_event_invoke_configs" | "ListFunctionUrlConfigs" | "list_function_url_configs" | "ListFunctionVersionsByCapacityProvider" | "list_function_versions_by_capacity_provider" | "ListFunctions" | "list_functions" | "ListFunctionsByCodeSigningConfig" | "list_functions_by_code_signing_config" | "ListLayerVersions" | "list_layer_versions" | "ListLayers" | "list_layers" | "ListProvisionedConcurrencyConfigs" | "list_provisioned_concurrency_configs" | "ListVersionsByFunction" | "list_versions_by_function")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "codeguru_security/op_list_scans.rs"]
 mod op_list_scans;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_codegurusecurity::Client, SdkServ
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListScans" | "list_scans" => true,
-        _ => false,
-    }
+    matches!(operation, "ListScans" | "list_scans")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

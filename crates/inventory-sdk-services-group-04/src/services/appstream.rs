@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "appstream/op_describe_app_block_builders.rs"]
 mod op_describe_app_block_builders;
 #[path = "appstream/op_describe_app_blocks.rs"]
@@ -39,20 +38,7 @@ fn client(context: &Context) -> Result<aws_sdk_appstream::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeAppBlockBuilders" | "describe_app_block_builders" => true,
-        "DescribeAppBlocks" | "describe_app_blocks" => true,
-        "DescribeApplications" | "describe_applications" => true,
-        "DescribeDirectoryConfigs" | "describe_directory_configs" => true,
-        "DescribeEntitlements" | "describe_entitlements" => true,
-        "DescribeFleets" | "describe_fleets" => true,
-        "DescribeImageBuilders" | "describe_image_builders" => true,
-        "DescribeImages" | "describe_images" => true,
-        "DescribeStacks" | "describe_stacks" => true,
-        "DescribeUsageReportSubscriptions" | "describe_usage_report_subscriptions" => true,
-        "ListExportImageTasks" | "list_export_image_tasks" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeAppBlockBuilders" | "describe_app_block_builders" | "DescribeAppBlocks" | "describe_app_blocks" | "DescribeApplications" | "describe_applications" | "DescribeDirectoryConfigs" | "describe_directory_configs" | "DescribeEntitlements" | "describe_entitlements" | "DescribeFleets" | "describe_fleets" | "DescribeImageBuilders" | "describe_image_builders" | "DescribeImages" | "describe_images" | "DescribeStacks" | "describe_stacks" | "DescribeUsageReportSubscriptions" | "describe_usage_report_subscriptions" | "ListExportImageTasks" | "list_export_image_tasks")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

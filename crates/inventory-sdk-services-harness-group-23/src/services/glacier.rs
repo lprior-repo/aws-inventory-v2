@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "glacier/op_create_vault.rs"]
 mod op_create_vault;
 
@@ -19,10 +17,7 @@ fn client(context: &Context) -> Result<aws_sdk_glacier::Client, SdkServiceError>
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateVault" | "create_vault" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateVault" | "create_vault")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -127,10 +127,13 @@ pub(super) fn text_path(path: &Path) -> Result<String> {
 }
 
 pub(super) fn summary_value(summary: &str, name: &str) -> Result<u64> {
-    summary
+    let value = summary
         .split_whitespace()
-        .find_map(|item| item.strip_prefix(&format!("{name}="))?.parse().ok())
-        .ok_or_else(|| anyhow::anyhow!("sweep summary omitted {name}=<count>"))
+        .find_map(|item| item.strip_prefix(&format!("{name}=")))
+        .ok_or_else(|| anyhow::anyhow!("sweep summary omitted {name}=<count>"))?;
+    value
+        .parse()
+        .with_context(|| format!("sweep summary {name}=<count> is not a count"))
 }
 
 pub(super) fn assert_no_failures(summary: &str) -> Result<()> {

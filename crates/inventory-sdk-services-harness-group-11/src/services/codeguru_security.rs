@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "codeguru_security/op_create_scan.rs"]
 mod op_create_scan;
 #[path = "codeguru_security/op_create_upload_url.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_codegurusecurity::Client, SdkServ
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateScan" | "create_scan" => true,
-        "CreateUploadUrl" | "create_upload_url" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateScan" | "create_scan" | "CreateUploadUrl" | "create_upload_url")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "forecast/op_describe_dataset_group.rs"]
 mod op_describe_dataset_group;
 #[path = "forecast/op_describe_forecast.rs"]
@@ -49,25 +48,7 @@ fn client(context: &Context) -> Result<aws_sdk_forecast::Client, SdkServiceError
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeDatasetGroup" | "describe_dataset_group" => true,
-        "DescribeForecast" | "describe_forecast" => true,
-        "DescribeWhatIfForecastExport" | "describe_what_if_forecast_export" => true,
-        "ListDatasetGroups" | "list_dataset_groups" => true,
-        "ListDatasetImportJobs" | "list_dataset_import_jobs" => true,
-        "ListDatasets" | "list_datasets" => true,
-        "ListExplainabilities" | "list_explainabilities" => true,
-        "ListExplainabilityExports" | "list_explainability_exports" => true,
-        "ListForecastExportJobs" | "list_forecast_export_jobs" => true,
-        "ListForecasts" | "list_forecasts" => true,
-        "ListMonitors" | "list_monitors" => true,
-        "ListPredictorBacktestExportJobs" | "list_predictor_backtest_export_jobs" => true,
-        "ListPredictors" | "list_predictors" => true,
-        "ListWhatIfAnalyses" | "list_what_if_analyses" => true,
-        "ListWhatIfForecastExports" | "list_what_if_forecast_exports" => true,
-        "ListWhatIfForecasts" | "list_what_if_forecasts" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeDatasetGroup" | "describe_dataset_group" | "DescribeForecast" | "describe_forecast" | "DescribeWhatIfForecastExport" | "describe_what_if_forecast_export" | "ListDatasetGroups" | "list_dataset_groups" | "ListDatasetImportJobs" | "list_dataset_import_jobs" | "ListDatasets" | "list_datasets" | "ListExplainabilities" | "list_explainabilities" | "ListExplainabilityExports" | "list_explainability_exports" | "ListForecastExportJobs" | "list_forecast_export_jobs" | "ListForecasts" | "list_forecasts" | "ListMonitors" | "list_monitors" | "ListPredictorBacktestExportJobs" | "list_predictor_backtest_export_jobs" | "ListPredictors" | "list_predictors" | "ListWhatIfAnalyses" | "list_what_if_analyses" | "ListWhatIfForecastExports" | "list_what_if_forecast_exports" | "ListWhatIfForecasts" | "list_what_if_forecasts")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

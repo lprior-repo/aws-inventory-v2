@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "apigatewayv2/op_create_api.rs"]
 mod op_create_api;
 #[path = "apigatewayv2/op_create_authorizer.rs"]
@@ -31,16 +30,7 @@ fn client(context: &Context) -> Result<aws_sdk_apigatewayv2::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateApi" | "create_api" => true,
-        "CreateAuthorizer" | "create_authorizer" => true,
-        "CreateDomainName" | "create_domain_name" => true,
-        "CreatePortal" | "create_portal" => true,
-        "CreatePortalProduct" | "create_portal_product" => true,
-        "CreateRoute" | "create_route" => true,
-        "CreateVpcLink" | "create_vpc_link" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateApi" | "create_api" | "CreateAuthorizer" | "create_authorizer" | "CreateDomainName" | "create_domain_name" | "CreatePortal" | "create_portal" | "CreatePortalProduct" | "create_portal_product" | "CreateRoute" | "create_route" | "CreateVpcLink" | "create_vpc_link")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "braket/op_search_spending_limits.rs"]
 mod op_search_spending_limits;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_braket::Client, SdkServiceError> 
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "SearchSpendingLimits" | "search_spending_limits" => true,
-        _ => false,
-    }
+    matches!(operation, "SearchSpendingLimits" | "search_spending_limits")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

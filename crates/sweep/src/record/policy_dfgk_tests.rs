@@ -38,7 +38,7 @@ async fn given_mixed_search_engines_when_real_requests_are_encoded_then_domains_
     ] {
         let plan = plan(&catalog, service, "ListDomainNames")?;
         let request = request(plan, &[])?;
-        assert_eq!(request.uri().query(), expected_query);
+        assert_eq!(request.uri.query(), expected_query);
         let body =
             serde_json::to_vec(&json!({"DomainNames":[{"DomainName":name,"EngineType":engine}]}))?;
         let saved = persist(
@@ -140,7 +140,7 @@ async fn given_iot_security_profile_pages_when_wire_cursor_is_replayed_then_ever
             value,
         }],
     )?;
-    assert_eq!(next.uri().query(), Some("nextToken=page-2"));
+    assert_eq!(next.uri.query(), Some("nextToken=page-2"));
     let second = br#"{"securityProfileIdentifiers":[{"name":"profile-b","arn":"arn:aws:iot:us-east-1:123456789012:securityprofile/profile-b"}]}"#;
     let mut selected = item_records(&response, plan.items())?;
     selected.extend(rows(plan, second)?);
@@ -177,7 +177,7 @@ async fn given_distinct_workspaces_when_entities_are_bound_then_workspace_paths_
         let fields = parent_fields(child, parent, parents.first().ok_or("workspace absent")?)?;
         let request = request(child, &fields)?;
         assert_eq!(
-            request.uri().path(),
+            request.uri.path(),
             format!("/workspaces/{workspace}/entities-list")
         );
         let response = serde_json::to_vec(
@@ -207,7 +207,7 @@ fn given_greengrass_history_when_real_request_is_encoded_then_superseded_deploym
     let catalog = catalog()?;
     let plan = plan(&catalog, "greengrassv2", "ListDeployments")?;
     let request = request(plan, &[])?;
-    assert_eq!(request.uri().query(), Some("historyFilter=ALL"));
+    assert_eq!(request.uri.query(), Some("historyFilter=ALL"));
     let selected = rows(
         plan,
         br#"{"deployments":[{"deploymentId":"old"},{"deploymentId":"current"}]}"#,
@@ -259,7 +259,7 @@ fn given_docdb_root_when_query_is_encoded_then_engine_filter_is_a_real_structure
     let catalog = catalog()?;
     let plan = plan(&catalog, "docdb", "DescribeDBClusters")?;
     let request = request(plan, &[])?;
-    let body = std::str::from_utf8(request.body())?;
+    let body = std::str::from_utf8(&request.body)?;
     assert!(
         body.split('&')
             .any(|pair| pair == "Filters.Filter.1.Name=engine")

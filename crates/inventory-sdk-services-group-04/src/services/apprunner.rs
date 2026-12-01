@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "apprunner/op_describe_auto_scaling_configuration.rs"]
 mod op_describe_auto_scaling_configuration;
 #[path = "apprunner/op_describe_observability_configuration.rs"]
@@ -39,20 +38,7 @@ fn client(context: &Context) -> Result<aws_sdk_apprunner::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeAutoScalingConfiguration" | "describe_auto_scaling_configuration" => true,
-        "DescribeObservabilityConfiguration" | "describe_observability_configuration" => true,
-        "DescribeService" | "describe_service" => true,
-        "DescribeVpcConnector" | "describe_vpc_connector" => true,
-        "DescribeVpcIngressConnection" | "describe_vpc_ingress_connection" => true,
-        "ListAutoScalingConfigurations" | "list_auto_scaling_configurations" => true,
-        "ListConnections" | "list_connections" => true,
-        "ListObservabilityConfigurations" | "list_observability_configurations" => true,
-        "ListServices" | "list_services" => true,
-        "ListVpcConnectors" | "list_vpc_connectors" => true,
-        "ListVpcIngressConnections" | "list_vpc_ingress_connections" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeAutoScalingConfiguration" | "describe_auto_scaling_configuration" | "DescribeObservabilityConfiguration" | "describe_observability_configuration" | "DescribeService" | "describe_service" | "DescribeVpcConnector" | "describe_vpc_connector" | "DescribeVpcIngressConnection" | "describe_vpc_ingress_connection" | "ListAutoScalingConfigurations" | "list_auto_scaling_configurations" | "ListConnections" | "list_connections" | "ListObservabilityConfigurations" | "list_observability_configurations" | "ListServices" | "list_services" | "ListVpcConnectors" | "list_vpc_connectors" | "ListVpcIngressConnections" | "list_vpc_ingress_connections")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

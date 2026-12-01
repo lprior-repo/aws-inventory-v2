@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "secrets_manager/op_list_secrets.rs"]
 mod op_list_secrets;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_secretsmanager::Client, SdkServic
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListSecrets" | "list_secrets" => true,
-        _ => false,
-    }
+    matches!(operation, "ListSecrets" | "list_secrets")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

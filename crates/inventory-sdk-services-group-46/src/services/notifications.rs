@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "notifications/op_list_event_rules.rs"]
 mod op_list_event_rules;
 #[path = "notifications/op_list_managed_notification_channel_associations.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_notifications::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListEventRules" | "list_event_rules" => true,
-        "ListManagedNotificationChannelAssociations" | "list_managed_notification_channel_associations" => true,
-        "ListManagedNotificationConfigurations" | "list_managed_notification_configurations" => true,
-        "ListNotificationConfigurations" | "list_notification_configurations" => true,
-        "ListNotificationHubs" | "list_notification_hubs" => true,
-        _ => false,
-    }
+    matches!(operation, "ListEventRules" | "list_event_rules" | "ListManagedNotificationChannelAssociations" | "list_managed_notification_channel_associations" | "ListManagedNotificationConfigurations" | "list_managed_notification_configurations" | "ListNotificationConfigurations" | "list_notification_configurations" | "ListNotificationHubs" | "list_notification_hubs")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

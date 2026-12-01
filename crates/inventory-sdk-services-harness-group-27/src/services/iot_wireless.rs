@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "iot_wireless/op_create_destination.rs"]
 mod op_create_destination;
 #[path = "iot_wireless/op_create_device_profile.rs"]
@@ -25,13 +23,7 @@ fn client(context: &Context) -> Result<aws_sdk_iotwireless::Client, SdkServiceEr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateDestination" | "create_destination" => true,
-        "CreateDeviceProfile" | "create_device_profile" => true,
-        "CreateServiceProfile" | "create_service_profile" => true,
-        "CreateWirelessDevice" | "create_wireless_device" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateDestination" | "create_destination" | "CreateDeviceProfile" | "create_device_profile" | "CreateServiceProfile" | "create_service_profile" | "CreateWirelessDevice" | "create_wireless_device")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

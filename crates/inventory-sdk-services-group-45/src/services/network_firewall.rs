@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "network_firewall/op_list_container_associations.rs"]
 mod op_list_container_associations;
 #[path = "network_firewall/op_list_firewall_policies.rs"]
@@ -31,16 +30,7 @@ fn client(context: &Context) -> Result<aws_sdk_networkfirewall::Client, SdkServi
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListContainerAssociations" | "list_container_associations" => true,
-        "ListFirewallPolicies" | "list_firewall_policies" => true,
-        "ListFirewallPoliciesV2" | "list_firewall_policies_v2" => true,
-        "ListFirewalls" | "list_firewalls" => true,
-        "ListRuleGroups" | "list_rule_groups" => true,
-        "ListTLSInspectionConfigurations" | "list_tls_inspection_configurations" => true,
-        "ListVpcEndpointAssociations" | "list_vpc_endpoint_associations" => true,
-        _ => false,
-    }
+    matches!(operation, "ListContainerAssociations" | "list_container_associations" | "ListFirewallPolicies" | "list_firewall_policies" | "ListFirewallPoliciesV2" | "list_firewall_policies_v2" | "ListFirewalls" | "list_firewalls" | "ListRuleGroups" | "list_rule_groups" | "ListTLSInspectionConfigurations" | "list_tls_inspection_configurations" | "ListVpcEndpointAssociations" | "list_vpc_endpoint_associations")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

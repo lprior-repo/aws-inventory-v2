@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "arc_zonal_shift/op_list_managed_resources.rs"]
 mod op_list_managed_resources;
 #[path = "arc_zonal_shift/op_list_zonal_shifts.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_arczonalshift::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListManagedResources" | "list_managed_resources" => true,
-        "ListZonalShifts" | "list_zonal_shifts" => true,
-        _ => false,
-    }
+    matches!(operation, "ListManagedResources" | "list_managed_resources" | "ListZonalShifts" | "list_zonal_shifts")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

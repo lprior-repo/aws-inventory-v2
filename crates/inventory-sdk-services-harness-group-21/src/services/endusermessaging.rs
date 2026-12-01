@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "endusermessaging/op_create_brand_profile.rs"]
 mod op_create_brand_profile;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_endusermessaging::Client, SdkServ
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateBrandProfile" | "create_brand_profile" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateBrandProfile" | "create_brand_profile")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "cloudtrail/op_describe_trails.rs"]
 mod op_describe_trails;
 #[path = "cloudtrail/op_get_channel.rs"]
@@ -33,17 +32,7 @@ fn client(context: &Context) -> Result<aws_sdk_cloudtrail::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeTrails" | "describe_trails" => true,
-        "GetChannel" | "get_channel" => true,
-        "GetEventDataStore" | "get_event_data_store" => true,
-        "GetTrail" | "get_trail" => true,
-        "ListChannels" | "list_channels" => true,
-        "ListDashboards" | "list_dashboards" => true,
-        "ListEventDataStores" | "list_event_data_stores" => true,
-        "ListImports" | "list_imports" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeTrails" | "describe_trails" | "GetChannel" | "get_channel" | "GetEventDataStore" | "get_event_data_store" | "GetTrail" | "get_trail" | "ListChannels" | "list_channels" | "ListDashboards" | "list_dashboards" | "ListEventDataStores" | "list_event_data_stores" | "ListImports" | "list_imports")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

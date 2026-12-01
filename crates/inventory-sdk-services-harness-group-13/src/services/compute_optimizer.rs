@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "compute_optimizer/op_export_ec2_instance_recommendations.rs"]
 mod op_export_ec2_instance_recommendations;
 #[path = "compute_optimizer/op_update_enrollment_status.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_computeoptimizer::Client, SdkServ
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ExportEC2InstanceRecommendations" | "export_ec2_instance_recommendations" => true,
-        "UpdateEnrollmentStatus" | "update_enrollment_status" => true,
-        _ => false,
-    }
+    matches!(operation, "ExportEC2InstanceRecommendations" | "export_ec2_instance_recommendations" | "UpdateEnrollmentStatus" | "update_enrollment_status")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

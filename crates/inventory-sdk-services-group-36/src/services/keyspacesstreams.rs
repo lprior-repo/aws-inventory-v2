@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "keyspacesstreams/op_list_streams.rs"]
 mod op_list_streams;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_keyspacesstreams::Client, SdkServ
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListStreams" | "list_streams" => true,
-        _ => false,
-    }
+    matches!(operation, "ListStreams" | "list_streams")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

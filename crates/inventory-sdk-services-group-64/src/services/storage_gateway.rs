@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "storage_gateway/op_describe_tape_archives.rs"]
 mod op_describe_tape_archives;
 #[path = "storage_gateway/op_list_automatic_tape_creation_policies.rs"]
@@ -37,19 +36,7 @@ fn client(context: &Context) -> Result<aws_sdk_storagegateway::Client, SdkServic
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeTapeArchives" | "describe_tape_archives" => true,
-        "ListAutomaticTapeCreationPolicies" | "list_automatic_tape_creation_policies" => true,
-        "ListCacheReports" | "list_cache_reports" => true,
-        "ListFileShares" | "list_file_shares" => true,
-        "ListFileSystemAssociations" | "list_file_system_associations" => true,
-        "ListGateways" | "list_gateways" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        "ListTapePools" | "list_tape_pools" => true,
-        "ListTapes" | "list_tapes" => true,
-        "ListVolumes" | "list_volumes" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeTapeArchives" | "describe_tape_archives" | "ListAutomaticTapeCreationPolicies" | "list_automatic_tape_creation_policies" | "ListCacheReports" | "list_cache_reports" | "ListFileShares" | "list_file_shares" | "ListFileSystemAssociations" | "list_file_system_associations" | "ListGateways" | "list_gateways" | "ListTagsForResource" | "list_tags_for_resource" | "ListTapePools" | "list_tape_pools" | "ListTapes" | "list_tapes" | "ListVolumes" | "list_volumes")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

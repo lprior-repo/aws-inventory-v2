@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "forecast/op_create_dataset.rs"]
 mod op_create_dataset;
 #[path = "forecast/op_create_dataset_group.rs"]
@@ -21,11 +19,7 @@ fn client(context: &Context) -> Result<aws_sdk_forecast::Client, SdkServiceError
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateDataset" | "create_dataset" => true,
-        "CreateDatasetGroup" | "create_dataset_group" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateDataset" | "create_dataset" | "CreateDatasetGroup" | "create_dataset_group")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "wellarchitected/op_create_profile.rs"]
 mod op_create_profile;
 #[path = "wellarchitected/op_create_review_template.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_wellarchitected::Client, SdkServi
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateProfile" | "create_profile" => true,
-        "CreateReviewTemplate" | "create_review_template" => true,
-        "CreateWorkload" | "create_workload" => true,
-        "ImportLens" | "import_lens" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateProfile" | "create_profile" | "CreateReviewTemplate" | "create_review_template" | "CreateWorkload" | "create_workload" | "ImportLens" | "import_lens")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

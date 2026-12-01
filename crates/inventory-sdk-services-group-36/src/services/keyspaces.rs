@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "keyspaces/op_get_table.rs"]
 mod op_get_table;
 #[path = "keyspaces/op_list_keyspaces.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_keyspaces::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetTable" | "get_table" => true,
-        "ListKeyspaces" | "list_keyspaces" => true,
-        "ListTables" | "list_tables" => true,
-        "ListTypes" | "list_types" => true,
-        _ => false,
-    }
+    matches!(operation, "GetTable" | "get_table" | "ListKeyspaces" | "list_keyspaces" | "ListTables" | "list_tables" | "ListTypes" | "list_types")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

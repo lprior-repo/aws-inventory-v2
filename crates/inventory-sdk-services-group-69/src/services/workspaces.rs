@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "workspaces/op_describe_application_associations.rs"]
 mod op_describe_application_associations;
 #[path = "workspaces/op_describe_applications.rs"]
@@ -57,29 +56,7 @@ fn client(context: &Context) -> Result<aws_sdk_workspaces::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeApplicationAssociations" | "describe_application_associations" => true,
-        "DescribeApplications" | "describe_applications" => true,
-        "DescribeBundleAssociations" | "describe_bundle_associations" => true,
-        "DescribeConnectClientAddIns" | "describe_connect_client_add_ins" => true,
-        "DescribeConnectionAliases" | "describe_connection_aliases" => true,
-        "DescribeImageAssociations" | "describe_image_associations" => true,
-        "DescribeIpGroups" | "describe_ip_groups" => true,
-        "DescribeWorkspaceAssociations" | "describe_workspace_associations" => true,
-        "DescribeWorkspaceBundles" | "describe_workspace_bundles" => true,
-        "DescribeWorkspaceDirectories" | "describe_workspace_directories" => true,
-        "DescribeWorkspaceImages" | "describe_workspace_images" => true,
-        "DescribeWorkspaces" | "describe_workspaces" => true,
-        "DescribeWorkspacesPoolSessions" | "describe_workspaces_pool_sessions" => true,
-        "DescribeWorkspacesPools" | "describe_workspaces_pools" => true,
-        "GetAccountLink" | "get_account_link" => true,
-        "ListAccountLinks" | "list_account_links" => true,
-        "ListAccountModels" | "list_account_models" => true,
-        "ListAgenticConnectors" | "list_agentic_connectors" => true,
-        "ListAgenticContexts" | "list_agentic_contexts" => true,
-        "ListAgenticPersonaConfigurations" | "list_agentic_persona_configurations" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeApplicationAssociations" | "describe_application_associations" | "DescribeApplications" | "describe_applications" | "DescribeBundleAssociations" | "describe_bundle_associations" | "DescribeConnectClientAddIns" | "describe_connect_client_add_ins" | "DescribeConnectionAliases" | "describe_connection_aliases" | "DescribeImageAssociations" | "describe_image_associations" | "DescribeIpGroups" | "describe_ip_groups" | "DescribeWorkspaceAssociations" | "describe_workspace_associations" | "DescribeWorkspaceBundles" | "describe_workspace_bundles" | "DescribeWorkspaceDirectories" | "describe_workspace_directories" | "DescribeWorkspaceImages" | "describe_workspace_images" | "DescribeWorkspaces" | "describe_workspaces" | "DescribeWorkspacesPoolSessions" | "describe_workspaces_pool_sessions" | "DescribeWorkspacesPools" | "describe_workspaces_pools" | "GetAccountLink" | "get_account_link" | "ListAccountLinks" | "list_account_links" | "ListAccountModels" | "list_account_models" | "ListAgenticConnectors" | "list_agentic_connectors" | "ListAgenticContexts" | "list_agentic_contexts" | "ListAgenticPersonaConfigurations" | "list_agentic_persona_configurations")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

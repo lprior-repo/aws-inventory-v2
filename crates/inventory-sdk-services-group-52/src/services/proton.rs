@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "proton/op_list_components.rs"]
 mod op_list_components;
 #[path = "proton/op_list_environment_account_connections.rs"]
@@ -37,19 +36,7 @@ fn client(context: &Context) -> Result<aws_sdk_proton::Client, SdkServiceError> 
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListComponents" | "list_components" => true,
-        "ListEnvironmentAccountConnections" | "list_environment_account_connections" => true,
-        "ListEnvironmentTemplateVersions" | "list_environment_template_versions" => true,
-        "ListEnvironmentTemplates" | "list_environment_templates" => true,
-        "ListEnvironments" | "list_environments" => true,
-        "ListRepositories" | "list_repositories" => true,
-        "ListServiceInstances" | "list_service_instances" => true,
-        "ListServiceTemplateVersions" | "list_service_template_versions" => true,
-        "ListServiceTemplates" | "list_service_templates" => true,
-        "ListServices" | "list_services" => true,
-        _ => false,
-    }
+    matches!(operation, "ListComponents" | "list_components" | "ListEnvironmentAccountConnections" | "list_environment_account_connections" | "ListEnvironmentTemplateVersions" | "list_environment_template_versions" | "ListEnvironmentTemplates" | "list_environment_templates" | "ListEnvironments" | "list_environments" | "ListRepositories" | "list_repositories" | "ListServiceInstances" | "list_service_instances" | "ListServiceTemplateVersions" | "list_service_template_versions" | "ListServiceTemplates" | "list_service_templates" | "ListServices" | "list_services")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

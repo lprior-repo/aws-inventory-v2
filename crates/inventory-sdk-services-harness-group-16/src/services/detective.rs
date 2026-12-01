@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "detective/op_create_graph.rs"]
 mod op_create_graph;
 #[path = "detective/op_create_members.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_detective::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateGraph" | "create_graph" => true,
-        "CreateMembers" | "create_members" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateGraph" | "create_graph" | "CreateMembers" | "create_members")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

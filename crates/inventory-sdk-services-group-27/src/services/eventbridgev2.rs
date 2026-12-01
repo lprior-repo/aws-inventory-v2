@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "eventbridgev2/op_describe_event_bus.rs"]
 mod op_describe_event_bus;
 #[path = "eventbridgev2/op_describe_event_source.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_eventbridgev2::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeEventBus" | "describe_event_bus" => true,
-        "DescribeEventSource" | "describe_event_source" => true,
-        "ListEventBuses" | "list_event_buses" => true,
-        "ListEventSources" | "list_event_sources" => true,
-        "ListResourcePolicies" | "list_resource_policies" => true,
-        "ListSubscribers" | "list_subscribers" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeEventBus" | "describe_event_bus" | "DescribeEventSource" | "describe_event_source" | "ListEventBuses" | "list_event_buses" | "ListEventSources" | "list_event_sources" | "ListResourcePolicies" | "list_resource_policies" | "ListSubscribers" | "list_subscribers")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "resource_groups/op_get_tags.rs"]
 mod op_get_tags;
 #[path = "resource_groups/op_list_groups.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_resourcegroups::Client, SdkServic
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetTags" | "get_tags" => true,
-        "ListGroups" | "list_groups" => true,
-        "ListTagSyncTasks" | "list_tag_sync_tasks" => true,
-        _ => false,
-    }
+    matches!(operation, "GetTags" | "get_tags" | "ListGroups" | "list_groups" | "ListTagSyncTasks" | "list_tag_sync_tasks")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

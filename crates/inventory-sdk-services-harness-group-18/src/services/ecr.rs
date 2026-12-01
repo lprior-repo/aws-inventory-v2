@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "ecr/op_complete_layer_upload.rs"]
 mod op_complete_layer_upload;
 #[path = "ecr/op_create_pull_through_cache_rule.rs"]
@@ -31,16 +30,7 @@ fn client(context: &Context) -> Result<aws_sdk_ecr::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CompleteLayerUpload" | "complete_layer_upload" => true,
-        "CreatePullThroughCacheRule" | "create_pull_through_cache_rule" => true,
-        "CreateRepository" | "create_repository" => true,
-        "CreateRepositoryCreationTemplate" | "create_repository_creation_template" => true,
-        "InitiateLayerUpload" | "initiate_layer_upload" => true,
-        "PutImage" | "put_image" => true,
-        "UploadLayerPart" | "upload_layer_part" => true,
-        _ => false,
-    }
+    matches!(operation, "CompleteLayerUpload" | "complete_layer_upload" | "CreatePullThroughCacheRule" | "create_pull_through_cache_rule" | "CreateRepository" | "create_repository" | "CreateRepositoryCreationTemplate" | "create_repository_creation_template" | "InitiateLayerUpload" | "initiate_layer_upload" | "PutImage" | "put_image" | "UploadLayerPart" | "upload_layer_part")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

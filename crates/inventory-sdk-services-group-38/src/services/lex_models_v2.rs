@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "lex_models_v2/op_list_bot_aliases.rs"]
 mod op_list_bot_aliases;
 #[path = "lex_models_v2/op_list_bot_versions.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_lexmodelsv2::Client, SdkServiceEr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListBotAliases" | "list_bot_aliases" => true,
-        "ListBotVersions" | "list_bot_versions" => true,
-        "ListBots" | "list_bots" => true,
-        _ => false,
-    }
+    matches!(operation, "ListBotAliases" | "list_bot_aliases" | "ListBotVersions" | "list_bot_versions" | "ListBots" | "list_bots")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

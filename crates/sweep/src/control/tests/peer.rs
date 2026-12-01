@@ -120,13 +120,13 @@ async fn serve(
 
 async fn handle(socket: tokio::net::TcpStream, acceptor: &TlsAcceptor, mode: &Mode) -> TestResult {
     let mut socket = acceptor.accept(socket).await?;
-    let Some((status, body)) = response(&request(&mut socket).await?, mode).await? else {
+    let Some((status, body)) = response(&read_request(&mut socket).await?, mode).await? else {
         return Ok(());
     };
     write(&mut socket, status, body).await
 }
 
-async fn request(socket: &mut (impl AsyncReadExt + Unpin)) -> TestResult<Vec<u8>> {
+async fn read_request(socket: &mut (impl AsyncReadExt + Unpin)) -> TestResult<Vec<u8>> {
     let mut bytes = Vec::with_capacity(32_768);
     let mut buffer = [0; 2048];
     for _ in 0..16 {

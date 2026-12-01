@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "b2bi/op_create_capability.rs"]
 mod op_create_capability;
 #[path = "b2bi/op_create_partnership.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_b2bi::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateCapability" | "create_capability" => true,
-        "CreatePartnership" | "create_partnership" => true,
-        "CreateProfile" | "create_profile" => true,
-        "CreateTransformer" | "create_transformer" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateCapability" | "create_capability" | "CreatePartnership" | "create_partnership" | "CreateProfile" | "create_profile" | "CreateTransformer" | "create_transformer")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

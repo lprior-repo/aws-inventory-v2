@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "app_mesh/op_describe_mesh.rs"]
 mod op_describe_mesh;
 #[path = "app_mesh/op_describe_virtual_router.rs"]
@@ -37,19 +36,7 @@ fn client(context: &Context) -> Result<aws_sdk_appmesh::Client, SdkServiceError>
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeMesh" | "describe_mesh" => true,
-        "DescribeVirtualRouter" | "describe_virtual_router" => true,
-        "DescribeVirtualService" | "describe_virtual_service" => true,
-        "ListGatewayRoutes" | "list_gateway_routes" => true,
-        "ListMeshes" | "list_meshes" => true,
-        "ListRoutes" | "list_routes" => true,
-        "ListVirtualGateways" | "list_virtual_gateways" => true,
-        "ListVirtualNodes" | "list_virtual_nodes" => true,
-        "ListVirtualRouters" | "list_virtual_routers" => true,
-        "ListVirtualServices" | "list_virtual_services" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeMesh" | "describe_mesh" | "DescribeVirtualRouter" | "describe_virtual_router" | "DescribeVirtualService" | "describe_virtual_service" | "ListGatewayRoutes" | "list_gateway_routes" | "ListMeshes" | "list_meshes" | "ListRoutes" | "list_routes" | "ListVirtualGateways" | "list_virtual_gateways" | "ListVirtualNodes" | "list_virtual_nodes" | "ListVirtualRouters" | "list_virtual_routers" | "ListVirtualServices" | "list_virtual_services")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

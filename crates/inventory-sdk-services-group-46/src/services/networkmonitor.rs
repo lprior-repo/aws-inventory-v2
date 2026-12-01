@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "networkmonitor/op_get_monitor.rs"]
 mod op_get_monitor;
 #[path = "networkmonitor/op_list_monitors.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_networkmonitor::Client, SdkServic
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetMonitor" | "get_monitor" => true,
-        "ListMonitors" | "list_monitors" => true,
-        _ => false,
-    }
+    matches!(operation, "GetMonitor" | "get_monitor" | "ListMonitors" | "list_monitors")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

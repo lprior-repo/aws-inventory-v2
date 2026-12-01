@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "rekognition/op_describe_project_versions.rs"]
 mod op_describe_project_versions;
 #[path = "rekognition/op_describe_projects.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_rekognition::Client, SdkServiceEr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeProjectVersions" | "describe_project_versions" => true,
-        "DescribeProjects" | "describe_projects" => true,
-        "ListCollections" | "list_collections" => true,
-        "ListMediaAnalysisJobs" | "list_media_analysis_jobs" => true,
-        "ListStreamProcessors" | "list_stream_processors" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeProjectVersions" | "describe_project_versions" | "DescribeProjects" | "describe_projects" | "ListCollections" | "list_collections" | "ListMediaAnalysisJobs" | "list_media_analysis_jobs" | "ListStreamProcessors" | "list_stream_processors")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

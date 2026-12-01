@@ -21,13 +21,19 @@ async fn given_custom_lenses_and_agent_profiles_when_native_pages_execute_then_o
         assert_eq!(plan.scope(), PlanScope::Region);
         assert_eq!(wire.method(), http::Method::GET);
         if plan.operation_name() == "ListLenses" {
-            assert_eq!(endpoint.url.host_str(), Some("wellarchitected.us-east-1.amazonaws.com"));
+            assert_eq!(
+                http::Uri::try_from(endpoint.url.as_str())?.host(),
+                Some("wellarchitected.us-east-1.amazonaws.com")
+            );
             assert_eq!(wire.uri().path(), "/lenses");
             assert!(wire.uri().query().unwrap_or_default().split('&').any(|pair| pair == "LensType=CUSTOM_SELF"));
             assert_token(wire, "NextToken", resumed)?;
             return Ok(page("LensSummaries", json!({"LensArn":format!("arn:aws:wellarchitected:us-east-1:123456789012:lens/custom-{p}"),"LensAlias":format!("custom-{p}"),"LensName":"owned","LensType":"CUSTOM_SELF","Owner":"123456789012","LensStatus":"PUBLISHED"}), !resumed, "NextToken"));
         }
-        assert_eq!(endpoint.url.host_str(), Some("wellarchitected-agent.us-east-1.amazonaws.com"));
+        assert_eq!(
+            http::Uri::try_from(endpoint.url.as_str())?.host(),
+            Some("wellarchitected-agent.us-east-1.amazonaws.com")
+        );
         let authorization = wire
             .headers()
             .get("authorization")

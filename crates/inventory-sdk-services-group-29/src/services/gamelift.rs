@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "gamelift/op_describe_alias.rs"]
 mod op_describe_alias;
 #[path = "gamelift/op_describe_build.rs"]
@@ -47,24 +46,7 @@ fn client(context: &Context) -> Result<aws_sdk_gamelift::Client, SdkServiceError
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeAlias" | "describe_alias" => true,
-        "DescribeBuild" | "describe_build" => true,
-        "DescribeFleetAttributes" | "describe_fleet_attributes" => true,
-        "DescribeGameServerInstances" | "describe_game_server_instances" => true,
-        "DescribeInstances" | "describe_instances" => true,
-        "DescribeMatchmakingRuleSets" | "describe_matchmaking_rule_sets" => true,
-        "DescribeScalingPolicies" | "describe_scaling_policies" => true,
-        "ListAliases" | "list_aliases" => true,
-        "ListBuilds" | "list_builds" => true,
-        "ListCompute" | "list_compute" => true,
-        "ListContainerFleets" | "list_container_fleets" => true,
-        "ListGameServerGroups" | "list_game_server_groups" => true,
-        "ListGameServers" | "list_game_servers" => true,
-        "ListLocations" | "list_locations" => true,
-        "ListScripts" | "list_scripts" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeAlias" | "describe_alias" | "DescribeBuild" | "describe_build" | "DescribeFleetAttributes" | "describe_fleet_attributes" | "DescribeGameServerInstances" | "describe_game_server_instances" | "DescribeInstances" | "describe_instances" | "DescribeMatchmakingRuleSets" | "describe_matchmaking_rule_sets" | "DescribeScalingPolicies" | "describe_scaling_policies" | "ListAliases" | "list_aliases" | "ListBuilds" | "list_builds" | "ListCompute" | "list_compute" | "ListContainerFleets" | "list_container_fleets" | "ListGameServerGroups" | "list_game_server_groups" | "ListGameServers" | "list_game_servers" | "ListLocations" | "list_locations" | "ListScripts" | "list_scripts")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

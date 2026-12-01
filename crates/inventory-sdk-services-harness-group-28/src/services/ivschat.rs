@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "ivschat/op_create_logging_configuration.rs"]
 mod op_create_logging_configuration;
 #[path = "ivschat/op_create_room.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_ivschat::Client, SdkServiceError>
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateLoggingConfiguration" | "create_logging_configuration" => true,
-        "CreateRoom" | "create_room" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateLoggingConfiguration" | "create_logging_configuration" | "CreateRoom" | "create_room")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

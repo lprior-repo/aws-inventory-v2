@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "personalize/op_create_dataset_group.rs"]
 mod op_create_dataset_group;
 #[path = "personalize/op_create_filter.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_personalize::Client, SdkServiceEr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateDatasetGroup" | "create_dataset_group" => true,
-        "CreateFilter" | "create_filter" => true,
-        "CreateSchema" | "create_schema" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateDatasetGroup" | "create_dataset_group" | "CreateFilter" | "create_filter" | "CreateSchema" | "create_schema")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "docdb_elastic/op_create_cluster.rs"]
 mod op_create_cluster;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_docdbelastic::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateCluster" | "create_cluster" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateCluster" | "create_cluster")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

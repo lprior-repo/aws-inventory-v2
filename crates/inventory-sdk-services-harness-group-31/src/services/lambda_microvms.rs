@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "lambda_microvms/op_create_microvm_image.rs"]
 mod op_create_microvm_image;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_lambdamicrovms::Client, SdkServic
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateMicrovmImage" | "create_microvm_image" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateMicrovmImage" | "create_microvm_image")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

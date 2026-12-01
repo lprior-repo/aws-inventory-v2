@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "auto_scaling_plans/op_describe_scaling_plans.rs"]
 mod op_describe_scaling_plans;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_autoscalingplans::Client, SdkServ
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeScalingPlans" | "describe_scaling_plans" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeScalingPlans" | "describe_scaling_plans")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

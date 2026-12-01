@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "route53_recovery_control_config/op_list_clusters.rs"]
 mod op_list_clusters;
 #[path = "route53_recovery_control_config/op_list_control_panels.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_route53recoverycontrolconfig::Cli
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListClusters" | "list_clusters" => true,
-        "ListControlPanels" | "list_control_panels" => true,
-        "ListRoutingControls" | "list_routing_controls" => true,
-        "ListSafetyRules" | "list_safety_rules" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        _ => false,
-    }
+    matches!(operation, "ListClusters" | "list_clusters" | "ListControlPanels" | "list_control_panels" | "ListRoutingControls" | "list_routing_controls" | "ListSafetyRules" | "list_safety_rules" | "ListTagsForResource" | "list_tags_for_resource")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

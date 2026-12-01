@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "workspaces_thin_client/op_get_device.rs"]
 mod op_get_device;
 #[path = "workspaces_thin_client/op_get_environment.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_workspacesthinclient::Client, Sdk
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetDevice" | "get_device" => true,
-        "GetEnvironment" | "get_environment" => true,
-        "ListDevices" | "list_devices" => true,
-        "ListEnvironments" | "list_environments" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        _ => false,
-    }
+    matches!(operation, "GetDevice" | "get_device" | "GetEnvironment" | "get_environment" | "ListDevices" | "list_devices" | "ListEnvironments" | "list_environments" | "ListTagsForResource" | "list_tags_for_resource")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

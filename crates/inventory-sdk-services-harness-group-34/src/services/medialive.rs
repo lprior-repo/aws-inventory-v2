@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "medialive/op_claim_device.rs"]
 mod op_claim_device;
 #[path = "medialive/op_create_channel.rs"]
@@ -43,22 +42,7 @@ fn client(context: &Context) -> Result<aws_sdk_medialive::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ClaimDevice" | "claim_device" => true,
-        "CreateChannel" | "create_channel" => true,
-        "CreateChannelPlacementGroup" | "create_channel_placement_group" => true,
-        "CreateCluster" | "create_cluster" => true,
-        "CreateEventBridgeRuleTemplate" | "create_event_bridge_rule_template" => true,
-        "CreateEventBridgeRuleTemplateGroup" | "create_event_bridge_rule_template_group" => true,
-        "CreateInput" | "create_input" => true,
-        "CreateInputSecurityGroup" | "create_input_security_group" => true,
-        "CreateMultiplex" | "create_multiplex" => true,
-        "CreateNetwork" | "create_network" => true,
-        "CreateNode" | "create_node" => true,
-        "CreateSdiSource" | "create_sdi_source" => true,
-        "CreateSignalMap" | "create_signal_map" => true,
-        _ => false,
-    }
+    matches!(operation, "ClaimDevice" | "claim_device" | "CreateChannel" | "create_channel" | "CreateChannelPlacementGroup" | "create_channel_placement_group" | "CreateCluster" | "create_cluster" | "CreateEventBridgeRuleTemplate" | "create_event_bridge_rule_template" | "CreateEventBridgeRuleTemplateGroup" | "create_event_bridge_rule_template_group" | "CreateInput" | "create_input" | "CreateInputSecurityGroup" | "create_input_security_group" | "CreateMultiplex" | "create_multiplex" | "CreateNetwork" | "create_network" | "CreateNode" | "create_node" | "CreateSdiSource" | "create_sdi_source" | "CreateSignalMap" | "create_signal_map")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

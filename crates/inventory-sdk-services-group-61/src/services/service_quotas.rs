@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "service_quotas/op_list_requested_service_quota_change_history.rs"]
 mod op_list_requested_service_quota_change_history;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_servicequotas::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListRequestedServiceQuotaChangeHistory" | "list_requested_service_quota_change_history" => true,
-        _ => false,
-    }
+    matches!(operation, "ListRequestedServiceQuotaChangeHistory" | "list_requested_service_quota_change_history")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

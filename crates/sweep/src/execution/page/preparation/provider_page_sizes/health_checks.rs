@@ -1,4 +1,5 @@
 use super::*;
+use crate::sdk_test_support::TestResult;
 use inventory_core::record::{Record, ValueRef};
 use std::fmt::Write;
 
@@ -48,10 +49,10 @@ async fn harvest(plan: &CallablePlan<'_>, cap: Option<u32>) -> TestResult<(Vec<R
     let mut cursor = cursor::Cursor::default();
     let mut rows = Vec::new();
     for calls in 1..=CHECKS {
-        let fields = request_fields(&cursor, plan, cap)?;
-        let wire = request::encode(plan, "https://example.test", &base, &fields)?;
-        let query = wire.uri().query().ok_or("missing health check query")?;
+        let wire = request_with_page_limit(plan, &cursor, cap).await?;
+        let query = wire.uri.query().ok_or("missing health check query")?;
         let body = response(query, rows.len())?;
+        let fields = request_fields(&cursor, plan, cap)?;
         let request = input::merge_input(&base, &fields)?;
         let (page, _) =
             crate::sdk_test_support::invoke_replay(plan, "us-east-1", &request, body.into_bytes())

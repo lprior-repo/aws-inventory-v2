@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "workspaces_web/op_get_browser_settings.rs"]
 mod op_get_browser_settings;
 #[path = "workspaces_web/op_get_data_protection_settings.rs"]
@@ -63,32 +62,7 @@ fn client(context: &Context) -> Result<aws_sdk_workspacesweb::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetBrowserSettings" | "get_browser_settings" => true,
-        "GetDataProtectionSettings" | "get_data_protection_settings" => true,
-        "GetIpAccessSettings" | "get_ip_access_settings" => true,
-        "GetNetworkSettings" | "get_network_settings" => true,
-        "GetPortal" | "get_portal" => true,
-        "GetPortalServiceProviderMetadata" | "get_portal_service_provider_metadata" => true,
-        "GetSessionLogger" | "get_session_logger" => true,
-        "GetTrustStore" | "get_trust_store" => true,
-        "GetTrustStoreCertificate" | "get_trust_store_certificate" => true,
-        "GetUserAccessLoggingSettings" | "get_user_access_logging_settings" => true,
-        "GetUserSettings" | "get_user_settings" => true,
-        "ListBrowserSettings" | "list_browser_settings" => true,
-        "ListDataProtectionSettings" | "list_data_protection_settings" => true,
-        "ListIdentityProviders" | "list_identity_providers" => true,
-        "ListIpAccessSettings" | "list_ip_access_settings" => true,
-        "ListNetworkSettings" | "list_network_settings" => true,
-        "ListPortals" | "list_portals" => true,
-        "ListSessionLoggers" | "list_session_loggers" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        "ListTrustStoreCertificates" | "list_trust_store_certificates" => true,
-        "ListTrustStores" | "list_trust_stores" => true,
-        "ListUserAccessLoggingSettings" | "list_user_access_logging_settings" => true,
-        "ListUserSettings" | "list_user_settings" => true,
-        _ => false,
-    }
+    matches!(operation, "GetBrowserSettings" | "get_browser_settings" | "GetDataProtectionSettings" | "get_data_protection_settings" | "GetIpAccessSettings" | "get_ip_access_settings" | "GetNetworkSettings" | "get_network_settings" | "GetPortal" | "get_portal" | "GetPortalServiceProviderMetadata" | "get_portal_service_provider_metadata" | "GetSessionLogger" | "get_session_logger" | "GetTrustStore" | "get_trust_store" | "GetTrustStoreCertificate" | "get_trust_store_certificate" | "GetUserAccessLoggingSettings" | "get_user_access_logging_settings" | "GetUserSettings" | "get_user_settings" | "ListBrowserSettings" | "list_browser_settings" | "ListDataProtectionSettings" | "list_data_protection_settings" | "ListIdentityProviders" | "list_identity_providers" | "ListIpAccessSettings" | "list_ip_access_settings" | "ListNetworkSettings" | "list_network_settings" | "ListPortals" | "list_portals" | "ListSessionLoggers" | "list_session_loggers" | "ListTagsForResource" | "list_tags_for_resource" | "ListTrustStoreCertificates" | "list_trust_store_certificates" | "ListTrustStores" | "list_trust_stores" | "ListUserAccessLoggingSettings" | "list_user_access_logging_settings" | "ListUserSettings" | "list_user_settings")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "ssm_contacts/op_list_contact_channels.rs"]
 mod op_list_contact_channels;
 #[path = "ssm_contacts/op_list_contacts.rs"]
@@ -35,18 +34,7 @@ fn client(context: &Context) -> Result<aws_sdk_ssmcontacts::Client, SdkServiceEr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListContactChannels" | "list_contact_channels" => true,
-        "ListContacts" | "list_contacts" => true,
-        "ListEngagements" | "list_engagements" => true,
-        "ListPageResolutions" | "list_page_resolutions" => true,
-        "ListPagesByContact" | "list_pages_by_contact" => true,
-        "ListPagesByEngagement" | "list_pages_by_engagement" => true,
-        "ListRotationOverrides" | "list_rotation_overrides" => true,
-        "ListRotations" | "list_rotations" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        _ => false,
-    }
+    matches!(operation, "ListContactChannels" | "list_contact_channels" | "ListContacts" | "list_contacts" | "ListEngagements" | "list_engagements" | "ListPageResolutions" | "list_page_resolutions" | "ListPagesByContact" | "list_pages_by_contact" | "ListPagesByEngagement" | "list_pages_by_engagement" | "ListRotationOverrides" | "list_rotation_overrides" | "ListRotations" | "list_rotations" | "ListTagsForResource" | "list_tags_for_resource")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

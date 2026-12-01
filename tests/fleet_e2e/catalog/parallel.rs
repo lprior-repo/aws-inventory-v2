@@ -126,7 +126,7 @@ mod tests {
 
     use anyhow::{Context, Result, ensure};
 
-    use super::{ProbePlan, probe_plan};
+    use super::{ProbePlan, probe_plan, selectors};
 
     #[test]
     fn supported_root_counts_match_their_literal_allocation_table() -> Result<()> {
@@ -152,6 +152,23 @@ mod tests {
                 "not every requested root has one supported operation"
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn selectors_preserve_exact_supported_operations_and_reject_overflow() -> Result<()> {
+        ensure!(
+            selectors(2)?
+                == vec![
+                    "ec2:DescribeInstances".to_owned(),
+                    "s3:ListBuckets".to_owned()
+                ],
+            "supported operation selectors changed"
+        );
+        ensure!(
+            selectors(3).is_err(),
+            "unsupported operation count was silently truncated"
+        );
         Ok(())
     }
 

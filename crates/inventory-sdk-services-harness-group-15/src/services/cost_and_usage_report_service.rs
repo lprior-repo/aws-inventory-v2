@@ -17,10 +17,7 @@ fn client(context: &Context) -> Result<aws_sdk_costandusagereport::Client, SdkSe
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "PutReportDefinition" | "put_report_definition" => true,
-        _ => false,
-    }
+    matches!(operation, "PutReportDefinition" | "put_report_definition")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

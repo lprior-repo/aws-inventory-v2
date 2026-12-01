@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "pcs/op_list_clusters.rs"]
 mod op_list_clusters;
 #[path = "pcs/op_list_compute_node_groups.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_pcs::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListClusters" | "list_clusters" => true,
-        "ListComputeNodeGroups" | "list_compute_node_groups" => true,
-        "ListQueues" | "list_queues" => true,
-        _ => false,
-    }
+    matches!(operation, "ListClusters" | "list_clusters" | "ListComputeNodeGroups" | "list_compute_node_groups" | "ListQueues" | "list_queues")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

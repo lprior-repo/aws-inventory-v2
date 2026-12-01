@@ -13,7 +13,7 @@ const INDEX: &str = "arn:aws:resource-explorer-2:us-east-1:123456789012:index/ab
 const VIEW: &str = "arn:aws:resource-explorer-2:us-east-1:123456789012:view/test/abcdefgh";
 
 async fn decode(plan: &CallablePlan<'_>, body: &serde_json::Value) -> TestResult<Record> {
-    let input = input::root_bindings(plan, None, None)?;
+    let input = crate::input::root_bindings(plan, None, None)?;
     let (page, _) = crate::sdk_test_support::invoke_replay(
         plan,
         "us-east-1",

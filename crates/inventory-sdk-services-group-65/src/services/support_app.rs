@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "support_app/op_list_slack_channel_configurations.rs"]
 mod op_list_slack_channel_configurations;
 #[path = "support_app/op_list_slack_workspace_configurations.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_supportapp::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListSlackChannelConfigurations" | "list_slack_channel_configurations" => true,
-        "ListSlackWorkspaceConfigurations" | "list_slack_workspace_configurations" => true,
-        _ => false,
-    }
+    matches!(operation, "ListSlackChannelConfigurations" | "list_slack_channel_configurations" | "ListSlackWorkspaceConfigurations" | "list_slack_workspace_configurations")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

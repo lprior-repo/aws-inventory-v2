@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "ses/op_list_configuration_sets.rs"]
 mod op_list_configuration_sets;
 #[path = "ses/op_list_custom_verification_email_templates.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_ses::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListConfigurationSets" | "list_configuration_sets" => true,
-        "ListCustomVerificationEmailTemplates" | "list_custom_verification_email_templates" => true,
-        "ListIdentities" | "list_identities" => true,
-        "ListReceiptFilters" | "list_receipt_filters" => true,
-        "ListReceiptRuleSets" | "list_receipt_rule_sets" => true,
-        "ListTemplates" | "list_templates" => true,
-        _ => false,
-    }
+    matches!(operation, "ListConfigurationSets" | "list_configuration_sets" | "ListCustomVerificationEmailTemplates" | "list_custom_verification_email_templates" | "ListIdentities" | "list_identities" | "ListReceiptFilters" | "list_receipt_filters" | "ListReceiptRuleSets" | "list_receipt_rule_sets" | "ListTemplates" | "list_templates")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

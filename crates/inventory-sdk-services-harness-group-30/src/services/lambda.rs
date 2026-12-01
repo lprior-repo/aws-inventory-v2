@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "lambda/op_create_alias.rs"]
 mod op_create_alias;
 #[path = "lambda/op_create_capacity_provider.rs"]
@@ -31,16 +30,7 @@ fn client(context: &Context) -> Result<aws_sdk_lambda::Client, SdkServiceError> 
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateAlias" | "create_alias" => true,
-        "CreateCapacityProvider" | "create_capacity_provider" => true,
-        "CreateCodeSigningConfig" | "create_code_signing_config" => true,
-        "CreateEventSourceMapping" | "create_event_source_mapping" => true,
-        "CreateFunction" | "create_function" => true,
-        "PublishLayerVersion" | "publish_layer_version" => true,
-        "PublishVersion" | "publish_version" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateAlias" | "create_alias" | "CreateCapacityProvider" | "create_capacity_provider" | "CreateCodeSigningConfig" | "create_code_signing_config" | "CreateEventSourceMapping" | "create_event_source_mapping" | "CreateFunction" | "create_function" | "PublishLayerVersion" | "publish_layer_version" | "PublishVersion" | "publish_version")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

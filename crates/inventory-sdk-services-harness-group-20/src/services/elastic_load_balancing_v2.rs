@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "elastic_load_balancing_v2/op_create_load_balancer.rs"]
 mod op_create_load_balancer;
 #[path = "elastic_load_balancing_v2/op_create_target_group.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_elasticloadbalancingv2::Client, S
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateLoadBalancer" | "create_load_balancer" => true,
-        "CreateTargetGroup" | "create_target_group" => true,
-        "CreateTrustStore" | "create_trust_store" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateLoadBalancer" | "create_load_balancer" | "CreateTargetGroup" | "create_target_group" | "CreateTrustStore" | "create_trust_store")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

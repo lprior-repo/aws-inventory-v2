@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "eks/op_create_cluster.rs"]
 mod op_create_cluster;
 #[path = "eks/op_create_pod_identity_association.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_eks::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateCluster" | "create_cluster" => true,
-        "CreatePodIdentityAssociation" | "create_pod_identity_association" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateCluster" | "create_cluster" | "CreatePodIdentityAssociation" | "create_pod_identity_association")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

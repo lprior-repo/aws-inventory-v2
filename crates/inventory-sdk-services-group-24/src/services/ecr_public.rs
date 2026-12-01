@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "ecr_public/op_describe_image_tags.rs"]
 mod op_describe_image_tags;
 #[path = "ecr_public/op_describe_images.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_ecrpublic::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeImageTags" | "describe_image_tags" => true,
-        "DescribeImages" | "describe_images" => true,
-        "DescribeRegistries" | "describe_registries" => true,
-        "DescribeRepositories" | "describe_repositories" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeImageTags" | "describe_image_tags" | "DescribeImages" | "describe_images" | "DescribeRegistries" | "describe_registries" | "DescribeRepositories" | "describe_repositories")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

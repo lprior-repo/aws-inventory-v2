@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "config_service/op_put_aggregation_authorization.rs"]
 mod op_put_aggregation_authorization;
 #[path = "config_service/op_put_config_rule.rs"]
@@ -37,19 +36,7 @@ fn client(context: &Context) -> Result<aws_sdk_config::Client, SdkServiceError> 
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "PutAggregationAuthorization" | "put_aggregation_authorization" => true,
-        "PutConfigRule" | "put_config_rule" => true,
-        "PutConfigurationAggregator" | "put_configuration_aggregator" => true,
-        "PutConfigurationRecorder" | "put_configuration_recorder" => true,
-        "PutConformancePack" | "put_conformance_pack" => true,
-        "PutDeliveryChannel" | "put_delivery_channel" => true,
-        "PutRetentionConfiguration" | "put_retention_configuration" => true,
-        "PutStoredQuery" | "put_stored_query" => true,
-        "StartConfigRulesEvaluation" | "start_config_rules_evaluation" => true,
-        "StartResourceEvaluation" | "start_resource_evaluation" => true,
-        _ => false,
-    }
+    matches!(operation, "PutAggregationAuthorization" | "put_aggregation_authorization" | "PutConfigRule" | "put_config_rule" | "PutConfigurationAggregator" | "put_configuration_aggregator" | "PutConfigurationRecorder" | "put_configuration_recorder" | "PutConformancePack" | "put_conformance_pack" | "PutDeliveryChannel" | "put_delivery_channel" | "PutRetentionConfiguration" | "put_retention_configuration" | "PutStoredQuery" | "put_stored_query" | "StartConfigRulesEvaluation" | "start_config_rules_evaluation" | "StartResourceEvaluation" | "start_resource_evaluation")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "service_catalog/op_list_constraints_for_portfolio.rs"]
 mod op_list_constraints_for_portfolio;
 #[path = "service_catalog/op_list_portfolios.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_servicecatalog::Client, SdkServic
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListConstraintsForPortfolio" | "list_constraints_for_portfolio" => true,
-        "ListPortfolios" | "list_portfolios" => true,
-        "ListPrincipalsForPortfolio" | "list_principals_for_portfolio" => true,
-        "ListProvisionedProductPlans" | "list_provisioned_product_plans" => true,
-        "ListServiceActions" | "list_service_actions" => true,
-        "ListTagOptions" | "list_tag_options" => true,
-        _ => false,
-    }
+    matches!(operation, "ListConstraintsForPortfolio" | "list_constraints_for_portfolio" | "ListPortfolios" | "list_portfolios" | "ListPrincipalsForPortfolio" | "list_principals_for_portfolio" | "ListProvisionedProductPlans" | "list_provisioned_product_plans" | "ListServiceActions" | "list_service_actions" | "ListTagOptions" | "list_tag_options")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

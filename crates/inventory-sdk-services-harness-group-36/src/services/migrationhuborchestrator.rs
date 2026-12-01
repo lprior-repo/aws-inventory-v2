@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "migrationhuborchestrator/op_create_workflow.rs"]
 mod op_create_workflow;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_migrationhuborchestrator::Client,
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateWorkflow" | "create_workflow" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateWorkflow" | "create_workflow")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

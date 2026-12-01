@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "sfn/op_describe_activity.rs"]
 mod op_describe_activity;
 #[path = "sfn/op_describe_state_machine_alias.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_sfn::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeActivity" | "describe_activity" => true,
-        "DescribeStateMachineAlias" | "describe_state_machine_alias" => true,
-        "ListActivities" | "list_activities" => true,
-        "ListStateMachineAliases" | "list_state_machine_aliases" => true,
-        "ListStateMachineVersions" | "list_state_machine_versions" => true,
-        "ListStateMachines" | "list_state_machines" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeActivity" | "describe_activity" | "DescribeStateMachineAlias" | "describe_state_machine_alias" | "ListActivities" | "list_activities" | "ListStateMachineAliases" | "list_state_machine_aliases" | "ListStateMachineVersions" | "list_state_machine_versions" | "ListStateMachines" | "list_state_machines")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

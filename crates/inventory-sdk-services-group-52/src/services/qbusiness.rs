@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "qbusiness/op_get_retriever.rs"]
 mod op_get_retriever;
 #[path = "qbusiness/op_list_applications.rs"]
@@ -31,16 +30,7 @@ fn client(context: &Context) -> Result<aws_sdk_qbusiness::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetRetriever" | "get_retriever" => true,
-        "ListApplications" | "list_applications" => true,
-        "ListDataSources" | "list_data_sources" => true,
-        "ListIndices" | "list_indices" => true,
-        "ListPlugins" | "list_plugins" => true,
-        "ListRetrievers" | "list_retrievers" => true,
-        "ListWebExperiences" | "list_web_experiences" => true,
-        _ => false,
-    }
+    matches!(operation, "GetRetriever" | "get_retriever" | "ListApplications" | "list_applications" | "ListDataSources" | "list_data_sources" | "ListIndices" | "list_indices" | "ListPlugins" | "list_plugins" | "ListRetrievers" | "list_retrievers" | "ListWebExperiences" | "list_web_experiences")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

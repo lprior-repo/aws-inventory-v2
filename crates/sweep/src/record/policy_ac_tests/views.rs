@@ -38,8 +38,10 @@ fn given_real_list_and_detail_responses_when_selected_then_three_views_converge_
         let detail_plan = catalog
             .lookup(service, detail)
             .ok_or("detail plan missing")?;
-        let list_id = only_id(list_plan, &list_body)?;
-        let detail_id = only_id(detail_plan, &detail_body)?;
+        let list_record = decode(list_plan, &list_body)?;
+        let detail_record = decode(detail_plan, &detail_body)?;
+        let list_id = only_id(&list_record, list_plan)?;
+        let detail_id = only_id(&detail_record, detail_plan)?;
         assert_eq!(list_id, detail_id, "{service}");
         assert_eq!(list_id.as_str(), expected);
         assert_eq!(list_plan.kind(), detail_plan.kind());
@@ -103,7 +105,7 @@ async fn given_child_baselines_and_application_profiles_when_requested_then_the_
                 .clone()
         };
         assert_eq!(actual, expected);
-        assert_eq!(only_id(plan, &response)?.as_str(), id);
+        assert_eq!(only_id(&decode(plan, &response)?, plan)?.as_str(), id);
     }
     Ok(())
 }

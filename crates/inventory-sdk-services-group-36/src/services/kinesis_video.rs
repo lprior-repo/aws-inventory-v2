@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "kinesis_video/op_describe_mapped_resource_configuration.rs"]
 mod op_describe_mapped_resource_configuration;
 #[path = "kinesis_video/op_list_signaling_channels.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_kinesisvideo::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeMappedResourceConfiguration" | "describe_mapped_resource_configuration" => true,
-        "ListSignalingChannels" | "list_signaling_channels" => true,
-        "ListStreams" | "list_streams" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeMappedResourceConfiguration" | "describe_mapped_resource_configuration" | "ListSignalingChannels" | "list_signaling_channels" | "ListStreams" | "list_streams")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

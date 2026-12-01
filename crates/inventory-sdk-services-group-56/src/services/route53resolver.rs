@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "route53resolver/op_list_firewall_configs.rs"]
 mod op_list_firewall_configs;
 #[path = "route53resolver/op_list_firewall_domain_lists.rs"]
@@ -43,22 +42,7 @@ fn client(context: &Context) -> Result<aws_sdk_route53resolver::Client, SdkServi
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListFirewallConfigs" | "list_firewall_configs" => true,
-        "ListFirewallDomainLists" | "list_firewall_domain_lists" => true,
-        "ListFirewallRuleGroupAssociations" | "list_firewall_rule_group_associations" => true,
-        "ListFirewallRuleGroups" | "list_firewall_rule_groups" => true,
-        "ListOutpostResolvers" | "list_outpost_resolvers" => true,
-        "ListResolverConfigs" | "list_resolver_configs" => true,
-        "ListResolverDnssecConfigs" | "list_resolver_dnssec_configs" => true,
-        "ListResolverEndpoints" | "list_resolver_endpoints" => true,
-        "ListResolverQueryLogConfigAssociations" | "list_resolver_query_log_config_associations" => true,
-        "ListResolverQueryLogConfigs" | "list_resolver_query_log_configs" => true,
-        "ListResolverRuleAssociations" | "list_resolver_rule_associations" => true,
-        "ListResolverRules" | "list_resolver_rules" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        _ => false,
-    }
+    matches!(operation, "ListFirewallConfigs" | "list_firewall_configs" | "ListFirewallDomainLists" | "list_firewall_domain_lists" | "ListFirewallRuleGroupAssociations" | "list_firewall_rule_group_associations" | "ListFirewallRuleGroups" | "list_firewall_rule_groups" | "ListOutpostResolvers" | "list_outpost_resolvers" | "ListResolverConfigs" | "list_resolver_configs" | "ListResolverDnssecConfigs" | "list_resolver_dnssec_configs" | "ListResolverEndpoints" | "list_resolver_endpoints" | "ListResolverQueryLogConfigAssociations" | "list_resolver_query_log_config_associations" | "ListResolverQueryLogConfigs" | "list_resolver_query_log_configs" | "ListResolverRuleAssociations" | "list_resolver_rule_associations" | "ListResolverRules" | "list_resolver_rules" | "ListTagsForResource" | "list_tags_for_resource")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

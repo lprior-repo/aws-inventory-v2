@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "continuum/op_list_collectors.rs"]
 mod op_list_collectors;
 #[path = "continuum/op_list_environments.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_continuum::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListCollectors" | "list_collectors" => true,
-        "ListEnvironments" | "list_environments" => true,
-        "ListIntegrations" | "list_integrations" => true,
-        _ => false,
-    }
+    matches!(operation, "ListCollectors" | "list_collectors" | "ListEnvironments" | "list_environments" | "ListIntegrations" | "list_integrations")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

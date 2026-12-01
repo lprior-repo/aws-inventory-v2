@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "codedeploy/op_get_application.rs"]
 mod op_get_application;
 #[path = "codedeploy/op_get_deployment_config.rs"]
@@ -31,16 +30,7 @@ fn client(context: &Context) -> Result<aws_sdk_codedeploy::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetApplication" | "get_application" => true,
-        "GetDeploymentConfig" | "get_deployment_config" => true,
-        "ListApplications" | "list_applications" => true,
-        "ListDeploymentConfigs" | "list_deployment_configs" => true,
-        "ListDeploymentGroups" | "list_deployment_groups" => true,
-        "ListDeployments" | "list_deployments" => true,
-        "ListOnPremisesInstances" | "list_on_premises_instances" => true,
-        _ => false,
-    }
+    matches!(operation, "GetApplication" | "get_application" | "GetDeploymentConfig" | "get_deployment_config" | "ListApplications" | "list_applications" | "ListDeploymentConfigs" | "list_deployment_configs" | "ListDeploymentGroups" | "list_deployment_groups" | "ListDeployments" | "list_deployments" | "ListOnPremisesInstances" | "list_on_premises_instances")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "workmail/op_describe_organization.rs"]
 mod op_describe_organization;
 #[path = "workmail/op_list_access_control_rules.rs"]
@@ -51,26 +50,7 @@ fn client(context: &Context) -> Result<aws_sdk_workmail::Client, SdkServiceError
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeOrganization" | "describe_organization" => true,
-        "ListAccessControlRules" | "list_access_control_rules" => true,
-        "ListAliases" | "list_aliases" => true,
-        "ListAvailabilityConfigurations" | "list_availability_configurations" => true,
-        "ListGroupMembers" | "list_group_members" => true,
-        "ListGroups" | "list_groups" => true,
-        "ListGroupsForEntity" | "list_groups_for_entity" => true,
-        "ListImpersonationRoles" | "list_impersonation_roles" => true,
-        "ListMailDomains" | "list_mail_domains" => true,
-        "ListMailboxPermissions" | "list_mailbox_permissions" => true,
-        "ListMobileDeviceAccessOverrides" | "list_mobile_device_access_overrides" => true,
-        "ListMobileDeviceAccessRules" | "list_mobile_device_access_rules" => true,
-        "ListOrganizations" | "list_organizations" => true,
-        "ListPersonalAccessTokens" | "list_personal_access_tokens" => true,
-        "ListResourceDelegates" | "list_resource_delegates" => true,
-        "ListResources" | "list_resources" => true,
-        "ListUsers" | "list_users" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeOrganization" | "describe_organization" | "ListAccessControlRules" | "list_access_control_rules" | "ListAliases" | "list_aliases" | "ListAvailabilityConfigurations" | "list_availability_configurations" | "ListGroupMembers" | "list_group_members" | "ListGroups" | "list_groups" | "ListGroupsForEntity" | "list_groups_for_entity" | "ListImpersonationRoles" | "list_impersonation_roles" | "ListMailDomains" | "list_mail_domains" | "ListMailboxPermissions" | "list_mailbox_permissions" | "ListMobileDeviceAccessOverrides" | "list_mobile_device_access_overrides" | "ListMobileDeviceAccessRules" | "list_mobile_device_access_rules" | "ListOrganizations" | "list_organizations" | "ListPersonalAccessTokens" | "list_personal_access_tokens" | "ListResourceDelegates" | "list_resource_delegates" | "ListResources" | "list_resources" | "ListUsers" | "list_users")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

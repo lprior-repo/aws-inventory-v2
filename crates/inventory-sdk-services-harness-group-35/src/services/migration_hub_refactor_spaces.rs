@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "migration_hub_refactor_spaces/op_create_application.rs"]
 mod op_create_application;
 #[path = "migration_hub_refactor_spaces/op_create_environment.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_migrationhubrefactorspaces::Clien
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateApplication" | "create_application" => true,
-        "CreateEnvironment" | "create_environment" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateApplication" | "create_application" | "CreateEnvironment" | "create_environment")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

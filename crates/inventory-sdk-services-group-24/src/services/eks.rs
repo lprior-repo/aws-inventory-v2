@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "eks/op_describe_access_entry.rs"]
 mod op_describe_access_entry;
 #[path = "eks/op_describe_addon.rs"]
@@ -55,28 +54,7 @@ fn client(context: &Context) -> Result<aws_sdk_eks::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeAccessEntry" | "describe_access_entry" => true,
-        "DescribeAddon" | "describe_addon" => true,
-        "DescribeCluster" | "describe_cluster" => true,
-        "DescribeEksAnywhereSubscription" | "describe_eks_anywhere_subscription" => true,
-        "DescribeFargateProfile" | "describe_fargate_profile" => true,
-        "DescribeIdentityProviderConfig" | "describe_identity_provider_config" => true,
-        "DescribeNodegroup" | "describe_nodegroup" => true,
-        "DescribePodIdentityAssociation" | "describe_pod_identity_association" => true,
-        "ListAccessEntries" | "list_access_entries" => true,
-        "ListAddons" | "list_addons" => true,
-        "ListAssociatedAccessPolicies" | "list_associated_access_policies" => true,
-        "ListCapabilities" | "list_capabilities" => true,
-        "ListCertificateAuthorities" | "list_certificate_authorities" => true,
-        "ListClusters" | "list_clusters" => true,
-        "ListEksAnywhereSubscriptions" | "list_eks_anywhere_subscriptions" => true,
-        "ListFargateProfiles" | "list_fargate_profiles" => true,
-        "ListIdentityProviderConfigs" | "list_identity_provider_configs" => true,
-        "ListNodegroups" | "list_nodegroups" => true,
-        "ListPodIdentityAssociations" | "list_pod_identity_associations" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeAccessEntry" | "describe_access_entry" | "DescribeAddon" | "describe_addon" | "DescribeCluster" | "describe_cluster" | "DescribeEksAnywhereSubscription" | "describe_eks_anywhere_subscription" | "DescribeFargateProfile" | "describe_fargate_profile" | "DescribeIdentityProviderConfig" | "describe_identity_provider_config" | "DescribeNodegroup" | "describe_nodegroup" | "DescribePodIdentityAssociation" | "describe_pod_identity_association" | "ListAccessEntries" | "list_access_entries" | "ListAddons" | "list_addons" | "ListAssociatedAccessPolicies" | "list_associated_access_policies" | "ListCapabilities" | "list_capabilities" | "ListCertificateAuthorities" | "list_certificate_authorities" | "ListClusters" | "list_clusters" | "ListEksAnywhereSubscriptions" | "list_eks_anywhere_subscriptions" | "ListFargateProfiles" | "list_fargate_profiles" | "ListIdentityProviderConfigs" | "list_identity_provider_configs" | "ListNodegroups" | "list_nodegroups" | "ListPodIdentityAssociations" | "list_pod_identity_associations")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

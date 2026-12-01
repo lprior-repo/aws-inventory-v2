@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "elb_proxy/op_list_proxies.rs"]
 mod op_list_proxies;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_elbproxy::Client, SdkServiceError
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListProxies" | "list_proxies" => true,
-        _ => false,
-    }
+    matches!(operation, "ListProxies" | "list_proxies")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

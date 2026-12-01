@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "iotfleetwise/op_list_campaigns.rs"]
 mod op_list_campaigns;
 #[path = "iotfleetwise/op_list_decoder_manifests.rs"]
@@ -31,16 +30,7 @@ fn client(context: &Context) -> Result<aws_sdk_iotfleetwise::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListCampaigns" | "list_campaigns" => true,
-        "ListDecoderManifests" | "list_decoder_manifests" => true,
-        "ListFleets" | "list_fleets" => true,
-        "ListModelManifests" | "list_model_manifests" => true,
-        "ListSignalCatalogs" | "list_signal_catalogs" => true,
-        "ListStateTemplates" | "list_state_templates" => true,
-        "ListVehicles" | "list_vehicles" => true,
-        _ => false,
-    }
+    matches!(operation, "ListCampaigns" | "list_campaigns" | "ListDecoderManifests" | "list_decoder_manifests" | "ListFleets" | "list_fleets" | "ListModelManifests" | "list_model_manifests" | "ListSignalCatalogs" | "list_signal_catalogs" | "ListStateTemplates" | "list_state_templates" | "ListVehicles" | "list_vehicles")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "iotsecuretunneling/op_list_tunnels.rs"]
 mod op_list_tunnels;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_iotsecuretunneling::Client, SdkSe
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListTunnels" | "list_tunnels" => true,
-        _ => false,
-    }
+    matches!(operation, "ListTunnels" | "list_tunnels")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

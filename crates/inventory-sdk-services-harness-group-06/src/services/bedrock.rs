@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "bedrock/op_create_guardrail.rs"]
 mod op_create_guardrail;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_bedrock::Client, SdkServiceError>
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateGuardrail" | "create_guardrail" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateGuardrail" | "create_guardrail")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

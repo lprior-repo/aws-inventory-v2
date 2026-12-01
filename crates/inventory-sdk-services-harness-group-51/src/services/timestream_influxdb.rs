@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "timestream_influxdb/op_create_db_instance.rs"]
 mod op_create_db_instance;
 #[path = "timestream_influxdb/op_create_db_parameter_group.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_timestreaminfluxdb::Client, SdkSe
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateDbInstance" | "create_db_instance" => true,
-        "CreateDbParameterGroup" | "create_db_parameter_group" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateDbInstance" | "create_db_instance" | "CreateDbParameterGroup" | "create_db_parameter_group")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

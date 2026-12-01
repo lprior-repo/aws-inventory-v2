@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "docdb/op_create_db_cluster.rs"]
 mod op_create_db_cluster;
 #[path = "docdb/op_create_db_cluster_parameter_group.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_docdb::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateDBCluster" | "create_db_cluster" => true,
-        "CreateDBClusterParameterGroup" | "create_db_cluster_parameter_group" => true,
-        "CreateEventSubscription" | "create_event_subscription" => true,
-        "CreateGlobalCluster" | "create_global_cluster" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateDBCluster" | "create_db_cluster" | "CreateDBClusterParameterGroup" | "create_db_cluster_parameter_group" | "CreateEventSubscription" | "create_event_subscription" | "CreateGlobalCluster" | "create_global_cluster")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

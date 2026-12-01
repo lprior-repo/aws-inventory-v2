@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "dsql/op_list_clusters.rs"]
 mod op_list_clusters;
 #[path = "dsql/op_list_streams.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_dsql::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListClusters" | "list_clusters" => true,
-        "ListStreams" | "list_streams" => true,
-        _ => false,
-    }
+    matches!(operation, "ListClusters" | "list_clusters" | "ListStreams" | "list_streams")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

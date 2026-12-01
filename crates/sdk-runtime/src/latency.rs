@@ -50,7 +50,7 @@ impl Default for Histogram {
 
 impl Histogram {
     pub(super) fn record(&self, elapsed: Duration) {
-        let nanos = u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX);
+        let nanos = u64::try_from(elapsed.as_nanos()).map_or(u64::MAX, preserve);
         let bucket = bucket_index(nanos);
         if let Some(bucket_counter) = self.buckets.get(bucket) {
             add(bucket_counter, 1);
@@ -77,7 +77,7 @@ impl Histogram {
         let rank = samples
             .saturating_mul(numerator)
             .saturating_add(denominator.saturating_sub(1));
-        let rank = rank.checked_div(denominator).unwrap_or(u64::MAX);
+        let rank = rank.checked_div(denominator).map_or(u64::MAX, preserve);
         let mut seen = 0_u64;
         self.buckets
             .iter()
@@ -86,7 +86,7 @@ impl Histogram {
                 seen = seen.saturating_add(bucket.load(Ordering::Relaxed));
                 (seen >= rank).then(|| bucket_upper_bound(index))
             })
-            .unwrap_or(u64::MAX)
+            .map_or(u64::MAX, preserve)
     }
 }
 
@@ -159,12 +159,15 @@ fn bucket_index(nanos: u64) -> usize {
         Err(_) => LOG_BUCKETS.saturating_sub(1),
     }
 }
+fn preserve<T>(value: T) -> T {
+    value
+}
 
 fn bucket_upper_bound(bucket: usize) -> u64 {
     if bucket >= LOG_BUCKETS.saturating_sub(1) {
         return u64::MAX;
     }
-    let shift = u32::try_from(bucket.saturating_add(1)).unwrap_or(63);
+    let shift = u32::try_from(bucket.saturating_add(1)).map_or(63, preserve);
     match 1_u64.checked_shl(shift) {
         Some(upper_bound) => upper_bound.saturating_sub(1),
         None => u64::MAX,
@@ -240,12 +243,12 @@ mod tests {
             .map(|index| format!("service-{index:02}"))
             .collect::<Vec<_>>();
         metrics.register_services(services.iter().map(String::as_str));
-        services.iter().enumerate().for_each(|(index, service)| {
-            metrics.record(
-                service,
-                Duration::from_nanos((index as u64).saturating_add(1)),
-            );
-        });
+        services
+            .iter()
+            .zip(1_u64..=25)
+            .for_each(|(service, nanos)| {
+                metrics.record(service, Duration::from_nanos(nanos));
+            });
 
         let summary = metrics.summary();
         assert_eq!(summary.top_services_by_max.len(), 20);

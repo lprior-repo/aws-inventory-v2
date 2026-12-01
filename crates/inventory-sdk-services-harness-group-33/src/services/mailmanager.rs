@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "mailmanager/op_create_archive.rs"]
 mod op_create_archive;
 
@@ -19,10 +17,7 @@ fn client(context: &Context) -> Result<aws_sdk_mailmanager::Client, SdkServiceEr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateArchive" | "create_archive" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateArchive" | "create_archive")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

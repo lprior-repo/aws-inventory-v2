@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "lookoutequipment/op_list_datasets.rs"]
 mod op_list_datasets;
 #[path = "lookoutequipment/op_list_inference_schedulers.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_lookoutequipment::Client, SdkServ
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListDatasets" | "list_datasets" => true,
-        "ListInferenceSchedulers" | "list_inference_schedulers" => true,
-        "ListLabelGroups" | "list_label_groups" => true,
-        "ListModels" | "list_models" => true,
-        "ListRetrainingSchedulers" | "list_retraining_schedulers" => true,
-        _ => false,
-    }
+    matches!(operation, "ListDatasets" | "list_datasets" | "ListInferenceSchedulers" | "list_inference_schedulers" | "ListLabelGroups" | "list_label_groups" | "ListModels" | "list_models" | "ListRetrainingSchedulers" | "list_retraining_schedulers")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

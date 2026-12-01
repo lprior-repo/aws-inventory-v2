@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "resiliencehubv2/op_create_service.rs"]
 mod op_create_service;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_resiliencehubv2::Client, SdkServi
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateService" | "create_service" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateService" | "create_service")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "invoicing/op_create_invoice_unit.rs"]
 mod op_create_invoice_unit;
 #[path = "invoicing/op_create_procurement_portal_preference.rs"]
@@ -21,11 +19,7 @@ fn client(context: &Context) -> Result<aws_sdk_invoicing::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateInvoiceUnit" | "create_invoice_unit" => true,
-        "CreateProcurementPortalPreference" | "create_procurement_portal_preference" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateInvoiceUnit" | "create_invoice_unit" | "CreateProcurementPortalPreference" | "create_procurement_portal_preference")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

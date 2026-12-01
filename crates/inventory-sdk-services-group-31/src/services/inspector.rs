@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "inspector/op_list_assessment_targets.rs"]
 mod op_list_assessment_targets;
 #[path = "inspector/op_list_assessment_templates.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_inspector::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListAssessmentTargets" | "list_assessment_targets" => true,
-        "ListAssessmentTemplates" | "list_assessment_templates" => true,
-        _ => false,
-    }
+    matches!(operation, "ListAssessmentTargets" | "list_assessment_targets" | "ListAssessmentTemplates" | "list_assessment_templates")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

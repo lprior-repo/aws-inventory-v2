@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "mediatailor/op_put_playback_configuration.rs"]
 mod op_put_playback_configuration;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_mediatailor::Client, SdkServiceEr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "PutPlaybackConfiguration" | "put_playback_configuration" => true,
-        _ => false,
-    }
+    matches!(operation, "PutPlaybackConfiguration" | "put_playback_configuration")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

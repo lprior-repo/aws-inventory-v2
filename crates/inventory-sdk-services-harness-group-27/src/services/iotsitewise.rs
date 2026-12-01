@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "iotsitewise/op_batch_put_asset_property_value.rs"]
 mod op_batch_put_asset_property_value;
 #[path = "iotsitewise/op_create_access_policy.rs"]
@@ -47,24 +46,7 @@ fn client(context: &Context) -> Result<aws_sdk_iotsitewise::Client, SdkServiceEr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "BatchPutAssetPropertyValue" | "batch_put_asset_property_value" => true,
-        "CreateAccessPolicy" | "create_access_policy" => true,
-        "CreateApplication" | "create_application" => true,
-        "CreateAsset" | "create_asset" => true,
-        "CreateAssetModel" | "create_asset_model" => true,
-        "CreateComputationModel" | "create_computation_model" => true,
-        "CreateDashboard" | "create_dashboard" => true,
-        "CreateDataset" | "create_dataset" => true,
-        "CreateGateway" | "create_gateway" => true,
-        "CreatePipeline" | "create_pipeline" => true,
-        "CreatePortal" | "create_portal" => true,
-        "CreateProject" | "create_project" => true,
-        "CreateTask" | "create_task" => true,
-        "CreateWorkspace" | "create_workspace" => true,
-        "DescribeTimeSeries" | "describe_time_series" => true,
-        _ => false,
-    }
+    matches!(operation, "BatchPutAssetPropertyValue" | "batch_put_asset_property_value" | "CreateAccessPolicy" | "create_access_policy" | "CreateApplication" | "create_application" | "CreateAsset" | "create_asset" | "CreateAssetModel" | "create_asset_model" | "CreateComputationModel" | "create_computation_model" | "CreateDashboard" | "create_dashboard" | "CreateDataset" | "create_dataset" | "CreateGateway" | "create_gateway" | "CreatePipeline" | "create_pipeline" | "CreatePortal" | "create_portal" | "CreateProject" | "create_project" | "CreateTask" | "create_task" | "CreateWorkspace" | "create_workspace" | "DescribeTimeSeries" | "describe_time_series")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

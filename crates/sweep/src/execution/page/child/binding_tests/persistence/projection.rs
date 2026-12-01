@@ -72,7 +72,7 @@ pub(in crate::execution::page::child::binding_tests) async fn unbranched_source(
         .lookup("bindings", "ListParents0")
         .ok_or("producer plan absent")?;
     assert_eq!(lease.scope().branch(), Some("producer-stage"));
-    let request = request(producer, &lease)?;
+    let request = super::build_page_request(producer, &lease)?;
     apply(
         &store,
         catalog,
@@ -112,9 +112,10 @@ pub(in crate::execution::page::child::binding_tests) async fn unbranched_source(
     let child = catalog
         .lookup("bindings", "ListChildren")
         .ok_or("child plan absent")?;
-    let request = request(child, &lease)?;
+    let request = super::build_page_request(child, &lease)?;
+    let wire = wire(child, &request).await?;
     assert_eq!(
-        crate::sdk_test_support::value_from_record(&request.record)?,
+        serde_json::from_slice::<Json>(wire.body())?,
         json!({"OrganizationId":"org-0","EntityId":"owner","Regions":["us-west-2"]})
     );
     apply(

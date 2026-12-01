@@ -163,11 +163,7 @@ impl<'a, 'c> Scenario<'a, 'c> {
         Ok(())
     }
 
-    pub fn request(
-        &self,
-        plan: &CallablePlan<'_>,
-        lease: &WorkLease,
-    ) -> TestResult<Record> {
+    pub fn request(&self, plan: &CallablePlan<'_>, lease: &WorkLease) -> TestResult<Record> {
         let base = Record::from_bytes(lease.bindings().to_vec())?;
         let cursor = Cursor::decode(lease.token())?;
         let fields = cursor.request_fields(plan.pagination())?;
@@ -177,7 +173,7 @@ impl<'a, 'c> Scenario<'a, 'c> {
     pub fn last_request(&self) -> TestResult<crate::sdk_test_support::CapturedRequest> {
         self.last_request
             .lock()
-            .map_err(|error| -> Box<dyn std::error::Error> { Box::new(error) })?
+            .map_err(|error| std::io::Error::other(error.to_string()))?
             .clone()
             .ok_or_else(|| "SDK request capture absent".into())
     }
@@ -206,8 +202,7 @@ impl<'a, 'c> Scenario<'a, 'c> {
         *self
             .last_request
             .lock()
-            .map_err(|error| -> Box<dyn std::error::Error> { Box::new(error) })? =
-            Some(wire);
+            .map_err(|error| std::io::Error::other(error.to_string()))? = Some(wire);
         let response = sdk_page?.record;
         let ancestry = DiscoveryContext::decode(lease.context())?;
         let context = child::Context::new(

@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "applicationcostprofiler/op_put_report_definition.rs"]
 mod op_put_report_definition;
 
@@ -19,10 +17,7 @@ fn client(context: &Context) -> Result<aws_sdk_applicationcostprofiler::Client, 
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "PutReportDefinition" | "put_report_definition" => true,
-        _ => false,
-    }
+    matches!(operation, "PutReportDefinition" | "put_report_definition")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

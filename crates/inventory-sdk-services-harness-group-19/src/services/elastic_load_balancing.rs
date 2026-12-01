@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "elastic_load_balancing/op_create_load_balancer.rs"]
 mod op_create_load_balancer;
 
@@ -19,10 +17,7 @@ fn client(context: &Context) -> Result<aws_sdk_elasticloadbalancing::Client, Sdk
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateLoadBalancer" | "create_load_balancer" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateLoadBalancer" | "create_load_balancer")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

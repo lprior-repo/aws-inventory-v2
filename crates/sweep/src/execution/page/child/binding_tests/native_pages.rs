@@ -1,4 +1,4 @@
-use super::persistence::{Edge, Resource, apply, assert_state, request, wire};
+use super::persistence::{Edge, Resource, apply, assert_state, build_page_request, wire};
 use super::*;
 use crate::execution::draining;
 use inventory_engine::inventory::{PgStore, SchemaRegistry};
@@ -67,7 +67,7 @@ async fn pages(
                 lease.scope().operation().as_str(),
             )
             .ok_or("native plan absent")?;
-        let page_request = request(plan, &lease)?;
+        let page_request = build_page_request(plan, &lease)?;
         let wire = wire(plan, &page_request).await?;
         let signature = format!(
             "{}|{}|{}|{}",

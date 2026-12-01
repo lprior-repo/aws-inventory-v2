@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "greengrassv2/op_create_component_version.rs"]
 mod op_create_component_version;
 #[path = "greengrassv2/op_create_deployment.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_greengrassv2::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateComponentVersion" | "create_component_version" => true,
-        "CreateDeployment" | "create_deployment" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateComponentVersion" | "create_component_version" | "CreateDeployment" | "create_deployment")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

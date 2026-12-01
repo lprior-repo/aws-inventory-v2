@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "iot_jobs_data_plane/op_start_next_pending_job_execution.rs"]
 mod op_start_next_pending_job_execution;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_iotjobsdataplane::Client, SdkServ
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "StartNextPendingJobExecution" | "start_next_pending_job_execution" => true,
-        _ => false,
-    }
+    matches!(operation, "StartNextPendingJobExecution" | "start_next_pending_job_execution")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

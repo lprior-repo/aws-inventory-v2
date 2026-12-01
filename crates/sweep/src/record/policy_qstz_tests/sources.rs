@@ -7,12 +7,10 @@ async fn given_all_source_access_points_on_two_pages_when_wire_decoded_then_ever
     let plan = catalog
         .lookup("s3-control", "ListAccessPoints")
         .ok_or("access-point plan absent")?;
-    let endpoint = super::super::super::execution::routing::resolve(
-        plan,
-        &RegionId::parse("us-east-1")?,
-    )?;
+    let endpoint =
+        super::super::super::execution::routing::resolve(plan, &RegionId::parse("us-east-1")?)?;
     assert_eq!(
-        endpoint.url.host_str(),
+        endpoint.url.parse::<http::Uri>()?.host(),
         Some("123456789012.s3-control.us-east-1.amazonaws.com")
     );
     let first_request = request(plan, &[])?;

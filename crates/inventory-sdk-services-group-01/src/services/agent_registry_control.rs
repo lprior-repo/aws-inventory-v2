@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "agent_registry_control/op_get_publisher.rs"]
 mod op_get_publisher;
 #[path = "agent_registry_control/op_list_publisher_associations.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_agentregistrycontrol::Client, Sdk
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetPublisher" | "get_publisher" => true,
-        "ListPublisherAssociations" | "list_publisher_associations" => true,
-        "ListPublishers" | "list_publishers" => true,
-        "ListRegistries" | "list_registries" => true,
-        _ => false,
-    }
+    matches!(operation, "GetPublisher" | "get_publisher" | "ListPublisherAssociations" | "list_publisher_associations" | "ListPublishers" | "list_publishers" | "ListRegistries" | "list_registries")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

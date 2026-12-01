@@ -5,7 +5,7 @@ use inventory_core::{
         AccountId, Observation, OperationId, Region, ResourceId, ResourceKey, ScopeKey, ServiceId,
         Tag, TagCoverage, TagObservation,
     },
-    record::{scalar_item, scalar_record, FieldId, Key, MapRef, Record, Value, ValueRef},
+    record::{FieldId, Key, MapRef, Record, Value, ValueRef, scalar_item, scalar_record},
 };
 use std::collections::BTreeMap;
 
@@ -38,12 +38,9 @@ impl TablePage {
                 Ok(Value::Text(format!("bench-{index:012}")))
             })
             .collect::<BenchResult<Vec<_>>>()?;
-        let output = path
-            .iter()
-            .rev()
-            .try_fold(Value::List(items), |value, field| {
-                Ok(Value::Map(BTreeMap::from([(Key::Field(*field), value)])))
-            })?;
+        let output = path.iter().rev().fold(Value::List(items), |value, field| {
+            Value::Map(BTreeMap::from([(Key::Field(*field), value)]))
+        });
         Ok(Record::encode(&output)?)
     }
 }

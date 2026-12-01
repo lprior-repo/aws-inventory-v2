@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "osis/op_list_pipeline_endpoints.rs"]
 mod op_list_pipeline_endpoints;
 #[path = "osis/op_list_pipelines.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_osis::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListPipelineEndpoints" | "list_pipeline_endpoints" => true,
-        "ListPipelines" | "list_pipelines" => true,
-        _ => false,
-    }
+    matches!(operation, "ListPipelineEndpoints" | "list_pipeline_endpoints" | "ListPipelines" | "list_pipelines")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

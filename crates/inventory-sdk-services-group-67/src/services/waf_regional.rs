@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "waf_regional/op_get_byte_match_set.rs"]
 mod op_get_byte_match_set;
 #[path = "waf_regional/op_get_geo_match_set.rs"]
@@ -69,35 +68,7 @@ fn client(context: &Context) -> Result<aws_sdk_wafregional::Client, SdkServiceEr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetByteMatchSet" | "get_byte_match_set" => true,
-        "GetGeoMatchSet" | "get_geo_match_set" => true,
-        "GetIPSet" | "get_ip_set" => true,
-        "GetRateBasedRule" | "get_rate_based_rule" => true,
-        "GetRegexMatchSet" | "get_regex_match_set" => true,
-        "GetRegexPatternSet" | "get_regex_pattern_set" => true,
-        "GetRule" | "get_rule" => true,
-        "GetRuleGroup" | "get_rule_group" => true,
-        "GetSizeConstraintSet" | "get_size_constraint_set" => true,
-        "GetSqlInjectionMatchSet" | "get_sql_injection_match_set" => true,
-        "GetWebACL" | "get_web_acl" => true,
-        "GetXssMatchSet" | "get_xss_match_set" => true,
-        "ListByteMatchSets" | "list_byte_match_sets" => true,
-        "ListGeoMatchSets" | "list_geo_match_sets" => true,
-        "ListIPSets" | "list_ip_sets" => true,
-        "ListLoggingConfigurations" | "list_logging_configurations" => true,
-        "ListRateBasedRules" | "list_rate_based_rules" => true,
-        "ListRegexMatchSets" | "list_regex_match_sets" => true,
-        "ListRegexPatternSets" | "list_regex_pattern_sets" => true,
-        "ListResourcesForWebACL" | "list_resources_for_web_acl" => true,
-        "ListRuleGroups" | "list_rule_groups" => true,
-        "ListRules" | "list_rules" => true,
-        "ListSizeConstraintSets" | "list_size_constraint_sets" => true,
-        "ListSqlInjectionMatchSets" | "list_sql_injection_match_sets" => true,
-        "ListWebACLs" | "list_web_acls" => true,
-        "ListXssMatchSets" | "list_xss_match_sets" => true,
-        _ => false,
-    }
+    matches!(operation, "GetByteMatchSet" | "get_byte_match_set" | "GetGeoMatchSet" | "get_geo_match_set" | "GetIPSet" | "get_ip_set" | "GetRateBasedRule" | "get_rate_based_rule" | "GetRegexMatchSet" | "get_regex_match_set" | "GetRegexPatternSet" | "get_regex_pattern_set" | "GetRule" | "get_rule" | "GetRuleGroup" | "get_rule_group" | "GetSizeConstraintSet" | "get_size_constraint_set" | "GetSqlInjectionMatchSet" | "get_sql_injection_match_set" | "GetWebACL" | "get_web_acl" | "GetXssMatchSet" | "get_xss_match_set" | "ListByteMatchSets" | "list_byte_match_sets" | "ListGeoMatchSets" | "list_geo_match_sets" | "ListIPSets" | "list_ip_sets" | "ListLoggingConfigurations" | "list_logging_configurations" | "ListRateBasedRules" | "list_rate_based_rules" | "ListRegexMatchSets" | "list_regex_match_sets" | "ListRegexPatternSets" | "list_regex_pattern_sets" | "ListResourcesForWebACL" | "list_resources_for_web_acl" | "ListRuleGroups" | "list_rule_groups" | "ListRules" | "list_rules" | "ListSizeConstraintSets" | "list_size_constraint_sets" | "ListSqlInjectionMatchSets" | "list_sql_injection_match_sets" | "ListWebACLs" | "list_web_acls" | "ListXssMatchSets" | "list_xss_match_sets")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

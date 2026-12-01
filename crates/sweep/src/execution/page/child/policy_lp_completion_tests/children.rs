@@ -36,7 +36,7 @@ async fn given_two_owned_parents_when_native_child_pages_resume_then_every_child
         let root_lease = scenario.claim().await?;
         assert_eq!(root_lease.scope().operation().as_str(), case.root);
         let root = plan(&catalog, case.service, case.root)?;
-        let (request, wire) = scenario.request(root, &root_lease)?;
+        let (request, wire) = scenario.request(root, &root_lease).await?;
         if case.child == "ListWorkflowVersions" {
             assert!(native_input(&wire)?.contains("type=PRIVATE"));
         }
@@ -74,7 +74,7 @@ async fn child_pages(
             .parent()
             .ok_or("child lost discovered owner")?;
         let owner = parent_key.id.as_str();
-        let (request, wire) = scenario.request(child, &lease)?;
+        let (request, wire) = scenario.request(child, &lease).await?;
         let parent = bound(child, &request)?;
         assert!(case.parents.contains(&parent.as_str()));
         assert_parent(&wire, &parent)?;

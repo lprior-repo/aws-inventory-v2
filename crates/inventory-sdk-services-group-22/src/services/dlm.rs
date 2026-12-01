@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "dlm/op_get_lifecycle_policies.rs"]
 mod op_get_lifecycle_policies;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_dlm::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetLifecyclePolicies" | "get_lifecycle_policies" => true,
-        _ => false,
-    }
+    matches!(operation, "GetLifecyclePolicies" | "get_lifecycle_policies")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

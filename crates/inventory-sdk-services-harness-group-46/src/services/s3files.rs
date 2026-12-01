@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "s3files/op_create_access_point.rs"]
 mod op_create_access_point;
 #[path = "s3files/op_create_file_system.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_s3files::Client, SdkServiceError>
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateAccessPoint" | "create_access_point" => true,
-        "CreateFileSystem" | "create_file_system" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateAccessPoint" | "create_access_point" | "CreateFileSystem" | "create_file_system")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

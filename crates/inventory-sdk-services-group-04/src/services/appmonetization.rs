@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "appmonetization/op_list_apps.rs"]
 mod op_list_apps;
 #[path = "appmonetization/op_list_one_time_prices.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_appmonetization::Client, SdkServi
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListApps" | "list_apps" => true,
-        "ListOneTimePrices" | "list_one_time_prices" => true,
-        "ListPlans" | "list_plans" => true,
-        _ => false,
-    }
+    matches!(operation, "ListApps" | "list_apps" | "ListOneTimePrices" | "list_one_time_prices" | "ListPlans" | "list_plans")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

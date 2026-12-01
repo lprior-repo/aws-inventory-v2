@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "cloudfront/op_get_anycast_ip_list.rs"]
 mod op_get_anycast_ip_list;
 #[path = "cloudfront/op_get_connection_group.rs"]
@@ -69,35 +68,7 @@ fn client(context: &Context) -> Result<aws_sdk_cloudfront::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetAnycastIpList" | "get_anycast_ip_list" => true,
-        "GetConnectionGroup" | "get_connection_group" => true,
-        "GetDistribution" | "get_distribution" => true,
-        "GetStreamingDistribution" | "get_streaming_distribution" => true,
-        "GetTrustStore" | "get_trust_store" => true,
-        "GetVpcOrigin" | "get_vpc_origin" => true,
-        "ListAnycastIpLists" | "list_anycast_ip_lists" => true,
-        "ListCachePolicies" | "list_cache_policies" => true,
-        "ListCloudFrontOriginAccessIdentities" | "list_cloud_front_origin_access_identities" => true,
-        "ListConnectionFunctions" | "list_connection_functions" => true,
-        "ListConnectionGroups" | "list_connection_groups" => true,
-        "ListContinuousDeploymentPolicies" | "list_continuous_deployment_policies" => true,
-        "ListDistributionTenants" | "list_distribution_tenants" => true,
-        "ListDistributions" | "list_distributions" => true,
-        "ListFieldLevelEncryptionConfigs" | "list_field_level_encryption_configs" => true,
-        "ListFieldLevelEncryptionProfiles" | "list_field_level_encryption_profiles" => true,
-        "ListFunctions" | "list_functions" => true,
-        "ListKeyGroups" | "list_key_groups" => true,
-        "ListKeyValueStores" | "list_key_value_stores" => true,
-        "ListOriginAccessControls" | "list_origin_access_controls" => true,
-        "ListOriginRequestPolicies" | "list_origin_request_policies" => true,
-        "ListRealtimeLogConfigs" | "list_realtime_log_configs" => true,
-        "ListResponseHeadersPolicies" | "list_response_headers_policies" => true,
-        "ListStreamingDistributions" | "list_streaming_distributions" => true,
-        "ListTrustStores" | "list_trust_stores" => true,
-        "ListVpcOrigins" | "list_vpc_origins" => true,
-        _ => false,
-    }
+    matches!(operation, "GetAnycastIpList" | "get_anycast_ip_list" | "GetConnectionGroup" | "get_connection_group" | "GetDistribution" | "get_distribution" | "GetStreamingDistribution" | "get_streaming_distribution" | "GetTrustStore" | "get_trust_store" | "GetVpcOrigin" | "get_vpc_origin" | "ListAnycastIpLists" | "list_anycast_ip_lists" | "ListCachePolicies" | "list_cache_policies" | "ListCloudFrontOriginAccessIdentities" | "list_cloud_front_origin_access_identities" | "ListConnectionFunctions" | "list_connection_functions" | "ListConnectionGroups" | "list_connection_groups" | "ListContinuousDeploymentPolicies" | "list_continuous_deployment_policies" | "ListDistributionTenants" | "list_distribution_tenants" | "ListDistributions" | "list_distributions" | "ListFieldLevelEncryptionConfigs" | "list_field_level_encryption_configs" | "ListFieldLevelEncryptionProfiles" | "list_field_level_encryption_profiles" | "ListFunctions" | "list_functions" | "ListKeyGroups" | "list_key_groups" | "ListKeyValueStores" | "list_key_value_stores" | "ListOriginAccessControls" | "list_origin_access_controls" | "ListOriginRequestPolicies" | "list_origin_request_policies" | "ListRealtimeLogConfigs" | "list_realtime_log_configs" | "ListResponseHeadersPolicies" | "list_response_headers_policies" | "ListStreamingDistributions" | "list_streaming_distributions" | "ListTrustStores" | "list_trust_stores" | "ListVpcOrigins" | "list_vpc_origins")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

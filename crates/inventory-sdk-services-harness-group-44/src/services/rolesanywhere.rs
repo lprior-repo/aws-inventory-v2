@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "rolesanywhere/op_create_profile.rs"]
 mod op_create_profile;
 #[path = "rolesanywhere/op_create_trust_anchor.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_rolesanywhere::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateProfile" | "create_profile" => true,
-        "CreateTrustAnchor" | "create_trust_anchor" => true,
-        "ImportCrl" | "import_crl" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateProfile" | "create_profile" | "CreateTrustAnchor" | "create_trust_anchor" | "ImportCrl" | "import_crl")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

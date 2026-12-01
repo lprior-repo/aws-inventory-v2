@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "healthlake/op_describe_fhir_datastore.rs"]
 mod op_describe_fhir_datastore;
 #[path = "healthlake/op_list_data_transformation_profile_versions.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_healthlake::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeFHIRDatastore" | "describe_fhir_datastore" => true,
-        "ListDataTransformationProfileVersions" | "list_data_transformation_profile_versions" => true,
-        "ListDataTransformationProfiles" | "list_data_transformation_profiles" => true,
-        "ListFHIRDatastores" | "list_fhir_datastores" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeFHIRDatastore" | "describe_fhir_datastore" | "ListDataTransformationProfileVersions" | "list_data_transformation_profile_versions" | "ListDataTransformationProfiles" | "list_data_transformation_profiles" | "ListFHIRDatastores" | "list_fhir_datastores")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "bedrock_agent/op_get_knowledge_base.rs"]
 mod op_get_knowledge_base;
 #[path = "bedrock_agent/op_list_agent_action_groups.rs"]
@@ -43,22 +42,7 @@ fn client(context: &Context) -> Result<aws_sdk_bedrockagent::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetKnowledgeBase" | "get_knowledge_base" => true,
-        "ListAgentActionGroups" | "list_agent_action_groups" => true,
-        "ListAgentAliases" | "list_agent_aliases" => true,
-        "ListAgentCollaborators" | "list_agent_collaborators" => true,
-        "ListAgentKnowledgeBases" | "list_agent_knowledge_bases" => true,
-        "ListAgents" | "list_agents" => true,
-        "ListDataSources" | "list_data_sources" => true,
-        "ListFlowAliases" | "list_flow_aliases" => true,
-        "ListFlows" | "list_flows" => true,
-        "ListKnowledgeBases" | "list_knowledge_bases" => true,
-        "ListPrompts" | "list_prompts" => true,
-        "ListRetrievalInstructions" | "list_retrieval_instructions" => true,
-        "ListVpcConfigurations" | "list_vpc_configurations" => true,
-        _ => false,
-    }
+    matches!(operation, "GetKnowledgeBase" | "get_knowledge_base" | "ListAgentActionGroups" | "list_agent_action_groups" | "ListAgentAliases" | "list_agent_aliases" | "ListAgentCollaborators" | "list_agent_collaborators" | "ListAgentKnowledgeBases" | "list_agent_knowledge_bases" | "ListAgents" | "list_agents" | "ListDataSources" | "list_data_sources" | "ListFlowAliases" | "list_flow_aliases" | "ListFlows" | "list_flows" | "ListKnowledgeBases" | "list_knowledge_bases" | "ListPrompts" | "list_prompts" | "ListRetrievalInstructions" | "list_retrieval_instructions" | "ListVpcConfigurations" | "list_vpc_configurations")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -1,3 +1,4 @@
+use super::*;
 use crate::sdk_test_support::{ReplayResponse, SdkReplay, value_from_record};
 impl<'a, 'catalog> Scenario<'a, 'catalog> {
     pub(super) async fn new(catalog: &'a RuntimeCatalog<'catalog>, name: &str) -> TestResult<Self> {

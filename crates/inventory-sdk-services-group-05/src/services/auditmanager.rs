@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "auditmanager/op_list_assessment_frameworks.rs"]
 mod op_list_assessment_frameworks;
 #[path = "auditmanager/op_list_assessment_reports.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_auditmanager::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListAssessmentFrameworks" | "list_assessment_frameworks" => true,
-        "ListAssessmentReports" | "list_assessment_reports" => true,
-        "ListAssessments" | "list_assessments" => true,
-        "ListControls" | "list_controls" => true,
-        _ => false,
-    }
+    matches!(operation, "ListAssessmentFrameworks" | "list_assessment_frameworks" | "ListAssessmentReports" | "list_assessment_reports" | "ListAssessments" | "list_assessments" | "ListControls" | "list_controls")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

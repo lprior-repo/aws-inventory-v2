@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "route53_recovery_readiness/op_get_cell.rs"]
 mod op_get_cell;
 #[path = "route53_recovery_readiness/op_get_readiness_check.rs"]
@@ -35,18 +34,7 @@ fn client(context: &Context) -> Result<aws_sdk_route53recoveryreadiness::Client,
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetCell" | "get_cell" => true,
-        "GetReadinessCheck" | "get_readiness_check" => true,
-        "GetRecoveryGroup" | "get_recovery_group" => true,
-        "GetResourceSet" | "get_resource_set" => true,
-        "ListCells" | "list_cells" => true,
-        "ListReadinessChecks" | "list_readiness_checks" => true,
-        "ListRecoveryGroups" | "list_recovery_groups" => true,
-        "ListResourceSets" | "list_resource_sets" => true,
-        "ListTagsForResources" | "list_tags_for_resources" => true,
-        _ => false,
-    }
+    matches!(operation, "GetCell" | "get_cell" | "GetReadinessCheck" | "get_readiness_check" | "GetRecoveryGroup" | "get_recovery_group" | "GetResourceSet" | "get_resource_set" | "ListCells" | "list_cells" | "ListReadinessChecks" | "list_readiness_checks" | "ListRecoveryGroups" | "list_recovery_groups" | "ListResourceSets" | "list_resource_sets" | "ListTagsForResources" | "list_tags_for_resources")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "managedblockchain/op_create_accessor.rs"]
 mod op_create_accessor;
 #[path = "managedblockchain/op_create_network.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_managedblockchain::Client, SdkSer
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateAccessor" | "create_accessor" => true,
-        "CreateNetwork" | "create_network" => true,
-        "GetAccessor" | "get_accessor" => true,
-        "GetMember" | "get_member" => true,
-        "GetNetwork" | "get_network" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateAccessor" | "create_accessor" | "CreateNetwork" | "create_network" | "GetAccessor" | "get_accessor" | "GetMember" | "get_member" | "GetNetwork" | "get_network")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "elasticsearch_service/op_create_elasticsearch_domain.rs"]
 mod op_create_elasticsearch_domain;
 #[path = "elasticsearch_service/op_create_outbound_cross_cluster_search_connection.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_elasticsearch::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateElasticsearchDomain" | "create_elasticsearch_domain" => true,
-        "CreateOutboundCrossClusterSearchConnection" | "create_outbound_cross_cluster_search_connection" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateElasticsearchDomain" | "create_elasticsearch_domain" | "CreateOutboundCrossClusterSearchConnection" | "create_outbound_cross_cluster_search_connection")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

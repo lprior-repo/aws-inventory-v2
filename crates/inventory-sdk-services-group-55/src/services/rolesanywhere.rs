@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "rolesanywhere/op_list_crls.rs"]
 mod op_list_crls;
 #[path = "rolesanywhere/op_list_profiles.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_rolesanywhere::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListCrls" | "list_crls" => true,
-        "ListProfiles" | "list_profiles" => true,
-        "ListSubjects" | "list_subjects" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        "ListTrustAnchors" | "list_trust_anchors" => true,
-        _ => false,
-    }
+    matches!(operation, "ListCrls" | "list_crls" | "ListProfiles" | "list_profiles" | "ListSubjects" | "list_subjects" | "ListTagsForResource" | "list_tags_for_resource" | "ListTrustAnchors" | "list_trust_anchors")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

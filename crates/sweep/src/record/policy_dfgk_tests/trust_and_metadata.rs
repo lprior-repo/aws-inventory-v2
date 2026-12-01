@@ -113,7 +113,9 @@ pub(super) fn listed_role(document: &str) -> Vec<u8> {
         "Arn":"arn:aws:iam::123456789012:role/collector",
         "CreateDate":"2020-01-01T00:00:00Z",
         "AssumeRolePolicyDocument":document
-    }]}).to_string().into_bytes()
+    }]})
+    .to_string()
+    .into_bytes()
 }
 
 #[tokio::test]

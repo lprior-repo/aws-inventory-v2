@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "codeguru_reviewer/op_associate_repository.rs"]
 mod op_associate_repository;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_codegurureviewer::Client, SdkServ
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "AssociateRepository" | "associate_repository" => true,
-        _ => false,
-    }
+    matches!(operation, "AssociateRepository" | "associate_repository")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

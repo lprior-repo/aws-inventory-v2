@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "datasync/op_describe_location_azure_blob.rs"]
 mod op_describe_location_azure_blob;
 #[path = "datasync/op_describe_location_fsx_lustre.rs"]
@@ -33,17 +32,7 @@ fn client(context: &Context) -> Result<aws_sdk_datasync::Client, SdkServiceError
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeLocationAzureBlob" | "describe_location_azure_blob" => true,
-        "DescribeLocationFsxLustre" | "describe_location_fsx_lustre" => true,
-        "DescribeLocationFsxWindows" | "describe_location_fsx_windows" => true,
-        "DescribeLocationS3" | "describe_location_s3" => true,
-        "ListAgents" | "list_agents" => true,
-        "ListLocations" | "list_locations" => true,
-        "ListTaskExecutions" | "list_task_executions" => true,
-        "ListTasks" | "list_tasks" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeLocationAzureBlob" | "describe_location_azure_blob" | "DescribeLocationFsxLustre" | "describe_location_fsx_lustre" | "DescribeLocationFsxWindows" | "describe_location_fsx_windows" | "DescribeLocationS3" | "describe_location_s3" | "ListAgents" | "list_agents" | "ListLocations" | "list_locations" | "ListTaskExecutions" | "list_task_executions" | "ListTasks" | "list_tasks")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

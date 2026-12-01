@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "network_security_manager/op_get_deployment.rs"]
 mod op_get_deployment;
 #[path = "network_security_manager/op_get_policy.rs"]
@@ -33,17 +32,7 @@ fn client(context: &Context) -> Result<aws_sdk_networksecuritymanager::Client, S
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetDeployment" | "get_deployment" => true,
-        "GetPolicy" | "get_policy" => true,
-        "GetRule" | "get_rule" => true,
-        "GetScope" | "get_scope" => true,
-        "ListDeployments" | "list_deployments" => true,
-        "ListPolicies" | "list_policies" => true,
-        "ListRules" | "list_rules" => true,
-        "ListScopes" | "list_scopes" => true,
-        _ => false,
-    }
+    matches!(operation, "GetDeployment" | "get_deployment" | "GetPolicy" | "get_policy" | "GetRule" | "get_rule" | "GetScope" | "get_scope" | "ListDeployments" | "list_deployments" | "ListPolicies" | "list_policies" | "ListRules" | "list_rules" | "ListScopes" | "list_scopes")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "chatbot/op_create_custom_action.rs"]
 mod op_create_custom_action;
 
@@ -19,10 +17,7 @@ fn client(context: &Context) -> Result<aws_sdk_chatbot::Client, SdkServiceError>
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateCustomAction" | "create_custom_action" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateCustomAction" | "create_custom_action")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

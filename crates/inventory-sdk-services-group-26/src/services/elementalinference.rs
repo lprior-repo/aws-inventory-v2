@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "elementalinference/op_list_dictionaries.rs"]
 mod op_list_dictionaries;
 #[path = "elementalinference/op_list_feeds.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_elementalinference::Client, SdkSe
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListDictionaries" | "list_dictionaries" => true,
-        "ListFeeds" | "list_feeds" => true,
-        "ListFunctions" | "list_functions" => true,
-        "ListQuestionSetVersions" | "list_question_set_versions" => true,
-        "ListQuestionSets" | "list_question_sets" => true,
-        "ListScheduleActions" | "list_schedule_actions" => true,
-        _ => false,
-    }
+    matches!(operation, "ListDictionaries" | "list_dictionaries" | "ListFeeds" | "list_feeds" | "ListFunctions" | "list_functions" | "ListQuestionSetVersions" | "list_question_set_versions" | "ListQuestionSets" | "list_question_sets" | "ListScheduleActions" | "list_schedule_actions")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

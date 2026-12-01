@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "appfabric/op_create_app_bundle.rs"]
 mod op_create_app_bundle;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_appfabric::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateAppBundle" | "create_app_bundle" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateAppBundle" | "create_app_bundle")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

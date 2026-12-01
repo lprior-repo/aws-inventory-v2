@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "cloudwatchomni/op_get_intelligence_configuration.rs"]
 mod op_get_intelligence_configuration;
 #[path = "cloudwatchomni/op_list_access_grants.rs"]
@@ -31,16 +30,7 @@ fn client(context: &Context) -> Result<aws_sdk_cloudwatchomni::Client, SdkServic
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetIntelligenceConfiguration" | "get_intelligence_configuration" => true,
-        "ListAccessGrants" | "list_access_grants" => true,
-        "ListDomains" | "list_domains" => true,
-        "ListIntegrations" | "list_integrations" => true,
-        "ListLookups" | "list_lookups" => true,
-        "ListSpaces" | "list_spaces" => true,
-        "ListViews" | "list_views" => true,
-        _ => false,
-    }
+    matches!(operation, "GetIntelligenceConfiguration" | "get_intelligence_configuration" | "ListAccessGrants" | "list_access_grants" | "ListDomains" | "list_domains" | "ListIntegrations" | "list_integrations" | "ListLookups" | "list_lookups" | "ListSpaces" | "list_spaces" | "ListViews" | "list_views")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

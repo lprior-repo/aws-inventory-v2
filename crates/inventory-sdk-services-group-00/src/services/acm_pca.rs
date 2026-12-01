@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "acm_pca/op_describe_certificate_authority.rs"]
 mod op_describe_certificate_authority;
 #[path = "acm_pca/op_list_certificate_authorities.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_acmpca::Client, SdkServiceError> 
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeCertificateAuthority" | "describe_certificate_authority" => true,
-        "ListCertificateAuthorities" | "list_certificate_authorities" => true,
-        "ListPermissions" | "list_permissions" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeCertificateAuthority" | "describe_certificate_authority" | "ListCertificateAuthorities" | "list_certificate_authorities" | "ListPermissions" | "list_permissions")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

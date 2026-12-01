@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "backup_gateway/op_get_gateway.rs"]
 mod op_get_gateway;
 #[path = "backup_gateway/op_get_hypervisor.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_backupgateway::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetGateway" | "get_gateway" => true,
-        "GetHypervisor" | "get_hypervisor" => true,
-        "GetVirtualMachine" | "get_virtual_machine" => true,
-        "ListGateways" | "list_gateways" => true,
-        "ListHypervisors" | "list_hypervisors" => true,
-        "ListVirtualMachines" | "list_virtual_machines" => true,
-        _ => false,
-    }
+    matches!(operation, "GetGateway" | "get_gateway" | "GetHypervisor" | "get_hypervisor" | "GetVirtualMachine" | "get_virtual_machine" | "ListGateways" | "list_gateways" | "ListHypervisors" | "list_hypervisors" | "ListVirtualMachines" | "list_virtual_machines")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "detective/op_list_graphs.rs"]
 mod op_list_graphs;
 #[path = "detective/op_list_invitations.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_detective::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListGraphs" | "list_graphs" => true,
-        "ListInvitations" | "list_invitations" => true,
-        "ListMembers" | "list_members" => true,
-        "ListOrganizationAdminAccounts" | "list_organization_admin_accounts" => true,
-        _ => false,
-    }
+    matches!(operation, "ListGraphs" | "list_graphs" | "ListInvitations" | "list_invitations" | "ListMembers" | "list_members" | "ListOrganizationAdminAccounts" | "list_organization_admin_accounts")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

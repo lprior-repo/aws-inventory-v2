@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "machine_learning/op_describe_batch_predictions.rs"]
 mod op_describe_batch_predictions;
 #[path = "machine_learning/op_describe_evaluations.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_machinelearning::Client, SdkServi
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeBatchPredictions" | "describe_batch_predictions" => true,
-        "DescribeEvaluations" | "describe_evaluations" => true,
-        "DescribeMLModels" | "describe_ml_models" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeBatchPredictions" | "describe_batch_predictions" | "DescribeEvaluations" | "describe_evaluations" | "DescribeMLModels" | "describe_ml_models")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

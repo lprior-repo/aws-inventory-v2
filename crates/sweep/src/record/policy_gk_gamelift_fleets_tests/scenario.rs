@@ -112,8 +112,7 @@ impl Scenario {
         assert_eq!(lease.scope().parent(), None);
         let _endpoint = routing::resolve(plan, &region)?;
         let actual = input::merge_input(&base, &fields)?;
-        let body =
-            crate::record::policy_gk_root_tests::cbor::response(plan, &body)?;
+        let body = crate::record::policy_gk_root_tests::cbor::response(plan, &body)?;
         let (sdk_page, wire) =
             crate::sdk_test_support::invoke_replay(plan, region.as_str(), &actual, body).await?;
         verify_wire(page, &wire)?;
@@ -220,10 +219,7 @@ pub(super) fn plan<'r, 'a>(catalog: &'r RuntimeCatalog<'a>) -> TestResult<&'r Ca
         .ok_or_else(|| "container fleet plan absent".into())
 }
 
-fn verify_wire(
-    page: usize,
-    wire: &crate::sdk_test_support::CapturedRequest,
-) -> TestResult {
+fn verify_wire(page: usize, wire: &crate::sdk_test_support::CapturedRequest) -> TestResult {
     let expected = match page {
         0 => json!({}),
         1 => json!({"NextToken":"second"}),

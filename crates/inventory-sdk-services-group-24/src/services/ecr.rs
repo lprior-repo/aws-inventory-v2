@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "ecr/op_describe_images.rs"]
 mod op_describe_images;
 #[path = "ecr/op_describe_pull_through_cache_rules.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_ecr::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeImages" | "describe_images" => true,
-        "DescribePullThroughCacheRules" | "describe_pull_through_cache_rules" => true,
-        "DescribeReplicationBackfillResults" | "describe_replication_backfill_results" => true,
-        "DescribeRepositories" | "describe_repositories" => true,
-        "DescribeRepositoryCreationTemplates" | "describe_repository_creation_templates" => true,
-        "ListReplicationBackfills" | "list_replication_backfills" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeImages" | "describe_images" | "DescribePullThroughCacheRules" | "describe_pull_through_cache_rules" | "DescribeReplicationBackfillResults" | "describe_replication_backfill_results" | "DescribeRepositories" | "describe_repositories" | "DescribeRepositoryCreationTemplates" | "describe_repository_creation_templates" | "ListReplicationBackfills" | "list_replication_backfills")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

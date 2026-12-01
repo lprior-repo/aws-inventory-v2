@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "migration_hub_refactor_spaces/op_list_applications.rs"]
 mod op_list_applications;
 #[path = "migration_hub_refactor_spaces/op_list_environments.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_migrationhubrefactorspaces::Clien
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListApplications" | "list_applications" => true,
-        "ListEnvironments" | "list_environments" => true,
-        "ListServices" | "list_services" => true,
-        _ => false,
-    }
+    matches!(operation, "ListApplications" | "list_applications" | "ListEnvironments" | "list_environments" | "ListServices" | "list_services")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

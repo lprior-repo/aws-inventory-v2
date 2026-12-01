@@ -113,8 +113,9 @@ async fn given_two_portals_when_empty_child_pages_resume_then_monitor_resources_
             "ListProjects" => assert_eq!(query(&wire, "portalId")?, parent),
             "ListDashboards" => assert_eq!(query(&wire, "projectId")?, parent),
             "ListAccessPolicies" => {
-                let (resource_type, resource_id) =
-                    parent.split_once('/').ok_or("policy scope fixture malformed")?;
+                let (resource_type, resource_id) = parent
+                    .split_once('/')
+                    .ok_or("policy scope fixture malformed")?;
                 assert_eq!(query(&wire, "resourceType")?, resource_type);
                 assert_eq!(query(&wire, "resourceId")?, resource_id);
                 assert_eq!(expected_branch.as_deref(), Some(resource_type));

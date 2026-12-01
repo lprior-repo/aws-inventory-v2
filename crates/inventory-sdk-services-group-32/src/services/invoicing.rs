@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "invoicing/op_list_invoice_units.rs"]
 mod op_list_invoice_units;
 #[path = "invoicing/op_list_procurement_portal_preferences.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_invoicing::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListInvoiceUnits" | "list_invoice_units" => true,
-        "ListProcurementPortalPreferences" | "list_procurement_portal_preferences" => true,
-        _ => false,
-    }
+    matches!(operation, "ListInvoiceUnits" | "list_invoice_units" | "ListProcurementPortalPreferences" | "list_procurement_portal_preferences")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "greengrassv2/op_describe_component.rs"]
 mod op_describe_component;
 #[path = "greengrassv2/op_list_client_devices_associated_with_core_device.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_greengrassv2::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeComponent" | "describe_component" => true,
-        "ListClientDevicesAssociatedWithCoreDevice" | "list_client_devices_associated_with_core_device" => true,
-        "ListComponentVersions" | "list_component_versions" => true,
-        "ListComponents" | "list_components" => true,
-        "ListCoreDevices" | "list_core_devices" => true,
-        "ListDeployments" | "list_deployments" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeComponent" | "describe_component" | "ListClientDevicesAssociatedWithCoreDevice" | "list_client_devices_associated_with_core_device" | "ListComponentVersions" | "list_component_versions" | "ListComponents" | "list_components" | "ListCoreDevices" | "list_core_devices" | "ListDeployments" | "list_deployments")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

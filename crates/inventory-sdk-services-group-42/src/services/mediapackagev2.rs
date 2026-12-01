@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "mediapackagev2/op_get_channel_group.rs"]
 mod op_get_channel_group;
 #[path = "mediapackagev2/op_list_channel_groups.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_mediapackagev2::Client, SdkServic
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetChannelGroup" | "get_channel_group" => true,
-        "ListChannelGroups" | "list_channel_groups" => true,
-        "ListChannels" | "list_channels" => true,
-        "ListOriginEndpoints" | "list_origin_endpoints" => true,
-        _ => false,
-    }
+    matches!(operation, "GetChannelGroup" | "get_channel_group" | "ListChannelGroups" | "list_channel_groups" | "ListChannels" | "list_channels" | "ListOriginEndpoints" | "list_origin_endpoints")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

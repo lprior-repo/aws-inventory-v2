@@ -17,7 +17,10 @@ async fn given_services_networks_listeners_and_ip_or_lambda_groups_when_summary_
     let (request, wire) = scenario.request(buckets, &lease).await?;
     assert_eq!(wire.method(), http::Method::GET);
     let endpoint = routing::resolve(buckets, &RegionId::parse("us-east-1")?)?;
-    assert_eq!(endpoint.url.host_str(), Some("s3.us-east-1.amazonaws.com"));
+    assert_eq!(
+        http::Uri::try_from(endpoint.url.as_str())?.host(),
+        Some("s3.us-east-1.amazonaws.com")
+    );
     scenario
         .apply(
             &catalog,

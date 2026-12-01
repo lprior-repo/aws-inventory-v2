@@ -55,7 +55,7 @@ impl AccessDeniedPeer {
 
     pub(super) async fn shutdown(mut self) -> Result<()> {
         if let Some(sender) = self.shutdown.take() {
-            sender.send(()).unwrap_or(());
+            signal_stopped(sender);
         }
         let mut task = self
             .task
@@ -76,7 +76,7 @@ impl AccessDeniedPeer {
 impl Drop for AccessDeniedPeer {
     fn drop(&mut self) {
         if let Some(sender) = self.shutdown.take() {
-            sender.send(()).unwrap_or(());
+            signal_stopped(sender);
         }
         if let Some(task) = self.task.take() {
             task.abort();
@@ -176,8 +176,8 @@ fn complete_body(bytes: &[u8]) -> Result<Option<Vec<u8>>> {
     )?;
     let length = headers
         .lines()
-        .find_map(content_length)
-        .context("AWS request omitted Content-Length")?;
+        .find_map(|line| content_length(line).transpose())
+        .context("AWS request omitted Content-Length")??;
     ensure!(
         length <= MAX_REQUEST_BYTES,
         "AWS request exceeds the configured body limit"
@@ -195,11 +195,26 @@ fn complete_body(bytes: &[u8]) -> Result<Option<Vec<u8>>> {
     Ok(bytes.get(start..end).map(|body| body.to_vec()))
 }
 
-fn content_length(line: &str) -> Option<usize> {
-    let (name, value) = line.split_once(':')?;
-    name.eq_ignore_ascii_case("content-length")
-        .then(|| value.trim().parse().ok())
-        .flatten()
+fn signal_stopped(sender: oneshot::Sender<()>) {
+    match sender.send(()) {
+        Ok(()) => {}
+        // A dropped receiver means the peer task already exited, so there is nothing left to stop.
+        Err(()) => {}
+    }
+}
+
+fn content_length(line: &str) -> Result<Option<usize>> {
+    let Some((name, value)) = line.split_once(':') else {
+        return Ok(None);
+    };
+    if !name.eq_ignore_ascii_case("content-length") {
+        return Ok(None);
+    }
+    value
+        .trim()
+        .parse()
+        .map(Some)
+        .context("AWS request Content-Length is invalid")
 }
 
 fn is_sigv4_authorization(line: &str) -> bool {

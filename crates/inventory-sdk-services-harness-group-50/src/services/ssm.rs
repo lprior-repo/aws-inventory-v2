@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "ssm/op_create_activation.rs"]
 mod op_create_activation;
 
@@ -19,10 +17,7 @@ fn client(context: &Context) -> Result<aws_sdk_ssm::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateActivation" | "create_activation" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateActivation" | "create_activation")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

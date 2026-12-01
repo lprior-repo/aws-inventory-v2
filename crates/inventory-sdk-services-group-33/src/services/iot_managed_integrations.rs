@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "iot_managed_integrations/op_list_account_associations.rs"]
 mod op_list_account_associations;
 #[path = "iot_managed_integrations/op_list_cloud_connectors.rs"]
@@ -39,20 +38,7 @@ fn client(context: &Context) -> Result<aws_sdk_iotmanagedintegrations::Client, S
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListAccountAssociations" | "list_account_associations" => true,
-        "ListCloudConnectors" | "list_cloud_connectors" => true,
-        "ListConnectorDestinations" | "list_connector_destinations" => true,
-        "ListCredentialLockers" | "list_credential_lockers" => true,
-        "ListDestinations" | "list_destinations" => true,
-        "ListEventLogConfigurations" | "list_event_log_configurations" => true,
-        "ListManagedThings" | "list_managed_things" => true,
-        "ListNotificationConfigurations" | "list_notification_configurations" => true,
-        "ListOtaTaskConfigurations" | "list_ota_task_configurations" => true,
-        "ListOtaTasks" | "list_ota_tasks" => true,
-        "ListProvisioningProfiles" | "list_provisioning_profiles" => true,
-        _ => false,
-    }
+    matches!(operation, "ListAccountAssociations" | "list_account_associations" | "ListCloudConnectors" | "list_cloud_connectors" | "ListConnectorDestinations" | "list_connector_destinations" | "ListCredentialLockers" | "list_credential_lockers" | "ListDestinations" | "list_destinations" | "ListEventLogConfigurations" | "list_event_log_configurations" | "ListManagedThings" | "list_managed_things" | "ListNotificationConfigurations" | "list_notification_configurations" | "ListOtaTaskConfigurations" | "list_ota_task_configurations" | "ListOtaTasks" | "list_ota_tasks" | "ListProvisioningProfiles" | "list_provisioning_profiles")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

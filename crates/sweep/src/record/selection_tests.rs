@@ -66,7 +66,11 @@ async fn ec2_page(
     );
     let terminal = br#"<DescribeInstancesResponse><reservationSet/></DescribeInstancesResponse>"#;
     let responses = [
-        ReplayResponse::new(http::StatusCode::OK, headers.clone(), xml),
+        ReplayResponse::new(
+            http::StatusCode::OK,
+            headers.clone(),
+            bytes::Bytes::copy_from_slice(xml),
+        ),
         ReplayResponse::new(http::StatusCode::OK, headers, terminal.as_slice()),
     ];
     let mut replay = SdkReplay::new(responses).await?;
@@ -83,7 +87,12 @@ async fn ec2_page(
     )
     .await?;
     let cursor = crate::execution::page::cursor::Cursor::default()
-        .next(plan.pagination(), &first.record, &http::HeaderMap::new(), 10)?
+        .next(
+            plan.pagination(),
+            &first.record,
+            &http::HeaderMap::new(),
+            10,
+        )?
         .ok_or("XML nextToken did not produce a checkpoint")?;
     let cursor = crate::execution::page::cursor::Cursor::decode(Some(cursor.cursor.as_bytes()))?;
     let fields = cursor.request_fields(plan.pagination())?;
@@ -104,11 +113,11 @@ async fn ec2_page(
     Ok((first.record, request))
 }
 
-fn page(value: Value) -> Result<Record, inventory_core::record::RecordError> {
-    Record::encode(&Value::Map(BTreeMap::from([(
+fn page(value: Value) -> Result<Record, Box<dyn std::error::Error>> {
+    Ok(Record::encode(&Value::Map(BTreeMap::from([(
         Key::Field(FieldId::new(1)?),
         value,
-    )])))
+    )])))?)
 }
 
 #[test]
@@ -370,19 +379,17 @@ async fn compiled_apprunner_round_trips_list_services_pagination() -> TestResult
 
 async fn apprunner_pages(
     plan: &inventory_core::catalog::runtime::CallablePlan<'_>,
-) -> Result<
-    (
-        Record,
-        Record,
-        crate::sdk_test_support::CapturedRequest,
-    ),
-    Box<dyn std::error::Error>,
-> {
+) -> Result<(Record, Record, crate::sdk_test_support::CapturedRequest), Box<dyn std::error::Error>>
+{
     use crate::sdk_test_support::{SdkReplay, invoke, value_from_record};
     use serde_json::json;
     let responses = [
-        apprunner_response(json!({"ServiceSummaryList":[{"ServiceArn":"arn:aws:apprunner:us-east-1:123456789012:service/app-one/0123456789abcdef0123456789abcdef","ServiceName":"app-one","Status":"RUNNING"}],"NextToken":"page-two"}))?,
-        apprunner_response(json!({"ServiceSummaryList":[{"ServiceArn":"arn:aws:apprunner:us-east-1:123456789012:service/app-two/fedcba9876543210fedcba9876543210","ServiceName":"app-two","Status":"PAUSED"}]}))?,
+        apprunner_response(
+            json!({"ServiceSummaryList":[{"ServiceArn":"arn:aws:apprunner:us-east-1:123456789012:service/app-one/0123456789abcdef0123456789abcdef","ServiceName":"app-one","Status":"RUNNING"}],"NextToken":"page-two"}),
+        )?,
+        apprunner_response(
+            json!({"ServiceSummaryList":[{"ServiceArn":"arn:aws:apprunner:us-east-1:123456789012:service/app-two/fedcba9876543210fedcba9876543210","ServiceName":"app-two","Status":"PAUSED"}]}),
+        )?,
     ];
     let mut replay = SdkReplay::new(responses).await?;
     let context = replay
@@ -448,5 +455,8 @@ fn apprunner_resumed_input(
         path: page_size.path.clone(),
         value: page_size.value(),
     });
-    crate::input::merge_input(&crate::input::root_bindings(plan, None, None)?, &fields)
+    Ok(crate::input::merge_input(
+        &crate::input::root_bindings(plan, None, None)?,
+        &fields,
+    )?)
 }

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "redshift_serverless/op_list_custom_domain_associations.rs"]
 mod op_list_custom_domain_associations;
 #[path = "redshift_serverless/op_list_endpoint_access.rs"]
@@ -43,22 +42,7 @@ fn client(context: &Context) -> Result<aws_sdk_redshiftserverless::Client, SdkSe
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListCustomDomainAssociations" | "list_custom_domain_associations" => true,
-        "ListEndpointAccess" | "list_endpoint_access" => true,
-        "ListManagedWorkgroups" | "list_managed_workgroups" => true,
-        "ListNamespaces" | "list_namespaces" => true,
-        "ListRecoveryPoints" | "list_recovery_points" => true,
-        "ListReservations" | "list_reservations" => true,
-        "ListScheduledActions" | "list_scheduled_actions" => true,
-        "ListSnapshotCopyConfigurations" | "list_snapshot_copy_configurations" => true,
-        "ListSnapshots" | "list_snapshots" => true,
-        "ListTableRestoreStatus" | "list_table_restore_status" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        "ListUsageLimits" | "list_usage_limits" => true,
-        "ListWorkgroups" | "list_workgroups" => true,
-        _ => false,
-    }
+    matches!(operation, "ListCustomDomainAssociations" | "list_custom_domain_associations" | "ListEndpointAccess" | "list_endpoint_access" | "ListManagedWorkgroups" | "list_managed_workgroups" | "ListNamespaces" | "list_namespaces" | "ListRecoveryPoints" | "list_recovery_points" | "ListReservations" | "list_reservations" | "ListScheduledActions" | "list_scheduled_actions" | "ListSnapshotCopyConfigurations" | "list_snapshot_copy_configurations" | "ListSnapshots" | "list_snapshots" | "ListTableRestoreStatus" | "list_table_restore_status" | "ListTagsForResource" | "list_tags_for_resource" | "ListUsageLimits" | "list_usage_limits" | "ListWorkgroups" | "list_workgroups")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "migration_hub/op_list_application_states.rs"]
 mod op_list_application_states;
 #[path = "migration_hub/op_list_progress_update_streams.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_migrationhub::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListApplicationStates" | "list_application_states" => true,
-        "ListProgressUpdateStreams" | "list_progress_update_streams" => true,
-        _ => false,
-    }
+    matches!(operation, "ListApplicationStates" | "list_application_states" | "ListProgressUpdateStreams" | "list_progress_update_streams")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

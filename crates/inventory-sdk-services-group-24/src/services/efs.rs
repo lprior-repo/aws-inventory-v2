@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "efs/op_describe_access_points.rs"]
 mod op_describe_access_points;
 #[path = "efs/op_describe_file_systems.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_efs::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeAccessPoints" | "describe_access_points" => true,
-        "DescribeFileSystems" | "describe_file_systems" => true,
-        "DescribeMountTargets" | "describe_mount_targets" => true,
-        "DescribeReplicationConfigurations" | "describe_replication_configurations" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeAccessPoints" | "describe_access_points" | "DescribeFileSystems" | "describe_file_systems" | "DescribeMountTargets" | "describe_mount_targets" | "DescribeReplicationConfigurations" | "describe_replication_configurations")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

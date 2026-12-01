@@ -195,9 +195,11 @@ pub(super) fn assert_invalid_value(error: &(dyn std::error::Error + 'static)) ->
     else {
         return Err(format!("expected InvalidValue, got {error}").into());
     };
-    assert!(violations
-        .iter()
-        .any(|violation| violation.rule() == overlay::ViolationRule::InvalidValue));
+    assert!(
+        violations
+            .iter()
+            .any(|violation| violation.rule() == overlay::ViolationRule::InvalidValue)
+    );
     Ok(())
 }
 

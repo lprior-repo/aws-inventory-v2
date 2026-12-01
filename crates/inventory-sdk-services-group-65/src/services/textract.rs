@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "textract/op_get_adapter.rs"]
 mod op_get_adapter;
 #[path = "textract/op_get_adapter_version.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_textract::Client, SdkServiceError
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetAdapter" | "get_adapter" => true,
-        "GetAdapterVersion" | "get_adapter_version" => true,
-        "ListAdapterVersions" | "list_adapter_versions" => true,
-        "ListAdapters" | "list_adapters" => true,
-        "ListProjects" | "list_projects" => true,
-        _ => false,
-    }
+    matches!(operation, "GetAdapter" | "get_adapter" | "GetAdapterVersion" | "get_adapter_version" | "ListAdapterVersions" | "list_adapter_versions" | "ListAdapters" | "list_adapters" | "ListProjects" | "list_projects")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

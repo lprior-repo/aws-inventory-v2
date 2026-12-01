@@ -58,7 +58,7 @@ async fn given_account_when_sdk_probes_list_analyses_then_request_path_contains_
         account: Some(&account),
         endpoint_override: Some(&endpoint),
     };
-    let probe = call_once(&catalog, &context, &executor, plan, scope);
+    let probe = async { Ok(call_once(&catalog, &context, &executor, plan, scope).await?) };
     let (_, requests) = server
         .capture_with(probe, |request| {
             if request.starts_with("POST /accounts/111122223333/analyses ") {
@@ -172,7 +172,7 @@ async fn run_probe(
         account: None,
         endpoint_override: Some(&endpoint),
     };
-    let probe = call_once(&catalog, &context, &executor, plan, scope);
+    let probe = async { Ok(call_once(&catalog, &context, &executor, plan, scope).await?) };
     server
         .capture_with(probe, |request| {
             if server::target(request)? == operation {
@@ -466,7 +466,13 @@ async fn given_staged_operation_cycle_when_probing_children_then_reentry_termina
         .skip(1)
         .map(|request| body(request).map(|body| body.get("UserPoolId").cloned()))
         .collect::<TestResult<Vec<_>>>()?;
-    assert_eq!(pool_ids, [Some(serde_json::json!("pool-1")); 2]);
+    assert_eq!(
+        pool_ids,
+        [
+            Some(serde_json::json!("pool-1")),
+            Some(serde_json::json!("pool-1"))
+        ]
+    );
     assert!(
         matches!(outcomes.as_slice(), [("ListUserPoolClients", ChildProbeOutcome::Called { items: 2, errors })] if errors.is_empty())
     );

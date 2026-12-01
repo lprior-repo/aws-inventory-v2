@@ -1,3 +1,5 @@
+use super::super::super::PageParts;
+use super::*;
 use crate::sdk_test_support::{ReplayResponse, SdkReplay, value_from_record};
 impl<'a, 'catalog> Scenario<'a, 'catalog> {
     pub(super) async fn new(catalog: &'a RuntimeCatalog<'catalog>, name: &str) -> TestResult<Self> {
@@ -160,7 +162,7 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         .await?;
         self.commit_parts(lease, parts).await
     }
-    async fn commit_parts(&self, lease: WorkLease, parts: super::super::PageParts) -> TestResult {
+    async fn commit_parts(&self, lease: WorkLease, parts: PageParts) -> TestResult {
         let done = parts.next.is_none();
         let (next_token, continuation_digest) = parts.next.map_or((None, None), |advance| {
             (

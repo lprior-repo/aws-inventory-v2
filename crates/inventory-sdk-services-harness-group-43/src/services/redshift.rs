@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "redshift/op_create_cluster.rs"]
 mod op_create_cluster;
 #[path = "redshift/op_create_cluster_snapshot.rs"]
@@ -45,23 +44,7 @@ fn client(context: &Context) -> Result<aws_sdk_redshift::Client, SdkServiceError
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateCluster" | "create_cluster" => true,
-        "CreateClusterSnapshot" | "create_cluster_snapshot" => true,
-        "CreateClusterSubnetGroup" | "create_cluster_subnet_group" => true,
-        "CreateEndpointAccess" | "create_endpoint_access" => true,
-        "CreateEventSubscription" | "create_event_subscription" => true,
-        "CreateHsmClientCertificate" | "create_hsm_client_certificate" => true,
-        "CreateHsmConfiguration" | "create_hsm_configuration" => true,
-        "CreateIntegration" | "create_integration" => true,
-        "CreateQev2IdcApplication" | "create_qev2_idc_application" => true,
-        "CreateRedshiftIdcApplication" | "create_redshift_idc_application" => true,
-        "CreateScheduledAction" | "create_scheduled_action" => true,
-        "CreateSnapshotCopyGrant" | "create_snapshot_copy_grant" => true,
-        "CreateSnapshotSchedule" | "create_snapshot_schedule" => true,
-        "CreateUsageLimit" | "create_usage_limit" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateCluster" | "create_cluster" | "CreateClusterSnapshot" | "create_cluster_snapshot" | "CreateClusterSubnetGroup" | "create_cluster_subnet_group" | "CreateEndpointAccess" | "create_endpoint_access" | "CreateEventSubscription" | "create_event_subscription" | "CreateHsmClientCertificate" | "create_hsm_client_certificate" | "CreateHsmConfiguration" | "create_hsm_configuration" | "CreateIntegration" | "create_integration" | "CreateQev2IdcApplication" | "create_qev2_idc_application" | "CreateRedshiftIdcApplication" | "create_redshift_idc_application" | "CreateScheduledAction" | "create_scheduled_action" | "CreateSnapshotCopyGrant" | "create_snapshot_copy_grant" | "CreateSnapshotSchedule" | "create_snapshot_schedule" | "CreateUsageLimit" | "create_usage_limit")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

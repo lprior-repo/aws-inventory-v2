@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "deadline/op_list_budgets.rs"]
 mod op_list_budgets;
 #[path = "deadline/op_list_farms.rs"]
@@ -41,21 +40,7 @@ fn client(context: &Context) -> Result<aws_sdk_deadline::Client, SdkServiceError
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListBudgets" | "list_budgets" => true,
-        "ListFarms" | "list_farms" => true,
-        "ListFleets" | "list_fleets" => true,
-        "ListLicenseEndpoints" | "list_license_endpoints" => true,
-        "ListLimits" | "list_limits" => true,
-        "ListMonitors" | "list_monitors" => true,
-        "ListQueueEnvironments" | "list_queue_environments" => true,
-        "ListQueueFleetAssociations" | "list_queue_fleet_associations" => true,
-        "ListQueueLimitAssociations" | "list_queue_limit_associations" => true,
-        "ListQueues" | "list_queues" => true,
-        "ListStorageProfiles" | "list_storage_profiles" => true,
-        "ListVolumes" | "list_volumes" => true,
-        _ => false,
-    }
+    matches!(operation, "ListBudgets" | "list_budgets" | "ListFarms" | "list_farms" | "ListFleets" | "list_fleets" | "ListLicenseEndpoints" | "list_license_endpoints" | "ListLimits" | "list_limits" | "ListMonitors" | "list_monitors" | "ListQueueEnvironments" | "list_queue_environments" | "ListQueueFleetAssociations" | "list_queue_fleet_associations" | "ListQueueLimitAssociations" | "list_queue_limit_associations" | "ListQueues" | "list_queues" | "ListStorageProfiles" | "list_storage_profiles" | "ListVolumes" | "list_volumes")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

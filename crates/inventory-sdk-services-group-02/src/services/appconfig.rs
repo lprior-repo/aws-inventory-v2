@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "appconfig/op_get_application.rs"]
 mod op_get_application;
 #[path = "appconfig/op_get_deployment_strategy.rs"]
@@ -35,18 +34,7 @@ fn client(context: &Context) -> Result<aws_sdk_appconfig::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetApplication" | "get_application" => true,
-        "GetDeploymentStrategy" | "get_deployment_strategy" => true,
-        "GetExtensionAssociation" | "get_extension_association" => true,
-        "ListApplications" | "list_applications" => true,
-        "ListConfigurationProfiles" | "list_configuration_profiles" => true,
-        "ListDeploymentStrategies" | "list_deployment_strategies" => true,
-        "ListEnvironments" | "list_environments" => true,
-        "ListExperimentDefinitions" | "list_experiment_definitions" => true,
-        "ListExtensionAssociations" | "list_extension_associations" => true,
-        _ => false,
-    }
+    matches!(operation, "GetApplication" | "get_application" | "GetDeploymentStrategy" | "get_deployment_strategy" | "GetExtensionAssociation" | "get_extension_association" | "ListApplications" | "list_applications" | "ListConfigurationProfiles" | "list_configuration_profiles" | "ListDeploymentStrategies" | "list_deployment_strategies" | "ListEnvironments" | "list_environments" | "ListExperimentDefinitions" | "list_experiment_definitions" | "ListExtensionAssociations" | "list_extension_associations")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

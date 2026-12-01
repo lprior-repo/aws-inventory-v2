@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "wisdom/op_create_assistant.rs"]
 mod op_create_assistant;
 #[path = "wisdom/op_create_assistant_association.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_wisdom::Client, SdkServiceError> 
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateAssistant" | "create_assistant" => true,
-        "CreateAssistantAssociation" | "create_assistant_association" => true,
-        "CreateContent" | "create_content" => true,
-        "CreateKnowledgeBase" | "create_knowledge_base" => true,
-        "CreateQuickResponse" | "create_quick_response" => true,
-        "StartContentUpload" | "start_content_upload" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateAssistant" | "create_assistant" | "CreateAssistantAssociation" | "create_assistant_association" | "CreateContent" | "create_content" | "CreateKnowledgeBase" | "create_knowledge_base" | "CreateQuickResponse" | "create_quick_response" | "StartContentUpload" | "start_content_upload")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

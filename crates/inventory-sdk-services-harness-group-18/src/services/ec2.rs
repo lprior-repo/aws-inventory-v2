@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "ec2/op_allocate_address.rs"]
 mod op_allocate_address;
 #[path = "ec2/op_create_flow_logs.rs"]
@@ -41,21 +40,7 @@ fn client(context: &Context) -> Result<aws_sdk_ec2::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "AllocateAddress" | "allocate_address" => true,
-        "CreateFlowLogs" | "create_flow_logs" => true,
-        "CreateInternetGateway" | "create_internet_gateway" => true,
-        "CreateKeyPair" | "create_key_pair" => true,
-        "CreateLaunchTemplate" | "create_launch_template" => true,
-        "CreateSecurityGroup" | "create_security_group" => true,
-        "CreateSnapshot" | "create_snapshot" => true,
-        "CreateSubnet" | "create_subnet" => true,
-        "CreateTransitGateway" | "create_transit_gateway" => true,
-        "CreateVolume" | "create_volume" => true,
-        "CreateVpc" | "create_vpc" => true,
-        "CreateVpcEndpoint" | "create_vpc_endpoint" => true,
-        _ => false,
-    }
+    matches!(operation, "AllocateAddress" | "allocate_address" | "CreateFlowLogs" | "create_flow_logs" | "CreateInternetGateway" | "create_internet_gateway" | "CreateKeyPair" | "create_key_pair" | "CreateLaunchTemplate" | "create_launch_template" | "CreateSecurityGroup" | "create_security_group" | "CreateSnapshot" | "create_snapshot" | "CreateSubnet" | "create_subnet" | "CreateTransitGateway" | "create_transit_gateway" | "CreateVolume" | "create_volume" | "CreateVpc" | "create_vpc" | "CreateVpcEndpoint" | "create_vpc_endpoint")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

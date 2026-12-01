@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "outposts/op_create_outpost.rs"]
 mod op_create_outpost;
 #[path = "outposts/op_create_site.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_outposts::Client, SdkServiceError
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateOutpost" | "create_outpost" => true,
-        "CreateSite" | "create_site" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateOutpost" | "create_outpost" | "CreateSite" | "create_site")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

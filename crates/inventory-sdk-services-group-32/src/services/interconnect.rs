@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "interconnect/op_list_connections.rs"]
 mod op_list_connections;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_interconnect::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListConnections" | "list_connections" => true,
-        _ => false,
-    }
+    matches!(operation, "ListConnections" | "list_connections")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

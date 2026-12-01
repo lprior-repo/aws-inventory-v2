@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "launch_wizard/op_list_deployments.rs"]
 mod op_list_deployments;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_launchwizard::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListDeployments" | "list_deployments" => true,
-        _ => false,
-    }
+    matches!(operation, "ListDeployments" | "list_deployments")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

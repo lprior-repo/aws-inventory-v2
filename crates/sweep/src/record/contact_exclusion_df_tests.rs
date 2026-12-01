@@ -1,4 +1,5 @@
-use super::contact_exclusion_support::{assert_contact_dropped, Case, TestResult, ADDRESS};
+use super::contact_exclusion_support::{ADDRESS, Case, assert_contact_dropped};
+use crate::sdk_test_support::TestResult;
 use inventory_core::catalog::runtime::RuntimeProtocol as Protocol;
 use serde_json::json;
 

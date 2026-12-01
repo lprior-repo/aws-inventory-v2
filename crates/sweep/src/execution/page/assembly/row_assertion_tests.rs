@@ -1,5 +1,7 @@
 use super::*;
 use crate::consumer_fixture as fixture;
+use crate::execution::page::preparation;
+use crate::sdk_test_support::{ReplayResponse, SdkReplay};
 use fixture::TestResult;
 use inventory_core::{
     inventory::{Kind, OperationId, Region, ResourceId, ResourceKey, ScopeKey, ServiceId},

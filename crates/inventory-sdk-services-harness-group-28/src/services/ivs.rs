@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "ivs/op_create_ad_configuration.rs"]
 mod op_create_ad_configuration;
 #[path = "ivs/op_create_channel.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_ivs::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateAdConfiguration" | "create_ad_configuration" => true,
-        "CreateChannel" | "create_channel" => true,
-        "CreateRecordingConfiguration" | "create_recording_configuration" => true,
-        "GetStreamKey" | "get_stream_key" => true,
-        "ImportPlaybackKeyPair" | "import_playback_key_pair" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateAdConfiguration" | "create_ad_configuration" | "CreateChannel" | "create_channel" | "CreateRecordingConfiguration" | "create_recording_configuration" | "GetStreamKey" | "get_stream_key" | "ImportPlaybackKeyPair" | "import_playback_key_pair")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

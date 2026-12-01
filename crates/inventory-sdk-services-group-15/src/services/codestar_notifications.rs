@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "codestar_notifications/op_describe_notification_rule.rs"]
 mod op_describe_notification_rule;
 #[path = "codestar_notifications/op_list_notification_rules.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_codestarnotifications::Client, Sd
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeNotificationRule" | "describe_notification_rule" => true,
-        "ListNotificationRules" | "list_notification_rules" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeNotificationRule" | "describe_notification_rule" | "ListNotificationRules" | "list_notification_rules")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

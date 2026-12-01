@@ -8,8 +8,12 @@ mod cli;
 mod comparison;
 #[path = "probe/context.rs"]
 mod context;
+#[path = "probe/context_report.rs"]
+mod context_report;
 #[path = "../../catalog-tool/tests/support/bindings.rs"]
 mod fixture;
+#[path = "probe/outcome.rs"]
+mod outcome;
 #[path = "probe/pair.rs"]
 mod pair;
 #[path = "probe/proof.rs"]
@@ -20,6 +24,8 @@ mod rest;
 mod scoped;
 #[path = "probe/server.rs"]
 mod server;
+#[path = "probe/service_model.rs"]
+mod service_model;
 #[path = "probe/skip_execution.rs"]
 mod skip_execution;
 #[path = "../../catalog-tool/tests/support/skip_runtime.rs"]
@@ -126,7 +132,7 @@ async fn given_child_plan_when_calling_once_then_root_contract_rejects_before_tr
 async fn given_no_python_when_probe_cli_runs_then_report_contains_every_enumeration() -> TestResult
 {
     let bytes = catalog::cognito_outcomes_catalog()?;
-    let (report, requests) = cli::run(&bytes, &[], server::outcome_response).await?;
+    let (report, requests) = cli::run(&bytes, &[], outcome::outcome_response).await?;
     assert_eq!(
         sorted_targets(&requests)?,
         [

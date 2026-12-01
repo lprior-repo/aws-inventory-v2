@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "rekognition/op_create_collection.rs"]
 mod op_create_collection;
 #[path = "rekognition/op_create_project.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_rekognition::Client, SdkServiceEr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateCollection" | "create_collection" => true,
-        "CreateProject" | "create_project" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateCollection" | "create_collection" | "CreateProject" | "create_project")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

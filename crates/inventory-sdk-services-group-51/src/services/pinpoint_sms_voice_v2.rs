@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "pinpoint_sms_voice_v2/op_describe_configuration_sets.rs"]
 mod op_describe_configuration_sets;
 #[path = "pinpoint_sms_voice_v2/op_describe_notify_configurations.rs"]
@@ -37,19 +36,7 @@ fn client(context: &Context) -> Result<aws_sdk_pinpointsmsvoicev2::Client, SdkSe
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeConfigurationSets" | "describe_configuration_sets" => true,
-        "DescribeNotifyConfigurations" | "describe_notify_configurations" => true,
-        "DescribeOptOutLists" | "describe_opt_out_lists" => true,
-        "DescribePhoneNumbers" | "describe_phone_numbers" => true,
-        "DescribePools" | "describe_pools" => true,
-        "DescribeProtectConfigurations" | "describe_protect_configurations" => true,
-        "DescribeRcsAgents" | "describe_rcs_agents" => true,
-        "DescribeRegistrations" | "describe_registrations" => true,
-        "DescribeSenderIds" | "describe_sender_ids" => true,
-        "DescribeVerifiedDestinationNumbers" | "describe_verified_destination_numbers" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeConfigurationSets" | "describe_configuration_sets" | "DescribeNotifyConfigurations" | "describe_notify_configurations" | "DescribeOptOutLists" | "describe_opt_out_lists" | "DescribePhoneNumbers" | "describe_phone_numbers" | "DescribePools" | "describe_pools" | "DescribeProtectConfigurations" | "describe_protect_configurations" | "DescribeRcsAgents" | "describe_rcs_agents" | "DescribeRegistrations" | "describe_registrations" | "DescribeSenderIds" | "describe_sender_ids" | "DescribeVerifiedDestinationNumbers" | "describe_verified_destination_numbers")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

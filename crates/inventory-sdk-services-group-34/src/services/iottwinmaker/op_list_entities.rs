@@ -4,7 +4,7 @@ use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
 
 fn convert_id_4964_2(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("Id")) } }
-fn convert_listentitiesfilters_4c697374456e74697469657346696c74657273_19(value: &inventory_core::record::Value) -> Result<Vec<aws_sdk_iottwinmaker::types::ListEntitiesFilter>, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::List(values) => values.iter().map(|value| convert_listentitiesfilter_4c697374456e74697469657346696c746572_18(value)).collect::<Result<Vec<aws_sdk_iottwinmaker::types::ListEntitiesFilter>, inventory_sdk_runtime::SdkServiceError>>(), _ => Err(input_value_error("ListEntitiesFilters")) } }
+fn convert_listentitiesfilters_4c697374456e74697469657346696c74657273_19(value: &inventory_core::record::Value) -> Result<Vec<aws_sdk_iottwinmaker::types::ListEntitiesFilter>, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::List(values) => values.iter().map(convert_listentitiesfilter_4c697374456e74697469657346696c746572_18).collect::<Result<Vec<aws_sdk_iottwinmaker::types::ListEntitiesFilter>, inventory_sdk_runtime::SdkServiceError>>(), _ => Err(input_value_error("ListEntitiesFilters")) } }
 fn convert_listentitiesfilter_4c697374456e74697469657346696c746572_18(value: &inventory_core::record::Value) -> Result<aws_sdk_iottwinmaker::types::ListEntitiesFilter, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Map(members) if members.len() == 1 => { let (key, value) = members.iter().next().ok_or_else(|| input_value_error("ListEntitiesFilter"))?; match key { inventory_core::record::Key::Field(field_id) if field_id.value() == 33902 => Ok(aws_sdk_iottwinmaker::types::ListEntitiesFilter::ComponentTypeId(convert_componenttypeid_436f6d706f6e656e74547970654964_15(value)?)),
 inventory_core::record::Key::Field(field_id) if field_id.value() == 36992 => Ok(aws_sdk_iottwinmaker::types::ListEntitiesFilter::ExternalId(convert_string_537472696e67_6(value)?)),
 inventory_core::record::Key::Field(field_id) if field_id.value() == 42157 => Ok(aws_sdk_iottwinmaker::types::ListEntitiesFilter::ParentEntityId(convert_parententityid_506172656e74456e746974794964_14(value)?)), _ => Err(input_value_error("ListEntitiesFilter")) } }, _ => Err(input_value_error("ListEntitiesFilter")) } }
@@ -17,16 +17,12 @@ pub(super) fn convert_list_entities(output: &aws_sdk_iottwinmaker::operation::li
     let excluded_fields: &[u32] = &[];
     let mut fields = std::collections::BTreeMap::new();
     let field_id = inventory_core::record::FieldId::new(36390).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
-        if let Some(member) = output.entity_summaries.as_ref() {
-            fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::convert_shape_0004(member, 0, exclusions, excluded_fields)?)));
-        }
+    if let Some(member) = output.entity_summaries.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_000::convert_shape_0001(member, 0, exclusions, excluded_fields)?)));
     }
     let field_id = inventory_core::record::FieldId::new(41342).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
-        if let Some(member) = output.next_token.as_ref() {
-            fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-        }
+    if let Some(member) = output.next_token.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
     }
     inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
@@ -38,10 +34,10 @@ pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkS
 let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
 let allowed_field_ids: &[u32] = &[37288, 40582, 41342, 49021];
 if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
-let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(37288).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_filters(Some(convert_listentitiesfilters_4c697374456e74697469657346696c74657273_19(field_value)?)), None if false => return Err(input_value_error("missing required field filters")), None => builder, };
-let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(40582).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_max_results(Some(convert_maxresults_4d6178526573756c7473_10(field_value)?)), None if false => return Err(input_value_error("missing required field maxResults")), None => builder, };
-let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(41342).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_next_token(Some(convert_nexttoken_4e657874546f6b656e_9(field_value)?)), None if false => return Err(input_value_error("missing required field nextToken")), None => builder, };
-let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(49021).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_workspace_id(Some(convert_id_4964_2(field_value)?)), None if true => return Err(input_value_error("missing required field workspaceId")), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(37288).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_filters(Some(convert_listentitiesfilters_4c697374456e74697469657346696c74657273_19(field_value)?)), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(40582).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_max_results(Some(convert_maxresults_4d6178526573756c7473_10(field_value)?)), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(41342).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_next_token(Some(convert_nexttoken_4e657874546f6b656e_9(field_value)?)), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(49021).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_workspace_id(Some(convert_id_4964_2(field_value)?)), None => return Err(input_value_error("missing required field workspaceId")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
     let output = context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await

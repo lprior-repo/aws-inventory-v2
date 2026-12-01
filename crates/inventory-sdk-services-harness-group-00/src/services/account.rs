@@ -17,10 +17,7 @@ fn client(context: &Context) -> Result<aws_sdk_account::Client, SdkServiceError>
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "PutAccountName" | "put_account_name" => true,
-        _ => false,
-    }
+    matches!(operation, "PutAccountName" | "put_account_name")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "voice_id/op_create_domain.rs"]
 mod op_create_domain;
 #[path = "voice_id/op_create_watchlist.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_voiceid::Client, SdkServiceError>
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateDomain" | "create_domain" => true,
-        "CreateWatchlist" | "create_watchlist" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateDomain" | "create_domain" | "CreateWatchlist" | "create_watchlist")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "iot_wireless/op_list_destinations.rs"]
 mod op_list_destinations;
 #[path = "iot_wireless/op_list_device_profiles.rs"]
@@ -37,19 +36,7 @@ fn client(context: &Context) -> Result<aws_sdk_iotwireless::Client, SdkServiceEr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListDestinations" | "list_destinations" => true,
-        "ListDeviceProfiles" | "list_device_profiles" => true,
-        "ListFuotaTasks" | "list_fuota_tasks" => true,
-        "ListMulticastGroups" | "list_multicast_groups" => true,
-        "ListNetworkAnalyzerConfigurations" | "list_network_analyzer_configurations" => true,
-        "ListServiceProfiles" | "list_service_profiles" => true,
-        "ListWirelessDeviceImportTasks" | "list_wireless_device_import_tasks" => true,
-        "ListWirelessDevices" | "list_wireless_devices" => true,
-        "ListWirelessGatewayTaskDefinitions" | "list_wireless_gateway_task_definitions" => true,
-        "ListWirelessGateways" | "list_wireless_gateways" => true,
-        _ => false,
-    }
+    matches!(operation, "ListDestinations" | "list_destinations" | "ListDeviceProfiles" | "list_device_profiles" | "ListFuotaTasks" | "list_fuota_tasks" | "ListMulticastGroups" | "list_multicast_groups" | "ListNetworkAnalyzerConfigurations" | "list_network_analyzer_configurations" | "ListServiceProfiles" | "list_service_profiles" | "ListWirelessDeviceImportTasks" | "list_wireless_device_import_tasks" | "ListWirelessDevices" | "list_wireless_devices" | "ListWirelessGatewayTaskDefinitions" | "list_wireless_gateway_task_definitions" | "ListWirelessGateways" | "list_wireless_gateways")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

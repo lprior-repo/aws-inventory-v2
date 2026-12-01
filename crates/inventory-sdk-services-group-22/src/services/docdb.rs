@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "docdb/op_describe_db_cluster_parameter_groups.rs"]
 mod op_describe_db_cluster_parameter_groups;
 #[path = "docdb/op_describe_db_cluster_parameters.rs"]
@@ -35,18 +34,7 @@ fn client(context: &Context) -> Result<aws_sdk_docdb::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeDBClusterParameterGroups" | "describe_db_cluster_parameter_groups" => true,
-        "DescribeDBClusterParameters" | "describe_db_cluster_parameters" => true,
-        "DescribeDBClusterSnapshots" | "describe_db_cluster_snapshots" => true,
-        "DescribeDBClusters" | "describe_db_clusters" => true,
-        "DescribeDBInstances" | "describe_db_instances" => true,
-        "DescribeDBSubnetGroups" | "describe_db_subnet_groups" => true,
-        "DescribeEventSubscriptions" | "describe_event_subscriptions" => true,
-        "DescribeGlobalClusters" | "describe_global_clusters" => true,
-        "DescribePendingMaintenanceActions" | "describe_pending_maintenance_actions" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeDBClusterParameterGroups" | "describe_db_cluster_parameter_groups" | "DescribeDBClusterParameters" | "describe_db_cluster_parameters" | "DescribeDBClusterSnapshots" | "describe_db_cluster_snapshots" | "DescribeDBClusters" | "describe_db_clusters" | "DescribeDBInstances" | "describe_db_instances" | "DescribeDBSubnetGroups" | "describe_db_subnet_groups" | "DescribeEventSubscriptions" | "describe_event_subscriptions" | "DescribeGlobalClusters" | "describe_global_clusters" | "DescribePendingMaintenanceActions" | "describe_pending_maintenance_actions")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

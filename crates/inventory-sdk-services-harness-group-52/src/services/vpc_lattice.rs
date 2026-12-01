@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "vpc_lattice/op_create_listener.rs"]
 mod op_create_listener;
 #[path = "vpc_lattice/op_create_rule.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_vpclattice::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateListener" | "create_listener" => true,
-        "CreateRule" | "create_rule" => true,
-        "CreateService" | "create_service" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateListener" | "create_listener" | "CreateRule" | "create_rule" | "CreateService" | "create_service")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

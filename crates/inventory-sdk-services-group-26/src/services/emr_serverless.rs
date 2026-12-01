@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "emr_serverless/op_list_applications.rs"]
 mod op_list_applications;
 #[path = "emr_serverless/op_list_job_runs.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_emrserverless::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListApplications" | "list_applications" => true,
-        "ListJobRuns" | "list_job_runs" => true,
-        "ListSessions" | "list_sessions" => true,
-        _ => false,
-    }
+    matches!(operation, "ListApplications" | "list_applications" | "ListJobRuns" | "list_job_runs" | "ListSessions" | "list_sessions")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

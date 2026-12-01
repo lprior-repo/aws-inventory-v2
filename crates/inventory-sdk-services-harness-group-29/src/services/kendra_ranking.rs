@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "kendra_ranking/op_create_rescore_execution_plan.rs"]
 mod op_create_rescore_execution_plan;
 
@@ -19,10 +17,7 @@ fn client(context: &Context) -> Result<aws_sdk_kendraranking::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateRescoreExecutionPlan" | "create_rescore_execution_plan" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateRescoreExecutionPlan" | "create_rescore_execution_plan")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

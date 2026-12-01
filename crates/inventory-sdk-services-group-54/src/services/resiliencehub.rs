@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "resiliencehub/op_list_app_assessments.rs"]
 mod op_list_app_assessments;
 #[path = "resiliencehub/op_list_apps.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_resiliencehub::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListAppAssessments" | "list_app_assessments" => true,
-        "ListApps" | "list_apps" => true,
-        "ListRecommendationTemplates" | "list_recommendation_templates" => true,
-        "ListResiliencyPolicies" | "list_resiliency_policies" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        _ => false,
-    }
+    matches!(operation, "ListAppAssessments" | "list_app_assessments" | "ListApps" | "list_apps" | "ListRecommendationTemplates" | "list_recommendation_templates" | "ListResiliencyPolicies" | "list_resiliency_policies" | "ListTagsForResource" | "list_tags_for_resource")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

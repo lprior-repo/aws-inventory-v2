@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "groundstation/op_create_config.rs"]
 mod op_create_config;
 #[path = "groundstation/op_create_dataflow_endpoint_group.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_groundstation::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateConfig" | "create_config" => true,
-        "CreateDataflowEndpointGroup" | "create_dataflow_endpoint_group" => true,
-        "CreateMissionProfile" | "create_mission_profile" => true,
-        "GetDataflowEndpointGroup" | "get_dataflow_endpoint_group" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateConfig" | "create_config" | "CreateDataflowEndpointGroup" | "create_dataflow_endpoint_group" | "CreateMissionProfile" | "create_mission_profile" | "GetDataflowEndpointGroup" | "get_dataflow_endpoint_group")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "kinesis_video/op_create_signaling_channel.rs"]
 mod op_create_signaling_channel;
 #[path = "kinesis_video/op_create_stream.rs"]
@@ -21,11 +19,7 @@ fn client(context: &Context) -> Result<aws_sdk_kinesisvideo::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateSignalingChannel" | "create_signaling_channel" => true,
-        "CreateStream" | "create_stream" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateSignalingChannel" | "create_signaling_channel" | "CreateStream" | "create_stream")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

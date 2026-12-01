@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "fsx/op_create_backup.rs"]
 mod op_create_backup;
 #[path = "fsx/op_create_data_repository_association.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_fsx::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateBackup" | "create_backup" => true,
-        "CreateDataRepositoryAssociation" | "create_data_repository_association" => true,
-        "CreateFileSystem" | "create_file_system" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateBackup" | "create_backup" | "CreateDataRepositoryAssociation" | "create_data_repository_association" | "CreateFileSystem" | "create_file_system")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

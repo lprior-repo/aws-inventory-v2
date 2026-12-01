@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "pca_connector_ad/op_list_connectors.rs"]
 mod op_list_connectors;
 #[path = "pca_connector_ad/op_list_directory_registrations.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_pcaconnectorad::Client, SdkServic
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListConnectors" | "list_connectors" => true,
-        "ListDirectoryRegistrations" | "list_directory_registrations" => true,
-        "ListServicePrincipalNames" | "list_service_principal_names" => true,
-        "ListTemplateGroupAccessControlEntries" | "list_template_group_access_control_entries" => true,
-        "ListTemplates" | "list_templates" => true,
-        _ => false,
-    }
+    matches!(operation, "ListConnectors" | "list_connectors" | "ListDirectoryRegistrations" | "list_directory_registrations" | "ListServicePrincipalNames" | "list_service_principal_names" | "ListTemplateGroupAccessControlEntries" | "list_template_group_access_control_entries" | "ListTemplates" | "list_templates")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

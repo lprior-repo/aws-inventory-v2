@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "location/op_list_geofence_collections.rs"]
 mod op_list_geofence_collections;
 #[path = "location/op_list_maps.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_location::Client, SdkServiceError
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListGeofenceCollections" | "list_geofence_collections" => true,
-        "ListMaps" | "list_maps" => true,
-        "ListPlaceIndexes" | "list_place_indexes" => true,
-        "ListRouteCalculators" | "list_route_calculators" => true,
-        "ListTrackers" | "list_trackers" => true,
-        _ => false,
-    }
+    matches!(operation, "ListGeofenceCollections" | "list_geofence_collections" | "ListMaps" | "list_maps" | "ListPlaceIndexes" | "list_place_indexes" | "ListRouteCalculators" | "list_route_calculators" | "ListTrackers" | "list_trackers")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

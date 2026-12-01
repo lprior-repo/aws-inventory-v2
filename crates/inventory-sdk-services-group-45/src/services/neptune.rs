@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "neptune/op_describe_db_cluster_endpoints.rs"]
 mod op_describe_db_cluster_endpoints;
 #[path = "neptune/op_describe_db_cluster_parameter_groups.rs"]
@@ -35,18 +34,7 @@ fn client(context: &Context) -> Result<aws_sdk_neptune::Client, SdkServiceError>
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeDBClusterEndpoints" | "describe_db_cluster_endpoints" => true,
-        "DescribeDBClusterParameterGroups" | "describe_db_cluster_parameter_groups" => true,
-        "DescribeDBClusterSnapshots" | "describe_db_cluster_snapshots" => true,
-        "DescribeDBClusters" | "describe_db_clusters" => true,
-        "DescribeDBInstances" | "describe_db_instances" => true,
-        "DescribeDBParameterGroups" | "describe_db_parameter_groups" => true,
-        "DescribeDBSubnetGroups" | "describe_db_subnet_groups" => true,
-        "DescribeEventSubscriptions" | "describe_event_subscriptions" => true,
-        "DescribeGlobalClusters" | "describe_global_clusters" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeDBClusterEndpoints" | "describe_db_cluster_endpoints" | "DescribeDBClusterParameterGroups" | "describe_db_cluster_parameter_groups" | "DescribeDBClusterSnapshots" | "describe_db_cluster_snapshots" | "DescribeDBClusters" | "describe_db_clusters" | "DescribeDBInstances" | "describe_db_instances" | "DescribeDBParameterGroups" | "describe_db_parameter_groups" | "DescribeDBSubnetGroups" | "describe_db_subnet_groups" | "DescribeEventSubscriptions" | "describe_event_subscriptions" | "DescribeGlobalClusters" | "describe_global_clusters")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

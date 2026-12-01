@@ -4,15 +4,15 @@ mod scenarios;
 use checks::verify_catalog;
 use consumption::consume;
 
-use super::{compile, cursor::Cursor, decode, TestResult};
+use super::{TestResult, compile, cursor::Cursor, decode};
 use crate::{execution::page::child, input, record};
 use inventory_core::{
     catalog::runtime::{CallablePlan, RuntimeCatalog},
     inventory::{AccountId, DiscoveryContext, OperationId, Region, RegionId, ScopeKey, ServiceId},
     record::{KeyRef, Record, ValueRef},
 };
-use inventory_engine::inventory::{InventoryStore, PageCommit, SchemaRegistry, SweepId, WorkSpec};
-use serde_json::{json, Value};
+use inventory_engine::inventory::{PageCommit, SchemaRegistry, SweepId, WorkSpec};
+use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 struct Page {

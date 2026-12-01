@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "glue/op_create_crawler.rs"]
 mod op_create_crawler;
 #[path = "glue/op_create_database.rs"]
@@ -25,13 +23,7 @@ fn client(context: &Context) -> Result<aws_sdk_glue::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateCrawler" | "create_crawler" => true,
-        "CreateDatabase" | "create_database" => true,
-        "CreateJob" | "create_job" => true,
-        "CreateTable" | "create_table" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateCrawler" | "create_crawler" | "CreateDatabase" | "create_database" | "CreateJob" | "create_job" | "CreateTable" | "create_table")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

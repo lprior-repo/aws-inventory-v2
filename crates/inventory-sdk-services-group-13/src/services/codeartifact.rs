@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "codeartifact/op_describe_domain.rs"]
 mod op_describe_domain;
 #[path = "codeartifact/op_describe_repository.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_codeartifact::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeDomain" | "describe_domain" => true,
-        "DescribeRepository" | "describe_repository" => true,
-        "ListDomains" | "list_domains" => true,
-        "ListPackageGroups" | "list_package_groups" => true,
-        "ListRepositories" | "list_repositories" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeDomain" | "describe_domain" | "DescribeRepository" | "describe_repository" | "ListDomains" | "list_domains" | "ListPackageGroups" | "list_package_groups" | "ListRepositories" | "list_repositories")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

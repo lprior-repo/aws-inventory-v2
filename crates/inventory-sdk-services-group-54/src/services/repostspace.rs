@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "repostspace/op_list_spaces.rs"]
 mod op_list_spaces;
 #[path = "repostspace/op_list_tags_for_resource.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_repostspace::Client, SdkServiceEr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListSpaces" | "list_spaces" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        _ => false,
-    }
+    matches!(operation, "ListSpaces" | "list_spaces" | "ListTagsForResource" | "list_tags_for_resource")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

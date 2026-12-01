@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "auto_scaling/op_describe_auto_scaling_groups.rs"]
 mod op_describe_auto_scaling_groups;
 #[path = "auto_scaling/op_describe_notification_configurations.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_autoscaling::Client, SdkServiceEr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeAutoScalingGroups" | "describe_auto_scaling_groups" => true,
-        "DescribeNotificationConfigurations" | "describe_notification_configurations" => true,
-        "DescribePolicies" | "describe_policies" => true,
-        "DescribeScheduledActions" | "describe_scheduled_actions" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeAutoScalingGroups" | "describe_auto_scaling_groups" | "DescribeNotificationConfigurations" | "describe_notification_configurations" | "DescribePolicies" | "describe_policies" | "DescribeScheduledActions" | "describe_scheduled_actions")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

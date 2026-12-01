@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "ecs/op_describe_daemon.rs"]
 mod op_describe_daemon;
 #[path = "ecs/op_describe_gateway.rs"]
@@ -49,25 +48,7 @@ fn client(context: &Context) -> Result<aws_sdk_ecs::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeDaemon" | "describe_daemon" => true,
-        "DescribeGateway" | "describe_gateway" => true,
-        "DescribeGatewayRoute" | "describe_gateway_route" => true,
-        "ListAccountSettings" | "list_account_settings" => true,
-        "ListAttributes" | "list_attributes" => true,
-        "ListClusters" | "list_clusters" => true,
-        "ListContainerInstances" | "list_container_instances" => true,
-        "ListDaemonDeployments" | "list_daemon_deployments" => true,
-        "ListDaemonTaskDefinitions" | "list_daemon_task_definitions" => true,
-        "ListDaemons" | "list_daemons" => true,
-        "ListGatewayClusterAssociations" | "list_gateway_cluster_associations" => true,
-        "ListGatewayRoutes" | "list_gateway_routes" => true,
-        "ListGateways" | "list_gateways" => true,
-        "ListServices" | "list_services" => true,
-        "ListTaskDefinitionFamilies" | "list_task_definition_families" => true,
-        "ListTaskDefinitions" | "list_task_definitions" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeDaemon" | "describe_daemon" | "DescribeGateway" | "describe_gateway" | "DescribeGatewayRoute" | "describe_gateway_route" | "ListAccountSettings" | "list_account_settings" | "ListAttributes" | "list_attributes" | "ListClusters" | "list_clusters" | "ListContainerInstances" | "list_container_instances" | "ListDaemonDeployments" | "list_daemon_deployments" | "ListDaemonTaskDefinitions" | "list_daemon_task_definitions" | "ListDaemons" | "list_daemons" | "ListGatewayClusterAssociations" | "list_gateway_cluster_associations" | "ListGatewayRoutes" | "list_gateway_routes" | "ListGateways" | "list_gateways" | "ListServices" | "list_services" | "ListTaskDefinitionFamilies" | "list_task_definition_families" | "ListTaskDefinitions" | "list_task_definitions")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

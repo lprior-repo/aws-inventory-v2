@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "nova_act/op_list_workflow_definitions.rs"]
 mod op_list_workflow_definitions;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_novaact::Client, SdkServiceError>
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListWorkflowDefinitions" | "list_workflow_definitions" => true,
-        _ => false,
-    }
+    matches!(operation, "ListWorkflowDefinitions" | "list_workflow_definitions")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

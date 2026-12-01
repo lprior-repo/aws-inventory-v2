@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "s3tables/op_list_namespaces.rs"]
 mod op_list_namespaces;
 #[path = "s3tables/op_list_table_buckets.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_s3tables::Client, SdkServiceError
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListNamespaces" | "list_namespaces" => true,
-        "ListTableBuckets" | "list_table_buckets" => true,
-        "ListTableMigrations" | "list_table_migrations" => true,
-        "ListTables" | "list_tables" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        _ => false,
-    }
+    matches!(operation, "ListNamespaces" | "list_namespaces" | "ListTableBuckets" | "list_table_buckets" | "ListTableMigrations" | "list_table_migrations" | "ListTables" | "list_tables" | "ListTagsForResource" | "list_tags_for_resource")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

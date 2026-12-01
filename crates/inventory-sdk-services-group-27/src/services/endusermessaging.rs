@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "endusermessaging/op_list_brand_profile_attributes.rs"]
 mod op_list_brand_profile_attributes;
 #[path = "endusermessaging/op_list_brand_profiles.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_endusermessaging::Client, SdkServ
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListBrandProfileAttributes" | "list_brand_profile_attributes" => true,
-        "ListBrandProfiles" | "list_brand_profiles" => true,
-        "ListJobs" | "list_jobs" => true,
-        "ListRegistrationsFromBrandProfile" | "list_registrations_from_brand_profile" => true,
-        _ => false,
-    }
+    matches!(operation, "ListBrandProfileAttributes" | "list_brand_profile_attributes" | "ListBrandProfiles" | "list_brand_profiles" | "ListJobs" | "list_jobs" | "ListRegistrationsFromBrandProfile" | "list_registrations_from_brand_profile")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

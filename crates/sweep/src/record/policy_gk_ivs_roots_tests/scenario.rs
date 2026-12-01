@@ -1,5 +1,6 @@
 use super::*;
 use crate::execution::page::child::policy_dfgk_tests::{project_children, projected_references};
+use crate::record;
 use crate::test_store;
 use inventory_engine::inventory::{
     PageCommit, PgStore, SchemaRegistry, SweepId, WorkLease, WorkSpec,

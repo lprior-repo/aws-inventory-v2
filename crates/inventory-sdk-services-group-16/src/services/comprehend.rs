@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "comprehend/op_describe_dataset.rs"]
 mod op_describe_dataset;
 #[path = "comprehend/op_describe_endpoint.rs"]
@@ -51,26 +50,7 @@ fn client(context: &Context) -> Result<aws_sdk_comprehend::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeDataset" | "describe_dataset" => true,
-        "DescribeEndpoint" | "describe_endpoint" => true,
-        "DescribeFlywheel" | "describe_flywheel" => true,
-        "ListDatasets" | "list_datasets" => true,
-        "ListDocumentClassificationJobs" | "list_document_classification_jobs" => true,
-        "ListDocumentClassifiers" | "list_document_classifiers" => true,
-        "ListDominantLanguageDetectionJobs" | "list_dominant_language_detection_jobs" => true,
-        "ListEndpoints" | "list_endpoints" => true,
-        "ListEntitiesDetectionJobs" | "list_entities_detection_jobs" => true,
-        "ListEntityRecognizers" | "list_entity_recognizers" => true,
-        "ListEventsDetectionJobs" | "list_events_detection_jobs" => true,
-        "ListFlywheels" | "list_flywheels" => true,
-        "ListKeyPhrasesDetectionJobs" | "list_key_phrases_detection_jobs" => true,
-        "ListPiiEntitiesDetectionJobs" | "list_pii_entities_detection_jobs" => true,
-        "ListSentimentDetectionJobs" | "list_sentiment_detection_jobs" => true,
-        "ListTargetedSentimentDetectionJobs" | "list_targeted_sentiment_detection_jobs" => true,
-        "ListTopicsDetectionJobs" | "list_topics_detection_jobs" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeDataset" | "describe_dataset" | "DescribeEndpoint" | "describe_endpoint" | "DescribeFlywheel" | "describe_flywheel" | "ListDatasets" | "list_datasets" | "ListDocumentClassificationJobs" | "list_document_classification_jobs" | "ListDocumentClassifiers" | "list_document_classifiers" | "ListDominantLanguageDetectionJobs" | "list_dominant_language_detection_jobs" | "ListEndpoints" | "list_endpoints" | "ListEntitiesDetectionJobs" | "list_entities_detection_jobs" | "ListEntityRecognizers" | "list_entity_recognizers" | "ListEventsDetectionJobs" | "list_events_detection_jobs" | "ListFlywheels" | "list_flywheels" | "ListKeyPhrasesDetectionJobs" | "list_key_phrases_detection_jobs" | "ListPiiEntitiesDetectionJobs" | "list_pii_entities_detection_jobs" | "ListSentimentDetectionJobs" | "list_sentiment_detection_jobs" | "ListTargetedSentimentDetectionJobs" | "list_targeted_sentiment_detection_jobs" | "ListTopicsDetectionJobs" | "list_topics_detection_jobs")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

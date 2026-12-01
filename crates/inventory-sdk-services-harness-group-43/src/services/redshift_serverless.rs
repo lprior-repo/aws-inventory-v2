@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "redshift_serverless/op_create_namespace.rs"]
 mod op_create_namespace;
 #[path = "redshift_serverless/op_create_snapshot.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_redshiftserverless::Client, SdkSe
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateNamespace" | "create_namespace" => true,
-        "CreateSnapshot" | "create_snapshot" => true,
-        "CreateUsageLimit" | "create_usage_limit" => true,
-        "CreateWorkgroup" | "create_workgroup" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateNamespace" | "create_namespace" | "CreateSnapshot" | "create_snapshot" | "CreateUsageLimit" | "create_usage_limit" | "CreateWorkgroup" | "create_workgroup")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

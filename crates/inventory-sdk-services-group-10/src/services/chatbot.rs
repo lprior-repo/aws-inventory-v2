@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "chatbot/op_describe_chime_webhook_configurations.rs"]
 mod op_describe_chime_webhook_configurations;
 #[path = "chatbot/op_describe_slack_channel_configurations.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_chatbot::Client, SdkServiceError>
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeChimeWebhookConfigurations" | "describe_chime_webhook_configurations" => true,
-        "DescribeSlackChannelConfigurations" | "describe_slack_channel_configurations" => true,
-        "ListCustomActions" | "list_custom_actions" => true,
-        "ListMicrosoftTeamsChannelConfigurations" | "list_microsoft_teams_channel_configurations" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeChimeWebhookConfigurations" | "describe_chime_webhook_configurations" | "DescribeSlackChannelConfigurations" | "describe_slack_channel_configurations" | "ListCustomActions" | "list_custom_actions" | "ListMicrosoftTeamsChannelConfigurations" | "list_microsoft_teams_channel_configurations")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

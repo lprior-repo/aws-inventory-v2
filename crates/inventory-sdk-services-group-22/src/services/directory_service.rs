@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "directory_service/op_describe_directories.rs"]
 mod op_describe_directories;
 #[path = "directory_service/op_describe_event_topics.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_directory::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeDirectories" | "describe_directories" => true,
-        "DescribeEventTopics" | "describe_event_topics" => true,
-        "DescribeSnapshots" | "describe_snapshots" => true,
-        "DescribeTrusts" | "describe_trusts" => true,
-        "ListADAssessments" | "list_ad_assessments" => true,
-        "ListLogSubscriptions" | "list_log_subscriptions" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeDirectories" | "describe_directories" | "DescribeEventTopics" | "describe_event_topics" | "DescribeSnapshots" | "describe_snapshots" | "DescribeTrusts" | "describe_trusts" | "ListADAssessments" | "list_ad_assessments" | "ListLogSubscriptions" | "list_log_subscriptions")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -19,11 +19,7 @@ fn client(context: &Context) -> Result<aws_sdk_athena::Client, SdkServiceError> 
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreatePreparedStatement" | "create_prepared_statement" => true,
-        "CreateWorkGroup" | "create_work_group" => true,
-        _ => false,
-    }
+    matches!(operation, "CreatePreparedStatement" | "create_prepared_statement" | "CreateWorkGroup" | "create_work_group")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

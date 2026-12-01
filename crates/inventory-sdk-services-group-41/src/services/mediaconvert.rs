@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "mediaconvert/op_get_queue.rs"]
 mod op_get_queue;
 #[path = "mediaconvert/op_list_queues.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_mediaconvert::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetQueue" | "get_queue" => true,
-        "ListQueues" | "list_queues" => true,
-        _ => false,
-    }
+    matches!(operation, "GetQueue" | "get_queue" | "ListQueues" | "list_queues")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

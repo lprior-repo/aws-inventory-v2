@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "pinpoint/op_get_app.rs"]
 mod op_get_app;
 #[path = "pinpoint/op_get_apps.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_pinpoint::Client, SdkServiceError
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetApp" | "get_app" => true,
-        "GetApps" | "get_apps" => true,
-        "GetRecommenderConfiguration" | "get_recommender_configuration" => true,
-        "GetRecommenderConfigurations" | "get_recommender_configurations" => true,
-        _ => false,
-    }
+    matches!(operation, "GetApp" | "get_app" | "GetApps" | "get_apps" | "GetRecommenderConfiguration" | "get_recommender_configuration" | "GetRecommenderConfigurations" | "get_recommender_configurations")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

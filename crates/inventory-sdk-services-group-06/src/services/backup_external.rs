@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "backup_external/op_list_appliances.rs"]
 mod op_list_appliances;
 #[path = "backup_external/op_list_nodes.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_backupexternal::Client, SdkServic
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListAppliances" | "list_appliances" => true,
-        "ListNodes" | "list_nodes" => true,
-        "ListResourceProviders" | "list_resource_providers" => true,
-        "ListResourceTargets" | "list_resource_targets" => true,
-        _ => false,
-    }
+    matches!(operation, "ListAppliances" | "list_appliances" | "ListNodes" | "list_nodes" | "ListResourceProviders" | "list_resource_providers" | "ListResourceTargets" | "list_resource_targets")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "mediastore/op_describe_container.rs"]
 mod op_describe_container;
 #[path = "mediastore/op_list_containers.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_mediastore::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeContainer" | "describe_container" => true,
-        "ListContainers" | "list_containers" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeContainer" | "describe_container" | "ListContainers" | "list_containers")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

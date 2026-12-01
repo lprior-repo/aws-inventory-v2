@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "neptune_graph/op_list_graph_snapshots.rs"]
 mod op_list_graph_snapshots;
 #[path = "neptune_graph/op_list_graphs.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_neptunegraph::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListGraphSnapshots" | "list_graph_snapshots" => true,
-        "ListGraphs" | "list_graphs" => true,
-        "ListPrivateGraphEndpoints" | "list_private_graph_endpoints" => true,
-        _ => false,
-    }
+    matches!(operation, "ListGraphSnapshots" | "list_graph_snapshots" | "ListGraphs" | "list_graphs" | "ListPrivateGraphEndpoints" | "list_private_graph_endpoints")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

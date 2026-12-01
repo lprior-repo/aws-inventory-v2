@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "cloudwatchomni/op_create_domain.rs"]
 mod op_create_domain;
 #[path = "cloudwatchomni/op_create_space.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_cloudwatchomni::Client, SdkServic
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateDomain" | "create_domain" => true,
-        "CreateSpace" | "create_space" => true,
-        "CreateView" | "create_view" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateDomain" | "create_domain" | "CreateSpace" | "create_space" | "CreateView" | "create_view")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

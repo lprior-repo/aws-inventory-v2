@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "wafv2/op_create_regex_pattern_set.rs"]
 mod op_create_regex_pattern_set;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_wafv2::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateRegexPatternSet" | "create_regex_pattern_set" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateRegexPatternSet" | "create_regex_pattern_set")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

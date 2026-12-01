@@ -17,10 +17,7 @@ fn client(context: &Context) -> Result<aws_sdk_polly::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "PutLexicon" | "put_lexicon" => true,
-        _ => false,
-    }
+    matches!(operation, "PutLexicon" | "put_lexicon")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

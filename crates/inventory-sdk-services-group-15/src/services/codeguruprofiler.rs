@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "codeguruprofiler/op_describe_profiling_group.rs"]
 mod op_describe_profiling_group;
 #[path = "codeguruprofiler/op_list_profiling_groups.rs"]
@@ -21,11 +20,7 @@ fn client(context: &Context) -> Result<aws_sdk_codeguruprofiler::Client, SdkServ
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeProfilingGroup" | "describe_profiling_group" => true,
-        "ListProfilingGroups" | "list_profiling_groups" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeProfilingGroup" | "describe_profiling_group" | "ListProfilingGroups" | "list_profiling_groups")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

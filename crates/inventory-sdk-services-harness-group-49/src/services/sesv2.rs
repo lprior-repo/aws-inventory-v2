@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "sesv2/op_associate_email_identity_certificate.rs"]
 mod op_associate_email_identity_certificate;
 #[path = "sesv2/op_create_configuration_set.rs"]
@@ -37,19 +36,7 @@ fn client(context: &Context) -> Result<aws_sdk_sesv2::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "AssociateEmailIdentityCertificate" | "associate_email_identity_certificate" => true,
-        "CreateConfigurationSet" | "create_configuration_set" => true,
-        "CreateContactList" | "create_contact_list" => true,
-        "CreateDedicatedIpPool" | "create_dedicated_ip_pool" => true,
-        "CreateEmailIdentity" | "create_email_identity" => true,
-        "CreateEmailTemplate" | "create_email_template" => true,
-        "CreateExportJob" | "create_export_job" => true,
-        "CreateMultiRegionEndpoint" | "create_multi_region_endpoint" => true,
-        "CreateTenant" | "create_tenant" => true,
-        "UpdateReputationEntityCustomerManagedStatus" | "update_reputation_entity_customer_managed_status" => true,
-        _ => false,
-    }
+    matches!(operation, "AssociateEmailIdentityCertificate" | "associate_email_identity_certificate" | "CreateConfigurationSet" | "create_configuration_set" | "CreateContactList" | "create_contact_list" | "CreateDedicatedIpPool" | "create_dedicated_ip_pool" | "CreateEmailIdentity" | "create_email_identity" | "CreateEmailTemplate" | "create_email_template" | "CreateExportJob" | "create_export_job" | "CreateMultiRegionEndpoint" | "create_multi_region_endpoint" | "CreateTenant" | "create_tenant" | "UpdateReputationEntityCustomerManagedStatus" | "update_reputation_entity_customer_managed_status")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

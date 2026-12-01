@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "license_manager/op_create_license_configuration.rs"]
 mod op_create_license_configuration;
 
@@ -19,10 +17,7 @@ fn client(context: &Context) -> Result<aws_sdk_licensemanager::Client, SdkServic
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateLicenseConfiguration" | "create_license_configuration" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateLicenseConfiguration" | "create_license_configuration")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

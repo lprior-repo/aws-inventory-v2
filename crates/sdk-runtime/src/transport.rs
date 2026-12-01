@@ -207,11 +207,16 @@ fn bounded_response(
 }
 
 fn u64_or_max(value: usize) -> u64 {
-    u64::try_from(value).unwrap_or(u64::MAX)
+    u64::try_from(value).map_or(u64::MAX, preserve)
+}
+fn preserve<T>(value: T) -> T {
+    value
 }
 
 #[cfg(test)]
 mod tests {
+    use std::error::Error;
+
     use aws_smithy_runtime_api::http::{Response, StatusCode};
     use aws_smithy_types::body::SdkBody;
     use bytes::Bytes;
@@ -220,73 +225,106 @@ mod tests {
     use super::{BodyLimitError, bounded_response};
     use crate::stats::SharedStatistics;
 
-    fn response(body: SdkBody) -> Result<Response, &'static str> {
-        let status = StatusCode::try_from(200_u16).map_err(|_| "valid success status")?;
+    type TestResult<T = ()> = Result<T, Box<dyn Error>>;
+
+    fn ensure(condition: bool, message: &str) -> TestResult {
+        if condition {
+            Ok(())
+        } else {
+            Err(std::io::Error::other(message.to_owned()).into())
+        }
+    }
+
+    fn response(body: SdkBody) -> TestResult<Response> {
+        let status = StatusCode::try_from(200_u16).map_err(std::io::Error::other)?;
         Ok(Response::new(status, body))
     }
 
     #[tokio::test]
-    async fn chunked_body_is_capped_while_sdk_consumes_it() -> Result<(), &'static str> {
+    async fn chunked_body_is_capped_while_sdk_consumes_it() -> TestResult {
         let chunks = [
             Ok::<_, std::convert::Infallible>(http_body::Frame::data(Bytes::from_static(b"ab"))),
             Ok::<_, std::convert::Infallible>(http_body::Frame::data(Bytes::from_static(b"cd"))),
         ];
         let body = SdkBody::from_body_1_x(StreamBody::new(futures_util::stream::iter(chunks)));
-        assert_eq!(body.content_length(), None);
+        ensure(
+            body.content_length().is_none(),
+            "stream content length should be unknown",
+        )?;
         let statistics = SharedStatistics::default();
-        let mut response = bounded_response(response(body)?, 3, statistics.clone(), false)
-            .map_err(|_| "chunked response was rejected before streaming")?;
+        let mut response = bounded_response(response(body)?, 3, statistics.clone(), false)?;
         let result = response.body_mut().collect().await;
-        assert!(matches!(
-            result,
-            Err(error) if error
-                .downcast_ref::<BodyLimitError>()
-                .is_some_and(|limit| matches!(limit, BodyLimitError::TooLarge { limit: 3 }))
-        ));
-        assert_eq!(statistics.snapshot().bytes_read, 4);
-        assert_eq!(statistics.snapshot().request_errors, 1);
+        ensure(
+            matches!(
+                result,
+                Err(error) if error
+                    .downcast_ref::<BodyLimitError>()
+                    .is_some_and(|limit| matches!(limit, BodyLimitError::TooLarge { limit: 3 }))
+            ),
+            "chunked response should exceed the body limit",
+        )?;
+        ensure(
+            statistics.snapshot().bytes_read == 4,
+            "bytes read should be four",
+        )?;
+        ensure(
+            statistics.snapshot().request_errors == 1,
+            "request errors should be one",
+        )?;
         Ok(())
     }
 
     #[tokio::test]
-    async fn body_at_limit_is_forwarded_without_a_second_buffer() -> Result<(), &'static str> {
+    async fn body_at_limit_is_forwarded_without_a_second_buffer() -> TestResult {
         let chunks = [Ok::<_, std::convert::Infallible>(http_body::Frame::data(
             Bytes::from_static(b"abc"),
         ))];
         let body = SdkBody::from_body_1_x(StreamBody::new(futures_util::stream::iter(chunks)));
         let statistics = SharedStatistics::default();
-        let mut response = bounded_response(response(body)?, 3, statistics.clone(), false)
-            .map_err(|_| "response at limit was rejected")?;
+        let mut response = bounded_response(response(body)?, 3, statistics.clone(), false)?;
         let output = response
             .body_mut()
             .collect()
             .await
-            .map_err(|_| "body failed")?;
-        assert_eq!(output.to_bytes().as_ref(), b"abc");
-        assert_eq!(statistics.snapshot().bytes_read, 3);
+            .map_err(std::io::Error::other)?;
+        ensure(
+            output.to_bytes().as_ref() == b"abc",
+            "body bytes should be forwarded",
+        )?;
+        ensure(
+            statistics.snapshot().bytes_read == 3,
+            "bytes read should be three",
+        )?;
         Ok(())
     }
 
     #[test]
-    fn known_oversized_body_is_rejected_without_reading() -> Result<(), &'static str> {
+    fn known_oversized_body_is_rejected_without_reading() -> TestResult {
         let body = SdkBody::from(Bytes::from_static(b"abcd"));
         let statistics = SharedStatistics::default();
-        assert!(matches!(
-            bounded_response(response(body)?, 3, statistics.clone(), false),
-            Err(BodyLimitError::TooLarge { limit: 3 })
-        ));
-        assert_eq!(statistics.snapshot().bytes_read, 0);
+        ensure(
+            matches!(
+                bounded_response(response(body)?, 3, statistics.clone(), false),
+                Err(BodyLimitError::TooLarge { limit: 3 })
+            ),
+            "known oversized body should be rejected",
+        )?;
+        ensure(
+            statistics.snapshot().bytes_read == 0,
+            "bytes read should remain zero",
+        )?;
         Ok(())
     }
+
     #[test]
-    fn valid_extra_ca_is_accepted_by_https_client_builder() {
-        let client = super::shared_http_client(super::HttpClientOptions {
+    fn valid_extra_ca_is_accepted_by_https_client_builder() -> TestResult {
+        let _client = super::shared_http_client(super::HttpClientOptions {
             native_roots: false,
             extra_ca_pem: Some(
                 include_bytes!("../../harness/tests/proxy/amazon-root-ca-1.crt").to_vec(),
             ),
             ..Default::default()
-        });
-        assert!(client.is_ok());
+        })?;
+        Ok(())
     }
 }

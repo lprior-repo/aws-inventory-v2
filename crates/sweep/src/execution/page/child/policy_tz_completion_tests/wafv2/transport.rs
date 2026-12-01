@@ -65,7 +65,10 @@ fn assert_endpoint(
         _ => return Err("unreviewed WAFv2 scope".into()),
     };
     let endpoint = routing::resolve(plan, &RegionId::parse(region)?)?;
-    assert_eq!(endpoint.url.host_str(), Some(host));
+    assert_eq!(
+        http::Uri::try_from(endpoint.url.as_str())?.host(),
+        Some(host)
+    );
     Ok(())
 }
 

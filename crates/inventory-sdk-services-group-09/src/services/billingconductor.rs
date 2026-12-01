@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "billingconductor/op_list_billing_groups.rs"]
 mod op_list_billing_groups;
 #[path = "billingconductor/op_list_custom_line_items.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_billingconductor::Client, SdkServ
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListBillingGroups" | "list_billing_groups" => true,
-        "ListCustomLineItems" | "list_custom_line_items" => true,
-        "ListPricingPlans" | "list_pricing_plans" => true,
-        "ListPricingRules" | "list_pricing_rules" => true,
-        _ => false,
-    }
+    matches!(operation, "ListBillingGroups" | "list_billing_groups" | "ListCustomLineItems" | "list_custom_line_items" | "ListPricingPlans" | "list_pricing_plans" | "ListPricingRules" | "list_pricing_rules")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

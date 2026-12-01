@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "mediastore/op_create_container.rs"]
 mod op_create_container;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_mediastore::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateContainer" | "create_container" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateContainer" | "create_container")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

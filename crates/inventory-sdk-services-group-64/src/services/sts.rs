@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "sts/op_get_caller_identity.rs"]
 mod op_get_caller_identity;
 
@@ -19,10 +17,7 @@ fn client(context: &Context) -> Result<aws_sdk_sts::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetCallerIdentity" | "get_caller_identity" => true,
-        _ => false,
-    }
+    matches!(operation, "GetCallerIdentity" | "get_caller_identity")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

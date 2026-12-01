@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "emr/op_create_security_configuration.rs"]
 mod op_create_security_configuration;
 #[path = "emr/op_create_studio.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_emr::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateSecurityConfiguration" | "create_security_configuration" => true,
-        "CreateStudio" | "create_studio" => true,
-        "CreateStudioSessionMapping" | "create_studio_session_mapping" => true,
-        "RunJobFlow" | "run_job_flow" => true,
-        "StartNotebookExecution" | "start_notebook_execution" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateSecurityConfiguration" | "create_security_configuration" | "CreateStudio" | "create_studio" | "CreateStudioSessionMapping" | "create_studio_session_mapping" | "RunJobFlow" | "run_job_flow" | "StartNotebookExecution" | "start_notebook_execution")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

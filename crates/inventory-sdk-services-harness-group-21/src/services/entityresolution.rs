@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "entityresolution/op_create_id_mapping_workflow.rs"]
 mod op_create_id_mapping_workflow;
 #[path = "entityresolution/op_create_matching_workflow.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_entityresolution::Client, SdkServ
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateIdMappingWorkflow" | "create_id_mapping_workflow" => true,
-        "CreateMatchingWorkflow" | "create_matching_workflow" => true,
-        "CreateSchemaMapping" | "create_schema_mapping" => true,
-        "StartMatchingJob" | "start_matching_job" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateIdMappingWorkflow" | "create_id_mapping_workflow" | "CreateMatchingWorkflow" | "create_matching_workflow" | "CreateSchemaMapping" | "create_schema_mapping" | "StartMatchingJob" | "start_matching_job")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

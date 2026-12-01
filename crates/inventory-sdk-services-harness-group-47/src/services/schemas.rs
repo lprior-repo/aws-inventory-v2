@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "schemas/op_create_discoverer.rs"]
 mod op_create_discoverer;
 #[path = "schemas/op_create_registry.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_schemas::Client, SdkServiceError>
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateDiscoverer" | "create_discoverer" => true,
-        "CreateRegistry" | "create_registry" => true,
-        "CreateSchema" | "create_schema" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateDiscoverer" | "create_discoverer" | "CreateRegistry" | "create_registry" | "CreateSchema" | "create_schema")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

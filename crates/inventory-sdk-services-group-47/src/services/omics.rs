@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "omics/op_get_annotation_store.rs"]
 mod op_get_annotation_store;
 #[path = "omics/op_get_configuration.rs"]
@@ -49,25 +48,7 @@ fn client(context: &Context) -> Result<aws_sdk_omics::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetAnnotationStore" | "get_annotation_store" => true,
-        "GetConfiguration" | "get_configuration" => true,
-        "GetRunCache" | "get_run_cache" => true,
-        "GetRunGroup" | "get_run_group" => true,
-        "GetVariantStore" | "get_variant_store" => true,
-        "ListAnnotationStoreVersions" | "list_annotation_store_versions" => true,
-        "ListAnnotationStores" | "list_annotation_stores" => true,
-        "ListConfigurations" | "list_configurations" => true,
-        "ListReferenceStores" | "list_reference_stores" => true,
-        "ListReferences" | "list_references" => true,
-        "ListRunCaches" | "list_run_caches" => true,
-        "ListRunGroups" | "list_run_groups" => true,
-        "ListSequenceStores" | "list_sequence_stores" => true,
-        "ListVariantStores" | "list_variant_stores" => true,
-        "ListWorkflowVersions" | "list_workflow_versions" => true,
-        "ListWorkflows" | "list_workflows" => true,
-        _ => false,
-    }
+    matches!(operation, "GetAnnotationStore" | "get_annotation_store" | "GetConfiguration" | "get_configuration" | "GetRunCache" | "get_run_cache" | "GetRunGroup" | "get_run_group" | "GetVariantStore" | "get_variant_store" | "ListAnnotationStoreVersions" | "list_annotation_store_versions" | "ListAnnotationStores" | "list_annotation_stores" | "ListConfigurations" | "list_configurations" | "ListReferenceStores" | "list_reference_stores" | "ListReferences" | "list_references" | "ListRunCaches" | "list_run_caches" | "ListRunGroups" | "list_run_groups" | "ListSequenceStores" | "list_sequence_stores" | "ListVariantStores" | "list_variant_stores" | "ListWorkflowVersions" | "list_workflow_versions" | "ListWorkflows" | "list_workflows")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

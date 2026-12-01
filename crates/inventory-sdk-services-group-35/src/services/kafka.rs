@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "kafka/op_list_channels.rs"]
 mod op_list_channels;
 #[path = "kafka/op_list_client_vpc_connections.rs"]
@@ -35,18 +34,7 @@ fn client(context: &Context) -> Result<aws_sdk_kafka::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListChannels" | "list_channels" => true,
-        "ListClientVpcConnections" | "list_client_vpc_connections" => true,
-        "ListClusterOperationsV2" | "list_cluster_operations_v2" => true,
-        "ListClustersV2" | "list_clusters_v2" => true,
-        "ListConfigurationRevisions" | "list_configuration_revisions" => true,
-        "ListConfigurations" | "list_configurations" => true,
-        "ListReplicators" | "list_replicators" => true,
-        "ListTopics" | "list_topics" => true,
-        "ListVpcConnections" | "list_vpc_connections" => true,
-        _ => false,
-    }
+    matches!(operation, "ListChannels" | "list_channels" | "ListClientVpcConnections" | "list_client_vpc_connections" | "ListClusterOperationsV2" | "list_cluster_operations_v2" | "ListClustersV2" | "list_clusters_v2" | "ListConfigurationRevisions" | "list_configuration_revisions" | "ListConfigurations" | "list_configurations" | "ListReplicators" | "list_replicators" | "ListTopics" | "list_topics" | "ListVpcConnections" | "list_vpc_connections")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

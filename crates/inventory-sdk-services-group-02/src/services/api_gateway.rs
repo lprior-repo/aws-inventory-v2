@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "api_gateway/op_get_account.rs"]
 mod op_get_account;
 #[path = "api_gateway/op_get_api_keys.rs"]
@@ -49,25 +48,7 @@ fn client(context: &Context) -> Result<aws_sdk_apigateway::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetAccount" | "get_account" => true,
-        "GetApiKeys" | "get_api_keys" => true,
-        "GetAuthorizers" | "get_authorizers" => true,
-        "GetClientCertificates" | "get_client_certificates" => true,
-        "GetDomainName" | "get_domain_name" => true,
-        "GetDomainNameAccessAssociations" | "get_domain_name_access_associations" => true,
-        "GetDomainNames" | "get_domain_names" => true,
-        "GetModels" | "get_models" => true,
-        "GetRequestValidators" | "get_request_validators" => true,
-        "GetResources" | "get_resources" => true,
-        "GetRestApi" | "get_rest_api" => true,
-        "GetRestApis" | "get_rest_apis" => true,
-        "GetUsagePlan" | "get_usage_plan" => true,
-        "GetUsagePlans" | "get_usage_plans" => true,
-        "GetVpcLink" | "get_vpc_link" => true,
-        "GetVpcLinks" | "get_vpc_links" => true,
-        _ => false,
-    }
+    matches!(operation, "GetAccount" | "get_account" | "GetApiKeys" | "get_api_keys" | "GetAuthorizers" | "get_authorizers" | "GetClientCertificates" | "get_client_certificates" | "GetDomainName" | "get_domain_name" | "GetDomainNameAccessAssociations" | "get_domain_name_access_associations" | "GetDomainNames" | "get_domain_names" | "GetModels" | "get_models" | "GetRequestValidators" | "get_request_validators" | "GetResources" | "get_resources" | "GetRestApi" | "get_rest_api" | "GetRestApis" | "get_rest_apis" | "GetUsagePlan" | "get_usage_plan" | "GetUsagePlans" | "get_usage_plans" | "GetVpcLink" | "get_vpc_link" | "GetVpcLinks" | "get_vpc_links")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

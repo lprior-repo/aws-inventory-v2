@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "sqs/op_create_queue.rs"]
 mod op_create_queue;
 
@@ -19,10 +17,7 @@ fn client(context: &Context) -> Result<aws_sdk_sqs::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateQueue" | "create_queue" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateQueue" | "create_queue")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "m2/op_get_environment.rs"]
 mod op_get_environment;
 #[path = "m2/op_list_applications.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_m2::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetEnvironment" | "get_environment" => true,
-        "ListApplications" | "list_applications" => true,
-        "ListEnvironments" | "list_environments" => true,
-        _ => false,
-    }
+    matches!(operation, "GetEnvironment" | "get_environment" | "ListApplications" | "list_applications" | "ListEnvironments" | "list_environments")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

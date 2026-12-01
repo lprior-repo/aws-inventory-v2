@@ -17,9 +17,21 @@ pub(super) struct RunningCli {
 
 impl Drop for ChildOwner {
     fn drop(&mut self) {
-        if self.0.try_wait().ok().flatten().is_none() {
-            drop(self.0.kill());
-            drop(self.0.wait());
+        let exited = match self.0.try_wait() {
+            Ok(status) => status.is_some(),
+            Err(error) => {
+                eprintln!("failed to poll E2E CLI child during cleanup: {error}");
+                false
+            }
+        };
+        if exited {
+            return;
+        }
+        if let Err(error) = self.0.kill() {
+            eprintln!("failed to kill E2E CLI child during cleanup: {error}");
+        }
+        if let Err(error) = self.0.wait() {
+            eprintln!("failed to reap E2E CLI child during cleanup: {error}");
         }
     }
 }

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "batch/op_create_compute_environment.rs"]
 mod op_create_compute_environment;
 #[path = "batch/op_create_consumable_resource.rs"]
@@ -35,18 +34,7 @@ fn client(context: &Context) -> Result<aws_sdk_batch::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateComputeEnvironment" | "create_compute_environment" => true,
-        "CreateConsumableResource" | "create_consumable_resource" => true,
-        "CreateJobQueue" | "create_job_queue" => true,
-        "CreateQuotaShare" | "create_quota_share" => true,
-        "CreateSchedulingPolicy" | "create_scheduling_policy" => true,
-        "CreateServiceEnvironment" | "create_service_environment" => true,
-        "RegisterJobDefinition" | "register_job_definition" => true,
-        "SubmitJob" | "submit_job" => true,
-        "SubmitServiceJob" | "submit_service_job" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateComputeEnvironment" | "create_compute_environment" | "CreateConsumableResource" | "create_consumable_resource" | "CreateJobQueue" | "create_job_queue" | "CreateQuotaShare" | "create_quota_share" | "CreateSchedulingPolicy" | "create_scheduling_policy" | "CreateServiceEnvironment" | "create_service_environment" | "RegisterJobDefinition" | "register_job_definition" | "SubmitJob" | "submit_job" | "SubmitServiceJob" | "submit_service_job")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

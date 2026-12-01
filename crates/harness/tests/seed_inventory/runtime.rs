@@ -10,9 +10,14 @@ use inventory_harness::{
     inventory_seed::{ScenarioSeedOracle, SeedConfig, SeedScenario, run_data_scenario},
 };
 use inventory_sdk_runtime::{
-    shared_http_client, Context, ContextOptions, HttpClientOptions, DEFAULT_MAX_BODY_BYTES,
+    Context, ContextOptions, DEFAULT_MAX_BODY_BYTES, HttpClientOptions, shared_http_client,
 };
-use std::{collections::BTreeMap, error::Error, path::{Path, PathBuf}, time::Duration};
+use std::{
+    collections::BTreeMap,
+    error::Error,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
@@ -61,15 +66,13 @@ impl NativeRuntime {
             .lookup("organizations", "DescribeOrganization")
             .ok_or("organization operation is missing from catalog")?;
         let service = plan.service();
-        let organization_field = output_member(service, plan.operation().output()?, "Organization")?;
+        let organization_field =
+            output_member(service, plan.operation().output()?, "Organization")?;
         let Target::Shape(organization_shape) = organization_field.target else {
             return Err("organization output member is not structured".into());
         };
-        let feature_field = output_member(
-            service,
-            Target::Shape(organization_shape),
-            "FeatureSet",
-        )?;
+        let feature_field =
+            output_member(service, Target::Shape(organization_shape), "FeatureSet")?;
         let context = self.sdk_context("native-seed-test").await?;
         let page = inventory_sdk_services::invoke(
             &context,
@@ -181,7 +184,9 @@ fn output_member<'a>(
     let Target::Shape(index) = target else {
         return Err("modeled output member is not structured".into());
     };
-    let shape = service.shape(index)?.ok_or("modeled output shape is missing")?;
+    let shape = service
+        .shape(index)?
+        .ok_or("modeled output shape is missing")?;
     for candidate in shape.members()? {
         let member = candidate?;
         if member.name()? == name {

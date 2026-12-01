@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "bedrock/op_get_custom_model.rs"]
 mod op_get_custom_model;
 #[path = "bedrock/op_get_imported_model.rs"]
@@ -61,31 +60,7 @@ fn client(context: &Context) -> Result<aws_sdk_bedrock::Client, SdkServiceError>
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetCustomModel" | "get_custom_model" => true,
-        "GetImportedModel" | "get_imported_model" => true,
-        "GetProject" | "get_project" => true,
-        "GetProvisionedModelThroughput" | "get_provisioned_model_throughput" => true,
-        "GetTrustedAccessProgram" | "get_trusted_access_program" => true,
-        "ListAdvancedPromptOptimizationJobs" | "list_advanced_prompt_optimization_jobs" => true,
-        "ListAutomatedReasoningPolicies" | "list_automated_reasoning_policies" => true,
-        "ListCustomModelDeployments" | "list_custom_model_deployments" => true,
-        "ListCustomModels" | "list_custom_models" => true,
-        "ListEvaluationJobs" | "list_evaluation_jobs" => true,
-        "ListGuardrails" | "list_guardrails" => true,
-        "ListImportedModels" | "list_imported_models" => true,
-        "ListInferenceProfiles" | "list_inference_profiles" => true,
-        "ListMarketplaceModelEndpoints" | "list_marketplace_model_endpoints" => true,
-        "ListModelCopyJobs" | "list_model_copy_jobs" => true,
-        "ListModelCustomizationJobs" | "list_model_customization_jobs" => true,
-        "ListModelImportJobs" | "list_model_import_jobs" => true,
-        "ListModelInvocationJobs" | "list_model_invocation_jobs" => true,
-        "ListProjects" | "list_projects" => true,
-        "ListPromptRouters" | "list_prompt_routers" => true,
-        "ListProvisionedModelThroughputs" | "list_provisioned_model_throughputs" => true,
-        "ListTrustedAccessPrograms" | "list_trusted_access_programs" => true,
-        _ => false,
-    }
+    matches!(operation, "GetCustomModel" | "get_custom_model" | "GetImportedModel" | "get_imported_model" | "GetProject" | "get_project" | "GetProvisionedModelThroughput" | "get_provisioned_model_throughput" | "GetTrustedAccessProgram" | "get_trusted_access_program" | "ListAdvancedPromptOptimizationJobs" | "list_advanced_prompt_optimization_jobs" | "ListAutomatedReasoningPolicies" | "list_automated_reasoning_policies" | "ListCustomModelDeployments" | "list_custom_model_deployments" | "ListCustomModels" | "list_custom_models" | "ListEvaluationJobs" | "list_evaluation_jobs" | "ListGuardrails" | "list_guardrails" | "ListImportedModels" | "list_imported_models" | "ListInferenceProfiles" | "list_inference_profiles" | "ListMarketplaceModelEndpoints" | "list_marketplace_model_endpoints" | "ListModelCopyJobs" | "list_model_copy_jobs" | "ListModelCustomizationJobs" | "list_model_customization_jobs" | "ListModelImportJobs" | "list_model_import_jobs" | "ListModelInvocationJobs" | "list_model_invocation_jobs" | "ListProjects" | "list_projects" | "ListPromptRouters" | "list_prompt_routers" | "ListProvisionedModelThroughputs" | "list_provisioned_model_throughputs" | "ListTrustedAccessPrograms" | "list_trusted_access_programs")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

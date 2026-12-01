@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "connect/op_create_contact_flow.rs"]
 mod op_create_contact_flow;
 #[path = "connect/op_create_instance.rs"]
@@ -21,11 +19,7 @@ fn client(context: &Context) -> Result<aws_sdk_connect::Client, SdkServiceError>
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateContactFlow" | "create_contact_flow" => true,
-        "CreateInstance" | "create_instance" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateContactFlow" | "create_contact_flow" | "CreateInstance" | "create_instance")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

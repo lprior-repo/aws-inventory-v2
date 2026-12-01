@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "iotdeviceadvisor/op_create_suite_definition.rs"]
 mod op_create_suite_definition;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_iotdeviceadvisor::Client, SdkServ
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateSuiteDefinition" | "create_suite_definition" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateSuiteDefinition" | "create_suite_definition")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

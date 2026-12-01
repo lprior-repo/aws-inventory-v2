@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "ssm/op_describe_activations.rs"]
 mod op_describe_activations;
 #[path = "ssm/op_describe_instance_information.rs"]
@@ -51,26 +50,7 @@ fn client(context: &Context) -> Result<aws_sdk_ssm::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeActivations" | "describe_activations" => true,
-        "DescribeInstanceInformation" | "describe_instance_information" => true,
-        "DescribeInventoryDeletions" | "describe_inventory_deletions" => true,
-        "DescribeMaintenanceWindowTargets" | "describe_maintenance_window_targets" => true,
-        "DescribeMaintenanceWindowTasks" | "describe_maintenance_window_tasks" => true,
-        "DescribeMaintenanceWindows" | "describe_maintenance_windows" => true,
-        "DescribeParameters" | "describe_parameters" => true,
-        "DescribePatchBaselines" | "describe_patch_baselines" => true,
-        "DescribePatchGroups" | "describe_patch_groups" => true,
-        "ListAssociationVersions" | "list_association_versions" => true,
-        "ListAssociations" | "list_associations" => true,
-        "ListCloudConnectors" | "list_cloud_connectors" => true,
-        "ListComplianceSummaries" | "list_compliance_summaries" => true,
-        "ListDocuments" | "list_documents" => true,
-        "ListOpsMetadata" | "list_ops_metadata" => true,
-        "ListResourceComplianceSummaries" | "list_resource_compliance_summaries" => true,
-        "ListResourceDataSync" | "list_resource_data_sync" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeActivations" | "describe_activations" | "DescribeInstanceInformation" | "describe_instance_information" | "DescribeInventoryDeletions" | "describe_inventory_deletions" | "DescribeMaintenanceWindowTargets" | "describe_maintenance_window_targets" | "DescribeMaintenanceWindowTasks" | "describe_maintenance_window_tasks" | "DescribeMaintenanceWindows" | "describe_maintenance_windows" | "DescribeParameters" | "describe_parameters" | "DescribePatchBaselines" | "describe_patch_baselines" | "DescribePatchGroups" | "describe_patch_groups" | "ListAssociationVersions" | "list_association_versions" | "ListAssociations" | "list_associations" | "ListCloudConnectors" | "list_cloud_connectors" | "ListComplianceSummaries" | "list_compliance_summaries" | "ListDocuments" | "list_documents" | "ListOpsMetadata" | "list_ops_metadata" | "ListResourceComplianceSummaries" | "list_resource_compliance_summaries" | "ListResourceDataSync" | "list_resource_data_sync")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

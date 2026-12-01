@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "chime_sdk_media_pipelines/op_list_media_capture_pipelines.rs"]
 mod op_list_media_capture_pipelines;
 #[path = "chime_sdk_media_pipelines/op_list_media_insights_pipeline_configurations.rs"]
@@ -25,13 +24,7 @@ fn client(context: &Context) -> Result<aws_sdk_chimesdkmediapipelines::Client, S
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListMediaCapturePipelines" | "list_media_capture_pipelines" => true,
-        "ListMediaInsightsPipelineConfigurations" | "list_media_insights_pipeline_configurations" => true,
-        "ListMediaPipelineKinesisVideoStreamPools" | "list_media_pipeline_kinesis_video_stream_pools" => true,
-        "ListMediaPipelines" | "list_media_pipelines" => true,
-        _ => false,
-    }
+    matches!(operation, "ListMediaCapturePipelines" | "list_media_capture_pipelines" | "ListMediaInsightsPipelineConfigurations" | "list_media_insights_pipeline_configurations" | "ListMediaPipelineKinesisVideoStreamPools" | "list_media_pipeline_kinesis_video_stream_pools" | "ListMediaPipelines" | "list_media_pipelines")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

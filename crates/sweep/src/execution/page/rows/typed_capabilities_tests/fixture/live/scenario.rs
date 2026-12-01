@@ -1,3 +1,4 @@
+use super::*;
 use crate::sdk_test_support::{ReplayResponse, SdkReplay, value_from_record};
 impl Scenario {
     pub async fn new(service: &str, operation: &str) -> TestResult<Self> {

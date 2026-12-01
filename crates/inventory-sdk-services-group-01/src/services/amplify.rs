@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "amplify/op_get_app.rs"]
 mod op_get_app;
 #[path = "amplify/op_get_branch.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_amplify::Client, SdkServiceError>
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetApp" | "get_app" => true,
-        "GetBranch" | "get_branch" => true,
-        "ListApps" | "list_apps" => true,
-        "ListBranches" | "list_branches" => true,
-        "ListDomainAssociations" | "list_domain_associations" => true,
-        _ => false,
-    }
+    matches!(operation, "GetApp" | "get_app" | "GetBranch" | "get_branch" | "ListApps" | "list_apps" | "ListBranches" | "list_branches" | "ListDomainAssociations" | "list_domain_associations")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

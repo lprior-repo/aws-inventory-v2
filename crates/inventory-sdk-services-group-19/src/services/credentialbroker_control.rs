@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "credentialbroker_control/op_list_credential_provider_pools.rs"]
 mod op_list_credential_provider_pools;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_credentialbrokercontrol::Client, 
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListCredentialProviderPools" | "list_credential_provider_pools" => true,
-        _ => false,
-    }
+    matches!(operation, "ListCredentialProviderPools" | "list_credential_provider_pools")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

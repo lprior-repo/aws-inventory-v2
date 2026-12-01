@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "snowball/op_create_address.rs"]
 mod op_create_address;
 #[path = "snowball/op_create_cluster.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_snowball::Client, SdkServiceError
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateAddress" | "create_address" => true,
-        "CreateCluster" | "create_cluster" => true,
-        "CreateLongTermPricing" | "create_long_term_pricing" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateAddress" | "create_address" | "CreateCluster" | "create_cluster" | "CreateLongTermPricing" | "create_long_term_pricing")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

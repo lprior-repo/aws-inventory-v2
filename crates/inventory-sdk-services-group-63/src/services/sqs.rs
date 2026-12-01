@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "sqs/op_get_queue_attributes.rs"]
 mod op_get_queue_attributes;
 #[path = "sqs/op_list_queue_tags.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_sqs::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetQueueAttributes" | "get_queue_attributes" => true,
-        "ListQueueTags" | "list_queue_tags" => true,
-        "ListQueues" | "list_queues" => true,
-        _ => false,
-    }
+    matches!(operation, "GetQueueAttributes" | "get_queue_attributes" | "ListQueueTags" | "list_queue_tags" | "ListQueues" | "list_queues")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

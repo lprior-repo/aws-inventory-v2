@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "dataexchange/op_list_data_grants.rs"]
 mod op_list_data_grants;
 #[path = "dataexchange/op_list_data_set_revisions.rs"]
@@ -29,15 +28,7 @@ fn client(context: &Context) -> Result<aws_sdk_dataexchange::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListDataGrants" | "list_data_grants" => true,
-        "ListDataSetRevisions" | "list_data_set_revisions" => true,
-        "ListDataSets" | "list_data_sets" => true,
-        "ListEventActions" | "list_event_actions" => true,
-        "ListReceivedDataGrants" | "list_received_data_grants" => true,
-        "ListRevisionAssets" | "list_revision_assets" => true,
-        _ => false,
-    }
+    matches!(operation, "ListDataGrants" | "list_data_grants" | "ListDataSetRevisions" | "list_data_set_revisions" | "ListDataSets" | "list_data_sets" | "ListEventActions" | "list_event_actions" | "ListReceivedDataGrants" | "list_received_data_grants" | "ListRevisionAssets" | "list_revision_assets")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

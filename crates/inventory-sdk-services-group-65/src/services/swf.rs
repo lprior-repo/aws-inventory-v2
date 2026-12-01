@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "swf/op_list_activity_types.rs"]
 mod op_list_activity_types;
 #[path = "swf/op_list_domains.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_swf::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListActivityTypes" | "list_activity_types" => true,
-        "ListDomains" | "list_domains" => true,
-        "ListWorkflowTypes" | "list_workflow_types" => true,
-        _ => false,
-    }
+    matches!(operation, "ListActivityTypes" | "list_activity_types" | "ListDomains" | "list_domains" | "ListWorkflowTypes" | "list_workflow_types")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "devops_guru/op_list_notification_channels.rs"]
 mod op_list_notification_channels;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_devopsguru::Client, SdkServiceErr
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListNotificationChannels" | "list_notification_channels" => true,
-        _ => false,
-    }
+    matches!(operation, "ListNotificationChannels" | "list_notification_channels")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

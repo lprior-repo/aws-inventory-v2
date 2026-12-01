@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "transfer/op_describe_access.rs"]
 mod op_describe_access;
 #[path = "transfer/op_describe_agreement.rs"]
@@ -59,30 +58,7 @@ fn client(context: &Context) -> Result<aws_sdk_transfer::Client, SdkServiceError
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeAccess" | "describe_access" => true,
-        "DescribeAgreement" | "describe_agreement" => true,
-        "DescribeCertificate" | "describe_certificate" => true,
-        "DescribeConnector" | "describe_connector" => true,
-        "DescribeHostKey" | "describe_host_key" => true,
-        "DescribeProfile" | "describe_profile" => true,
-        "DescribeServer" | "describe_server" => true,
-        "DescribeUser" | "describe_user" => true,
-        "DescribeWebApp" | "describe_web_app" => true,
-        "DescribeWorkflow" | "describe_workflow" => true,
-        "ListAccesses" | "list_accesses" => true,
-        "ListAgreements" | "list_agreements" => true,
-        "ListCertificates" | "list_certificates" => true,
-        "ListConnectors" | "list_connectors" => true,
-        "ListHostKeys" | "list_host_keys" => true,
-        "ListProfiles" | "list_profiles" => true,
-        "ListServers" | "list_servers" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        "ListUsers" | "list_users" => true,
-        "ListWebApps" | "list_web_apps" => true,
-        "ListWorkflows" | "list_workflows" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeAccess" | "describe_access" | "DescribeAgreement" | "describe_agreement" | "DescribeCertificate" | "describe_certificate" | "DescribeConnector" | "describe_connector" | "DescribeHostKey" | "describe_host_key" | "DescribeProfile" | "describe_profile" | "DescribeServer" | "describe_server" | "DescribeUser" | "describe_user" | "DescribeWebApp" | "describe_web_app" | "DescribeWorkflow" | "describe_workflow" | "ListAccesses" | "list_accesses" | "ListAgreements" | "list_agreements" | "ListCertificates" | "list_certificates" | "ListConnectors" | "list_connectors" | "ListHostKeys" | "list_host_keys" | "ListProfiles" | "list_profiles" | "ListServers" | "list_servers" | "ListTagsForResource" | "list_tags_for_resource" | "ListUsers" | "list_users" | "ListWebApps" | "list_web_apps" | "ListWorkflows" | "list_workflows")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

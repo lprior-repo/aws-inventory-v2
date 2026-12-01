@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "timestream_influxdb/op_get_db_backup.rs"]
 mod op_get_db_backup;
 #[path = "timestream_influxdb/op_get_db_cluster.rs"]
@@ -37,19 +36,7 @@ fn client(context: &Context) -> Result<aws_sdk_timestreaminfluxdb::Client, SdkSe
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetDbBackup" | "get_db_backup" => true,
-        "GetDbCluster" | "get_db_cluster" => true,
-        "GetDbInstance" | "get_db_instance" => true,
-        "GetDbParameterGroup" | "get_db_parameter_group" => true,
-        "ListDbBackups" | "list_db_backups" => true,
-        "ListDbClusters" | "list_db_clusters" => true,
-        "ListDbInstances" | "list_db_instances" => true,
-        "ListDbInstancesForCluster" | "list_db_instances_for_cluster" => true,
-        "ListDbParameterGroups" | "list_db_parameter_groups" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        _ => false,
-    }
+    matches!(operation, "GetDbBackup" | "get_db_backup" | "GetDbCluster" | "get_db_cluster" | "GetDbInstance" | "get_db_instance" | "GetDbParameterGroup" | "get_db_parameter_group" | "ListDbBackups" | "list_db_backups" | "ListDbClusters" | "list_db_clusters" | "ListDbInstances" | "list_db_instances" | "ListDbInstancesForCluster" | "list_db_instances_for_cluster" | "ListDbParameterGroups" | "list_db_parameter_groups" | "ListTagsForResource" | "list_tags_for_resource")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

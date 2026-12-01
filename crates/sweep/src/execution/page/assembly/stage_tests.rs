@@ -10,7 +10,7 @@ use inventory_engine::inventory::{
     DatabaseUrl, InventoryStore, PageCommit, PgWriteConfig, SchemaRegistry, SweepId, WorkSpec,
 };
 use inventory_harness::postgres::admin_url;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 const TEMPLATE_KIND: &str = "AWS::Proton::ServiceTemplate";
@@ -63,7 +63,9 @@ fn production_key(fields: &catalog_tool::smithy::Registry, name: &str) -> TestRe
 
 fn field_text<'a>(record: &'a Record, name: &str) -> TestResult<Option<&'a str>> {
     let fields = crate::sdk_test_support::production_fields()?;
-    let field = production_key(&fields, name)?;
+    let field = fields
+        .id(name)
+        .ok_or_else(|| format!("production field {name} absent"))?;
     Ok(match record.root().get_field(field)? {
         Some(ValueRef::Text(value)) => Some(value),
         None | Some(ValueRef::Null) => None,

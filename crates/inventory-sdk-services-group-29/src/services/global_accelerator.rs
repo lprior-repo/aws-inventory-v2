@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "global_accelerator/op_describe_accelerator.rs"]
 mod op_describe_accelerator;
 #[path = "global_accelerator/op_list_accelerators.rs"]
@@ -39,20 +38,7 @@ fn client(context: &Context) -> Result<aws_sdk_globalaccelerator::Client, SdkSer
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeAccelerator" | "describe_accelerator" => true,
-        "ListAccelerators" | "list_accelerators" => true,
-        "ListByoipCidrs" | "list_byoip_cidrs" => true,
-        "ListCrossAccountAttachments" | "list_cross_account_attachments" => true,
-        "ListCustomRoutingAccelerators" | "list_custom_routing_accelerators" => true,
-        "ListCustomRoutingEndpointGroups" | "list_custom_routing_endpoint_groups" => true,
-        "ListCustomRoutingListeners" | "list_custom_routing_listeners" => true,
-        "ListCustomRoutingPortMappings" | "list_custom_routing_port_mappings" => true,
-        "ListEndpointGroups" | "list_endpoint_groups" => true,
-        "ListListeners" | "list_listeners" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeAccelerator" | "describe_accelerator" | "ListAccelerators" | "list_accelerators" | "ListByoipCidrs" | "list_byoip_cidrs" | "ListCrossAccountAttachments" | "list_cross_account_attachments" | "ListCustomRoutingAccelerators" | "list_custom_routing_accelerators" | "ListCustomRoutingEndpointGroups" | "list_custom_routing_endpoint_groups" | "ListCustomRoutingListeners" | "list_custom_routing_listeners" | "ListCustomRoutingPortMappings" | "list_custom_routing_port_mappings" | "ListEndpointGroups" | "list_endpoint_groups" | "ListListeners" | "list_listeners" | "ListTagsForResource" | "list_tags_for_resource")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

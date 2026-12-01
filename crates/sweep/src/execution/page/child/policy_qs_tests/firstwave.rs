@@ -14,7 +14,7 @@ async fn given_directory_buckets_when_express_control_xml_pages_resume_then_endp
             assert_eq!(endpoint.signing_region, "us-east-1");
             assert_eq!(endpoint.signing_name, "s3express");
             assert_eq!(
-                endpoint.url.host_str(),
+                http::Uri::try_from(endpoint.url.as_str())?.host(),
                 Some("s3express-control.us-east-1.amazonaws.com")
             );
             assert_eq!(wire.uri().path(), "/");

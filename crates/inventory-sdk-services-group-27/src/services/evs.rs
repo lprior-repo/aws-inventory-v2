@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "evs/op_list_environment_connectors.rs"]
 mod op_list_environment_connectors;
 #[path = "evs/op_list_environment_hosts.rs"]
@@ -27,14 +26,7 @@ fn client(context: &Context) -> Result<aws_sdk_evs::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListEnvironmentConnectors" | "list_environment_connectors" => true,
-        "ListEnvironmentHosts" | "list_environment_hosts" => true,
-        "ListEnvironmentVlans" | "list_environment_vlans" => true,
-        "ListEnvironments" | "list_environments" => true,
-        "ListVmEntitlements" | "list_vm_entitlements" => true,
-        _ => false,
-    }
+    matches!(operation, "ListEnvironmentConnectors" | "list_environment_connectors" | "ListEnvironmentHosts" | "list_environment_hosts" | "ListEnvironmentVlans" | "list_environment_vlans" | "ListEnvironments" | "list_environments" | "ListVmEntitlements" | "list_vm_entitlements")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

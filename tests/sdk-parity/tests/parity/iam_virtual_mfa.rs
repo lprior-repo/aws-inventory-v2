@@ -9,7 +9,7 @@ use inventory_core::record::{FieldId, Key, Record, Value, ValueRef};
 
 use super::common::{
     TestResult, assert_request_count, context, find_operation, read_sdk_parity_catalog,
-    shape_member, shape_member_definition,
+    run_with_stack, shape_member, shape_member_definition,
 };
 
 const ENDPOINT: &str = "https://iam.fixture.invalid";
@@ -28,18 +28,22 @@ const FIRST_REQUEST_BODY: &str = "Action=ListVirtualMFADevices&Version=2010-05-0
 const SECOND_REQUEST_BODY: &str =
     "Action=ListVirtualMFADevices&Version=2010-05-08&Marker=fixture-marker-2";
 
-#[tokio::test]
-async fn list_virtual_mfa_devices_drops_seed_and_qr_before_record_persistence() -> TestResult<()> {
+#[test]
+fn list_virtual_mfa_devices_drops_seed_and_qr_before_record_persistence() -> TestResult<()> {
+    run_with_stack(drops_seed_and_qr_body)
+}
+
+async fn drops_seed_and_qr_body() -> TestResult<()> {
     let catalog_bytes = read_sdk_parity_catalog()?;
     let fields = virtual_mfa_fields(&catalog_bytes)?;
     let replay = replay_client()?;
     let sdk_context = context(ENDPOINT, replay.clone()).await?;
-    let page = Box::pin(inventory_sdk_services::invoke(
+    let page = inventory_sdk_services::invoke(
         &sdk_context,
         "iam",
         "ListVirtualMFADevices",
         Value::Map(BTreeMap::new()),
-    ))
+    )
     .await?;
     assert_request_count(&replay, 1)?;
     assert_request_shape(&replay, 0, FIRST_REQUEST_BODY)?;
@@ -48,19 +52,23 @@ async fn list_virtual_mfa_devices_drops_seed_and_qr_before_record_persistence() 
     Ok(())
 }
 
-#[tokio::test]
-async fn list_virtual_mfa_devices_second_page_sends_marker_and_stays_redacted() -> TestResult<()> {
+#[test]
+fn list_virtual_mfa_devices_second_page_sends_marker_and_stays_redacted() -> TestResult<()> {
+    run_with_stack(second_page_body)
+}
+
+async fn second_page_body() -> TestResult<()> {
     let catalog_bytes = read_sdk_parity_catalog()?;
     let fields = virtual_mfa_fields(&catalog_bytes)?;
     let (output_marker, input_marker) = marker_fields(&catalog_bytes)?;
     let replay = replay_client_pages()?;
     let sdk_context = context(ENDPOINT, replay.clone()).await?;
-    let first = Box::pin(inventory_sdk_services::invoke(
+    let first = inventory_sdk_services::invoke(
         &sdk_context,
         "iam",
         "ListVirtualMFADevices",
         Value::Map(BTreeMap::new()),
-    ))
+    )
     .await?;
     assert_devices_redacted(&first.record, fields, &[SERIAL_A, SERIAL_B])?;
     assert_no_sentinel_persisted(&first.record)?;

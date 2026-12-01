@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "opensearchmemory/op_list_spaces.rs"]
 mod op_list_spaces;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_opensearchmemory::Client, SdkServ
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListSpaces" | "list_spaces" => true,
-        _ => false,
-    }
+    matches!(operation, "ListSpaces" | "list_spaces")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

@@ -9,7 +9,7 @@ use super::*;
 use crate::execution::routing;
 use catalog_tool as fixture_catalog;
 use fixture::{TestResult, compile};
-use inventory_core::catalog::runtime::{RuntimeCatalog, RuntimeProtocol};
+use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_engine::inventory::{PageCommit, PgStore, SchemaRegistry, WorkLease};
 use inventory_harness::postgres::TestDatabase;
 use serde_json::{Value as Json, json};
@@ -72,7 +72,7 @@ async fn exercise(case: Case, parents: [Parent; 2]) -> TestResult {
         .claim(&scenario.sweep, 1000, 10000)
         .await?
         .ok_or("root work missing")?;
-    let (request, _) = scenario.request(root, &lease)?;
+    let (request, _) = scenario.request(root, &lease).await?;
     scenario.apply(&catalog, root, lease, &request,
         json!({(cases::wire(&case, case.root_items)):parents.iter().map(|parent| parent.row.clone()).collect::<Vec<_>>()}), 2).await?;
     let scenario =
@@ -106,7 +106,7 @@ async fn consume_children<'a, 'catalog>(
             "a forbidden detail operation was scheduled"
         );
         let page = cursor::Cursor::decode(lease.token())?.pages;
-        let (request, wire) = scenario.request(child, &lease)?;
+        let (request, wire) = scenario.request(child, &lease).await?;
         let value =
             record::path_value(request.root(), &[input])?.ok_or("actual parent binding missing")?;
         let ValueRef::Text(parent) = value else {

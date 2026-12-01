@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "cloudwatch_logs/op_create_delivery.rs"]
 mod op_create_delivery;
 #[path = "cloudwatch_logs/op_create_export_task.rs"]
@@ -45,23 +44,7 @@ fn client(context: &Context) -> Result<aws_sdk_cloudwatchlogs::Client, SdkServic
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateDelivery" | "create_delivery" => true,
-        "CreateExportTask" | "create_export_task" => true,
-        "CreateImportTask" | "create_import_task" => true,
-        "CreateLogAnomalyDetector" | "create_log_anomaly_detector" => true,
-        "CreateLogGroup" | "create_log_group" => true,
-        "CreateLogStream" | "create_log_stream" => true,
-        "CreateLookupTable" | "create_lookup_table" => true,
-        "CreateScheduledQuery" | "create_scheduled_query" => true,
-        "PutDeliveryDestination" | "put_delivery_destination" => true,
-        "PutDeliverySource" | "put_delivery_source" => true,
-        "PutDestination" | "put_destination" => true,
-        "PutIntegration" | "put_integration" => true,
-        "PutMetricFilter" | "put_metric_filter" => true,
-        "PutResourcePolicy" | "put_resource_policy" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateDelivery" | "create_delivery" | "CreateExportTask" | "create_export_task" | "CreateImportTask" | "create_import_task" | "CreateLogAnomalyDetector" | "create_log_anomaly_detector" | "CreateLogGroup" | "create_log_group" | "CreateLogStream" | "create_log_stream" | "CreateLookupTable" | "create_lookup_table" | "CreateScheduledQuery" | "create_scheduled_query" | "PutDeliveryDestination" | "put_delivery_destination" | "PutDeliverySource" | "put_delivery_source" | "PutDestination" | "put_destination" | "PutIntegration" | "put_integration" | "PutMetricFilter" | "put_metric_filter" | "PutResourcePolicy" | "put_resource_policy")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

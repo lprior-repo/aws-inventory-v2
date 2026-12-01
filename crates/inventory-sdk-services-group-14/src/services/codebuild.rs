@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "codebuild/op_list_build_batches.rs"]
 mod op_list_build_batches;
 #[path = "codebuild/op_list_builds.rs"]
@@ -33,17 +32,7 @@ fn client(context: &Context) -> Result<aws_sdk_codebuild::Client, SdkServiceErro
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListBuildBatches" | "list_build_batches" => true,
-        "ListBuilds" | "list_builds" => true,
-        "ListFleets" | "list_fleets" => true,
-        "ListProjects" | "list_projects" => true,
-        "ListReportGroups" | "list_report_groups" => true,
-        "ListReports" | "list_reports" => true,
-        "ListSandboxes" | "list_sandboxes" => true,
-        "ListSourceCredentials" | "list_source_credentials" => true,
-        _ => false,
-    }
+    matches!(operation, "ListBuildBatches" | "list_build_batches" | "ListBuilds" | "list_builds" | "ListFleets" | "list_fleets" | "ListProjects" | "list_projects" | "ListReportGroups" | "list_report_groups" | "ListReports" | "list_reports" | "ListSandboxes" | "list_sandboxes" | "ListSourceCredentials" | "list_source_credentials")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

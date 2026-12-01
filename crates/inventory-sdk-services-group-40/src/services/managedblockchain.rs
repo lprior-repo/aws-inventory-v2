@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "managedblockchain/op_list_accessors.rs"]
 mod op_list_accessors;
 #[path = "managedblockchain/op_list_members.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_managedblockchain::Client, SdkSer
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListAccessors" | "list_accessors" => true,
-        "ListMembers" | "list_members" => true,
-        "ListNetworks" | "list_networks" => true,
-        _ => false,
-    }
+    matches!(operation, "ListAccessors" | "list_accessors" | "ListMembers" | "list_members" | "ListNetworks" | "list_networks")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

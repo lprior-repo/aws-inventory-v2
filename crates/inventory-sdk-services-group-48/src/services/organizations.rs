@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "organizations/op_describe_account.rs"]
 mod op_describe_account;
 #[path = "organizations/op_describe_create_account_status.rs"]
@@ -41,21 +40,7 @@ fn client(context: &Context) -> Result<aws_sdk_organizations::Client, SdkService
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeAccount" | "describe_account" => true,
-        "DescribeCreateAccountStatus" | "describe_create_account_status" => true,
-        "DescribeOrganization" | "describe_organization" => true,
-        "DescribeResourcePolicy" | "describe_resource_policy" => true,
-        "ListAWSServiceAccessForOrganization" | "list_aws_service_access_for_organization" => true,
-        "ListAccounts" | "list_accounts" => true,
-        "ListCreateAccountStatus" | "list_create_account_status" => true,
-        "ListDelegatedAdministrators" | "list_delegated_administrators" => true,
-        "ListDelegatedServicesForAccount" | "list_delegated_services_for_account" => true,
-        "ListInboundResponsibilityTransfers" | "list_inbound_responsibility_transfers" => true,
-        "ListOutboundResponsibilityTransfers" | "list_outbound_responsibility_transfers" => true,
-        "ListRoots" | "list_roots" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeAccount" | "describe_account" | "DescribeCreateAccountStatus" | "describe_create_account_status" | "DescribeOrganization" | "describe_organization" | "DescribeResourcePolicy" | "describe_resource_policy" | "ListAWSServiceAccessForOrganization" | "list_aws_service_access_for_organization" | "ListAccounts" | "list_accounts" | "ListCreateAccountStatus" | "list_create_account_status" | "ListDelegatedAdministrators" | "list_delegated_administrators" | "ListDelegatedServicesForAccount" | "list_delegated_services_for_account" | "ListInboundResponsibilityTransfers" | "list_inbound_responsibility_transfers" | "ListOutboundResponsibilityTransfers" | "list_outbound_responsibility_transfers" | "ListRoots" | "list_roots")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

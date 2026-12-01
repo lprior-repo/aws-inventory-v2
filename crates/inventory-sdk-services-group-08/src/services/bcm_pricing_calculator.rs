@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "bcm_pricing_calculator/op_list_bill_estimates.rs"]
 mod op_list_bill_estimates;
 #[path = "bcm_pricing_calculator/op_list_bill_scenarios.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_bcmpricingcalculator::Client, Sdk
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListBillEstimates" | "list_bill_estimates" => true,
-        "ListBillScenarios" | "list_bill_scenarios" => true,
-        "ListWorkloadEstimates" | "list_workload_estimates" => true,
-        _ => false,
-    }
+    matches!(operation, "ListBillEstimates" | "list_bill_estimates" | "ListBillScenarios" | "list_bill_scenarios" | "ListWorkloadEstimates" | "list_workload_estimates")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

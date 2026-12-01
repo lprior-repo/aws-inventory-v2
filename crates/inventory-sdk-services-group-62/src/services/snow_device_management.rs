@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "snow_device_management/op_list_devices.rs"]
 mod op_list_devices;
 #[path = "snow_device_management/op_list_tags_for_resource.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_snowdevicemanagement::Client, Sdk
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListDevices" | "list_devices" => true,
-        "ListTagsForResource" | "list_tags_for_resource" => true,
-        "ListTasks" | "list_tasks" => true,
-        _ => false,
-    }
+    matches!(operation, "ListDevices" | "list_devices" | "ListTagsForResource" | "list_tags_for_resource" | "ListTasks" | "list_tasks")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

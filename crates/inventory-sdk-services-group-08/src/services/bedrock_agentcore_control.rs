@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "bedrock_agentcore_control/op_get_agent_insight_store.rs"]
 mod op_get_agent_insight_store;
 #[path = "bedrock_agentcore_control/op_get_browser.rs"]
@@ -75,38 +74,7 @@ fn client(context: &Context) -> Result<aws_sdk_bedrockagentcorecontrol::Client, 
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "GetAgentInsightStore" | "get_agent_insight_store" => true,
-        "GetBrowser" | "get_browser" => true,
-        "GetCodeInterpreter" | "get_code_interpreter" => true,
-        "ListAgentInsightStores" | "list_agent_insight_stores" => true,
-        "ListAgentRuntimeEndpoints" | "list_agent_runtime_endpoints" => true,
-        "ListAgentRuntimes" | "list_agent_runtimes" => true,
-        "ListApiKeyCredentialProviders" | "list_api_key_credential_providers" => true,
-        "ListBrowserProfiles" | "list_browser_profiles" => true,
-        "ListBrowsers" | "list_browsers" => true,
-        "ListCapacityProviders" | "list_capacity_providers" => true,
-        "ListCodeInterpreters" | "list_code_interpreters" => true,
-        "ListConfigurationBundles" | "list_configuration_bundles" => true,
-        "ListConsentPortals" | "list_consent_portals" => true,
-        "ListDatasets" | "list_datasets" => true,
-        "ListGatewayRateLimits" | "list_gateway_rate_limits" => true,
-        "ListGatewayTargets" | "list_gateway_targets" => true,
-        "ListGateways" | "list_gateways" => true,
-        "ListHarnessEndpoints" | "list_harness_endpoints" => true,
-        "ListHarnesses" | "list_harnesses" => true,
-        "ListMemories" | "list_memories" => true,
-        "ListOauth2CredentialProviders" | "list_oauth2_credential_providers" => true,
-        "ListOnlineEvaluationConfigs" | "list_online_evaluation_configs" => true,
-        "ListPaymentConnectors" | "list_payment_connectors" => true,
-        "ListPaymentCredentialProviders" | "list_payment_credential_providers" => true,
-        "ListPaymentManagers" | "list_payment_managers" => true,
-        "ListPolicyEngineSummaries" | "list_policy_engine_summaries" => true,
-        "ListPolicySummaries" | "list_policy_summaries" => true,
-        "ListRegistries" | "list_registries" => true,
-        "ListWorkloadIdentities" | "list_workload_identities" => true,
-        _ => false,
-    }
+    matches!(operation, "GetAgentInsightStore" | "get_agent_insight_store" | "GetBrowser" | "get_browser" | "GetCodeInterpreter" | "get_code_interpreter" | "ListAgentInsightStores" | "list_agent_insight_stores" | "ListAgentRuntimeEndpoints" | "list_agent_runtime_endpoints" | "ListAgentRuntimes" | "list_agent_runtimes" | "ListApiKeyCredentialProviders" | "list_api_key_credential_providers" | "ListBrowserProfiles" | "list_browser_profiles" | "ListBrowsers" | "list_browsers" | "ListCapacityProviders" | "list_capacity_providers" | "ListCodeInterpreters" | "list_code_interpreters" | "ListConfigurationBundles" | "list_configuration_bundles" | "ListConsentPortals" | "list_consent_portals" | "ListDatasets" | "list_datasets" | "ListGatewayRateLimits" | "list_gateway_rate_limits" | "ListGatewayTargets" | "list_gateway_targets" | "ListGateways" | "list_gateways" | "ListHarnessEndpoints" | "list_harness_endpoints" | "ListHarnesses" | "list_harnesses" | "ListMemories" | "list_memories" | "ListOauth2CredentialProviders" | "list_oauth2_credential_providers" | "ListOnlineEvaluationConfigs" | "list_online_evaluation_configs" | "ListPaymentConnectors" | "list_payment_connectors" | "ListPaymentCredentialProviders" | "list_payment_credential_providers" | "ListPaymentManagers" | "list_payment_managers" | "ListPolicyEngineSummaries" | "list_policy_engine_summaries" | "ListPolicySummaries" | "list_policy_summaries" | "ListRegistries" | "list_registries" | "ListWorkloadIdentities" | "list_workload_identities")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

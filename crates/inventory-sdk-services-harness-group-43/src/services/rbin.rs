@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "rbin/op_create_rule.rs"]
 mod op_create_rule;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_rbin::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateRule" | "create_rule" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateRule" | "create_rule")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

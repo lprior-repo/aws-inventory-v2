@@ -1,8 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-mod shared;
-use shared::*;
 #[path = "data_pipeline/op_create_pipeline.rs"]
 mod op_create_pipeline;
 
@@ -19,10 +17,7 @@ fn client(context: &Context) -> Result<aws_sdk_datapipeline::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreatePipeline" | "create_pipeline" => true,
-        _ => false,
-    }
+    matches!(operation, "CreatePipeline" | "create_pipeline")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

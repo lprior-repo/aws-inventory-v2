@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "bedrock_agent/op_create_knowledge_base.rs"]
 mod op_create_knowledge_base;
 
@@ -19,10 +18,7 @@ fn client(context: &Context) -> Result<aws_sdk_bedrockagent::Client, SdkServiceE
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "CreateKnowledgeBase" | "create_knowledge_base" => true,
-        _ => false,
-    }
+    matches!(operation, "CreateKnowledgeBase" | "create_knowledge_base")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

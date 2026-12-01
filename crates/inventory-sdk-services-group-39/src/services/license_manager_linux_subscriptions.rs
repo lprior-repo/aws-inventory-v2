@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "license_manager_linux_subscriptions/op_list_linux_subscription_instances.rs"]
 mod op_list_linux_subscription_instances;
 #[path = "license_manager_linux_subscriptions/op_list_linux_subscriptions.rs"]
@@ -23,12 +22,7 @@ fn client(context: &Context) -> Result<aws_sdk_licensemanagerlinuxsubscriptions:
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "ListLinuxSubscriptionInstances" | "list_linux_subscription_instances" => true,
-        "ListLinuxSubscriptions" | "list_linux_subscriptions" => true,
-        "ListRegisteredSubscriptionProviders" | "list_registered_subscription_providers" => true,
-        _ => false,
-    }
+    matches!(operation, "ListLinuxSubscriptionInstances" | "list_linux_subscription_instances" | "ListLinuxSubscriptions" | "list_linux_subscriptions" | "ListRegisteredSubscriptionProviders" | "list_registered_subscription_providers")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {

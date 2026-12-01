@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-use shared::*;
 #[path = "mgn/op_describe_launch_configuration_templates.rs"]
 mod op_describe_launch_configuration_templates;
 #[path = "mgn/op_describe_replication_configuration_templates.rs"]
@@ -31,16 +30,7 @@ fn client(context: &Context) -> Result<aws_sdk_mgn::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    match operation {
-        "DescribeLaunchConfigurationTemplates" | "describe_launch_configuration_templates" => true,
-        "DescribeReplicationConfigurationTemplates" | "describe_replication_configuration_templates" => true,
-        "DescribeSourceServers" | "describe_source_servers" => true,
-        "DescribeVcenterClients" | "describe_vcenter_clients" => true,
-        "ListApplications" | "list_applications" => true,
-        "ListConnectors" | "list_connectors" => true,
-        "ListWaves" | "list_waves" => true,
-        _ => false,
-    }
+    matches!(operation, "DescribeLaunchConfigurationTemplates" | "describe_launch_configuration_templates" | "DescribeReplicationConfigurationTemplates" | "describe_replication_configuration_templates" | "DescribeSourceServers" | "describe_source_servers" | "DescribeVcenterClients" | "describe_vcenter_clients" | "ListApplications" | "list_applications" | "ListConnectors" | "list_connectors" | "ListWaves" | "list_waves")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
