@@ -3,12 +3,12 @@ use super::policy::{Group, Id, Resource, compile};
 use crate::overlay::{Binding, ContextSource, Emission, ExecutionBranch, FixedValue, Scope};
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "AcceptEnvironmentAccountConnection",
             "CancelComponentDeployment",
             "CancelEnvironmentDeployment",
@@ -57,142 +57,93 @@ const GROUPS: &[Group] = &[
             "UpdateServiceTemplateVersion",
             "UpdateTemplateSyncConfig",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &[
             "GetAccountSettings",
             "GetResourcesSummary",
             "ListDeployments",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &[
+        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
+    ),
+    Group::defer(
+        &[
             "GetComponent",
             "GetEnvironment",
             "GetEnvironmentTemplate",
             "GetService",
             "GetServiceTemplate",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (name); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetDeployment", "GetEnvironmentAccountConnection"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (id); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetEnvironmentTemplateVersion", "GetServiceTemplateVersion"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (templateName, majorVersion, minorVersion); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetRepository"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (provider, name); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetRepositorySyncStatus"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (repositoryName, repositoryProvider, branch, syncType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetServiceInstance"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (name, serviceName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "Expansion requires request context (name); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetDeployment", "GetEnvironmentAccountConnection"],
+        "Expansion requires request context (id); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetEnvironmentTemplateVersion", "GetServiceTemplateVersion"],
+        "Expansion requires request context (templateName, majorVersion, minorVersion); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetRepository"],
+        "Expansion requires request context (provider, name); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetRepositorySyncStatus"],
+        "Expansion requires request context (repositoryName, repositoryProvider, branch, syncType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetServiceInstance"],
+        "Expansion requires request context (name, serviceName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "GetServiceInstanceSyncStatus",
             "ListServiceInstanceProvisionedResources",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (serviceName, serviceInstanceName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "Expansion requires request context (serviceName, serviceInstanceName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "GetServiceSyncBlockerSummary",
             "GetServiceSyncConfig",
             "ListServicePipelineOutputs",
             "ListServicePipelineProvisionedResources",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (serviceName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetTemplateSyncConfig"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (templateName, templateType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetTemplateSyncStatus"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (templateName, templateType, templateVersion); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListComponentOutputs", "ListComponentProvisionedResources"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (componentName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "Expansion requires request context (serviceName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetTemplateSyncConfig"],
+        "Expansion requires request context (templateName, templateType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetTemplateSyncStatus"],
+        "Expansion requires request context (templateName, templateType, templateVersion); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListComponentOutputs", "ListComponentProvisionedResources"],
+        "Expansion requires request context (componentName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "ListEnvironmentOutputs",
             "ListEnvironmentProvisionedResources",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (environmentName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListRepositorySyncDefinitions"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (repositoryName, repositoryProvider, syncType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListServiceInstanceOutputs"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (serviceInstanceName, serviceName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        "Expansion requires request context (environmentName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListRepositorySyncDefinitions"],
+        "Expansion requires request context (repositoryName, repositoryProvider, syncType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListServiceInstanceOutputs"],
+        "Expansion requires request context (serviceInstanceName, serviceName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListTagsForResource"],
+        "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[

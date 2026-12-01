@@ -2,12 +2,12 @@ use super::policy::{Group, Id, Resource, compile};
 use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "CreateBatchInferenceJob",
             "CreateBatchSegmentJob",
             "CreateCampaign",
@@ -43,135 +43,79 @@ const GROUPS: &[Group] = &[
             "UpdateRecommender",
             "UpdateSolution",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["DescribeAlgorithm"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (algorithmArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeBatchInferenceJob"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (batchInferenceJobArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeBatchSegmentJob"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (batchSegmentJobArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeCampaign"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (campaignArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeDataDeletionJob"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (dataDeletionJobArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeDataset"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (datasetArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeDatasetExportJob"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (datasetExportJobArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeDatasetGroup"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (datasetGroupArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeDatasetImportJob"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (datasetImportJobArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeEventTracker"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (eventTrackerArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeFeatureTransformation"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (featureTransformationArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeFilter"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (filterArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeMetricAttribution"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (metricAttributionArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeRecipe"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (recipeArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeRecommender"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (recommenderArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeSchema"],
-        class: OverlayClass::Deny(DenyReason::Content),
-        reason: None,
-    },
-    Group {
-        operations: &["DescribeSolution"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (solutionArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeSolutionVersion", "GetSolutionMetrics"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (solutionVersionArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &["DescribeAlgorithm"],
+        "Expansion requires request context (algorithmArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeBatchInferenceJob"],
+        "Expansion requires request context (batchInferenceJobArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeBatchSegmentJob"],
+        "Expansion requires request context (batchSegmentJobArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeCampaign"],
+        "Expansion requires request context (campaignArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeDataDeletionJob"],
+        "Expansion requires request context (dataDeletionJobArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeDataset"],
+        "Expansion requires request context (datasetArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeDatasetExportJob"],
+        "Expansion requires request context (datasetExportJobArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeDatasetGroup"],
+        "Expansion requires request context (datasetGroupArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeDatasetImportJob"],
+        "Expansion requires request context (datasetImportJobArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeEventTracker"],
+        "Expansion requires request context (eventTrackerArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeFeatureTransformation"],
+        "Expansion requires request context (featureTransformationArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeFilter"],
+        "Expansion requires request context (filterArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeMetricAttribution"],
+        "Expansion requires request context (metricAttributionArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeRecipe"],
+        "Expansion requires request context (recipeArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeRecommender"],
+        "Expansion requires request context (recommenderArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::deny(&["DescribeSchema"], DenyReason::Content),
+    Group::defer(
+        &["DescribeSolution"],
+        "Expansion requires request context (solutionArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeSolutionVersion", "GetSolutionMetrics"],
+        "Expansion requires request context (solutionVersionArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "ListBatchInferenceJobs",
             "ListBatchSegmentJobs",
             "ListDataDeletionJobs",
@@ -180,18 +124,12 @@ const GROUPS: &[Group] = &[
             "ListMetricAttributionMetrics",
             "ListRecipes",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
+    ),
+    Group::defer(
+        &["ListTagsForResource"],
+        "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[
