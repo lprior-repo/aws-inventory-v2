@@ -53,12 +53,7 @@ fn insert_row(
     nodes: &mut Vec<GraphNode>,
     row: inventory_read::model::ResourceRow,
 ) -> Result<(), String> {
-    let node = GraphNode {
-        account: row.key.account.as_str().to_owned(),
-        region: row.key.region.as_str().to_owned(),
-        kind: row.key.kind.as_str().to_owned(),
-        id: row.key.id.as_str().to_owned(),
-    };
+    let node = GraphNode::from(&row.key);
     let label = match row.name {
         Some(name) => name,
         None => node.id.clone(),

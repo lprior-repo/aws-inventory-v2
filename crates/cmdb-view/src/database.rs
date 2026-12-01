@@ -6,7 +6,7 @@ use inventory_read::model::{
     ResourcePage, ResourceRow, ResourceRowPage, ResourceRowSlice, ScopeFreshnessReport,
     StoredResource,
 };
-use inventory_read::pg;
+use inventory_read::{StoreError, pg};
 
 pub struct Database {
     inner: pg::Database,
@@ -28,10 +28,7 @@ impl Database {
     }
 
     pub async fn counts(&self) -> Result<DatabaseCounts, ViewError> {
-        let mut snapshot = self.snapshot().await?;
-        let result = snapshot.inner.counts().await?;
-        snapshot.finish().await?;
-        Ok(result)
+        self.read(async |snapshot| snapshot.counts().await).await
     }
 
     pub async fn page(
@@ -39,10 +36,8 @@ impl Database {
         filter: &ResourceFilter,
         request: PageRequest,
     ) -> Result<ResourcePage, ViewError> {
-        let mut snapshot = self.snapshot().await?;
-        let result = snapshot.inner.page(filter, request).await?;
-        snapshot.finish().await?;
-        Ok(result)
+        self.read(async |snapshot| snapshot.page(filter, request).await)
+            .await
     }
 
     pub async fn page_rows(
@@ -50,17 +45,13 @@ impl Database {
         filter: &ResourceFilter,
         request: PageRequest,
     ) -> Result<ResourceRowPage, ViewError> {
-        let mut snapshot = self.snapshot().await?;
-        let result = snapshot.inner.page_rows(filter, request).await?;
-        snapshot.finish().await?;
-        Ok(result)
+        self.read(async |snapshot| snapshot.page_rows(filter, request).await)
+            .await
     }
 
     pub async fn detail(&self, node: &GraphNode) -> Result<Option<StoredResource>, ViewError> {
-        let mut snapshot = self.snapshot().await?;
-        let result = snapshot.inner.detail(node).await?;
-        snapshot.finish().await?;
-        Ok(result)
+        self.read(async |snapshot| snapshot.detail(node).await)
+            .await
     }
 
     pub async fn edges_page(
@@ -68,17 +59,13 @@ impl Database {
         node: &GraphNode,
         request: EdgePageRequest,
     ) -> Result<EdgePage, ViewError> {
-        let mut snapshot = self.snapshot().await?;
-        let result = snapshot.inner.edges_page(node, request).await?;
-        snapshot.finish().await?;
-        Ok(result)
+        self.read(async |snapshot| snapshot.edges_page(node, request).await)
+            .await
     }
 
     pub async fn lod_summary(&self) -> Result<LodSummary, ViewError> {
-        let mut snapshot = self.snapshot().await?;
-        let result = snapshot.inner.lod_summary().await?;
-        snapshot.finish().await?;
-        Ok(result)
+        self.read(async |snapshot| snapshot.lod_summary().await)
+            .await
     }
 
     pub async fn scope_freshness(
@@ -86,8 +73,15 @@ impl Database {
         now_ms: i64,
         limit: usize,
     ) -> Result<ScopeFreshnessReport, ViewError> {
-        let mut snapshot = self.snapshot().await?;
-        let result = snapshot.inner.scope_freshness(now_ms, limit).await?;
+        self.read(async |snapshot| snapshot.scope_freshness(now_ms, limit).await)
+            .await
+    }
+    async fn read<T>(
+        &self,
+        query: impl AsyncFnOnce(&mut pg::Snapshot) -> Result<T, StoreError>,
+    ) -> Result<T, ViewError> {
+        let mut snapshot = self.inner.snapshot().await?;
+        let result = query(&mut snapshot).await?;
         snapshot.finish().await?;
         Ok(result)
     }
