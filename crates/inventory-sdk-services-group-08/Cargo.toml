@@ -1,0 +1,20 @@
+[package]
+name = "inventory-sdk-services-group-08"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+inventory-core.workspace = true
+inventory-sdk-runtime = { path = "../sdk-runtime" }
+aws-smithy-types = "1"
+num-traits = "0.2"
+aws-sdk-bcmpricingcalculator = { version = "=1.82.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-bedrock = { version = "=1.171.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-bedrockagent = { version = "=1.161.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-bedrockagentcorecontrol = { version = "=1.107.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-bedrockdataautomation = { version = "=1.80.0", default-features = false, features = ["rt-tokio", "rustls"] }
+
+[lints]
+workspace = true

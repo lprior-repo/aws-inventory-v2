@@ -3,7 +3,7 @@ use crate::inventory::{MAX_TOKEN_BYTES, PageCommit, SchemaRegistry, StoreError};
 use sqlx::{Postgres, Transaction};
 use std::collections::BTreeSet;
 
-const LEASE: &str = "SELECT state IN(1,2) AND generation=$3 AND authority_generation=generation AND lease_until>$4 AND lease_until=$5 FROM work_queue WHERE sweep_id=$1 AND scope_key=$2 FOR UPDATE";
+const LEASE: &str = "SELECT state IN(1,2) AND generation=$3 AND authority_generation=generation AND lease_until>$4 AND token IS NOT DISTINCT FROM $5 FROM work_queue WHERE sweep_id=$1 AND scope_key=$2 FOR UPDATE";
 
 pub(super) fn page(registry: &SchemaRegistry, page: &PageCommit) -> Result<(), StoreError> {
     bounds(page)?;
@@ -100,7 +100,7 @@ pub(super) async fn lease(
         .bind(encode_scope(page.lease.scope())?)
         .bind(page.lease.generation())
         .bind(page.observed_at_ms)
-        .bind(page.lease.lease_until_ms)
+        .bind(page.lease.token())
         .fetch_optional(&mut **tx)
         .await?;
     if valid != Some(true) {

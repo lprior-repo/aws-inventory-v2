@@ -1,18 +1,15 @@
-use super::super::construction::Decision;
+use super::super::construction::Decisions;
 use crate::classes::DenyReason;
 
-pub(super) const DECISIONS: &[(&str, Decision)] = &[
-    ("UpdateAppVersion", Decision::Denied(DenyReason::Mutating)),
-    (
-        "UpdateAppVersionAppComponent",
-        Decision::Denied(DenyReason::Mutating),
-    ),
-    (
-        "UpdateAppVersionResource",
-        Decision::Denied(DenyReason::Mutating),
-    ),
-    (
-        "UpdateResiliencyPolicy",
-        Decision::Denied(DenyReason::Mutating),
-    ),
-];
+pub(super) const DECISIONS: Decisions = Decisions {
+    deferred: &[],
+    denied: &[(
+        DenyReason::Mutating,
+        &[
+            "UpdateAppVersion",
+            "UpdateAppVersionAppComponent",
+            "UpdateAppVersionResource",
+            "UpdateResiliencyPolicy",
+        ],
+    )],
+};

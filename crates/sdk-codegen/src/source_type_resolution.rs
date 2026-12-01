@@ -150,7 +150,10 @@ impl<'a> SourceParser<'a> {
         shape: &ShapeModel,
         crate_name: &str,
     ) -> Result<(Declaration, String), SourceLayoutError> {
-        let declarations = self.public_declarations.as_deref().unwrap_or_default();
+        let declarations = match self.public_declarations.as_deref() {
+            Some(decls) => decls,
+            None => &[],
+        };
         let matches = declarations
             .iter()
             .filter(|(_, declaration)| declaration_matches_shape(declaration, shape))

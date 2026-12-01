@@ -8,9 +8,9 @@ use sqlx::{Postgres, Transaction};
 // rows and every false fence are rejected before any page effect can run.
 const VALIDATE: &str = "SELECT w.state IN(1,2) AND w.generation=i.generation \
     AND w.authority_generation=w.generation AND w.lease_until>i.observed_at \
-    AND w.lease_until=i.deadline \
-    FROM UNNEST($1::text[],$2::bytea[],$3::bigint[],$4::bigint[],$5::bigint[]) \
-    WITH ORDINALITY i(sweep,scope,generation,observed_at,deadline,ordinal) \
+    AND w.token IS NOT DISTINCT FROM i.token \
+    FROM UNNEST($1::text[],$2::bytea[],$3::bigint[],$4::bigint[],$5::bytea[]) \
+    WITH ORDINALITY i(sweep,scope,generation,observed_at,token,ordinal) \
     JOIN work_queue w ON w.sweep_id=i.sweep AND w.scope_key=i.scope \
     ORDER BY i.ordinal FOR UPDATE OF w";
 
@@ -23,7 +23,7 @@ pub(super) async fn validate(
     let mut scopes = Vec::with_capacity(length);
     let mut generations = Vec::with_capacity(length);
     let mut observed = Vec::with_capacity(length);
-    let mut deadlines = Vec::with_capacity(length);
+    let mut tokens = Vec::with_capacity(length);
     for index in &prepared.order {
         let input = prepared.inputs.get(*index).ok_or(StoreError::Invalid(
             "commit lease order exceeds input bounds",
@@ -33,14 +33,14 @@ pub(super) async fn validate(
         scopes.push(input.scope.as_slice());
         generations.push(lease.generation());
         observed.push(input.item.observed_at());
-        deadlines.push(lease.lease_until_ms);
+        tokens.push(lease.token());
     }
     let valid: Vec<bool> = sqlx::query_scalar(VALIDATE)
         .bind(sweeps)
         .bind(scopes)
         .bind(generations)
         .bind(observed)
-        .bind(deadlines)
+        .bind(tokens)
         .fetch_all(&mut **tx)
         .await?;
     if valid.len() != length || valid.iter().any(|valid| !valid) {

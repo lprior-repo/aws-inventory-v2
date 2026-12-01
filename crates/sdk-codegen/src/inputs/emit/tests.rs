@@ -1,6 +1,8 @@
 use super::{converter_name, emit_input_setters};
 use crate::model::{CodegenError, FieldModel, InputShape, ShapeModel, ShapeRef};
 
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
 fn emitted_source(input: &InputShape, shapes: &[ShapeModel]) -> Result<String, CodegenError> {
     let emission = emit_input_setters(input, shapes)?;
     Ok(format!(
@@ -91,9 +93,8 @@ fn sts_shapes() -> Vec<ShapeModel> {
 }
 
 #[test]
-fn emits_resolved_sts_sdk_structure_and_field_names() {
-    let source =
-        emitted_source(&sts_input(), &sts_shapes()).expect("emits resolved STS input setters");
+fn emits_resolved_sts_sdk_structure_and_field_names() -> TestResult {
+    let source = emitted_source(&sts_input(), &sts_shapes())?;
     assert!(source.contains("aws_sdk_sts::types::Tag::builder()"));
     assert!(source.contains("builder.set_tags"));
     let string_converter = converter("com.amazonaws.sts#String");
@@ -106,6 +107,7 @@ fn emits_resolved_sts_sdk_structure_and_field_names() {
     assert!(source.contains(&format!("fn {string_converter}(")));
     assert!(source.contains("operation input contains an unknown field"));
     assert!(source.contains("Ok(builder.build())"));
+    Ok(())
 }
 
 #[test]
@@ -125,7 +127,7 @@ fn emits_error_mapping_for_fallible_sdk_structure_builders() -> Result<(), Codeg
 }
 
 #[test]
-fn emits_byte_stream_conversion_for_streaming_blobs() {
+fn emits_byte_stream_conversion_for_streaming_blobs() -> TestResult {
     let mut blob_ref = shape_ref(
         "com.amazonaws.s3#StreamingBlob",
         "blob",
@@ -150,8 +152,9 @@ fn emits_byte_stream_conversion_for_streaming_blobs() {
         enum_values: Vec::new(),
         build_fallible: false,
     };
-    let source = emitted_source(&input, &[blob]).expect("emits byte stream conversion");
+    let source = emitted_source(&input, &[blob])?;
     assert!(source.contains("ByteStream::from(value.clone())"));
+    Ok(())
 }
 
 fn example_union_shape() -> ShapeModel {
@@ -204,7 +207,7 @@ fn example_leaf_shape(name: &str, kind: &str, sdk_type: &str) -> ShapeModel {
 }
 
 #[test]
-fn emits_source_verified_payload_and_unit_union_variants() {
+fn emits_source_verified_payload_and_unit_union_variants() -> TestResult {
     let input = InputShape {
         operation: "Example".to_owned(),
         method: "example".to_owned(),
@@ -226,35 +229,37 @@ fn emits_source_verified_payload_and_unit_union_variants() {
         example_leaf_shape("example#String", "string", "String"),
         example_leaf_shape("example#Unit", "unit", "()"),
     ];
-    let source = emitted_source(&input, &shapes).expect("emits source-verified union variants");
+    let source = emitted_source(&input, &shapes)?;
     assert!(source.contains("ExampleUnion::RenamedPayload"));
     assert!(source.contains("ExampleUnion::Marker"));
     assert!(source.contains("unit union variant must be null"));
+    Ok(())
 }
 
 #[test]
-fn optional_fields_without_a_verified_setter_fail_closed_when_supplied() {
+fn optional_fields_without_a_verified_setter_fail_closed_when_supplied() -> TestResult {
     let mut input = sts_input();
     if let Some(field) = input.fields.first_mut() {
         field.sdk_name = None;
     }
-    let source = emitted_source(&input, &sts_shapes())
-        .expect("optional field without a setter still emits a fail-closed check");
+    let source = emitted_source(&input, &sts_shapes())?;
     assert!(source.contains("unsupported input field Tags"));
+    Ok(())
 }
 
 #[test]
-fn required_fields_without_a_verified_setter_fail_generation() {
+fn required_fields_without_a_verified_setter_fail_generation() -> TestResult {
     let mut input = sts_input();
     if let Some(field) = input.fields.first_mut() {
         field.sdk_name = None;
         field.required = true;
     }
     assert!(emit_input_setters(&input, &sts_shapes()).is_err());
+    Ok(())
 }
 
 #[test]
-fn sparse_lists_and_boxed_fields_use_real_sdk_types() {
+fn sparse_lists_and_boxed_fields_use_real_sdk_types() -> TestResult {
     let tag = shape_ref(
         "com.amazonaws.sts#Tag",
         "structure",
@@ -288,12 +293,13 @@ fn sparse_lists_and_boxed_fields_use_real_sdk_types() {
         enum_values: Vec::new(),
         build_fallible: false,
     });
-    let source = emitted_source(&input, &shapes).expect("sparse list and boxed field emit");
+    let source = emitted_source(&input, &shapes)?;
     assert!(source.contains("inventory_core::record::Value::Null => Ok(None)"));
     assert!(source.contains(&format!(
         "builder.set_owner(Some(Box::new({}(field_value)?)))",
         converter("com.amazonaws.sts#Tag")
     )));
+    Ok(())
 }
 
 fn dynamodb_put_item_fixture() -> (InputShape, Vec<ShapeModel>) {
@@ -430,9 +436,9 @@ fn dynamodb_union_field(id: u32, variant: &str, shape: ShapeRef, payload: &str) 
 }
 
 #[test]
-fn emits_pinned_dynamodb_put_item_input_setters_and_nested_shapes() {
+fn emits_pinned_dynamodb_put_item_input_setters_and_nested_shapes() -> TestResult {
     let (input, shapes) = dynamodb_put_item_fixture();
-    let source = emitted_source(&input, &shapes).expect("emits DynamoDB PutItem input setters");
+    let source = emitted_source(&input, &shapes)?;
     assert!(source.contains(&format!(
         "builder.set_table_name(Some({}(field_value)?))",
         converter("com.amazonaws.dynamodb#String")
@@ -454,10 +460,11 @@ fn emits_pinned_dynamodb_put_item_input_setters_and_nested_shapes() {
         converter("com.amazonaws.dynamodb#AttributeValueList")
     )));
     assert!(source.contains("ReturnValue::from(value.as_str())"));
+    Ok(())
 }
 
 #[test]
-fn case_colliding_shape_names_emit_distinct_converters() {
+fn case_colliding_shape_names_emit_distinct_converters() -> TestResult {
     let upper = shape_ref("String", "string", "String");
     let lower = shape_ref("string", "string", "String");
     let input = InputShape {
@@ -473,7 +480,7 @@ fn case_colliding_shape_names_emit_distinct_converters() {
         example_leaf_shape(&upper.name, &upper.kind, &upper.sdk_type),
         example_leaf_shape(&lower.name, &lower.kind, &lower.sdk_type),
     ];
-    let source = emitted_source(&input, &shapes).expect("emits colliding shape names");
+    let source = emitted_source(&input, &shapes)?;
     let upper_converter = converter("String");
     let lower_converter = converter("string");
     assert_ne!(upper_converter, lower_converter);
@@ -481,6 +488,7 @@ fn case_colliding_shape_names_emit_distinct_converters() {
     assert!(source.contains(&format!("fn {lower_converter}(")));
     assert!(source.contains(&format!("{upper_converter}(field_value)?")));
     assert!(source.contains(&format!("{lower_converter}(field_value)?")));
+    Ok(())
 }
 
 fn large_input_fixture() -> (InputShape, Vec<ShapeModel>) {
@@ -529,15 +537,13 @@ fn large_input_fixture() -> (InputShape, Vec<ShapeModel>) {
 }
 
 #[test]
-fn large_converter_graph_emits_bounded_deterministic_files() {
+fn large_converter_graph_emits_bounded_deterministic_files() -> TestResult {
     let (input, shapes) = large_input_fixture();
-    let emission = emit_input_setters(&input, &shapes)
-        .expect("large input converters split into helper modules");
+    let emission = emit_input_setters(&input, &shapes)?;
     assert!(emission.support_source.contains("input_converters/mod.rs"));
     assert!(emission.setter_source.lines().count() < 900);
     assert!(emission.support_files.len() > 1);
-    let repeated = emit_input_setters(&input, &shapes)
-        .expect("large input helper module ordering is deterministic");
+    let repeated = emit_input_setters(&input, &shapes)?;
     assert_eq!(emission, repeated);
     assert!(emission
         .support_files
@@ -555,10 +561,11 @@ fn large_converter_graph_emits_bounded_deterministic_files() {
             .sum::<usize>(),
         1200
     );
+    Ok(())
 }
 
 #[test]
-fn recursive_shapes_emit_one_converter_without_recursive_codegen() {
+fn recursive_shapes_emit_one_converter_without_recursive_codegen() -> TestResult {
     let shape_ref = ShapeRef {
         name: "example#Recursive".to_owned(),
         kind: "structure".to_owned(),
@@ -605,16 +612,17 @@ fn recursive_shapes_emit_one_converter_without_recursive_codegen() {
         value: None,
         enum_values: Vec::new(),
     };
-    let source = emitted_source(&input, &[shape]).expect("emits recursive setter");
+    let source = emitted_source(&input, &[shape])?;
     assert_eq!(
         source
             .matches(&format!("fn {}(", converter("example#Recursive")))
             .count(),
         1
     );
+    Ok(())
 }
 #[test]
-fn emits_http_date_parsing_for_string_modeled_sdk_datetimes() {
+fn emits_http_date_parsing_for_string_modeled_sdk_datetimes() -> TestResult {
     let expires = shape_ref("com.amazonaws.s3#Expires", "string", "String");
     let mut expires_field = field(9954, "Expires", "expires", expires.clone(), false);
     expires_field.sdk_storage_type = "Option<::aws_smithy_types::DateTime>".to_owned();
@@ -630,16 +638,17 @@ fn emits_http_date_parsing_for_string_modeled_sdk_datetimes() {
         &expires.sdk_type,
     )];
 
-    let source = emitted_source(&input, &shapes).expect("emits S3 Expires date parsing");
+    let source = emitted_source(&input, &shapes)?;
     assert!(source.contains(
         "aws_smithy_types::DateTime::from_str(value.as_str(), aws_smithy_types::date_time::Format::HttpDate)"
     ));
     assert!(source.contains(".map_err(|error| input_value_error(error.to_string()))?"));
     assert!(source.contains("_ => return Err(input_value_error(\"com.amazonaws.s3#Expires\"))"));
+    Ok(())
 }
 
 #[test]
-fn unit_converters_accept_null_and_preserve_sibling_input_members() {
+fn unit_converters_accept_null_and_preserve_sibling_input_members() -> TestResult {
     let unit = shape_ref("example#Unit", "unit", "()");
     let string = shape_ref("example#String", "string", "String");
     let input = InputShape {
@@ -658,7 +667,7 @@ fn unit_converters_accept_null_and_preserve_sibling_input_members() {
         example_leaf_shape(&string.name, &string.kind, &string.sdk_type),
     ];
 
-    let source = emitted_source(&input, &shapes).expect("emits unit and sibling input fields");
+    let source = emitted_source(&input, &shapes)?;
     assert!(source.contains("Value::Null => Ok(())"));
     assert!(!source.contains("Value::Null(value)"));
     assert!(source.contains(&format!(
@@ -669,4 +678,5 @@ fn unit_converters_accept_null_and_preserve_sibling_input_members() {
         "builder.set_name(Some({}(field_value)?))",
         converter("example#String")
     )));
+    Ok(())
 }

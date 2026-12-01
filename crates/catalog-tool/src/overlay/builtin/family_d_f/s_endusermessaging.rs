@@ -1,9 +1,11 @@
-use super::support::{arn, bound, correlated, inventory, key, queried, reviewed, token};
+use super::support::{
+    arn, bound, correlated, inventory, key, queried, reviewed_with_model_deferrals, token,
+};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed(
+    reviewed_with_model_deferrals(
         "endusermessaging",
         vec![
             queried(
@@ -65,10 +67,36 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
         ],
-        &[super::s_endusermessaging_decisions_0::ENTRIES],
+        &[],
         &[
             ("ListNotifyCodeConfigurations", DenyReason::Content),
             ("GetNotifyCodeConfiguration", DenyReason::Content),
         ],
+        MODEL_DEFERRALS,
     )
 }
+
+// Explicit deferrals; use the pinned model only to render their diagnostics.
+pub(super) const MODEL_DEFERRALS: &[&str] = &[
+    "CreateBrandProfile",
+    "CreateBrandProfileAttributes",
+    "CreateBrandProfileFromRegistration",
+    "CreateNotifyCodeConfiguration",
+    "CreateRegistrationsFromBrandProfile",
+    "DeleteBrandProfile",
+    "DeleteBrandProfileAttribute",
+    "DeleteNotifyCodeConfiguration",
+    "GetBrandProfile",
+    "GetBrandProfileAttribute",
+    "GetJob",
+    "ListTagsForResource",
+    "SendNotifyCodeVerification",
+    "TagResource",
+    "UntagResource",
+    "UpdateBrandProfile",
+    "UpdateBrandProfileAttribute",
+    "UpdateBrandProfileFromRegistration",
+    "UpdateNotifyCodeConfiguration",
+    "UpdateRegistrationsFromBrandProfile",
+    "ValidateNotifyCodeVerification",
+];

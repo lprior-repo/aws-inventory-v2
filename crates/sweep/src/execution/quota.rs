@@ -1,15 +1,13 @@
 use super::*;
-use inventory_engine::limiter::{BucketPolicy, ExecutorQuotaState, QuotaBudget};
-use std::collections::BTreeMap;
+use inventory_engine::limiter::{ExecutorQuotaState, QuotaBudget};
 
-/// Account admission state shared by successive warm jobs. Exact pacing and
-/// valid server cooldowns survive cancellation. Reuse requires the same account
-/// and executor/rate configuration; changing either is an explicit error.
+/// Account admission state shared by successive warm jobs.
+/// Reuse requires the same account and executor configuration.
 #[derive(Clone, Debug)]
 pub struct AccountQuotaState {
     account: AccountId,
     settings: ExecutorConfig,
-    policy: BucketPolicy,
+
     state: ExecutorQuotaState,
 }
 
@@ -20,18 +18,11 @@ impl AccountQuotaState {
         budget: QuotaBudget,
     ) -> Result<Self, SweepError> {
         config.validate()?;
-        let settings = executor_config(config.concurrency, config.per_bucket_concurrency)?;
-        let policy = rate::policy(
-            config.max_rps,
-            config.max_rps_milli,
-            config.initial_rps,
-            settings.bucket_concurrency(),
-        );
+        let settings = executor_config();
         Ok(Self {
             account: account.clone(),
             settings,
-            policy,
-            state: ExecutorQuotaState::new(settings, policy, BTreeMap::new(), budget)?,
+            state: ExecutorQuotaState::new(settings, budget)?,
         })
     }
 
@@ -41,21 +32,12 @@ impl AccountQuotaState {
         config: &SweepConfig,
     ) -> Result<ApiExecutor, SweepError> {
         config.validate()?;
-        let settings = executor_config(config.concurrency, config.per_bucket_concurrency)?;
-        let policy = rate::policy(
-            config.max_rps,
-            config.max_rps_milli,
-            config.initial_rps,
-            settings.bucket_concurrency(),
-        );
-        if account != &self.account || settings != self.settings || policy != self.policy {
+        let settings = executor_config();
+        if account != &self.account || settings != self.settings {
             return Err(SweepError::InvalidConfig(
-                "retained account quota identity or rate configuration changed",
+                "retained account quota identity or executor configuration changed",
             ));
         }
         Ok(self.state.begin_job()?)
     }
 }
-
-#[cfg(test)]
-mod tests;

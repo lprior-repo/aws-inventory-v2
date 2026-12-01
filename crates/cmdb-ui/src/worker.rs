@@ -75,10 +75,11 @@ impl std::fmt::Debug for WorkerConfig {
                 target
             }
         });
+        let graph_url = self.graph_url.as_ref().map(|_| "[Graph URL redacted]");
         formatter
             .debug_struct("WorkerConfig")
             .field("database", &database)
-            .field("graph_url", &self.graph_url)
+            .field("graph_url", &graph_url)
             .field("graph_name", &self.graph_name)
             .field("graph_limits", &self.graph_limits)
             .field("frame_harness", &self.frame_harness)

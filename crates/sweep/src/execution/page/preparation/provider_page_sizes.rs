@@ -1,3 +1,5 @@
+mod hosted_zones;
+
 use super::{cursor, request_fields};
 use crate::{
     consumer_fixture, input,
@@ -220,3 +222,5 @@ async fn given_ec2_page_caps_when_sdk_requests_are_captured_then_caps_and_next_t
     }
     Ok(())
 }
+
+mod health_checks;

@@ -131,8 +131,7 @@ impl Fixture {
         let spec = json!({
             "version":1,"services":catalog::selectors(operations),"targets":targets,
             "budget":{
-                "execution_workers":4,"active_accounts":8,"calls_per_account":4,
-                "global_calls":16,"credential_resolutions":8,
+                "execution_workers":4,"active_accounts":8,"credential_resolutions":8,
                 "sts_milli_requests_per_second":1000000,
                 "page_memory_bytes":134217728,"response_bytes":1048576,
                 "response_working_factor":4,"account_timeout_seconds":40,

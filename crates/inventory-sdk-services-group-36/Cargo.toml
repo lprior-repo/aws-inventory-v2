@@ -1,0 +1,20 @@
+[package]
+name = "inventory-sdk-services-group-36"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+inventory-core.workspace = true
+inventory-sdk-runtime = { path = "../sdk-runtime" }
+aws-smithy-types = "1"
+num-traits = "0.2"
+aws-sdk-keyspaces = { version = "=1.130.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-keyspacesstreams = { version = "=1.51.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-kinesis = { version = "=1.134.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-kinesisanalyticsv2 = { version = "=1.130.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-kinesisvideo = { version = "=1.126.0", default-features = false, features = ["rt-tokio", "rustls"] }
+
+[lints]
+workspace = true

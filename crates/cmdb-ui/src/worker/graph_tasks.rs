@@ -150,7 +150,9 @@ impl GraphAccess {
 
 fn graph_access_failure(error: &cmdb_view::ViewError) -> bool {
     match error {
-        cmdb_view::ViewError::Backend(
+        cmdb_view::ViewError::GraphTimeout
+        | cmdb_view::ViewError::GraphName
+        | cmdb_view::ViewError::Backend(
             cmdb_view::GraphError::Transport(_)
             | cmdb_view::GraphError::Timeout
             | cmdb_view::GraphError::GraphName,
@@ -230,6 +232,14 @@ pub(super) fn database_error(error: String) -> WorkerEvent {
 mod tests {
     use super::*;
 
+    fn configured_access() -> GraphAccess {
+        GraphAccess::new(
+            Some("redis://127.0.0.1:6379".to_owned()),
+            Some("inventory".to_owned()),
+            DEFAULT_GRAPH_LIMITS,
+        )
+    }
+
     #[tokio::test]
     async fn given_no_selected_node_when_refreshing_then_unchecked_connection_is_not_success() {
         let mut access = GraphAccess::new(
@@ -252,5 +262,79 @@ mod tests {
             classify_graph_error(cmdb_view::ViewError::GraphResponse),
             "invalid graph response"
         );
+    }
+
+    #[test]
+    fn given_graph_access_failure_when_recorded_then_status_reports_the_failure() {
+        use cmdb_view::{GraphError, ViewError};
+
+        for error in [
+            ViewError::GraphTimeout,
+            ViewError::GraphName,
+            ViewError::Backend(GraphError::Timeout),
+            ViewError::Backend(GraphError::GraphName),
+            ViewError::Backend(GraphError::Transport("connection reset".to_owned())),
+            ViewError::Backend(GraphError::Command(
+                "NOAUTH Authentication required".to_owned(),
+            )),
+            ViewError::Backend(GraphError::Command(
+                "WRONGPASS invalid credentials".to_owned(),
+            )),
+        ] {
+            let mut access = configured_access();
+            let access_failure = graph_access_failure(&error);
+            let message = classify_graph_error(error);
+            access.record(&graph_failure(message.clone()), access_failure);
+            assert!(matches!(
+                access.status(),
+                WorkerEvent::GraphStatus { error: Some(error) } if error == message
+            ));
+        }
+    }
+
+    #[test]
+    fn given_graph_query_rejection_when_recorded_then_access_status_stays_available() {
+        use cmdb_view::{GraphError, ViewError};
+
+        for error in [
+            ViewError::GraphResponse,
+            ViewError::GraphLimits,
+            ViewError::Backend(GraphError::Command("invalid query syntax".to_owned())),
+        ] {
+            let mut access = configured_access();
+            let access_failure = graph_access_failure(&error);
+            let event = graph_failure(classify_graph_error(error));
+            access.record(&event, access_failure);
+            assert!(matches!(event, WorkerEvent::Graph { error: Some(_), .. }));
+            assert!(matches!(
+                access.status(),
+                WorkerEvent::GraphStatus { error: None }
+            ));
+        }
+    }
+
+    #[test]
+    fn given_graph_access_failure_when_reconnected_then_success_clears_the_status() {
+        let mut access = configured_access();
+        let error = cmdb_view::ViewError::GraphTimeout;
+        let access_failure = graph_access_failure(&error);
+        let message = classify_graph_error(error);
+        access.record(&graph_failure(message.clone()), access_failure);
+        access.reconnect();
+        assert!(matches!(
+            access.status(),
+            WorkerEvent::GraphStatus { error: Some(error) } if error == message
+        ));
+        access.record(
+            &WorkerEvent::Graph {
+                graph: Graph::default(),
+                error: None,
+            },
+            false,
+        );
+        assert!(matches!(
+            access.status(),
+            WorkerEvent::GraphStatus { error: None }
+        ));
     }
 }

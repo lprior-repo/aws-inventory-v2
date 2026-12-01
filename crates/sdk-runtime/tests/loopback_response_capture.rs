@@ -44,11 +44,10 @@ async fn spawn_server(connections: usize) -> Result<std::net::SocketAddr, Box<dy
                     }
                 }
                 let request = String::from_utf8_lossy(&buffer[..read]).to_string();
-                let path = request
-                    .split_whitespace()
-                    .nth(1)
-                    .unwrap_or_default()
-                    .to_owned();
+                let path = match request.split_whitespace().nth(1) {
+                    Some(p) => p.to_owned(),
+                    None => String::new(),
+                };
                 if path.starts_with("/slow") {
                     tokio::time::sleep(Duration::from_millis(150)).await;
                 }
@@ -58,8 +57,14 @@ async fn spawn_server(connections: usize) -> Result<std::net::SocketAddr, Box<dy
                     path.trim_start_matches('/'),
                     body.len()
                 );
-                let _ = socket.write_all(response.as_bytes()).await;
-                let _ = socket.shutdown().await;
+                match socket.write_all(response.as_bytes()).await {
+                    Ok(()) => {}
+                    Err(_) => {}
+                }
+                match socket.shutdown().await {
+                    Ok(()) => {}
+                    Err(_) => {}
+                }
             });
         }
     });

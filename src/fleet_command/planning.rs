@@ -1,7 +1,7 @@
 use crate::cli::FleetPlanArgs;
 use anyhow::{Result, ensure};
 use inventory_fleet_core::{
-    BudgetSpec, CredentialSpec, FleetPlan, Partition, PlanSpec, TargetSpec,
+    BudgetSpec, CredentialSpec, FleetPlan, Host, Partition, PlanSpec, TargetSpec,
 };
 use serde::Deserialize;
 
@@ -30,7 +30,7 @@ struct OrganizationAccount {
     status: Option<String>,
 }
 
-pub(super) fn build(options: FleetPlanArgs) -> Result<FleetPlan> {
+pub(super) fn build(options: FleetPlanArgs, host: &Host) -> Result<FleetPlan> {
     let bytes = super::read_bounded(&options.accounts, inventory_fleet_core::MAX_PLAN_BYTES)?;
     let accounts = account_ids(&bytes)?;
     ensure!(
@@ -71,12 +71,15 @@ pub(super) fn build(options: FleetPlanArgs) -> Result<FleetPlan> {
             credentials,
         });
     }
-    Ok(FleetPlan::new(PlanSpec {
-        version: 1,
-        services: options.services,
-        budget,
-        targets,
-    })?)
+    Ok(FleetPlan::new(
+        PlanSpec {
+            version: 1,
+            services: options.services,
+            budget,
+            targets,
+        },
+        host,
+    )?)
 }
 
 pub(super) fn account_ids(bytes: &[u8]) -> Result<Vec<String>> {

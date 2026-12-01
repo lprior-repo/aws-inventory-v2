@@ -1,3 +1,4 @@
+use crate::kind_map::source::operation;
 use crate::kind_map::{ApiOnlyMapping, CfnMapping, OperationMapping};
 
 pub(super) const CFN: &[CfnMapping<'static>] =
@@ -9,14 +10,10 @@ pub(super) const API_ONLY: &[ApiOnlyMapping<'static>] = &[ApiOnlyMapping {
 }];
 
 pub(super) const OPERATIONS: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "ivs",
-        operation: "ListAdConfigurations",
-        kind: "AWS::IVS::AdConfiguration",
-    },
-    OperationMapping {
-        service: "ivs",
-        operation: "ListFailoverSlateConfigurations",
-        kind: "AWS::ApiOnly::IVSFailoverSlateConfiguration",
-    },
+    operation("ivs", "ListAdConfigurations", "AWS::IVS::AdConfiguration"),
+    operation(
+        "ivs",
+        "ListFailoverSlateConfigurations",
+        "AWS::ApiOnly::IVSFailoverSlateConfiguration",
+    ),
 ];

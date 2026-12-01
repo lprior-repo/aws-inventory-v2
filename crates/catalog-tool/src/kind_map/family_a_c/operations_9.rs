@@ -1,129 +1,126 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "bedrock-agentcore-control",
-        operation: "ListApiKeyCredentialProviders",
-        kind: "AWS::BedrockAgentCore::ApiKeyCredentialProvider",
-    },
-    OperationMapping {
-        service: "bedrock-agentcore-control",
-        operation: "ListHarnesses",
-        kind: "AWS::BedrockAgentCore::Harness",
-    },
-    OperationMapping {
-        service: "bedrock-agentcore-control",
-        operation: "ListMemories",
-        kind: "AWS::BedrockAgentCore::Memory",
-    },
-    OperationMapping {
-        service: "bedrock-agentcore-control",
-        operation: "ListOauth2CredentialProviders",
-        kind: "AWS::BedrockAgentCore::OAuth2CredentialProvider",
-    },
-    OperationMapping {
-        service: "bedrock-agentcore-control",
-        operation: "ListOnlineEvaluationConfigs",
-        kind: "AWS::BedrockAgentCore::OnlineEvaluationConfig",
-    },
-    OperationMapping {
-        service: "bedrock-agentcore-control",
-        operation: "ListPaymentCredentialProviders",
-        kind: "AWS::BedrockAgentCore::PaymentCredentialProvider",
-    },
-    OperationMapping {
-        service: "bedrock-agentcore-control",
-        operation: "ListPaymentManagers",
-        kind: "AWS::BedrockAgentCore::PaymentManager",
-    },
-    OperationMapping {
-        service: "bedrock-agentcore-control",
-        operation: "ListPolicyEngineSummaries",
-        kind: "AWS::BedrockAgentCore::PolicyEngine",
-    },
-    OperationMapping {
-        service: "bedrock-agentcore-control",
-        operation: "ListRegistries",
-        kind: "AWS::ApiOnly::BedrockAgentCoreRegistry",
-    },
-    OperationMapping {
-        service: "bedrock-agentcore-control",
-        operation: "ListWorkloadIdentities",
-        kind: "AWS::BedrockAgentCore::WorkloadIdentity",
-    },
-    OperationMapping {
-        service: "bedrock-data-automation",
-        operation: "ListBlueprints",
-        kind: "AWS::Bedrock::Blueprint",
-    },
-    OperationMapping {
-        service: "bedrock-data-automation",
-        operation: "ListDataAutomationLibraries",
-        kind: "AWS::Bedrock::DataAutomationLibrary",
-    },
-    OperationMapping {
-        service: "bedrock-data-automation",
-        operation: "ListDataAutomationProjects",
-        kind: "AWS::Bedrock::DataAutomationProject",
-    },
-    OperationMapping {
-        service: "bedrock-runtime",
-        operation: "ListAsyncInvokes",
-        kind: "AWS::ApiOnly::BedrockAsyncInvocation",
-    },
-    OperationMapping {
-        service: "bedrock",
-        operation: "GetCustomModel",
-        kind: "AWS::ApiOnly::BedrockCustomModel",
-    },
-    OperationMapping {
-        service: "bedrock",
-        operation: "GetImportedModel",
-        kind: "AWS::ApiOnly::BedrockImportedModel",
-    },
-    OperationMapping {
-        service: "bedrock",
-        operation: "GetProvisionedModelThroughput",
-        kind: "AWS::ApiOnly::BedrockProvisionedModelThroughput",
-    },
-    OperationMapping {
-        service: "bedrock",
-        operation: "ListAdvancedPromptOptimizationJobs",
-        kind: "AWS::ApiOnly::BedrockAdvancedPromptOptimizationJob",
-    },
-    OperationMapping {
-        service: "bedrock",
-        operation: "ListAutomatedReasoningPolicies",
-        kind: "AWS::Bedrock::AutomatedReasoningPolicy",
-    },
-    OperationMapping {
-        service: "bedrock",
-        operation: "ListCustomModelDeployments",
-        kind: "AWS::ApiOnly::BedrockCustomModelDeployment",
-    },
-    OperationMapping {
-        service: "bedrock",
-        operation: "ListCustomModels",
-        kind: "AWS::ApiOnly::BedrockCustomModel",
-    },
-    OperationMapping {
-        service: "bedrock",
-        operation: "ListEvaluationJobs",
-        kind: "AWS::ApiOnly::BedrockEvaluationJob",
-    },
-    OperationMapping {
-        service: "bedrock",
-        operation: "ListGuardrails",
-        kind: "AWS::Bedrock::Guardrail",
-    },
-    OperationMapping {
-        service: "bedrock",
-        operation: "ListImportedModels",
-        kind: "AWS::ApiOnly::BedrockImportedModel",
-    },
-    OperationMapping {
-        service: "bedrock",
-        operation: "ListMarketplaceModelEndpoints",
-        kind: "AWS::ApiOnly::BedrockMarketplaceModelEndpoint",
-    },
+    operation(
+        "bedrock-agentcore-control",
+        "ListApiKeyCredentialProviders",
+        "AWS::BedrockAgentCore::ApiKeyCredentialProvider",
+    ),
+    operation(
+        "bedrock-agentcore-control",
+        "ListHarnesses",
+        "AWS::BedrockAgentCore::Harness",
+    ),
+    operation(
+        "bedrock-agentcore-control",
+        "ListMemories",
+        "AWS::BedrockAgentCore::Memory",
+    ),
+    operation(
+        "bedrock-agentcore-control",
+        "ListOauth2CredentialProviders",
+        "AWS::BedrockAgentCore::OAuth2CredentialProvider",
+    ),
+    operation(
+        "bedrock-agentcore-control",
+        "ListOnlineEvaluationConfigs",
+        "AWS::BedrockAgentCore::OnlineEvaluationConfig",
+    ),
+    operation(
+        "bedrock-agentcore-control",
+        "ListPaymentCredentialProviders",
+        "AWS::BedrockAgentCore::PaymentCredentialProvider",
+    ),
+    operation(
+        "bedrock-agentcore-control",
+        "ListPaymentManagers",
+        "AWS::BedrockAgentCore::PaymentManager",
+    ),
+    operation(
+        "bedrock-agentcore-control",
+        "ListPolicyEngineSummaries",
+        "AWS::BedrockAgentCore::PolicyEngine",
+    ),
+    operation(
+        "bedrock-agentcore-control",
+        "ListRegistries",
+        "AWS::ApiOnly::BedrockAgentCoreRegistry",
+    ),
+    operation(
+        "bedrock-agentcore-control",
+        "ListWorkloadIdentities",
+        "AWS::BedrockAgentCore::WorkloadIdentity",
+    ),
+    operation(
+        "bedrock-data-automation",
+        "ListBlueprints",
+        "AWS::Bedrock::Blueprint",
+    ),
+    operation(
+        "bedrock-data-automation",
+        "ListDataAutomationLibraries",
+        "AWS::Bedrock::DataAutomationLibrary",
+    ),
+    operation(
+        "bedrock-data-automation",
+        "ListDataAutomationProjects",
+        "AWS::Bedrock::DataAutomationProject",
+    ),
+    operation(
+        "bedrock-runtime",
+        "ListAsyncInvokes",
+        "AWS::ApiOnly::BedrockAsyncInvocation",
+    ),
+    operation(
+        "bedrock",
+        "GetCustomModel",
+        "AWS::ApiOnly::BedrockCustomModel",
+    ),
+    operation(
+        "bedrock",
+        "GetImportedModel",
+        "AWS::ApiOnly::BedrockImportedModel",
+    ),
+    operation(
+        "bedrock",
+        "GetProvisionedModelThroughput",
+        "AWS::ApiOnly::BedrockProvisionedModelThroughput",
+    ),
+    operation(
+        "bedrock",
+        "ListAdvancedPromptOptimizationJobs",
+        "AWS::ApiOnly::BedrockAdvancedPromptOptimizationJob",
+    ),
+    operation(
+        "bedrock",
+        "ListAutomatedReasoningPolicies",
+        "AWS::Bedrock::AutomatedReasoningPolicy",
+    ),
+    operation(
+        "bedrock",
+        "ListCustomModelDeployments",
+        "AWS::ApiOnly::BedrockCustomModelDeployment",
+    ),
+    operation(
+        "bedrock",
+        "ListCustomModels",
+        "AWS::ApiOnly::BedrockCustomModel",
+    ),
+    operation(
+        "bedrock",
+        "ListEvaluationJobs",
+        "AWS::ApiOnly::BedrockEvaluationJob",
+    ),
+    operation("bedrock", "ListGuardrails", "AWS::Bedrock::Guardrail"),
+    operation(
+        "bedrock",
+        "ListImportedModels",
+        "AWS::ApiOnly::BedrockImportedModel",
+    ),
+    operation(
+        "bedrock",
+        "ListMarketplaceModelEndpoints",
+        "AWS::ApiOnly::BedrockMarketplaceModelEndpoint",
+    ),
 ];

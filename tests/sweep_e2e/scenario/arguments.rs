@@ -66,8 +66,6 @@ pub(super) fn sweep_args_for(
         max_pages.to_string(),
         "--max-page-size".to_owned(),
         "5".to_string(),
-        "--concurrency".to_owned(),
-        "4".to_owned(),
     ]);
     if resume {
         arguments.push("--resume".to_owned());
@@ -119,21 +117,6 @@ fn network_args(
         "--graph-name".to_owned(),
         environment.graph_name.clone(),
     ]);
-    Ok(())
-}
-
-pub(super) fn set_concurrency(arguments: &mut [String], concurrency: usize) -> Result<()> {
-    let position = arguments
-        .iter()
-        .position(|value| value == "--concurrency")
-        .context("E2E command omitted concurrency option")?;
-    *arguments
-        .get_mut(
-            position
-                .checked_add(1)
-                .context("E2E concurrency option position overflow")?,
-        )
-        .context("E2E concurrency value is missing")? = concurrency.to_string();
     Ok(())
 }
 

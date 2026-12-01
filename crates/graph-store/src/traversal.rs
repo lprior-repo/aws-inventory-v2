@@ -3,8 +3,8 @@ mod path;
 use crate::cypher::Direction;
 use crate::falkor::{FalkorDb, ReadSession};
 use crate::{
-    EdgeRow, GraphError, GraphLimits, GraphNeighborhood, NodeKey, PathResult, Truncation, cypher,
-    response,
+    EdgeRow, GraphError, GraphLimits, GraphNeighborhood, MAX_DEPTH, NodeKey, PathResult,
+    Truncation, cypher, response,
 };
 
 pub(crate) async fn read<const COMPLETE: bool>(
@@ -24,9 +24,9 @@ pub(crate) async fn read_in_session<const COMPLETE: bool>(
     direction: Direction,
 ) -> Result<GraphNeighborhood, GraphError> {
     let mut state = Traversal::new(root, limits)?;
-    expand(session, &mut state, direction, 0).await?;
-    expand(session, &mut state, direction, 1).await?;
-    finish(session, &mut state, direction).await?;
+    for depth in 0..=MAX_DEPTH {
+        expand(session, &mut state, direction, depth).await?;
+    }
     if COMPLETE {
         complete(session, &mut state).await?;
     }
@@ -34,15 +34,6 @@ pub(crate) async fn read_in_session<const COMPLETE: bool>(
         edges: state.edges,
         truncation: state.truncation,
     })
-}
-
-async fn finish(
-    graph: &mut ReadSession<'_>,
-    state: &mut Traversal,
-    direction: Direction,
-) -> Result<(), GraphError> {
-    expand(graph, state, direction, 2).await?;
-    expand(graph, state, direction, 3).await
 }
 
 async fn expand(

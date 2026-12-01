@@ -81,7 +81,7 @@ impl Fixture {
             .arg(&peer.endpoint)
             .arg("--ca-bundle")
             .arg(&peer.ca)
-            .args(["--concurrency", "2", "--account-execution-workers", "2"]);
+            .args(["--account-execution-workers", "2"]);
         if resume {
             command.arg("--resume");
         }

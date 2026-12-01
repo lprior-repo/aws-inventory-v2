@@ -1,0 +1,20 @@
+[package]
+name = "inventory-sdk-services-group-19"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+inventory-core.workspace = true
+inventory-sdk-runtime = { path = "../sdk-runtime" }
+aws-smithy-types = "1"
+num-traits = "0.2"
+aws-sdk-costandusagereport = { version = "=1.125.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-credentialbrokercontrol = { version = "=1.0.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-customerprofiles = { version = "=1.141.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-databasemigration = { version = "=1.137.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-datapipeline = { version = "=1.124.0", default-features = false, features = ["rt-tokio", "rustls"] }
+
+[lints]
+workspace = true

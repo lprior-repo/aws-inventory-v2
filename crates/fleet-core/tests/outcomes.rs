@@ -1,7 +1,7 @@
 use inventory_fleet_core::{AccountOutcome, AccountReport, FleetPlan, FleetTotals, Outcome};
 
 fn plan() -> Result<FleetPlan, inventory_fleet_core::Error> {
-    FleetPlan::from_json(br#"{"version":1,"targets":[{"account":"111111111111","home_region":"us-east-1"},{"account":"222222222222","home_region":"us-east-1"}]}"#)
+    FleetPlan::from_json(br#"{"version":1,"targets":[{"account":"111111111111","home_region":"us-east-1"},{"account":"222222222222","home_region":"us-east-1"}]}"#, &HOST)
 }
 
 fn report(account: &str) -> AccountReport {
@@ -81,9 +81,10 @@ fn only_complete_coverage_satisfies_completion() -> Result<(), Box<dyn std::erro
 fn dense_result_tracking_preserves_out_of_order_words_and_duplicate_fences()
 -> Result<(), Box<dyn std::error::Error>> {
     let targets: Vec<_> = (0..1000).map(|value| serde_json::json!({ "account": format!("{value:012}"), "home_region": "us-east-1" })).collect();
-    let plan = FleetPlan::from_json(&serde_json::to_vec(
-        &serde_json::json!({ "version": 1, "targets": targets }),
-    )?)?;
+    let plan = FleetPlan::from_json(
+        &serde_json::to_vec(&serde_json::json!({ "version": 1, "targets": targets }))?,
+        &HOST,
+    )?;
     let mut totals = FleetTotals::default();
     for target in plan.targets().iter().rev() {
         let outcome = AccountOutcome::new(&plan, target.id(), report(target.account()))?;
@@ -120,3 +121,12 @@ fn unknown_counts_are_visible_and_cannot_claim_complete() -> Result<(), Box<dyn 
     assert!(!totals.is_complete(1));
     Ok(())
 }
+
+/// Host with no readable memory files and unknown parallelism: deterministic fallbacks.
+const HOST: inventory_fleet_core::Host = inventory_fleet_core::Host {
+    memory: inventory_fleet_core::HostMemory {
+        bytes: inventory_fleet_core::FALLBACK_PAGE_MEMORY,
+        source: inventory_fleet_core::MemorySource::Fallback,
+    },
+    parallelism: inventory_fleet_core::Parallelism::Unavailable,
+};

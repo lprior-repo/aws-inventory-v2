@@ -64,8 +64,7 @@ async fn writing(
         url: &endpoint_url,
         ca_bundle: proxy.ca_bundle(),
     };
-    let mut arguments = sweep_args_for(&isolated, database, 100, false, Some(endpoint))?;
-    set_concurrency(&mut arguments, 1)?;
+    let arguments = sweep_args_for(&isolated, database, 100, false, Some(endpoint))?;
     let sweep = tokio::spawn(async move { run_cli(&isolated, &arguments).await });
     let result = observe_reads(&mut proxy, owner, owner_url, role).await;
     let unlocked = sqlx::query("SELECT pg_advisory_unlock_all()")

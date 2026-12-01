@@ -63,10 +63,9 @@ impl Generator {
             .into_iter()
             .map(|policy| (policy.service().to_owned(), policy))
             .collect::<BTreeMap<_, _>>();
-        for (service, names) in crate::overlay::builtin::MODEL_DEFERRALS {
-            if let (Some(value), Some(policy)) = (values.get(*service), reviewed.get_mut(*service))
-            {
-                crate::overlay::model_defer::add_diagnostics(policy, value, names)?;
+        for (service, names, format) in crate::overlay::builtin::model_deferrals() {
+            if let (Some(value), Some(policy)) = (values.get(service), reviewed.get_mut(service)) {
+                crate::overlay::model_defer::add_diagnostics(policy, value, names, format)?;
             }
         }
         Ok(Self {

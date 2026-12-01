@@ -206,7 +206,15 @@ impl WalkState<'_, '_, '_> {
                 self.context.limits.depth(),
             ),
             Type::Tag => self.tagged(decoder, value),
-            _ => scalar::scalar(decoder, self.builder, value.target, value.key, value.kind),
+            _ => scalar::scalar(
+                decoder,
+                self.builder,
+                value.target,
+                value.key,
+                value.kind,
+                self.nodes,
+                self.context.limits.nodes(),
+            ),
         }
     }
 

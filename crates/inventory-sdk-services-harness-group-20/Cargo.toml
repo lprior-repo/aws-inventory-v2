@@ -1,0 +1,20 @@
+[package]
+name = "inventory-sdk-services-harness-group-20"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+inventory-core.workspace = true
+inventory-sdk-runtime = { path = "../sdk-runtime" }
+aws-smithy-types = "1"
+num-traits = "0.2"
+aws-sdk-elasticache = { version = "=1.133.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-elasticloadbalancingv2 = { version = "=1.139.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-elasticsearch = { version = "=1.132.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-elementalinference = { version = "=1.35.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-emr = { version = "=1.138.0", default-features = false, features = ["rt-tokio", "rustls"] }
+
+[lints]
+workspace = true

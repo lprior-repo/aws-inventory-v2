@@ -2,12 +2,12 @@ use super::policy::{Group, Id, Input, Resource, compile};
 use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "AbortMultipartReadSetUpload",
             "AcceptShare",
             "BatchDeleteReadSet",
@@ -65,75 +65,52 @@ const GROUPS: &[Group] = &[
             "UpdateWorkflowVersion",
             "UploadReadSetPart",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["GetAnnotationImportJob", "GetVariantImportJob"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (jobId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetAnnotationStore", "GetConfiguration", "GetVariantStore"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (name); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetAnnotationStoreVersion"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (name, versionName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetBatch", "ListRunsInBatch"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (batchId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &["GetAnnotationImportJob", "GetVariantImportJob"],
+        "Expansion requires request context (jobId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetAnnotationStore", "GetConfiguration", "GetVariantStore"],
+        "Expansion requires request context (name); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetAnnotationStoreVersion"],
+        "Expansion requires request context (name, versionName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetBatch", "ListRunsInBatch"],
+        "Expansion requires request context (batchId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::deny(
+        &[
             "GetReadSet",
             "GetReference",
             "GetRunTask",
             "GetWorkflow",
             "GetWorkflowVersion",
         ],
-        class: OverlayClass::Deny(DenyReason::Content),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Content,
+    ),
+    Group::defer(
+        &[
             "GetReadSetActivationJob",
             "GetReadSetImportJob",
             "GetReadSetMetadata",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (id, sequenceStoreId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetReadSetExportJob"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (sequenceStoreId, id); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetReferenceImportJob", "GetReferenceMetadata"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (id, referenceStoreId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "Expansion requires request context (id, sequenceStoreId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetReadSetExportJob"],
+        "Expansion requires request context (sequenceStoreId, id); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetReferenceImportJob", "GetReferenceMetadata"],
+        "Expansion requires request context (id, referenceStoreId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "GetReferenceStore",
             "GetRun",
             "GetRunCache",
@@ -141,98 +118,58 @@ const GROUPS: &[Group] = &[
             "GetSequenceStore",
             "ListRunTasks",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (id); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetS3AccessPolicy"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (s3AccessPointArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetShare"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (shareId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "Expansion requires request context (id); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetS3AccessPolicy"],
+        "Expansion requires request context (s3AccessPointArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetShare"],
+        "Expansion requires request context (shareId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "ListMultipartReadSetUploads",
             "ListReadSetActivationJobs",
             "ListReadSetExportJobs",
             "ListReadSetImportJobs",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (sequenceStoreId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListReadSetUploadParts"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (sequenceStoreId, uploadId, partSource); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListReferenceImportJobs"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (referenceStoreId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListShares"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (resourceOwner); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListReadSets"],
-        class: OverlayClass::Deny(DenyReason::Content),
-        reason: None,
-    },
-    Group {
-        operations: &["ListRuns"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Workflow runs are execution records, not durable infrastructure configuration.",
-        ),
-    },
-    Group {
-        operations: &["ListBatch"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Run batches are execution records, not durable infrastructure configuration.",
-        ),
-    },
-    Group {
-        operations: &["ListAnnotationImportJobs"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Annotation import jobs are transient job records, not durable infrastructure configuration.",
-        ),
-    },
-    Group {
-        operations: &["ListVariantImportJobs"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Variant import jobs are transient job records, not durable infrastructure configuration.",
-        ),
-    },
+        "Expansion requires request context (sequenceStoreId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListReadSetUploadParts"],
+        "Expansion requires request context (sequenceStoreId, uploadId, partSource); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListReferenceImportJobs"],
+        "Expansion requires request context (referenceStoreId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListShares"],
+        "Expansion requires request context (resourceOwner); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListTagsForResource"],
+        "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::deny(&["ListReadSets"], DenyReason::Content),
+    Group::defer(
+        &["ListRuns"],
+        "Workflow runs are execution records, not durable infrastructure configuration.",
+    ),
+    Group::defer(
+        &["ListBatch"],
+        "Run batches are execution records, not durable infrastructure configuration.",
+    ),
+    Group::defer(
+        &["ListAnnotationImportJobs"],
+        "Annotation import jobs are transient job records, not durable infrastructure configuration.",
+    ),
+    Group::defer(
+        &["ListVariantImportJobs"],
+        "Variant import jobs are transient job records, not durable infrastructure configuration.",
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[

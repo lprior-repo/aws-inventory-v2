@@ -5,70 +5,54 @@ use crate::overlay::{
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        (
+        policy::regional_query(
             "ListDetectors",
-            policy::query(
-                policy::enumerate(
-                    "DetectorIds",
-                    policy::key("$")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["$"],
-            )?,
-        ),
-        (
+            "DetectorIds",
+            policy::key("$")?,
+            Some(("NextToken", "NextToken")),
+            &["$"],
+        )?,
+        policy::regional_query(
             "ListMalwareProtectionPlans",
-            policy::query(
-                policy::enumerate(
-                    "MalwareProtectionPlans",
-                    policy::key("MalwareProtectionPlanId")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["MalwareProtectionPlanId"],
-            )?,
-        ),
-        (
+            "MalwareProtectionPlans",
+            policy::key("MalwareProtectionPlanId")?,
+            Some(("NextToken", "NextToken")),
+            &["MalwareProtectionPlanId"],
+        )?,
+        policy::regional_query(
             "ListCustomDetectionRuleAssociations",
-            policy::query(
-                policy::enumerate(
-                    "RuleAssociations",
-                    policy::key("AssociationId")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &[
-                    "AssociationId",
-                    "Arn",
-                    "RuleId",
-                    "Mode",
-                    "CreatedAt",
-                    "UpdatedAt",
-                    "ExpiresAt",
-                ],
-            )?,
-        ),
-        (
+            "RuleAssociations",
+            policy::key("AssociationId")?,
+            Some(("NextToken", "NextToken")),
+            &[
+                "AssociationId",
+                "Arn",
+                "RuleId",
+                "Mode",
+                "CreatedAt",
+                "UpdatedAt",
+                "ExpiresAt",
+            ],
+        )?,
+        policy::regional_query(
             "ListCustomDetectionRules",
-            policy::query(
-                policy::enumerate(
-                    "Rules",
-                    policy::arn("Arn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &[
-                    "Arn",
-                    "RuleId",
-                    "Name",
-                    "Severity",
-                    "DataSource",
-                    "Tactic",
-                    "Technique",
-                    "Service",
-                    "Language",
-                    "CreatedAt",
-                    "UpdatedAt",
-                ],
-            )?,
-        ),
+            "Rules",
+            policy::arn("Arn")?,
+            Some(("NextToken", "NextToken")),
+            &[
+                "Arn",
+                "RuleId",
+                "Name",
+                "Severity",
+                "DataSource",
+                "Tactic",
+                "Technique",
+                "Service",
+                "Language",
+                "CreatedAt",
+                "UpdatedAt",
+            ],
+        )?,
         ("ListFilters", detector_child("FilterNames", "$")?),
         (
             "ListPublishingDestinations",

@@ -1,129 +1,24 @@
-use super::super::service;
-use super::{defer, deny, extra_plans, workspaces_plans_1};
+use super::{extra_plans, reviewed, workspaces_plans_1};
 use crate::{
     classes::DenyReason,
     overlay::{NameError, ServiceOverlay},
 };
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    service(
+    reviewed(
         "workspaces",
         vec![
-            ("AcceptAccountLinkInvitation", deny(DenyReason::Mutating)),
-            ("AssociateConnectionAlias", deny(DenyReason::Mutating)),
-            ("AssociateIpGroups", deny(DenyReason::Mutating)),
-            ("AssociateWorkspaceApplication", deny(DenyReason::Mutating)),
-            ("AuthorizeIpRules", deny(DenyReason::Mutating)),
-            (
-                "CopyWorkspaceImage",
-                defer(
-                    "Missing executable inventory binding for Name, SourceImageId, SourceRegion: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                ),
-            ),
-            ("CreateAccountLinkInvitation", deny(DenyReason::Mutating)),
-            ("CreateConnectClientAddIn", deny(DenyReason::Mutating)),
-            ("CreateConnectionAlias", deny(DenyReason::Mutating)),
-            ("CreateIpGroup", deny(DenyReason::Mutating)),
-            ("CreateStandbyWorkspaces", deny(DenyReason::Mutating)),
-            ("CreateTags", deny(DenyReason::Mutating)),
-            ("CreateUpdatedWorkspaceImage", deny(DenyReason::Mutating)),
-            ("CreateWorkspaceBundle", deny(DenyReason::Mutating)),
-            ("CreateWorkspaceImage", deny(DenyReason::Mutating)),
-            ("CreateWorkspaces", deny(DenyReason::Mutating)),
-            ("CreateWorkspacesPool", deny(DenyReason::Mutating)),
-            ("DeleteAccountLinkInvitation", deny(DenyReason::Mutating)),
-            ("DeleteClientBranding", deny(DenyReason::Mutating)),
-            ("DeleteConnectClientAddIn", deny(DenyReason::Mutating)),
-            ("DeleteConnectionAlias", deny(DenyReason::Mutating)),
-            ("DeleteIpGroup", deny(DenyReason::Mutating)),
-            ("DeleteTags", deny(DenyReason::Mutating)),
-            ("DeleteWorkspaceBundle", deny(DenyReason::Mutating)),
-            ("DeleteWorkspaceImage", deny(DenyReason::Mutating)),
-            ("DeployWorkspaceApplications", deny(DenyReason::Mutating)),
-            ("DeregisterWorkspaceDirectory", deny(DenyReason::Mutating)),
-            (
-                "DescribeAccount",
-                defer(
-                    "The documented response is aggregate, reference, operational history, or a singleton without an exact returned resource identity; it is not an executable resource enumeration.",
-                ),
-            ),
-            (
-                "DescribeAccountModifications",
-                defer(
-                    "The documented response is aggregate, reference, operational history, or a singleton without an exact returned resource identity; it is not an executable resource enumeration.",
-                ),
-            ),
-            (
-                "DescribeApplicationAssociations",
-                defer(
-                    "Missing executable inventory binding for ApplicationId, AssociatedResourceTypes: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                ),
-            ),
             (
                 "DescribeApplications",
                 workspaces_plans_1::describe_applications()?,
-            ),
-            (
-                "DescribeBundleAssociations",
-                defer(
-                    "Missing executable inventory binding for BundleId, AssociatedResourceTypes: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                ),
-            ),
-            (
-                "DescribeClientBranding",
-                defer(
-                    "Missing executable inventory binding for ResourceId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                ),
-            ),
-            (
-                "DescribeClientProperties",
-                defer(
-                    "Missing executable inventory binding for ResourceIds: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                ),
-            ),
-            (
-                "DescribeConnectClientAddIns",
-                defer(
-                    "Missing executable inventory binding for ResourceId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                ),
             ),
             (
                 "DescribeConnectionAliases",
                 workspaces_plans_1::describe_connection_aliases()?,
             ),
             (
-                "DescribeConnectionAliasPermissions",
-                defer(
-                    "Missing executable inventory binding for AliasId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                ),
-            ),
-            (
-                "DescribeCustomWorkspaceImageImport",
-                defer(
-                    "Missing executable inventory binding for ImageId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                ),
-            ),
-            (
-                "DescribeImageAssociations",
-                defer(
-                    "Missing executable inventory binding for ImageId, AssociatedResourceTypes: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                ),
-            ),
-            (
                 "DescribeIpGroups",
                 workspaces_plans_1::describe_ip_groups()?,
-            ),
-            (
-                "DescribeTags",
-                defer(
-                    "Tag-only response omits the resource identity; the runtime does not yet merge bound-parent identity into complete tag-only observations.",
-                ),
-            ),
-            (
-                "DescribeWorkspaceAssociations",
-                defer(
-                    "Missing executable inventory binding for WorkspaceId, AssociatedResourceTypes: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                ),
             ),
             (
                 "DescribeWorkspaceBundles",
@@ -134,12 +29,6 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 workspaces_plans_1::describe_workspace_directories()?,
             ),
             (
-                "DescribeWorkspaceImagePermissions",
-                defer(
-                    "Missing executable inventory binding for ImageId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                ),
-            ),
-            (
                 "DescribeWorkspaceImages",
                 workspaces_plans_1::describe_workspace_images()?,
             ),
@@ -148,198 +37,17 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 workspaces_plans_1::describe_workspaces()?,
             ),
             (
-                "DescribeWorkspacesConnectionStatus",
-                defer(
-                    "The documented response is aggregate, reference, operational history, or a singleton without an exact returned resource identity; it is not an executable resource enumeration.",
-                ),
-            ),
-            (
-                "DescribeWorkspaceSnapshots",
-                defer(
-                    "Missing executable inventory binding for WorkspaceId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                ),
-            ),
-            (
                 "DescribeWorkspacesPools",
                 workspaces_plans_1::describe_workspaces_pools()?,
             ),
-            (
-                "DescribeWorkspacesPoolSessions",
-                defer(
-                    "Missing executable inventory binding for PoolId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                ),
-            ),
-            ("DisassociateConnectionAlias", deny(DenyReason::Mutating)),
-            ("DisassociateIpGroups", deny(DenyReason::Mutating)),
-            (
-                "DisassociateWorkspaceApplication",
-                deny(DenyReason::Mutating),
-            ),
             ("GetAccountLink", extra_plans::get_account_link()?),
-            ("ImportClientBranding", deny(DenyReason::Mutating)),
-            ("ImportCustomWorkspaceImage", deny(DenyReason::Mutating)),
-            ("ImportWorkspaceImage", deny(DenyReason::Mutating)),
             (
                 "ListAccountLinks",
                 workspaces_plans_1::list_account_links()?,
             ),
             (
-                "ListAvailableManagementCidrRanges",
-                defer(
-                    "Missing executable inventory binding for ManagementCidrRangeConstraint: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                ),
-            ),
-            ("MigrateWorkspace", deny(DenyReason::Mutating)),
-            ("ModifyAccount", deny(DenyReason::Mutating)),
-            (
-                "ModifyCertificateBasedAuthProperties",
-                deny(DenyReason::Mutating),
-            ),
-            ("ModifyClientProperties", deny(DenyReason::Mutating)),
-            ("ModifyEndpointEncryptionMode", deny(DenyReason::Mutating)),
-            ("ModifySamlProperties", deny(DenyReason::Mutating)),
-            ("ModifySelfservicePermissions", deny(DenyReason::Mutating)),
-            ("ModifyStreamingProperties", deny(DenyReason::Mutating)),
-            (
-                "ModifyWorkspaceAccessProperties",
-                deny(DenyReason::Mutating),
-            ),
-            (
-                "ModifyWorkspaceCreationProperties",
-                deny(DenyReason::Mutating),
-            ),
-            ("ModifyWorkspaceProperties", deny(DenyReason::Mutating)),
-            ("ModifyWorkspaceState", deny(DenyReason::Mutating)),
-            ("RebootWorkspaces", deny(DenyReason::Mutating)),
-            ("RebuildWorkspaces", deny(DenyReason::Mutating)),
-            ("RegisterWorkspaceDirectory", deny(DenyReason::Mutating)),
-            ("RejectAccountLinkInvitation", deny(DenyReason::Mutating)),
-            ("RestoreWorkspace", deny(DenyReason::Mutating)),
-            ("RevokeIpRules", deny(DenyReason::Mutating)),
-            ("StartWorkspaces", deny(DenyReason::Mutating)),
-            ("StartWorkspacesPool", deny(DenyReason::Mutating)),
-            ("StopWorkspaces", deny(DenyReason::Mutating)),
-            ("StopWorkspacesPool", deny(DenyReason::Mutating)),
-            ("TerminateWorkspaces", deny(DenyReason::Mutating)),
-            ("TerminateWorkspacesPool", deny(DenyReason::Mutating)),
-            ("TerminateWorkspacesPoolSession", deny(DenyReason::Mutating)),
-            ("UpdateConnectClientAddIn", deny(DenyReason::Mutating)),
-            (
-                "UpdateConnectionAliasPermission",
-                deny(DenyReason::Mutating),
-            ),
-            ("UpdateRulesOfIpGroup", deny(DenyReason::Mutating)),
-            ("UpdateWorkspaceBundle", deny(DenyReason::Mutating)),
-            ("UpdateWorkspaceImagePermission", deny(DenyReason::Mutating)),
-            ("UpdateWorkspacesPool", deny(DenyReason::Mutating)),
-            ("AssociateAccountModels", deny(DenyReason::Mutating)),
-            ("AssociateAgentEnforcedPolicy", deny(DenyReason::Mutating)),
-            (
-                "AssociateWorkspaceAgenticConnectors",
-                deny(DenyReason::Mutating),
-            ),
-            (
-                "AssociateWorkspaceAgenticContexts",
-                deny(DenyReason::Mutating),
-            ),
-            (
-                "AssociateWorkspaceEnforcedPolicy",
-                deny(DenyReason::Mutating),
-            ),
-            ("AssociateWorkspaceModels", deny(DenyReason::Mutating)),
-            (
-                "BatchGetAgentEnforcedPolicy",
-                defer(
-                    "Requires explicit agent-policy identifiers; no reviewed inventory enumeration supplies the full request binding.",
-                ),
-            ),
-            (
-                "BatchGetAgentRuntime",
-                defer(
-                    "Requires explicit runtime identifiers; no reviewed inventory enumeration supplies the full request binding.",
-                ),
-            ),
-            (
-                "BatchGetAgenticConnector",
-                defer(
-                    "Requires explicit connector identifiers; no reviewed inventory enumeration supplies the full request binding.",
-                ),
-            ),
-            (
-                "BatchGetAgenticContextMetadata",
-                defer(
-                    "Requires explicit context identifiers; no reviewed inventory enumeration supplies the full request binding.",
-                ),
-            ),
-            (
-                "BatchGetAgenticPersonaConfiguration",
-                defer(
-                    "Requires explicit persona configuration identifiers; no reviewed inventory enumeration supplies the full request binding.",
-                ),
-            ),
-            (
-                "BatchGetModel",
-                defer(
-                    "Requires explicit model identifiers; no reviewed inventory enumeration supplies the full request binding.",
-                ),
-            ),
-            (
-                "BatchGetWorkspaceEnforcedPolicy",
-                defer(
-                    "Requires explicit workspace-policy identifiers; no reviewed inventory enumeration supplies the full request binding.",
-                ),
-            ),
-            ("CreateAgentEnforcedPolicy", deny(DenyReason::Mutating)),
-            ("CreateAgenticContext", deny(DenyReason::Mutating)),
-            (
-                "CreateAgenticPersonaConfiguration",
-                deny(DenyReason::Mutating),
-            ),
-            ("CreateWorkspaceEnforcedPolicy", deny(DenyReason::Mutating)),
-            ("DeleteAgentEnforcedPolicy", deny(DenyReason::Mutating)),
-            ("DeleteAgenticContext", deny(DenyReason::Mutating)),
-            (
-                "DeleteAgenticPersonaConfiguration",
-                deny(DenyReason::Mutating),
-            ),
-            ("DeleteWorkspaceEnforcedPolicy", deny(DenyReason::Mutating)),
-            ("DisassociateAccountModels", deny(DenyReason::Mutating)),
-            (
-                "DisassociateWorkspaceAgenticConnectors",
-                deny(DenyReason::Mutating),
-            ),
-            (
-                "DisassociateWorkspaceAgenticContexts",
-                deny(DenyReason::Mutating),
-            ),
-            ("DisassociateWorkspaceModels", deny(DenyReason::Mutating)),
-            (
-                "GetAgenticAccountSetup",
-                defer(
-                    "Requires account setup state, with no reviewed account-scoped resource identity contract.",
-                ),
-            ),
-            (
-                "GetAgenticContext",
-                defer(
-                    "Requires a caller-supplied agentic context identifier not produced by a reviewed inventory root.",
-                ),
-            ),
-            (
-                "GetAgenticWorkspaceConfiguration",
-                defer(
-                    "Requires workspace configuration context not emitted by a reviewed complete workspace binding.",
-                ),
-            ),
-            (
                 "ListAccountModels",
                 workspaces_plans_1::list_account_models()?,
-            ),
-            (
-                "ListAgentEnforcedPolicies",
-                defer(
-                    "Requires a reviewed account/workspace parent binding for policy enumeration; none is available.",
-                ),
             ),
             (
                 "ListAgenticConnectors",
@@ -353,22 +61,210 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 "ListAgenticPersonaConfigurations",
                 workspaces_plans_1::list_agentic_persona_configurations()?,
             ),
-            (
-                "ListSupportedModels",
-                defer(
-                    "Returns model reference metadata without a workspace resource identity; no inventory policy is approved.",
-                ),
-            ),
-            (
-                "ListWorkspaceEnforcedPolicies",
-                defer(
-                    "Requires a reviewed workspace parent binding for policy enumeration; none is available.",
-                ),
-            ),
-            ("StartAgenticAccountSetup", deny(DenyReason::Mutating)),
-            (
+        ],
+        &[(
+            DenyReason::Mutating,
+            &[
+                "AcceptAccountLinkInvitation",
+                "AssociateAccountModels",
+                "AssociateAgentEnforcedPolicy",
+                "AssociateConnectionAlias",
+                "AssociateIpGroups",
+                "AssociateWorkspaceAgenticConnectors",
+                "AssociateWorkspaceAgenticContexts",
+                "AssociateWorkspaceApplication",
+                "AssociateWorkspaceEnforcedPolicy",
+                "AssociateWorkspaceModels",
+                "AuthorizeIpRules",
+                "CreateAccountLinkInvitation",
+                "CreateAgentEnforcedPolicy",
+                "CreateAgenticContext",
+                "CreateAgenticPersonaConfiguration",
+                "CreateConnectClientAddIn",
+                "CreateConnectionAlias",
+                "CreateIpGroup",
+                "CreateStandbyWorkspaces",
+                "CreateTags",
+                "CreateUpdatedWorkspaceImage",
+                "CreateWorkspaceBundle",
+                "CreateWorkspaceEnforcedPolicy",
+                "CreateWorkspaceImage",
+                "CreateWorkspaces",
+                "CreateWorkspacesPool",
+                "DeleteAccountLinkInvitation",
+                "DeleteAgentEnforcedPolicy",
+                "DeleteAgenticContext",
+                "DeleteAgenticPersonaConfiguration",
+                "DeleteClientBranding",
+                "DeleteConnectClientAddIn",
+                "DeleteConnectionAlias",
+                "DeleteIpGroup",
+                "DeleteTags",
+                "DeleteWorkspaceBundle",
+                "DeleteWorkspaceEnforcedPolicy",
+                "DeleteWorkspaceImage",
+                "DeployWorkspaceApplications",
+                "DeregisterWorkspaceDirectory",
+                "DisassociateAccountModels",
+                "DisassociateConnectionAlias",
+                "DisassociateIpGroups",
+                "DisassociateWorkspaceAgenticConnectors",
+                "DisassociateWorkspaceAgenticContexts",
+                "DisassociateWorkspaceApplication",
+                "DisassociateWorkspaceModels",
+                "ImportClientBranding",
+                "ImportCustomWorkspaceImage",
+                "ImportWorkspaceImage",
+                "MigrateWorkspace",
+                "ModifyAccount",
+                "ModifyCertificateBasedAuthProperties",
+                "ModifyClientProperties",
+                "ModifyEndpointEncryptionMode",
+                "ModifySamlProperties",
+                "ModifySelfservicePermissions",
+                "ModifyStreamingProperties",
+                "ModifyWorkspaceAccessProperties",
+                "ModifyWorkspaceCreationProperties",
+                "ModifyWorkspaceProperties",
+                "ModifyWorkspaceState",
+                "RebootWorkspaces",
+                "RebuildWorkspaces",
+                "RegisterWorkspaceDirectory",
+                "RejectAccountLinkInvitation",
+                "RestoreWorkspace",
+                "RevokeIpRules",
+                "StartAgenticAccountSetup",
+                "StartWorkspaces",
+                "StartWorkspacesPool",
+                "StopWorkspaces",
+                "StopWorkspacesPool",
+                "TerminateWorkspaces",
+                "TerminateWorkspacesPool",
+                "TerminateWorkspacesPoolSession",
                 "UpdateAgenticConnectorActivationStatus",
-                deny(DenyReason::Mutating),
+                "UpdateConnectClientAddIn",
+                "UpdateConnectionAliasPermission",
+                "UpdateRulesOfIpGroup",
+                "UpdateWorkspaceBundle",
+                "UpdateWorkspaceImagePermission",
+                "UpdateWorkspacesPool",
+            ],
+        )],
+        &[
+            (
+                "Requires explicit agent-policy identifiers; no reviewed inventory enumeration supplies the full request binding.",
+                &["BatchGetAgentEnforcedPolicy"],
+            ),
+            (
+                "Requires explicit runtime identifiers; no reviewed inventory enumeration supplies the full request binding.",
+                &["BatchGetAgentRuntime"],
+            ),
+            (
+                "Requires explicit connector identifiers; no reviewed inventory enumeration supplies the full request binding.",
+                &["BatchGetAgenticConnector"],
+            ),
+            (
+                "Requires explicit context identifiers; no reviewed inventory enumeration supplies the full request binding.",
+                &["BatchGetAgenticContextMetadata"],
+            ),
+            (
+                "Requires explicit persona configuration identifiers; no reviewed inventory enumeration supplies the full request binding.",
+                &["BatchGetAgenticPersonaConfiguration"],
+            ),
+            (
+                "Requires explicit model identifiers; no reviewed inventory enumeration supplies the full request binding.",
+                &["BatchGetModel"],
+            ),
+            (
+                "Requires explicit workspace-policy identifiers; no reviewed inventory enumeration supplies the full request binding.",
+                &["BatchGetWorkspaceEnforcedPolicy"],
+            ),
+            (
+                "Missing executable inventory binding for Name, SourceImageId, SourceRegion: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
+                &["CopyWorkspaceImage"],
+            ),
+            (
+                "The documented response is aggregate, reference, operational history, or a singleton without an exact returned resource identity; it is not an executable resource enumeration.",
+                &[
+                    "DescribeAccount",
+                    "DescribeAccountModifications",
+                    "DescribeWorkspacesConnectionStatus",
+                ],
+            ),
+            (
+                "Missing executable inventory binding for ApplicationId, AssociatedResourceTypes: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
+                &["DescribeApplicationAssociations"],
+            ),
+            (
+                "Missing executable inventory binding for BundleId, AssociatedResourceTypes: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
+                &["DescribeBundleAssociations"],
+            ),
+            (
+                "Missing executable inventory binding for ResourceId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
+                &["DescribeClientBranding", "DescribeConnectClientAddIns"],
+            ),
+            (
+                "Missing executable inventory binding for ResourceIds: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
+                &["DescribeClientProperties"],
+            ),
+            (
+                "Missing executable inventory binding for AliasId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
+                &["DescribeConnectionAliasPermissions"],
+            ),
+            (
+                "Missing executable inventory binding for ImageId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
+                &[
+                    "DescribeCustomWorkspaceImageImport",
+                    "DescribeWorkspaceImagePermissions",
+                ],
+            ),
+            (
+                "Missing executable inventory binding for ImageId, AssociatedResourceTypes: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
+                &["DescribeImageAssociations"],
+            ),
+            (
+                "Tag-only response omits the resource identity; the runtime does not yet merge bound-parent identity into complete tag-only observations.",
+                &["DescribeTags"],
+            ),
+            (
+                "Missing executable inventory binding for WorkspaceId, AssociatedResourceTypes: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
+                &["DescribeWorkspaceAssociations"],
+            ),
+            (
+                "Missing executable inventory binding for WorkspaceId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
+                &["DescribeWorkspaceSnapshots"],
+            ),
+            (
+                "Missing executable inventory binding for PoolId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
+                &["DescribeWorkspacesPoolSessions"],
+            ),
+            (
+                "Requires account setup state, with no reviewed account-scoped resource identity contract.",
+                &["GetAgenticAccountSetup"],
+            ),
+            (
+                "Requires a caller-supplied agentic context identifier not produced by a reviewed inventory root.",
+                &["GetAgenticContext"],
+            ),
+            (
+                "Requires workspace configuration context not emitted by a reviewed complete workspace binding.",
+                &["GetAgenticWorkspaceConfiguration"],
+            ),
+            (
+                "Requires a reviewed account/workspace parent binding for policy enumeration; none is available.",
+                &["ListAgentEnforcedPolicies"],
+            ),
+            (
+                "Missing executable inventory binding for ManagementCidrRangeConstraint: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
+                &["ListAvailableManagementCidrRanges"],
+            ),
+            (
+                "Returns model reference metadata without a workspace resource identity; no inventory policy is approved.",
+                &["ListSupportedModels"],
+            ),
+            (
+                "Requires a reviewed workspace parent binding for policy enumeration; none is available.",
+                &["ListWorkspaceEnforcedPolicies"],
             ),
         ],
     )

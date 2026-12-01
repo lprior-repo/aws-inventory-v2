@@ -285,10 +285,6 @@ impl Session<'_> {
             || "none".into(),
             |spec| format!("latency_ms={},rps={}", spec.latency_ms, spec.rps),
         );
-        let max_rps = self
-            .args
-            .max_rps_milli
-            .map_or_else(|| "adaptive".into(), args::rate_text);
         headers.extend([
             ("profile".into(), self.args.profile.name().into()),
             ("runs".into(), self.args.runs.to_string()),
@@ -305,10 +301,6 @@ impl Session<'_> {
             ("services".into(), self.plan.services.join(",")),
             ("proxy".into(), proxy),
             (
-                "concurrency".into(),
-                args::setting_text(self.args.concurrency),
-            ),
-            (
                 "idle_timeout_ms".into(),
                 args::setting_text(self.args.idle_timeout_ms),
             ),
@@ -316,7 +308,6 @@ impl Session<'_> {
                 "pool_idle_per_host".into(),
                 args::setting_text(self.args.pool_idle_per_host),
             ),
-            ("max_rps".into(), max_rps),
             (
                 "wal_scope".into(),
                 "server-wide WAL; concurrent database writes may contribute".into(),

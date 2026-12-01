@@ -43,37 +43,8 @@ pub struct SweepArgs {
     pub graph_name: String,
     #[arg(long, default_value_t = 100_000)]
     pub max_pages: u32,
-    #[arg(
-        long,
-        default_value_t = 512,
-        help = "Maximum concurrent page requests; effective concurrency is also bounded by available file descriptors and process resources"
-    )]
-    pub concurrency: usize,
-    #[arg(
-        long,
-        default_value_t = 1,
-        value_parser = clap::value_parser!(u16).range(1..=64),
-        help = "Parallel collectors sharing this account's request and memory limits; cannot exceed concurrency"
-    )]
-    pub account_execution_workers: u16,
-    #[arg(
-        long = "max-rps",
-        value_parser = super::parse_milli_rps,
-        help = "Most requests per second per account/Region quota bucket (service by default; EC2 operation unless the catalog sets a group). Up to three decimal places; fractional rates must be below 1. Without it the rate rises until throttled"
-    )]
-    pub max_rps_milli: Option<u32>,
-    #[arg(
-        long,
-        value_parser = clap::value_parser!(u32).range(1..=100_000),
-        help = "Initial adaptive requests/s per quota bucket (default: feedback-only until throttled; 10 when a rate ceiling is specified). Must not exceed a whole-number max-rps; throttle feedback and Retry-After remain active"
-    )]
-    pub initial_rps: Option<u32>,
-    #[arg(
-        long,
-        value_parser = clap::value_parser!(u16).range(1..=4_096),
-        help = "Concurrent requests per quota bucket (default: account concurrency); cannot exceed concurrency"
-    )]
-    pub per_bucket_concurrency: Option<u16>,
+    #[arg(long)]
+    pub account_execution_workers: Option<usize>,
     #[arg(
         long,
         value_parser = clap::value_parser!(u32).range(1..=1_000_000),

@@ -47,7 +47,7 @@ impl ApiExecutor {
             }
             Some(RetryKind::Transient) | None => {}
         }
-        let outcome = bucket.feedback(result);
+        let outcome = bucket.feedback(result, &self.counters);
         if matches!(outcome, Err(ApiError::RetryAfterRejected(_))) {
             increment(&self.counters.rejected_retry_hints);
         } else if matches!(result, Err(ApiError::RetryAfter { .. })) && outcome.is_ok() {

@@ -52,8 +52,10 @@ fn config(options: &SweepArgs) -> SweepConfig {
     SweepConfig {
         region: options.region.clone(),
         max_pages: options.max_pages,
-        concurrency: options.concurrency,
-        account_execution_workers: usize::from(options.account_execution_workers),
+        account_execution_workers: inventory_fleet_core::resolve_account_workers(
+            options.account_execution_workers,
+            inventory_fleet_core::machine_parallelism(),
+        ),
         resume: options.resume,
         endpoint: options.endpoint.clone(),
         ca_bundle: options.ca_bundle.clone(),
@@ -62,15 +64,6 @@ fn config(options: &SweepArgs) -> SweepConfig {
             .map(std::time::Duration::from_millis),
         pool_idle_per_host: options.pool_idle_per_host,
         slice_timeout_secs: (options.slice_timeout > 0).then_some(options.slice_timeout),
-        max_rps: options
-            .max_rps_milli
-            .filter(|rate| rate.is_multiple_of(1_000))
-            .map(|rate| rate / 1_000),
-        max_rps_milli: options
-            .max_rps_milli
-            .filter(|rate| !rate.is_multiple_of(1_000)),
         max_page_size: options.max_page_size,
-        initial_rps: options.initial_rps,
-        per_bucket_concurrency: options.per_bucket_concurrency.map(usize::from),
     }
 }

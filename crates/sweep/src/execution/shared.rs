@@ -7,7 +7,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 /// Collection-only account results. Global graph state belongs to the fleet
 /// coordinator and is intentionally absent from this account-local type.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AccountSweepSummary {
     pub resource_writes: u64,
     pub rows: u64,
@@ -15,6 +15,8 @@ pub struct AccountSweepSummary {
     pub outcomes: crate::ScopeOutcomes,
     pub work_remaining: u64,
     pub metrics: crate::SweepMetrics,
+    /// Observed throttling thresholds; an AWS 429 does not reveal the quota.
+    pub aws_limits: Vec<inventory_engine::limiter::BucketLimit>,
 }
 
 impl From<SweepSummary> for AccountSweepSummary {
@@ -26,6 +28,7 @@ impl From<SweepSummary> for AccountSweepSummary {
             outcomes: value.outcomes,
             work_remaining: value.work_remaining,
             metrics: value.metrics,
+            aws_limits: value.aws_limits,
         }
     }
 }
@@ -51,7 +54,7 @@ pub struct SweepTarget<'a> {
 #[derive(Clone, Debug)]
 pub struct SharedSweepConfig {
     /// Permits cover claim, API calls, decoding, child expansion and DB commit.
-    pub page_slots: u16,
+    pub page_slots: usize,
     pub response_body_limit: usize,
     pub idle_timeout: Duration,
     pub idle_per_host: usize,
@@ -80,7 +83,7 @@ pub struct SharedSweep<'a, 'catalog> {
     statistics: StatisticsHandle,
     response_body_limit: usize,
     pub(super) pages: Arc<Semaphore>,
-    capacity: u16,
+    capacity: usize,
 }
 
 impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
@@ -89,14 +92,14 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
         options: SharedSweepConfig,
     ) -> Result<Self, SweepError> {
         super::validate_sdk_catalog(catalog)?;
-        if !(1..=4096).contains(&options.page_slots) {
+        if options.page_slots == 0 || options.page_slots > Semaphore::MAX_PERMITS {
             return Err(SweepError::InvalidConfig(
-                "fleet page slots must be 1..=4096",
+                "fleet page slots exceed semaphore capacity",
             ));
         }
-        let connections = descriptors::connection_bound(
-            usize::from(options.page_slots),
+        let connections = descriptors::machine_bound(
             descriptors::soft_open_files(),
+            descriptors::local_port_range(),
         );
         let http_options = http_client_options(
             options.idle_timeout,
@@ -133,12 +136,12 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
             client,
             statistics,
             response_body_limit: options.response_body_limit,
-            pages: Arc::new(Semaphore::new(usize::from(options.page_slots))),
+            pages: Arc::new(Semaphore::new(options.page_slots)),
             capacity: options.page_slots,
         })
     }
 
-    pub fn capacity(&self) -> u16 {
+    pub fn capacity(&self) -> usize {
         self.capacity
     }
     pub fn available_pages(&self) -> usize {
@@ -228,8 +231,9 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
             target,
             &progress,
         );
-        let summary =
+        let mut summary =
             super::supervise(&runtime.executor, collection, control.cancel.cancelled()).await?;
+        summary.aws_limits = runtime.executor.bucket_limits();
         Ok(progress.finish(summary).into())
     }
 

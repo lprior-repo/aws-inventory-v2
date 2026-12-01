@@ -1,0 +1,33 @@
+use inventory_core::record::Value;
+use inventory_sdk_runtime::{Context, Page, SdkServiceError};
+
+mod shared;
+use shared::*;
+#[path = "bcm_pricing_calculator/op_create_workload_estimate.rs"]
+mod op_create_workload_estimate;
+
+fn client(context: &Context) -> Result<aws_sdk_bcmpricingcalculator::Client, SdkServiceError> {
+    context.sdk_client::<aws_sdk_bcmpricingcalculator::Client>("aws_sdk_bcmpricingcalculator", context.max_body_bytes(), || {
+        let config = aws_sdk_bcmpricingcalculator::config::Builder::from(context.sdk_config())
+            .region(context.region().clone());
+        let config = match context.endpoint_url() {
+            Some(endpoint) => config.endpoint_url(endpoint.to_owned()),
+        None => config,
+        };
+        aws_sdk_bcmpricingcalculator::Client::from_conf(config.build())
+    })
+}
+
+pub(crate) fn supports(operation: &str) -> bool {
+    match operation {
+        "CreateWorkloadEstimate" | "create_workload_estimate" => true,
+        _ => false,
+    }
+}
+
+pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
+    match operation {
+        "CreateWorkloadEstimate" | "create_workload_estimate" => op_create_workload_estimate::invoke(context, input).await,
+        _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "bcm-pricing-calculator"))),
+    }
+}

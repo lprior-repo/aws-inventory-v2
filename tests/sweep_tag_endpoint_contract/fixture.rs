@@ -174,7 +174,6 @@ impl Fixture {
             .arg(&peer.ca)
             .arg("--max-pages")
             .arg(max_pages.to_string())
-            .args(["--concurrency", "1"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

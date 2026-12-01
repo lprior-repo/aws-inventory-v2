@@ -1,3 +1,4 @@
+use crate::kind_map::source::operation;
 use crate::kind_map::{ApiOnlyMapping, CfnMapping, OperationMapping};
 
 pub(super) const CFN: &[CfnMapping<'static>] = &[
@@ -22,49 +23,41 @@ pub(super) const API_ONLY: &[ApiOnlyMapping<'static>] = &[
 ];
 
 pub(super) const OPERATIONS: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "gamelift",
-        operation: "ListContainerFleets",
-        kind: "AWS::GameLift::ContainerFleet",
-    },
-    OperationMapping {
-        service: "gamelift",
-        operation: "ListContainerGroupDefinitions",
-        kind: "AWS::GameLift::ContainerGroupDefinition",
-    },
-    OperationMapping {
-        service: "gamelift",
-        operation: "DescribeMatchmakingConfigurations",
-        kind: "AWS::GameLift::MatchmakingConfiguration",
-    },
-    OperationMapping {
-        service: "gamelift",
-        operation: "DescribeMatchmakingRuleSets",
-        kind: "AWS::GameLift::MatchmakingRuleSet",
-    },
-    OperationMapping {
-        service: "gamelift",
-        operation: "DescribeInstances",
-        kind: "AWS::EC2::Instance",
-    },
-    OperationMapping {
-        service: "gamelift",
-        operation: "DescribeGameServerInstances",
-        kind: "AWS::EC2::Instance",
-    },
-    OperationMapping {
-        service: "gamelift",
-        operation: "DescribeScalingPolicies",
-        kind: "AWS::ApiOnly::GameLiftScalingPolicy",
-    },
-    OperationMapping {
-        service: "gamelift",
-        operation: "ListCompute",
-        kind: "AWS::ApiOnly::GameLiftCompute",
-    },
-    OperationMapping {
-        service: "gamelift",
-        operation: "ListGameServers",
-        kind: "AWS::ApiOnly::GameLiftGameServer",
-    },
+    operation(
+        "gamelift",
+        "ListContainerFleets",
+        "AWS::GameLift::ContainerFleet",
+    ),
+    operation(
+        "gamelift",
+        "ListContainerGroupDefinitions",
+        "AWS::GameLift::ContainerGroupDefinition",
+    ),
+    operation(
+        "gamelift",
+        "DescribeMatchmakingConfigurations",
+        "AWS::GameLift::MatchmakingConfiguration",
+    ),
+    operation(
+        "gamelift",
+        "DescribeMatchmakingRuleSets",
+        "AWS::GameLift::MatchmakingRuleSet",
+    ),
+    operation("gamelift", "DescribeInstances", "AWS::EC2::Instance"),
+    operation(
+        "gamelift",
+        "DescribeGameServerInstances",
+        "AWS::EC2::Instance",
+    ),
+    operation(
+        "gamelift",
+        "DescribeScalingPolicies",
+        "AWS::ApiOnly::GameLiftScalingPolicy",
+    ),
+    operation("gamelift", "ListCompute", "AWS::ApiOnly::GameLiftCompute"),
+    operation(
+        "gamelift",
+        "ListGameServers",
+        "AWS::ApiOnly::GameLiftGameServer",
+    ),
 ];

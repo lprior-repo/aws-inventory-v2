@@ -21,10 +21,6 @@ impl Options {
         for (name, field, maximum) in [
             ("WORKERS", "execution_workers", 64),
             ("ACTIVE_ACCOUNTS", "active_accounts", 128),
-            ("CALLS", "calls_per_account", 512),
-            ("GLOBAL_CALLS", "global_calls", 1024),
-            ("INITIAL_RPS", "initial_rps", 100_000),
-            ("BUCKET_CONCURRENCY", "per_bucket_concurrency", 512),
             ("ACCOUNT_WORKERS", "account_execution_workers", 64),
             ("ACCOUNT_TIMEOUT_SECONDS", "account_timeout_seconds", 80),
             ("IDLE_SECONDS", "max_connection_idle_seconds", 90),
@@ -36,12 +32,6 @@ impl Options {
                     .context("budget object")?
                     .insert(field.to_owned(), json!(value));
             }
-        }
-        if let Some(rate) = optional("CEILING_RPS", 100_000)? {
-            budget.as_object_mut().context("budget object")?.insert(
-                "max_rps_milli".to_owned(),
-                json!(rate.checked_mul(1000).context("rate overflow")?),
-            );
         }
         if let Some(memory) = optional("MEMORY_MIB", 1024)? {
             budget.as_object_mut().context("budget object")?.insert(

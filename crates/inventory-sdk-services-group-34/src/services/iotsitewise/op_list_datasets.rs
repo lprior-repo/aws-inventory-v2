@@ -1,0 +1,54 @@
+use inventory_core::record::Value;
+use inventory_sdk_runtime::{Context, Page, SdkServiceError};
+
+fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
+
+fn convert_datasetsourcetype_44617461736574536f7572636554797065_17(value: &inventory_core::record::Value) -> Result<aws_sdk_iotsitewise::types::DatasetSourceType, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_iotsitewise::types::DatasetSourceType::from(value.as_str())), _ => Err(input_value_error("DatasetSourceType")) } }
+fn convert_datasettypeenum_4461746173657454797065456e756d_15(value: &inventory_core::record::Value) -> Result<aws_sdk_iotsitewise::types::DatasetTypeEnum, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_iotsitewise::types::DatasetTypeEnum::from(value.as_str())), _ => Err(input_value_error("DatasetTypeEnum")) } }
+fn convert_maxresults_4d6178526573756c7473_10(value: &inventory_core::record::Value) -> Result<i32, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Int(value) => <i32>::try_from(*value).map_err(|_| input_value_error("MaxResults")), _ => Err(input_value_error("MaxResults")) } }
+fn convert_nexttoken_4e657874546f6b656e_9(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("NextToken")) } }
+fn convert_workspacename_576f726b73706163654e616d65_13(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("WorkspaceName")) } }
+pub(super) fn convert_list_datasets(output: &aws_sdk_iotsitewise::operation::list_datasets::ListDatasetsOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
+    let excluded_fields: &[u32] = &[];
+    let mut fields = std::collections::BTreeMap::new();
+    let field_id = inventory_core::record::FieldId::new(35080).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
+    if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
+        let member = &output.dataset_summaries;
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::convert_shape_0050(member, 0, exclusions, excluded_fields)?)));
+    }
+    let field_id = inventory_core::record::FieldId::new(41342).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
+    if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
+        if let Some(member) = output.next_token.as_ref() {
+            fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
+        }
+    }
+    let field_id = inventory_core::record::FieldId::new(49022).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
+    if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
+        if let Some(member) = output.workspace_name.as_ref() {
+            fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
+        }
+    }
+    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
+}
+
+
+pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
+    let client = super::client(context)?;
+    let builder = client.list_datasets();
+let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
+let allowed_field_ids: &[u32] = &[35083, 40582, 41342, 46057, 49022];
+if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35083).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_dataset_type(Some(convert_datasettypeenum_4461746173657454797065456e756d_15(field_value)?)), None if false => return Err(input_value_error("missing required field datasetType")), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(40582).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_max_results(Some(convert_maxresults_4d6178526573756c7473_10(field_value)?)), None if false => return Err(input_value_error("missing required field maxResults")), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(41342).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_next_token(Some(convert_nexttoken_4e657874546f6b656e_9(field_value)?)), None if false => return Err(input_value_error("missing required field nextToken")), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(46057).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_source_type(Some(convert_datasetsourcetype_44617461736574536f7572636554797065_17(field_value)?)), None if true => return Err(input_value_error("missing required field sourceType")), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(49022).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_workspace_name(Some(convert_workspacename_576f726b73706163654e616d65_13(field_value)?)), None if false => return Err(input_value_error("missing required field workspaceName")), None => builder, };
+    let (capture, interceptor) = inventory_sdk_runtime::response_capture();
+    let output = context.await_sdk(async {
+        builder.customize().interceptor(interceptor).send().await
+            .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
+    }).await?;
+    let response = capture.take()?;
+    let record = convert_list_datasets(&output, &context.exclusions())?;
+    Ok(Page::new(record, response.headers, response.http_version))
+}

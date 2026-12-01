@@ -1,0 +1,37 @@
+use inventory_core::record::Value;
+use inventory_sdk_runtime::{Context, Page, SdkServiceError};
+
+mod shared;
+use shared::*;
+#[path = "rum/op_get_app_monitor.rs"]
+mod op_get_app_monitor;
+#[path = "rum/op_list_app_monitors.rs"]
+mod op_list_app_monitors;
+
+fn client(context: &Context) -> Result<aws_sdk_rum::Client, SdkServiceError> {
+    context.sdk_client::<aws_sdk_rum::Client>("aws_sdk_rum", context.max_body_bytes(), || {
+        let config = aws_sdk_rum::config::Builder::from(context.sdk_config())
+            .region(context.region().clone());
+        let config = match context.endpoint_url() {
+            Some(endpoint) => config.endpoint_url(endpoint.to_owned()),
+        None => config,
+        };
+        aws_sdk_rum::Client::from_conf(config.build())
+    })
+}
+
+pub(crate) fn supports(operation: &str) -> bool {
+    match operation {
+        "GetAppMonitor" | "get_app_monitor" => true,
+        "ListAppMonitors" | "list_app_monitors" => true,
+        _ => false,
+    }
+}
+
+pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
+    match operation {
+        "GetAppMonitor" | "get_app_monitor" => op_get_app_monitor::invoke(context, input).await,
+        "ListAppMonitors" | "list_app_monitors" => op_list_app_monitors::invoke(context, input).await,
+        _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "rum"))),
+    }
+}

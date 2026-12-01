@@ -1,4 +1,7 @@
-use crate::request::Protocol;
+use crate::{
+    request::Protocol,
+    response::{DecodeError, DecodeLimits},
+};
 use http::StatusCode;
 use inventory_core::catalog::{ErrorKind as ModeledKind, ModeledError, Shape};
 
@@ -265,7 +268,8 @@ fn class_from_code(code: Option<&str>) -> Option<ErrorClass> {
 
 const MAX_RETRY_AFTER_SECONDS: u64 = 300;
 
-fn parse_retry_after_header(headers: &http::HeaderMap) -> Option<std::time::Duration> {
+/// Parses a delta-seconds `Retry-After` header, clamped to 300 seconds.
+pub fn parse_retry_after_header(headers: &http::HeaderMap) -> Option<std::time::Duration> {
     let text = headers
         .get(http::header::RETRY_AFTER)?
         .to_str()
@@ -293,5 +297,28 @@ fn class_from_status(status: StatusCode) -> ErrorClass {
         ErrorClass::Retryable
     } else {
         ErrorClass::Fatal
+    }
+}
+
+fn nodes_add(nodes: &mut usize, limits: DecodeLimits) -> Result<(), DecodeError> {
+    *nodes = nodes
+        .checked_add(1)
+        .ok_or(DecodeError::Limit("response nodes"))?;
+    nodes_check(*nodes, limits)
+}
+
+fn nodes_check(nodes: usize, limits: DecodeLimits) -> Result<(), DecodeError> {
+    if nodes > limits.nodes() {
+        Err(DecodeError::Limit("response nodes"))
+    } else {
+        Ok(())
+    }
+}
+
+fn depth_check(depth: usize, limits: DecodeLimits) -> Result<(), DecodeError> {
+    if depth >= limits.depth() {
+        Err(DecodeError::Limit("response depth"))
+    } else {
+        Ok(())
     }
 }

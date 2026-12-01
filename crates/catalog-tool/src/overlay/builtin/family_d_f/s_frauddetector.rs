@@ -1,9 +1,11 @@
-use super::support::{arn, bound, correlated, inventory, queried, reviewed, token};
+use super::support::{
+    arn, bound, correlated, inventory, queried, reviewed_with_model_deferrals, token,
+};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed(
+    reviewed_with_model_deferrals(
         "frauddetector",
         vec![
             queried(
@@ -113,5 +115,63 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             ("GetExternalModels", DenyReason::Content),
             ("GetRules", DenyReason::Content),
         ],
+        MODEL_DEFERRALS,
     )
 }
+
+// Explicit deferrals; use the pinned model only to render their diagnostics.
+pub(super) const MODEL_DEFERRALS: &[&str] = &[
+    "BatchCreateVariable",
+    "BatchGetVariable",
+    "CancelBatchImportJob",
+    "CancelBatchPredictionJob",
+    "CreateBatchImportJob",
+    "CreateBatchPredictionJob",
+    "CreateDetectorVersion",
+    "CreateList",
+    "CreateModel",
+    "CreateModelVersion",
+    "CreateRule",
+    "CreateVariable",
+    "DeleteBatchImportJob",
+    "DeleteBatchPredictionJob",
+    "DeleteDetector",
+    "DeleteDetectorVersion",
+    "DeleteEntityType",
+    "DeleteEvent",
+    "DeleteEventType",
+    "DeleteEventsByEventType",
+    "DeleteExternalModel",
+    "DeleteLabel",
+    "DeleteList",
+    "DeleteModel",
+    "DeleteModelVersion",
+    "DeleteOutcome",
+    "DeleteRule",
+    "DeleteVariable",
+    "GetDeleteEventsByEventTypeStatus",
+    "GetDetectorVersion",
+    "GetModelVersion",
+    "ListTagsForResource",
+    "PutDetector",
+    "PutEntityType",
+    "PutEventType",
+    "PutExternalModel",
+    "PutKMSEncryptionKey",
+    "PutLabel",
+    "PutOutcome",
+    "SendEvent",
+    "TagResource",
+    "UntagResource",
+    "UpdateDetectorVersion",
+    "UpdateDetectorVersionMetadata",
+    "UpdateDetectorVersionStatus",
+    "UpdateEventLabel",
+    "UpdateList",
+    "UpdateModel",
+    "UpdateModelVersion",
+    "UpdateModelVersionStatus",
+    "UpdateRuleMetadata",
+    "UpdateRuleVersion",
+    "UpdateVariable",
+];

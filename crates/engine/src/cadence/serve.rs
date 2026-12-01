@@ -42,6 +42,8 @@ pub async fn serve<E: Environment>(
     interval: Duration,
     profiles: usize,
 ) -> Result<ServeReport, CadenceError> {
+    super::scheduler::interval_millis(interval)?;
+    super::scheduler::check_profiles(profiles)?;
     let seed = environment.last_completed(profiles).await;
     if seed.len() != profiles {
         return Err(CadenceError::FreshnessMismatch);

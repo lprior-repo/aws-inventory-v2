@@ -82,9 +82,6 @@ fn target(command: &mut tokio::process::Command, emulator: &Emulator) -> Result 
         .env("PATH", "")
         .kill_on_drop(true);
     command.envs(credentials(emulator.credentials())?);
-    if let Ok(value) = std::env::var("INVENTORY_SEED_CONCURRENCY") {
-        command.args(["--concurrency", &value]);
-    }
     Ok(())
 }
 

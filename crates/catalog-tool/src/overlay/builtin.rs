@@ -6,7 +6,19 @@ mod ecs;
 mod eks;
 mod elastic_load_balancing_v2;
 mod family_a_c;
-pub(super) use family_a_c::MODEL_DEFERRALS;
+use super::model_defer::DiagnosticFormat;
+
+pub(super) fn model_deferrals()
+-> impl Iterator<Item = (&'static str, &'static [&'static str], DiagnosticFormat)> {
+    family_a_c::MODEL_DEFERRALS
+        .iter()
+        .map(|&(service, names)| (service, names, DiagnosticFormat::ModelExcerpt))
+        .chain(
+            family_d_f::MODEL_DEFERRALS
+                .iter()
+                .map(|&(service, names)| (service, names, DiagnosticFormat::PinnedFirstSentence)),
+        )
+}
 mod family_d_f;
 mod family_g_k;
 mod family_l_p;

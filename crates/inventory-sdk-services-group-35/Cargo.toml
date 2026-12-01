@@ -1,0 +1,20 @@
+[package]
+name = "inventory-sdk-services-group-35"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+inventory-core.workspace = true
+inventory-sdk-runtime = { path = "../sdk-runtime" }
+aws-smithy-types = "1"
+num-traits = "0.2"
+aws-sdk-ivschat = { version = "=1.124.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-kafka = { version = "=1.139.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-kafkaconnect = { version = "=1.129.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-kendra = { version = "=1.126.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-kendraranking = { version = "=1.123.0", default-features = false, features = ["rt-tokio", "rustls"] }
+
+[lints]
+workspace = true

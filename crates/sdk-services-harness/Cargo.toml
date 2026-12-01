@@ -1,0 +1,68 @@
+[package]
+name = "inventory-sdk-services-harness"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+inventory-core.workspace = true
+inventory-sdk-runtime = { path = "../sdk-runtime" }
+inventory-sdk-services-harness-group-00 = { path = "../inventory-sdk-services-harness-group-00" }
+inventory-sdk-services-harness-group-01 = { path = "../inventory-sdk-services-harness-group-01" }
+inventory-sdk-services-harness-group-02 = { path = "../inventory-sdk-services-harness-group-02" }
+inventory-sdk-services-harness-group-03 = { path = "../inventory-sdk-services-harness-group-03" }
+inventory-sdk-services-harness-group-04 = { path = "../inventory-sdk-services-harness-group-04" }
+inventory-sdk-services-harness-group-05 = { path = "../inventory-sdk-services-harness-group-05" }
+inventory-sdk-services-harness-group-06 = { path = "../inventory-sdk-services-harness-group-06" }
+inventory-sdk-services-harness-group-07 = { path = "../inventory-sdk-services-harness-group-07" }
+inventory-sdk-services-harness-group-08 = { path = "../inventory-sdk-services-harness-group-08" }
+inventory-sdk-services-harness-group-09 = { path = "../inventory-sdk-services-harness-group-09" }
+inventory-sdk-services-harness-group-10 = { path = "../inventory-sdk-services-harness-group-10" }
+inventory-sdk-services-harness-group-11 = { path = "../inventory-sdk-services-harness-group-11" }
+inventory-sdk-services-harness-group-12 = { path = "../inventory-sdk-services-harness-group-12" }
+inventory-sdk-services-harness-group-13 = { path = "../inventory-sdk-services-harness-group-13" }
+inventory-sdk-services-harness-group-14 = { path = "../inventory-sdk-services-harness-group-14" }
+inventory-sdk-services-harness-group-15 = { path = "../inventory-sdk-services-harness-group-15" }
+inventory-sdk-services-harness-group-16 = { path = "../inventory-sdk-services-harness-group-16" }
+inventory-sdk-services-harness-group-17 = { path = "../inventory-sdk-services-harness-group-17" }
+inventory-sdk-services-harness-group-18 = { path = "../inventory-sdk-services-harness-group-18" }
+inventory-sdk-services-harness-group-19 = { path = "../inventory-sdk-services-harness-group-19" }
+inventory-sdk-services-harness-group-20 = { path = "../inventory-sdk-services-harness-group-20" }
+inventory-sdk-services-harness-group-21 = { path = "../inventory-sdk-services-harness-group-21" }
+inventory-sdk-services-harness-group-22 = { path = "../inventory-sdk-services-harness-group-22" }
+inventory-sdk-services-harness-group-23 = { path = "../inventory-sdk-services-harness-group-23" }
+inventory-sdk-services-harness-group-24 = { path = "../inventory-sdk-services-harness-group-24" }
+inventory-sdk-services-harness-group-25 = { path = "../inventory-sdk-services-harness-group-25" }
+inventory-sdk-services-harness-group-26 = { path = "../inventory-sdk-services-harness-group-26" }
+inventory-sdk-services-harness-group-27 = { path = "../inventory-sdk-services-harness-group-27" }
+inventory-sdk-services-harness-group-28 = { path = "../inventory-sdk-services-harness-group-28" }
+inventory-sdk-services-harness-group-29 = { path = "../inventory-sdk-services-harness-group-29" }
+inventory-sdk-services-harness-group-30 = { path = "../inventory-sdk-services-harness-group-30" }
+inventory-sdk-services-harness-group-31 = { path = "../inventory-sdk-services-harness-group-31" }
+inventory-sdk-services-harness-group-32 = { path = "../inventory-sdk-services-harness-group-32" }
+inventory-sdk-services-harness-group-33 = { path = "../inventory-sdk-services-harness-group-33" }
+inventory-sdk-services-harness-group-34 = { path = "../inventory-sdk-services-harness-group-34" }
+inventory-sdk-services-harness-group-35 = { path = "../inventory-sdk-services-harness-group-35" }
+inventory-sdk-services-harness-group-36 = { path = "../inventory-sdk-services-harness-group-36" }
+inventory-sdk-services-harness-group-37 = { path = "../inventory-sdk-services-harness-group-37" }
+inventory-sdk-services-harness-group-38 = { path = "../inventory-sdk-services-harness-group-38" }
+inventory-sdk-services-harness-group-39 = { path = "../inventory-sdk-services-harness-group-39" }
+inventory-sdk-services-harness-group-40 = { path = "../inventory-sdk-services-harness-group-40" }
+inventory-sdk-services-harness-group-41 = { path = "../inventory-sdk-services-harness-group-41" }
+inventory-sdk-services-harness-group-42 = { path = "../inventory-sdk-services-harness-group-42" }
+inventory-sdk-services-harness-group-43 = { path = "../inventory-sdk-services-harness-group-43" }
+inventory-sdk-services-harness-group-44 = { path = "../inventory-sdk-services-harness-group-44" }
+inventory-sdk-services-harness-group-45 = { path = "../inventory-sdk-services-harness-group-45" }
+inventory-sdk-services-harness-group-46 = { path = "../inventory-sdk-services-harness-group-46" }
+inventory-sdk-services-harness-group-47 = { path = "../inventory-sdk-services-harness-group-47" }
+inventory-sdk-services-harness-group-48 = { path = "../inventory-sdk-services-harness-group-48" }
+inventory-sdk-services-harness-group-49 = { path = "../inventory-sdk-services-harness-group-49" }
+inventory-sdk-services-harness-group-50 = { path = "../inventory-sdk-services-harness-group-50" }
+inventory-sdk-services-harness-group-51 = { path = "../inventory-sdk-services-harness-group-51" }
+inventory-sdk-services-harness-group-52 = { path = "../inventory-sdk-services-harness-group-52" }
+inventory-sdk-services-harness-group-53 = { path = "../inventory-sdk-services-harness-group-53" }
+inventory-sdk-services-harness-group-54 = { path = "../inventory-sdk-services-harness-group-54" }
+
+[lints]
+workspace = true

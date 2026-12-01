@@ -25,6 +25,10 @@ pub trait AccountRunner: Sync {
     fn transport_report(&self) -> Option<crate::TransportReport> {
         None
     }
+
+    fn aws_limits_report(&self) -> Vec<inventory_sweep::BucketLimit> {
+        Vec::new()
+    }
 }
 
 #[derive(Clone, Copy, Debug, thiserror::Error)]
@@ -89,6 +93,13 @@ pub async fn run(
     let mut report =
         FleetReport::from_settled_accounts(plan, shard, selected, started, totals, accounts);
     report.transport = runner.transport_report();
+    report.aws_limits = runner.aws_limits_report();
+    report.aws_limits.sort_unstable_by(|left, right| {
+        left.bucket
+            .cmp(&right.bucket)
+            .then_with(|| left.throttles.cmp(&right.throttles))
+            .then_with(|| left.requests.cmp(&right.requests))
+    });
     Ok(report)
 }
 

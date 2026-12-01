@@ -4,7 +4,10 @@ mod quota;
 #[cfg(test)]
 mod tests;
 
-use std::time::{Duration, Instant};
+use std::{
+    sync::Mutex,
+    time::{Duration, Instant},
+};
 
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
@@ -63,6 +66,7 @@ pub struct PgRunner<'a, 'catalog> {
     gate: std::sync::Arc<CredentialGate>,
     quotas: quota::States,
     account_execution_workers: usize,
+    aws_limits: Mutex<Vec<inventory_sweep::BucketLimit>>,
 }
 
 impl<'a, 'catalog> PgRunner<'a, 'catalog> {
@@ -84,7 +88,8 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
         let shared = SharedSweep::new(
             catalog,
             SharedSweepConfig {
-                page_slots: budget.effective_global_calls(),
+                page_slots: usize::try_from(budget.effective_page_slots())
+                    .map_err(|_| RunFailure::failed("page_slots_overflow"))?,
                 response_body_limit: usize::try_from(spec.response_bytes)
                     .map_err(|_| RunFailure::failed("response_size_overflow"))?,
                 idle_timeout: Duration::from_secs(u64::from(spec.max_connection_idle_seconds)),
@@ -109,8 +114,7 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
             options.retain_target_credentials.min(plan.targets().len()),
         )?;
         let quotas = quota::States::new(plan.targets().len(), options.quota_state_entries)?;
-        let account_execution_workers =
-            budget.effective_account_execution_workers(plan.selected_count(options.shard));
+        let account_execution_workers = budget.effective_account_execution_workers();
         Ok(Self {
             plan,
             store,
@@ -122,6 +126,7 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
             gate,
             quotas,
             account_execution_workers,
+            aws_limits: Mutex::new(Vec::new()),
         })
     }
 
@@ -226,6 +231,14 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
                     }
                 }
             })?;
+        let mut limits = self
+            .aws_limits
+            .lock()
+            .map_err(|_| RunFailure::failed("aws_limits_lock"))?;
+        limits
+            .try_reserve(summary.aws_limits.len())
+            .map_err(|_| RunFailure::failed("aws_limits_capacity"))?;
+        limits.extend(summary.aws_limits.iter().cloned());
         report(target, summary, started)
     }
 
@@ -234,7 +247,6 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
         SweepConfig {
             region: None,
             max_pages: budget.max_pages,
-            concurrency: usize::from(budget.calls_per_account),
             account_execution_workers: self.account_execution_workers,
             resume: false,
             endpoint: self.options.endpoint.clone(),
@@ -242,16 +254,7 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
             idle_timeout: None,
             pool_idle_per_host: None,
             slice_timeout_secs: None,
-            max_rps: budget
-                .max_rps_milli
-                .filter(|value| value.is_multiple_of(1000))
-                .map(|value| value / 1000),
-            max_rps_milli: budget
-                .max_rps_milli
-                .filter(|value| !value.is_multiple_of(1000)),
             max_page_size: budget.max_page_size,
-            initial_rps: budget.initial_rps,
-            per_bucket_concurrency: budget.per_bucket_concurrency.map(usize::from),
         }
     }
 }
@@ -259,6 +262,13 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
 impl AccountRunner for PgRunner<'_, '_> {
     fn transport_report(&self) -> Option<TransportReport> {
         Some(self.transport())
+    }
+
+    fn aws_limits_report(&self) -> Vec<inventory_sweep::BucketLimit> {
+        match self.aws_limits.lock() {
+            Ok(limits) => limits.clone(),
+            Err(poisoned) => poisoned.into_inner().clone(),
+        }
     }
     async fn run(
         &self,

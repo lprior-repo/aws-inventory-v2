@@ -16,7 +16,10 @@ fn compact_row_budget_includes_name_and_tag_utf8_bytes() {
         value: "雪".into(),
     }];
     let record_bytes = ROW_PAGE_BYTES.saturating_sub(8);
-    assert_eq!(row_payload_bytes(record_bytes, Some("雪"), &tags), ROW_PAGE_BYTES);
+    assert_eq!(
+        row_payload_bytes(record_bytes, Some("雪"), &tags),
+        ROW_PAGE_BYTES
+    );
     assert_eq!(
         row_payload_bytes(record_bytes, Some("雪x"), &tags),
         ROW_PAGE_BYTES.saturating_add(1)

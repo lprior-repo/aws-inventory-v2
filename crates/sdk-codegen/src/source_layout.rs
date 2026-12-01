@@ -264,17 +264,20 @@ fn shape_members(
         "structure" => source_fields(declaration, &shape.members),
         "union" => Ok(variants
             .iter()
-            .map(|variant| FieldStorageLayout {
-                smithy_name: variant.smithy_name.clone(),
-                field_name: variant.rust_name.clone(),
-                storage_type: variant
-                    .payload_type
-                    .clone()
-                    .unwrap_or_else(|| "()".to_owned()),
-                is_optional: false,
-                sdk_name: None,
-                union_variant: Some(variant.rust_name.clone()),
-                union_payload_type: variant.payload_type.clone(),
+            .map(|variant| {
+                let storage_type = match variant.payload_type.clone() {
+                    Some(ty) => ty,
+                    None => "()".to_owned(),
+                };
+                FieldStorageLayout {
+                    smithy_name: variant.smithy_name.clone(),
+                    field_name: variant.rust_name.clone(),
+                    storage_type,
+                    is_optional: false,
+                    sdk_name: None,
+                    union_variant: Some(variant.rust_name.clone()),
+                    union_payload_type: variant.payload_type.clone(),
+                }
             })
             .collect()),
         _ => Ok(Vec::new()),
@@ -327,7 +330,10 @@ impl<'a> SourceParser<'a> {
                     let Some((module, ident)) = type_use_target(&target) else {
                         continue;
                     };
-                    let public_name = alias.unwrap_or_else(|| ident.clone());
+                    let public_name = match alias {
+                        Some(name) => name,
+                        None => ident.clone(),
+                    };
                     let location = (module, ident);
                     if let Some(previous) = index.insert(public_name.clone(), location.clone()) {
                         if previous != location {
@@ -579,9 +585,10 @@ fn source_field(
             )));
         }
     };
-    let smithy_name = expected
-        .map(|member| member.name.clone())
-        .unwrap_or_else(|| rust_name.trim_start_matches("r#").to_owned());
+    let smithy_name = match expected {
+        Some(member) => member.name.clone(),
+        None => rust_name.trim_start_matches("r#").to_owned(),
+    };
     let sdk_name = expected
         .map(|member| {
             resolve_setter(
@@ -648,9 +655,10 @@ fn source_variants(
                     )));
                 }
             };
-            let smithy_name = expected
-                .map(|member| member.name.clone())
-                .unwrap_or_else(|| rust_name.clone());
+            let smithy_name = match expected {
+                Some(member) => member.name.clone(),
+                None => rust_name.clone(),
+            };
             Ok(UnionVariantLayout {
                 smithy_name,
                 rust_name,

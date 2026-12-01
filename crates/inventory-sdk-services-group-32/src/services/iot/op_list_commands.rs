@@ -1,0 +1,49 @@
+use inventory_core::record::Value;
+use inventory_sdk_runtime::{Context, Page, SdkServiceError};
+
+fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
+
+fn convert_commandmaxresults_436f6d6d616e644d6178526573756c7473_17(value: &inventory_core::record::Value) -> Result<i32, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Int(value) => <i32>::try_from(*value).map_err(|_| input_value_error("CommandMaxResults")), _ => Err(input_value_error("CommandMaxResults")) } }
+fn convert_commandnamespace_436f6d6d616e644e616d657370616365_16(value: &inventory_core::record::Value) -> Result<aws_sdk_iot::types::CommandNamespace, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_iot::types::CommandNamespace::from(value.as_str())), _ => Err(input_value_error("CommandNamespace")) } }
+fn convert_commandparametername_436f6d6d616e64506172616d657465724e616d65_20(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("CommandParameterName")) } }
+fn convert_nexttoken_4e657874546f6b656e_9(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("NextToken")) } }
+fn convert_sortorder_536f72744f72646572_9(value: &inventory_core::record::Value) -> Result<aws_sdk_iot::types::SortOrder, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_iot::types::SortOrder::from(value.as_str())), _ => Err(input_value_error("SortOrder")) } }
+pub(super) fn convert_list_commands(output: &aws_sdk_iot::operation::list_commands::ListCommandsOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
+    let excluded_fields: &[u32] = &[];
+    let mut fields = std::collections::BTreeMap::new();
+    let field_id = inventory_core::record::FieldId::new(33784).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
+    if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
+        if let Some(member) = output.commands.as_ref() {
+            fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::convert_shape_0075(member, 0, exclusions, excluded_fields)?)));
+        }
+    }
+    let field_id = inventory_core::record::FieldId::new(41342).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
+    if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
+        if let Some(member) = output.next_token.as_ref() {
+            fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
+        }
+    }
+    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
+}
+
+
+pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
+    let client = super::client(context)?;
+    let builder = client.list_commands();
+let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
+let allowed_field_ids: &[u32] = &[33783, 40582, 41197, 41342, 45892];
+if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(33783).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_command_parameter_name(Some(convert_commandparametername_436f6d6d616e64506172616d657465724e616d65_20(field_value)?)), None if false => return Err(input_value_error("missing required field commandParameterName")), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(40582).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_max_results(Some(convert_commandmaxresults_436f6d6d616e644d6178526573756c7473_17(field_value)?)), None if false => return Err(input_value_error("missing required field maxResults")), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(41197).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_namespace(Some(convert_commandnamespace_436f6d6d616e644e616d657370616365_16(field_value)?)), None if false => return Err(input_value_error("missing required field namespace")), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(41342).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_next_token(Some(convert_nexttoken_4e657874546f6b656e_9(field_value)?)), None if false => return Err(input_value_error("missing required field nextToken")), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(45892).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_sort_order(Some(convert_sortorder_536f72744f72646572_9(field_value)?)), None if false => return Err(input_value_error("missing required field sortOrder")), None => builder, };
+    let (capture, interceptor) = inventory_sdk_runtime::response_capture();
+    let output = context.await_sdk(async {
+        builder.customize().interceptor(interceptor).send().await
+            .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
+    }).await?;
+    let response = capture.take()?;
+    let record = convert_list_commands(&output, &context.exclusions())?;
+    Ok(Page::new(record, response.headers, response.http_version))
+}

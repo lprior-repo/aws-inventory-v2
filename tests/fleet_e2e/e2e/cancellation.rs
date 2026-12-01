@@ -29,7 +29,7 @@ async fn cancellation_case(workers: u16) -> Result<()> {
         session.fixture.configure_probe(
             1,
             &json!({
-                "execution_workers":8,"active_accounts":2,"calls_per_account":8,
+                "execution_workers":8,"active_accounts":2,
                 "account_execution_workers":workers
             }),
             None,

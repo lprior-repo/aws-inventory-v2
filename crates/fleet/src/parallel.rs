@@ -40,6 +40,13 @@ pub async fn run_parallel(
     tokio::task::block_in_place(|| {
         let mut report = scoped(plan, shard, runner, cancel, &handle)?;
         report.transport = runner.transport_report();
+        report.aws_limits = runner.aws_limits_report();
+        report.aws_limits.sort_unstable_by(|left, right| {
+            left.bucket
+                .cmp(&right.bucket)
+                .then_with(|| left.throttles.cmp(&right.throttles))
+                .then_with(|| left.requests.cmp(&right.requests))
+        });
         Ok(report)
     })
 }

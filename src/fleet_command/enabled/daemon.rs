@@ -7,7 +7,7 @@ pub(crate) async fn daemon(options: FleetDaemonArgs) -> Result<ExitCode> {
         matches!(options.run.resume, FleetResume::IfPresent),
         "warm daemon requires --resume if-present"
     );
-    let plan = read_plan(&options.run.input.plan)?;
+    let plan = read_plan(&options.run.input.plan, &Host::probe())?;
     let shard = Shard::new(options.run.input.shard_index, options.run.input.shard_count)?;
     let bytes = read_catalog(&options.run.input.catalog)?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?.select_services(plan.services())?;

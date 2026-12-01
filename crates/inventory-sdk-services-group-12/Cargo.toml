@@ -1,0 +1,20 @@
+[package]
+name = "inventory-sdk-services-group-12"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+inventory-core.workspace = true
+inventory-sdk-runtime = { path = "../sdk-runtime" }
+aws-smithy-types = "1"
+num-traits = "0.2"
+aws-sdk-cloudfront = { version = "=1.148.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-cloudhsm = { version = "=1.124.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-cloudhsmv2 = { version = "=1.128.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-cloudsearch = { version = "=1.124.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-cloudtrail = { version = "=1.134.0", default-features = false, features = ["rt-tokio", "rustls"] }
+
+[lints]
+workspace = true

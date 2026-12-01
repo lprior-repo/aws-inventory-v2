@@ -11,7 +11,6 @@ use slice::SliceBudget;
 pub(crate) mod discovery;
 pub(crate) mod page;
 mod quota;
-mod rate;
 pub use quota::AccountQuotaState;
 mod resolved_endpoints;
 pub(crate) mod routing;
@@ -144,7 +143,8 @@ pub async fn run<S: InventoryStore + ProjectionStore>(
         &runtime,
         &progress,
     ));
-    let summary = supervise(&runtime.executor, collection, control.cancel.cancelled()).await?;
+    let mut summary = supervise(&runtime.executor, collection, control.cancel.cancelled()).await?;
+    summary.aws_limits = runtime.executor.bucket_limits();
     Ok(progress.finish(summary))
 }
 
@@ -180,8 +180,11 @@ where
 
 impl SweepConfig {
     pub fn validate_transport_overrides(&self) -> Result<(), SweepError> {
-        let limit = descriptors::soft_open_files();
-        transport_options(self, limit).map(|_| ())
+        let max_connections = descriptors::machine_bound(
+            descriptors::soft_open_files(),
+            descriptors::local_port_range(),
+        );
+        pool_settings(self, max_connections).map(|_| ())
     }
 }
 
@@ -189,14 +192,7 @@ pub(super) fn transport_options(
     config: &SweepConfig,
     limit: Option<descriptors::SoftLimit>,
 ) -> Result<HttpClientOptions, SweepError> {
-    let max_connections = descriptors::connection_bound(config.concurrency, limit);
-    if max_connections < config.concurrency {
-        tracing::warn!(
-            concurrency = config.concurrency,
-            max_connections,
-            "connection bound is below concurrency; check the open-file limit"
-        );
-    }
+    let max_connections = descriptors::machine_bound(limit, descriptors::local_port_range());
     let (idle_timeout, max_idle_per_host) = pool_settings(config, max_connections)?;
     http_client_options(
         idle_timeout,
@@ -251,27 +247,14 @@ fn pool_settings(
     Ok((idle_timeout, pool_idle_per_host))
 }
 
-fn executor_config(
-    concurrency: usize,
-    per_bucket_concurrency: Option<usize>,
-) -> Result<ExecutorConfig, SweepError> {
-    Ok(ExecutorConfig {
-        global_concurrency: concurrency,
-        per_bucket_concurrency,
-        ..ExecutorConfig::default()
-    })
+fn executor_config() -> ExecutorConfig {
+    ExecutorConfig::default()
 }
 
 fn lease_budget(settings: ExecutorConfig) -> Result<i64, SweepError> {
-    let calls = u64::try_from(settings.global_concurrency)
-        .ok()
-        .and_then(|pages| pages.checked_mul(2))
-        .ok_or(SweepError::Operation("executor page-call budget overflow"))?;
     let (attempt_time, backoff) = attempt_budget(settings)?;
     let total = attempt_time
         .checked_add(backoff)
-        .and_then(|value| value.checked_mul(calls))
-        .and_then(|value| value.checked_add(inventory_engine::limiter::MAX_RETRY_AFTER_MS))
         .and_then(|value| value.checked_add(LEASE_MARGIN_MS))
         .ok_or(SweepError::Operation("executor lease budget overflow"))?;
     i64::try_from(total)

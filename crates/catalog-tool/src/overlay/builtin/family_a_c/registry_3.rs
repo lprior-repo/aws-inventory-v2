@@ -21,37 +21,31 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .flatten()
                 .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "athena",
             [
                 super::athena_0::part_0()?,
                 super::athena_0::part_1()?,
                 super::athena_0::part_2()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::athena_0::MODEL_DEFERRALS,
         )?,
-        service(
+        super::support::model_deferred_service(
             "auditmanager",
             [
                 super::auditmanager_0::part_0()?,
                 super::auditmanager_0::part_1()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::auditmanager_0::MODEL_DEFERRALS,
         )?,
-        service(
+        super::support::model_deferred_service(
             "auto-scaling",
             [
                 super::auto_scaling_0::part_0()?,
                 super::auto_scaling_0::part_1()?,
                 super::auto_scaling_0::part_2()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::auto_scaling_0::MODEL_DEFERRALS,
         )?,
         service(
             "auto-scaling-plans",
@@ -67,7 +61,7 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .flatten()
                 .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "backup",
             [
                 super::backup_0::part_0()?,
@@ -75,10 +69,8 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 super::backup_0::part_2()?,
                 super::backup_0::part_3()?,
                 super::backup_0::part_4()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::backup_0::MODEL_DEFERRALS,
         )?,
         super::support::model_deferred_service(
             "backup-gateway",

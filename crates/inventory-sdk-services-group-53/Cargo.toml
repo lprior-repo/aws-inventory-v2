@@ -1,0 +1,20 @@
+[package]
+name = "inventory-sdk-services-group-53"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+inventory-core.workspace = true
+inventory-sdk-runtime = { path = "../sdk-runtime" }
+aws-smithy-types = "1"
+num-traits = "0.2"
+aws-sdk-ram = { version = "=1.126.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-rbin = { version = "=1.126.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-rds = { version = "=1.166.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-redshift = { version = "=1.133.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-redshiftserverless = { version = "=1.134.0", default-features = false, features = ["rt-tokio", "rustls"] }
+
+[lints]
+workspace = true

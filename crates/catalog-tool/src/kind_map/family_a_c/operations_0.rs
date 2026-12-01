@@ -1,129 +1,106 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "accessanalyzer",
-        operation: "GetAnalyzer",
-        kind: "AWS::AccessAnalyzer::Analyzer",
-    },
-    OperationMapping {
-        service: "accessanalyzer",
-        operation: "ListAnalyzers",
-        kind: "AWS::AccessAnalyzer::Analyzer",
-    },
-    OperationMapping {
-        service: "accessanalyzer",
-        operation: "ListArchiveRules",
-        kind: "AWS::AccessAnalyzer::ArchiveRule",
-    },
-    OperationMapping {
-        service: "accessanalyzer",
-        operation: "GetArchiveRule",
-        kind: "AWS::AccessAnalyzer::ArchiveRule",
-    },
-    OperationMapping {
-        service: "account-access",
-        operation: "ListApplications",
-        kind: "AWS::ApiOnly::AccountAccessApplication",
-    },
-    OperationMapping {
-        service: "account",
-        operation: "GetAccountInformation",
-        kind: "AWS::ApiOnly::AccountAccountInformation",
-    },
-    OperationMapping {
-        service: "account",
-        operation: "GetGovCloudAccountInformation",
-        kind: "AWS::ApiOnly::AccountGovCloudAccount",
-    },
-    OperationMapping {
-        service: "account",
-        operation: "ListRegions",
-        kind: "AWS::ApiOnly::AccountRegion",
-    },
-    OperationMapping {
-        service: "acm-pca",
-        operation: "DescribeCertificateAuthority",
-        kind: "AWS::ACMPCA::CertificateAuthority",
-    },
-    OperationMapping {
-        service: "acm-pca",
-        operation: "ListCertificateAuthorities",
-        kind: "AWS::ACMPCA::CertificateAuthority",
-    },
-    OperationMapping {
-        service: "acm",
-        operation: "DescribeCertificate",
-        kind: "AWS::CertificateManager::Certificate",
-    },
-    OperationMapping {
-        service: "acm",
-        operation: "ListAcmeDomainValidations",
-        kind: "AWS::ApiOnly::ACMAcmeDomainValidation",
-    },
-    OperationMapping {
-        service: "acm",
-        operation: "ListAcmeEndpoints",
-        kind: "AWS::ApiOnly::ACMAcmeEndpoint",
-    },
-    OperationMapping {
-        service: "acm",
-        operation: "ListAcmeExternalAccountBindings",
-        kind: "AWS::ApiOnly::ACMAcmeExternalAccountBinding",
-    },
-    OperationMapping {
-        service: "acm",
-        operation: "ListCertificates",
-        kind: "AWS::CertificateManager::Certificate",
-    },
-    OperationMapping {
-        service: "agent-registry-control",
-        operation: "ListRegistries",
-        kind: "AWS::ApiOnly::AgentRegistryRegistry",
-    },
-    OperationMapping {
-        service: "agent-registry-control",
-        operation: "GetPublisher",
-        kind: "AWS::ApiOnly::AgentRegistryControlPublisher",
-    },
-    OperationMapping {
-        service: "agent-registry-control",
-        operation: "ListPublisherAssociations",
-        kind: "AWS::ApiOnly::AgentRegistryControlPublisherAssociation",
-    },
-    OperationMapping {
-        service: "agent-registry-control",
-        operation: "ListPublishers",
-        kind: "AWS::ApiOnly::AgentRegistryControlPublisher",
-    },
-    OperationMapping {
-        service: "aiops",
-        operation: "GetInvestigationGroup",
-        kind: "AWS::AIOps::InvestigationGroup",
-    },
-    OperationMapping {
-        service: "aiops",
-        operation: "ListInvestigationGroups",
-        kind: "AWS::AIOps::InvestigationGroup",
-    },
-    OperationMapping {
-        service: "amp",
-        operation: "DescribeScraper",
-        kind: "AWS::APS::Scraper",
-    },
-    OperationMapping {
-        service: "amp",
-        operation: "DescribeWorkspace",
-        kind: "AWS::APS::Workspace",
-    },
-    OperationMapping {
-        service: "amp",
-        operation: "ListScrapers",
-        kind: "AWS::APS::Scraper",
-    },
-    OperationMapping {
-        service: "amp",
-        operation: "ListWorkspaces",
-        kind: "AWS::APS::Workspace",
-    },
+    operation(
+        "accessanalyzer",
+        "GetAnalyzer",
+        "AWS::AccessAnalyzer::Analyzer",
+    ),
+    operation(
+        "accessanalyzer",
+        "ListAnalyzers",
+        "AWS::AccessAnalyzer::Analyzer",
+    ),
+    operation(
+        "accessanalyzer",
+        "ListArchiveRules",
+        "AWS::AccessAnalyzer::ArchiveRule",
+    ),
+    operation(
+        "accessanalyzer",
+        "GetArchiveRule",
+        "AWS::AccessAnalyzer::ArchiveRule",
+    ),
+    operation(
+        "account-access",
+        "ListApplications",
+        "AWS::ApiOnly::AccountAccessApplication",
+    ),
+    operation(
+        "account",
+        "GetAccountInformation",
+        "AWS::ApiOnly::AccountAccountInformation",
+    ),
+    operation(
+        "account",
+        "GetGovCloudAccountInformation",
+        "AWS::ApiOnly::AccountGovCloudAccount",
+    ),
+    operation("account", "ListRegions", "AWS::ApiOnly::AccountRegion"),
+    operation(
+        "acm-pca",
+        "DescribeCertificateAuthority",
+        "AWS::ACMPCA::CertificateAuthority",
+    ),
+    operation(
+        "acm-pca",
+        "ListCertificateAuthorities",
+        "AWS::ACMPCA::CertificateAuthority",
+    ),
+    operation(
+        "acm",
+        "DescribeCertificate",
+        "AWS::CertificateManager::Certificate",
+    ),
+    operation(
+        "acm",
+        "ListAcmeDomainValidations",
+        "AWS::ApiOnly::ACMAcmeDomainValidation",
+    ),
+    operation("acm", "ListAcmeEndpoints", "AWS::ApiOnly::ACMAcmeEndpoint"),
+    operation(
+        "acm",
+        "ListAcmeExternalAccountBindings",
+        "AWS::ApiOnly::ACMAcmeExternalAccountBinding",
+    ),
+    operation(
+        "acm",
+        "ListCertificates",
+        "AWS::CertificateManager::Certificate",
+    ),
+    operation(
+        "agent-registry-control",
+        "ListRegistries",
+        "AWS::ApiOnly::AgentRegistryRegistry",
+    ),
+    operation(
+        "agent-registry-control",
+        "GetPublisher",
+        "AWS::ApiOnly::AgentRegistryControlPublisher",
+    ),
+    operation(
+        "agent-registry-control",
+        "ListPublisherAssociations",
+        "AWS::ApiOnly::AgentRegistryControlPublisherAssociation",
+    ),
+    operation(
+        "agent-registry-control",
+        "ListPublishers",
+        "AWS::ApiOnly::AgentRegistryControlPublisher",
+    ),
+    operation(
+        "aiops",
+        "GetInvestigationGroup",
+        "AWS::AIOps::InvestigationGroup",
+    ),
+    operation(
+        "aiops",
+        "ListInvestigationGroups",
+        "AWS::AIOps::InvestigationGroup",
+    ),
+    operation("amp", "DescribeScraper", "AWS::APS::Scraper"),
+    operation("amp", "DescribeWorkspace", "AWS::APS::Workspace"),
+    operation("amp", "ListScrapers", "AWS::APS::Scraper"),
+    operation("amp", "ListWorkspaces", "AWS::APS::Workspace"),
 ];

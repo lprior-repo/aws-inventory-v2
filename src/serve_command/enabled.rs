@@ -124,8 +124,10 @@ fn sweep_config(options: &ServeArgs) -> SweepConfig {
     SweepConfig {
         region: options.region.clone(),
         max_pages: options.max_pages,
-        concurrency: options.concurrency,
-        account_execution_workers: usize::from(options.account_execution_workers),
+        account_execution_workers: inventory_fleet_core::resolve_account_workers(
+            options.account_execution_workers,
+            inventory_fleet_core::machine_parallelism(),
+        ),
         // Resume-versus-new is resolved per run against the store (`plan_run`).
         resume: false,
         endpoint: options.endpoint.clone(),
@@ -135,16 +137,7 @@ fn sweep_config(options: &ServeArgs) -> SweepConfig {
             .map(std::time::Duration::from_millis),
         pool_idle_per_host: options.pool_idle_per_host,
         slice_timeout_secs: None,
-        max_rps: options
-            .max_rps_milli
-            .filter(|rate| rate.is_multiple_of(1_000))
-            .map(|rate| rate / 1_000),
-        max_rps_milli: options
-            .max_rps_milli
-            .filter(|rate| !rate.is_multiple_of(1_000)),
         max_page_size: None,
-        initial_rps: options.initial_rps,
-        per_bucket_concurrency: options.per_bucket_concurrency.map(usize::from),
     }
 }
 
@@ -362,7 +355,7 @@ mod tests {
     #[test]
     fn given_an_unobserved_scope_when_classified_then_the_run_is_not_completed() {
         let mut summary = SweepSummary::default();
-        assert_eq!(classify(&Ok(summary), "p"), RunOutcome::Completed);
+        assert_eq!(classify(&Ok(summary.clone()), "p"), RunOutcome::Completed);
         summary.outcomes.unobserved = 1;
         assert_eq!(classify(&Ok(summary), "p"), RunOutcome::Failed);
     }

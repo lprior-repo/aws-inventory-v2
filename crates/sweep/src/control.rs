@@ -89,7 +89,7 @@ impl Progress {
     pub(crate) fn finish(&self, mut summary: SweepSummary) -> SweepSummary {
         summary.metrics.progress_dropped = self.dropped.load(Ordering::Relaxed);
         self.emit(|| ProgressEvent::Finished {
-            summary: Box::new(summary),
+            summary: Box::new(summary.clone()),
         });
         summary.metrics.progress_dropped = self.dropped.load(Ordering::Relaxed);
         summary

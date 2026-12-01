@@ -17,7 +17,7 @@ pub(super) struct Placement {
 }
 
 pub(super) fn place(layers: &[Vec<usize>], node_count: usize) -> Placement {
-    let max_rows = layers.iter().map(Vec::len).max().map_or(0, |rows| rows);
+    let max_rows = layers.iter().map(Vec::len).max().unwrap_or_default();
     let total_h = f32_index(max_rows) * (NODE_H + V_GAP) - V_GAP;
     let mut rects = vec![None; node_count];
     let mut order = Vec::with_capacity(node_count);

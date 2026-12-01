@@ -228,7 +228,10 @@ fn option_alias_and_getter_default_do_not_change_backing_storage() -> TestResult
         }
         impl ListBucketsOutput {
             pub fn buckets(&self) -> &[crate::types::Bucket] {
-                self.buckets.as_deref().unwrap_or_default()
+                match self.buckets.as_deref() {
+                    Some(buckets) => buckets,
+                    None => &[],
+                }
             }
         }
     "#;

@@ -1,122 +1,91 @@
-use crate::kind_map::{MappingSource, OperationMapping};
+use crate::kind_map::MappingSource;
+use crate::kind_map::source::operation;
 
 pub(super) const SOURCE: MappingSource<'static> = MappingSource {
     operations: &[
-        OperationMapping {
-            service: "medical-imaging",
-            operation: "GetDatastore",
-            kind: "AWS::HealthImaging::Datastore",
-        },
-        OperationMapping {
-            service: "license-manager",
-            operation: "GetLicenseConfiguration",
-            kind: "AWS::LicenseManager::LicenseConfiguration",
-        },
-        OperationMapping {
-            service: "lakeformation",
-            operation: "DescribeResource",
-            kind: "AWS::LakeFormation::Resource",
-        },
-        OperationMapping {
-            service: "license-manager",
-            operation: "GetLicense",
-            kind: "AWS::LicenseManager::License",
-        },
-        OperationMapping {
-            service: "license-manager",
-            operation: "GetLicenseAssetGroup",
-            kind: "AWS::LicenseManager::LicenseAssetGroup",
-        },
-        OperationMapping {
-            service: "license-manager",
-            operation: "GetLicenseManagerReportGenerator",
-            kind: "AWS::LicenseManager::ReportGenerator",
-        },
-        OperationMapping {
-            service: "lightsail",
-            operation: "GetDisk",
-            kind: "AWS::Lightsail::Disk",
-        },
-        OperationMapping {
-            service: "lightsail",
-            operation: "GetDiskSnapshot",
-            kind: "AWS::Lightsail::DiskSnapshot",
-        },
-        OperationMapping {
-            service: "lightsail",
-            operation: "GetDomain",
-            kind: "AWS::Lightsail::Domain",
-        },
-        OperationMapping {
-            service: "lightsail",
-            operation: "GetInstance",
-            kind: "AWS::Lightsail::Instance",
-        },
-        OperationMapping {
-            service: "lightsail",
-            operation: "GetInstanceSnapshot",
-            kind: "AWS::Lightsail::InstanceSnapshot",
-        },
-        OperationMapping {
-            service: "lightsail",
-            operation: "GetLoadBalancer",
-            kind: "AWS::Lightsail::LoadBalancer",
-        },
-        OperationMapping {
-            service: "lightsail",
-            operation: "GetRelationalDatabaseSnapshot",
-            kind: "AWS::Lightsail::DatabaseSnapshot",
-        },
-        OperationMapping {
-            service: "lightsail",
-            operation: "GetStaticIp",
-            kind: "AWS::Lightsail::StaticIp",
-        },
-        OperationMapping {
-            service: "mediaconvert",
-            operation: "GetQueue",
-            kind: "AWS::MediaConvert::Queue",
-        },
-        OperationMapping {
-            service: "mediastore",
-            operation: "DescribeContainer",
-            kind: "AWS::MediaStore::Container",
-        },
-        OperationMapping {
-            service: "notificationscontacts",
-            operation: "GetEmailContact",
-            kind: "AWS::NotificationsContacts::EmailContact",
-        },
-        OperationMapping {
-            service: "outposts",
-            operation: "GetOutpost",
-            kind: "AWS::Outposts::Outpost",
-        },
-        OperationMapping {
-            service: "outposts",
-            operation: "GetSite",
-            kind: "AWS::Outposts::Site",
-        },
-        OperationMapping {
-            service: "payment-cryptography",
-            operation: "GetAlias",
-            kind: "AWS::PaymentCryptography::Alias",
-        },
-        OperationMapping {
-            service: "pinpoint-email",
-            operation: "GetConfigurationSet",
-            kind: "AWS::PinpointEmail::ConfigurationSet",
-        },
-        OperationMapping {
-            service: "pinpoint",
-            operation: "GetApp",
-            kind: "AWS::Pinpoint::App",
-        },
-        OperationMapping {
-            service: "pinpoint",
-            operation: "GetRecommenderConfiguration",
-            kind: "AWS::ApiOnly::PinpointRecommenderConfiguration",
-        },
+        operation(
+            "medical-imaging",
+            "GetDatastore",
+            "AWS::HealthImaging::Datastore",
+        ),
+        operation(
+            "license-manager",
+            "GetLicenseConfiguration",
+            "AWS::LicenseManager::LicenseConfiguration",
+        ),
+        operation(
+            "lakeformation",
+            "DescribeResource",
+            "AWS::LakeFormation::Resource",
+        ),
+        operation(
+            "license-manager",
+            "GetLicense",
+            "AWS::LicenseManager::License",
+        ),
+        operation(
+            "license-manager",
+            "GetLicenseAssetGroup",
+            "AWS::LicenseManager::LicenseAssetGroup",
+        ),
+        operation(
+            "license-manager",
+            "GetLicenseManagerReportGenerator",
+            "AWS::LicenseManager::ReportGenerator",
+        ),
+        operation("lightsail", "GetDisk", "AWS::Lightsail::Disk"),
+        operation(
+            "lightsail",
+            "GetDiskSnapshot",
+            "AWS::Lightsail::DiskSnapshot",
+        ),
+        operation("lightsail", "GetDomain", "AWS::Lightsail::Domain"),
+        operation("lightsail", "GetInstance", "AWS::Lightsail::Instance"),
+        operation(
+            "lightsail",
+            "GetInstanceSnapshot",
+            "AWS::Lightsail::InstanceSnapshot",
+        ),
+        operation(
+            "lightsail",
+            "GetLoadBalancer",
+            "AWS::Lightsail::LoadBalancer",
+        ),
+        operation(
+            "lightsail",
+            "GetRelationalDatabaseSnapshot",
+            "AWS::Lightsail::DatabaseSnapshot",
+        ),
+        operation("lightsail", "GetStaticIp", "AWS::Lightsail::StaticIp"),
+        operation("mediaconvert", "GetQueue", "AWS::MediaConvert::Queue"),
+        operation(
+            "mediastore",
+            "DescribeContainer",
+            "AWS::MediaStore::Container",
+        ),
+        operation(
+            "notificationscontacts",
+            "GetEmailContact",
+            "AWS::NotificationsContacts::EmailContact",
+        ),
+        operation("outposts", "GetOutpost", "AWS::Outposts::Outpost"),
+        operation("outposts", "GetSite", "AWS::Outposts::Site"),
+        operation(
+            "payment-cryptography",
+            "GetAlias",
+            "AWS::PaymentCryptography::Alias",
+        ),
+        operation(
+            "pinpoint-email",
+            "GetConfigurationSet",
+            "AWS::PinpointEmail::ConfigurationSet",
+        ),
+        operation("pinpoint", "GetApp", "AWS::Pinpoint::App"),
+        operation(
+            "pinpoint",
+            "GetRecommenderConfiguration",
+            "AWS::ApiOnly::PinpointRecommenderConfiguration",
+        ),
     ],
     ..super::super::EMPTY
 };

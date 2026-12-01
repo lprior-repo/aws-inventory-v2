@@ -478,12 +478,18 @@ fn compact(ty: &str) -> String {
 /// Base identifier of a token path: `::a::b::Name<T>` -> `Name`.
 fn type_base(ty: &str) -> &str {
     let base = ty.split_once('<').map_or(ty, |(base, _)| base);
-    base.rsplit("::").next().unwrap_or_default()
+    match base.rsplit("::").next() {
+        Some(seg) => seg,
+        None => base,
+    }
 }
 
 fn generic_argument(ty: &str) -> Option<&str> {
     ty.split_once('<')
-        .map(|(_, arguments)| arguments.strip_suffix('>').unwrap_or(arguments))
+        .map(|(_, arguments)| match arguments.strip_suffix('>') {
+            Some(inner) => inner,
+            None => arguments,
+        })
 }
 
 fn is_option(ty: &str) -> bool {

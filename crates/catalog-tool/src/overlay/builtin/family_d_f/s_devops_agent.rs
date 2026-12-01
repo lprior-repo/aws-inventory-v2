@@ -1,9 +1,11 @@
-use super::support::{bound, correlated, excluded, inventory, key, queried, reviewed, token};
+use super::support::{
+    bound, correlated, excluded, inventory, key, queried, reviewed_with_model_deferrals, token,
+};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, Paginator, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed(
+    reviewed_with_model_deferrals(
         "devops-agent",
         vec![
             queried(
@@ -193,5 +195,60 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             super::s_devops_agent_decisions_1::ENTRIES,
         ],
         &[("GetChat", DenyReason::Content)],
+        MODEL_DEFERRALS,
     )
 }
+
+pub(super) const MODEL_DEFERRALS: &[&str] = &[
+    "AssociateService",
+    "CreateAgentSpace",
+    "CreateAsset",
+    "CreateAssetFile",
+    "CreateBacklogTask",
+    "CreateChat",
+    "CreatePrivateConnection",
+    "CreateTrigger",
+    "DeleteAgentSpace",
+    "DeleteAsset",
+    "DeleteAssetFile",
+    "DeletePrivateConnection",
+    "DeleteTrigger",
+    "DeregisterService",
+    "DescribePrivateConnection",
+    "DisableOperatorApp",
+    "DisassociateService",
+    "EnableOperatorApp",
+    "GetAgentSpace",
+    "GetAsset",
+    "GetAssetContent",
+    "GetAssetFile",
+    "GetAssociation",
+    "GetBacklogTask",
+    "GetOperatorApp",
+    "GetRecommendation",
+    "GetService",
+    "GetTrigger",
+    "ListChats",
+    "ListExecutions",
+    "ListJournalRecords",
+    "ListPendingMessages",
+    "ListRecommendations",
+    "ListTagsForResource",
+    "ListWebhooks",
+    "RegisterService",
+    "SendMessage",
+    "TagResource",
+    "UntagResource",
+    "UpdateAgentSpace",
+    "UpdateApprovalAction",
+    "UpdateAsset",
+    "UpdateAssetFile",
+    "UpdateAssociation",
+    "UpdateBacklogTask",
+    "UpdateGoal",
+    "UpdateOperatorAppIdpConfig",
+    "UpdatePrivateConnectionCertificate",
+    "UpdateRecommendation",
+    "UpdateTrigger",
+    "ValidateAwsAssociations",
+];

@@ -103,6 +103,9 @@ impl InventoryStore for PgStore {
     ) -> Result<ChangeStats, StoreError> {
         PgStore::finish_scope(self, lease, outcome, observed_at_ms, detail).await
     }
+    async fn renew_lease(&self, lease: &WorkLease, lease_ms: i64) -> Result<(), StoreError> {
+        PgStore::renew_lease(self, lease, lease_ms).await
+    }
     async fn release_lease(&self, lease: WorkLease) -> Result<(), StoreError> {
         PgStore::release_lease(self, lease).await
     }

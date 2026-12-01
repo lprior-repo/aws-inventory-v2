@@ -1,8 +1,8 @@
-use super::support::{arn, inventory, key, queried, reviewed, token};
+use super::support::{arn, inventory, key, queried, reviewed_with_model_deferrals, token};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed(
+    reviewed_with_model_deferrals(
         "dax",
         vec![
             queried(
@@ -43,5 +43,25 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         ],
         &[super::s_dax_decisions_0::ENTRIES],
         &[],
+        MODEL_DEFERRALS,
     )
 }
+
+// Explicit deferrals; use the pinned model only to render their diagnostics.
+pub(super) const MODEL_DEFERRALS: &[&str] = &[
+    "CreateCluster",
+    "CreateParameterGroup",
+    "CreateSubnetGroup",
+    "DecreaseReplicationFactor",
+    "DeleteCluster",
+    "DeleteParameterGroup",
+    "DeleteSubnetGroup",
+    "IncreaseReplicationFactor",
+    "ListTags",
+    "RebootNode",
+    "TagResource",
+    "UntagResource",
+    "UpdateCluster",
+    "UpdateParameterGroup",
+    "UpdateSubnetGroup",
+];

@@ -62,7 +62,6 @@ impl Environment {
     ) -> TestResult<SweepSummary> {
         let catalog = RuntimeCatalog::from_bytes(&self.catalog)?;
         let mut config = self.config(resume);
-        config.concurrency = workers;
         config.account_execution_workers = workers;
         Ok(crate::run(
             &catalog,
@@ -78,7 +77,6 @@ impl Environment {
         SweepConfig {
             region: Some("us-east-1".to_owned()),
             max_pages: 10,
-            concurrency: 1,
             account_execution_workers: 1,
             resume,
             endpoint: Some(self.peer.endpoint.clone()),
@@ -86,10 +84,6 @@ impl Environment {
             idle_timeout: None,
             pool_idle_per_host: None,
             slice_timeout_secs: None,
-            max_rps: None,
-            max_rps_milli: None,
-            initial_rps: None,
-            per_bucket_concurrency: None,
             max_page_size: None,
         }
     }
@@ -245,7 +239,6 @@ async fn scoped_worker_panic_cancels_siblings_and_releases_unfinished_leases() -
     let (store, database) = environment.store().await?;
     let catalog = RuntimeCatalog::from_bytes(&environment.catalog)?;
     let mut config = environment.config(false);
-    config.concurrency = 4;
     config.account_execution_workers = 4;
     let credentials = PanickingCredentials {
         calls: Default::default(),

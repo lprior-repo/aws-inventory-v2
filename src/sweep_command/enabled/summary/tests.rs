@@ -65,3 +65,35 @@ fn given_missing_child_sources_when_summary_printed_then_skipped_count_is_visibl
     assert!(std::str::from_utf8(&output)?.contains("child_requests_skipped=21"));
     Ok(())
 }
+
+#[test]
+fn given_throttled_and_unthrottled_buckets_when_printed_then_observations_are_plain_text()
+-> TestResult {
+    let mut summary = SweepSummary::default();
+    summary.aws_limits = vec![
+        inventory_sweep::BucketLimit {
+            bucket: "s3:us-east-1".to_owned(),
+            requests: 12,
+            throttles: 2,
+            peak_in_flight: 8,
+            in_flight_at_first_throttle: Some(6),
+            concurrency_target: Some(4),
+        },
+        inventory_sweep::BucketLimit {
+            bucket: "ec2:us-east-1".to_owned(),
+            requests: 3,
+            throttles: 0,
+            peak_in_flight: 3,
+            in_flight_at_first_throttle: None,
+            concurrency_target: None,
+        },
+    ];
+    let mut output = Vec::new();
+    write_summary(&mut output, summary)?;
+    let text = std::str::from_utf8(&output)?;
+    assert!(text.contains("s3:us-east-1 | 12 | 2 | 8 | 6 | 4"));
+    assert!(!text.contains("ec2:us-east-1 |"));
+    assert!(text.contains("Never-throttled buckets: 1"));
+    assert!(text.contains("Observed thresholds; AWS does not publish most read-API rate quotas."));
+    Ok(())
+}

@@ -53,8 +53,12 @@ struct Object {
 
 struct Array {
     target: Option<Target>,
+    child: Option<Target>,
     depth: usize,
     position: Position,
+    // The outer option distinguishes an unresolved format from no member format.
+    format: Option<Option<TimestampFormat>>,
+    preserves_null: Option<bool>,
 }
 
 struct Value<'a> {
@@ -91,7 +95,7 @@ pub(super) fn decode_object(
             context.limits,
         );
     }
-    let root = Object::new(Some(target), 0, MapRole::Root, context)?;
+    let root = Object::new(Some(target), 1, MapRole::Root, context)?;
     Engine::new(context, builder, 1).run(Task::Object(root))
 }
 

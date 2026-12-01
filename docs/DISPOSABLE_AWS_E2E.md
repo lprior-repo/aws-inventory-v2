@@ -59,7 +59,7 @@ jq -e --arg account "$TARGET_ACCOUNT_ID" --arg role "$EXPECTED_STS_ARN_PREFIX" \
 bin=./target/release/aws-inventory
 catalog=catalog/aws-api.catalog
 printf '["%s"]\n' "$TARGET_ACCOUNT_ID" > "$work/accounts.json"
-printf '%s\n' '{"execution_workers":1,"active_accounts":1,"calls_per_account":2,"global_calls":2,"credential_resolutions":1,"sts_milli_requests_per_second":1000,"max_rps_milli":2000,"max_pages":20,"account_timeout_seconds":120,"shutdown_grace_seconds":20,"page_memory_bytes":134217728}' > "$work/budget.json"
+printf '%s\n' '{"execution_workers":1,"active_accounts":1,"credential_resolutions":1,"sts_milli_requests_per_second":1000,"max_pages":20,"account_timeout_seconds":120,"shutdown_grace_seconds":20,"page_memory_bytes":134217728}' > "$work/budget.json"
 "$bin" fleet plan --accounts "$work/accounts.json" \
   --home-region "$AWS_INVENTORY_HOME_REGION" --region "$AWS_INVENTORY_HOME_REGION" \
   --source-profile "$AWS_INVENTORY_PROFILE" --service ec2:DescribeInstances \
@@ -67,11 +67,9 @@ printf '%s\n' '{"execution_workers":1,"active_accounts":1,"calls_per_account":2,
 "$bin" fleet validate --plan "$work/plan.json" --catalog "$catalog" > "$work/admission.json"
 ```
 
-Inspect the validated account, operation/dependencies, and admission limits.
-The rate is per quota bucket, not a global spend or request cap. Use the
-[dedicated PostgreSQL 18+ setup](FLEET_E2E.md#postgresql-on-this-machine);
-keep `INVENTORY_DATABASE_URL` private and point it to a newly created empty DB
-for **cold**. Use that database unchanged for **warm**, with a second fresh
+Inspect the validated account, operation/dependencies, and machine-derived
+page-memory and account-worker budgets. Keep `INVENTORY_DATABASE_URL` private
+and point it to a newly created empty DB for **cold**. Use that database unchanged for **warm**, with a second fresh
 process executing a new sweep. Warm means retained database state, not reused
 process connections or a resume. Use a new output directory per attempt, and
 stop at the first failed check without expanding scope.

@@ -116,16 +116,12 @@ async fn sweep_and_read(catalog: &RuntimeCatalog<'_>, store: &PgStore) -> TestRe
     let config = SweepConfig {
         region: Some("us-east-1".into()),
         max_pages: 4,
-        concurrency: 1,
         account_execution_workers: 1,
         resume: false,
         endpoint: Some(server.endpoint()?),
         ca_bundle: Some(server.ca.clone()),
         slice_timeout_secs: None,
-        max_rps: None,
-        max_rps_milli: None,
-        initial_rps: None,
-        per_bucket_concurrency: None,
+
         idle_timeout: None,
         pool_idle_per_host: None,
         max_page_size: None,

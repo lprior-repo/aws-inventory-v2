@@ -1,0 +1,20 @@
+[package]
+name = "inventory-sdk-services-group-69"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+inventory-core.workspace = true
+inventory-sdk-runtime = { path = "../sdk-runtime" }
+aws-smithy-types = "1"
+num-traits = "0.2"
+aws-sdk-workspaces = { version = "=1.152.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-workspacesinstances = { version = "=1.55.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-workspacesthinclient = { version = "=1.129.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-workspacesweb = { version = "=1.134.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-xray = { version = "=1.125.0", default-features = false, features = ["rt-tokio", "rustls"] }
+
+[lints]
+workspace = true

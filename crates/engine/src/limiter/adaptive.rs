@@ -3,8 +3,8 @@ use super::*;
 #[derive(Debug)]
 pub(super) struct AdaptiveConcurrency {
     target: AtomicUsize,
+    learned: AtomicBool,
     active: AtomicUsize,
-    ceiling: usize,
     successes: AtomicU64,
     pub(super) changed: Notify,
 }
@@ -14,159 +14,91 @@ pub(super) struct ConcurrencyPermit<'a> {
 }
 
 impl AdaptiveConcurrency {
-    pub(super) fn new(ceiling: usize) -> Self {
+    pub(super) fn new(target: Option<usize>) -> Self {
         Self {
-            target: AtomicUsize::new(ceiling),
+            target: AtomicUsize::new(target.into_iter().sum()),
+            learned: AtomicBool::new(target.is_some()),
             active: AtomicUsize::new(0),
-            ceiling,
             successes: AtomicU64::new(0),
             changed: Notify::new(),
         }
     }
 
-    pub(super) fn target(&self) -> usize {
-        self.target.load(Ordering::Relaxed)
+    pub(super) fn target(&self) -> Option<usize> {
+        self.learned
+            .load(Ordering::Relaxed)
+            .then(|| self.target.load(Ordering::Relaxed))
+    }
+
+    pub(super) fn in_flight(&self) -> usize {
+        self.active.load(Ordering::Relaxed)
     }
 
     pub(super) fn try_acquire(&self) -> Option<ConcurrencyPermit<'_>> {
         self.active
             .try_update(Ordering::AcqRel, Ordering::Acquire, |active| {
-                (active < self.target()).then(|| active.saturating_add(1))
+                (self.target().is_none_or(|target| active < target))
+                    .then(|| active.saturating_add(1))
             })
             .ok()
             .map(|_| ConcurrencyPermit { controller: self })
     }
 
-    pub(super) fn feedback<T>(&self, result: &Result<T, ApiError>) {
-        if result.as_ref().err().and_then(retry_kind) == Some(RetryKind::Throttled) {
-            self.reduce();
+    pub(super) fn throttle(&self) {
+        let in_flight = self.in_flight();
+        let target = self
+            .target()
+            .map_or(in_flight, |target| target.min(in_flight));
+        self.target
+            .store(throttle_target(target), Ordering::Relaxed);
+        self.learned.store(true, Ordering::Relaxed);
+        self.successes.store(0, Ordering::Relaxed);
+        self.changed.notify_waiters();
+    }
+
+    pub(super) fn success(&self) {
+        let Some(target) = self.target() else {
             return;
-        }
-        if result.is_err() {
-            return;
-        }
+        };
+        let threshold = u64::try_from(target)
+            .into_iter()
+            .fold(u64::MAX, |_, value| value);
         let successes = self
             .successes
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
-                Some(count.saturating_add(1))
+            .update(Ordering::Relaxed, Ordering::Relaxed, |successes| {
+                if successes.saturating_add(1) >= threshold {
+                    0
+                } else {
+                    successes.saturating_add(1)
+                }
             });
-        let successes = match successes {
-            Ok(previous) => previous.saturating_add(1),
-            Err(current) => current,
-        };
-        let target = u64::try_from(self.target()).unwrap_or(u64::MAX);
-        if successes >= target {
-            self.increase();
-            self.successes.store(0, Ordering::Relaxed);
+        if successes.saturating_add(1) >= threshold {
+            self.target
+                .update(Ordering::Relaxed, Ordering::Relaxed, |target| {
+                    target.saturating_add(1)
+                });
+            self.changed.notify_waiters();
         }
     }
 
-    fn reduce(&self) {
-        let updated = self
-            .target
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |target| {
-                Some(target.saturating_mul(7).saturating_div(10).max(1))
-            });
-        match updated {
-            Ok(_) | Err(_) => {}
-        }
-    }
-
-    fn increase(&self) {
-        let updated = self
-            .target
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |target| {
-                (target < self.ceiling).then_some(target.saturating_add(1))
-            });
-        match updated {
-            Ok(_) | Err(_) => {}
-        }
+    pub(super) fn reset_successes(&self) {
+        self.successes.store(0, Ordering::Relaxed);
     }
 }
 
 impl Drop for ConcurrencyPermit<'_> {
     fn drop(&mut self) {
-        let updated =
-            self.controller
-                .active
-                .try_update(Ordering::AcqRel, Ordering::Acquire, |active| {
-                    Some(active.saturating_sub(1))
-                });
-        match updated {
-            Ok(_) | Err(_) => {}
-        }
+        self.controller
+            .active
+            .update(Ordering::AcqRel, Ordering::Acquire, |active| {
+                active.saturating_sub(1)
+            });
         self.controller.changed.notify_one();
     }
 }
 
-pub(super) const HOLD: Duration = Duration::from_secs(60);
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct Seeking {
-    pub(super) current_mrps: u64,
-    pub(super) floor_mrps: u64,
-    pub(super) ceiling_mrps: u64,
-    pub(super) hold: Option<Hold>,
-    pub(super) samples: u64,
+fn throttle_target(target: usize) -> usize {
+    let whole = (target / 10).saturating_mul(7);
+    let fraction = (target % 10).saturating_mul(7) / 10;
+    whole.saturating_add(fraction).max(1)
 }
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct Hold {
-    pub(super) throttled_mrps: u64,
-    pub(super) since: Instant,
-}
-
-impl Seeking {
-    pub(super) fn new(start_rps: u32, floor_rps: u32, ceiling_rps: u32) -> Self {
-        Self {
-            current_mrps: u64::from(start_rps).saturating_mul(1_000),
-            floor_mrps: u64::from(floor_rps).saturating_mul(1_000),
-            ceiling_mrps: u64::from(ceiling_rps).saturating_mul(1_000),
-            hold: None,
-            samples: 0,
-        }
-    }
-
-    pub(super) fn whole_rps(self) -> u32 {
-        let rps = u32::try_from(self.current_mrps.saturating_div(1_000)).unwrap_or(u32::MAX);
-        rps.max(1)
-    }
-
-    pub(super) fn interval_ns(self) -> Result<u64, ApiError> {
-        let numerator = NANOS_PER_SECOND.saturating_mul(1_000);
-        ceil_div(numerator, self.current_mrps)
-    }
-
-    pub(super) fn throttle(&mut self, now: Instant) {
-        let before = self.current_mrps;
-        self.hold = Some(Hold {
-            throttled_mrps: before,
-            since: now,
-        });
-        let cut = before.saturating_mul(7).saturating_div(10);
-        self.current_mrps = cut.max(self.floor_mrps);
-        self.samples = self.samples.saturating_add(1);
-    }
-
-    pub(super) fn recover(&mut self, now: Instant) {
-        self.samples = self.samples.saturating_add(1);
-        if let Some(hold) = self.hold
-            && now.saturating_duration_since(hold.since) >= HOLD
-        {
-            self.hold = None;
-        }
-        let step = 1_000_000_u64
-            .checked_div(self.current_mrps)
-            .unwrap_or(1)
-            .max(1);
-        let limit = self.hold.map_or(self.ceiling_mrps, |hold| {
-            let bound = hold.throttled_mrps.saturating_mul(9).saturating_div(10);
-            self.ceiling_mrps.min(bound.max(self.floor_mrps))
-        });
-        let raised = self.current_mrps.saturating_add(step).min(limit);
-        self.current_mrps = self.current_mrps.max(raised);
-    }
-}
-
-#[cfg(test)]
-mod tests;

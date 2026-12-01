@@ -89,7 +89,13 @@ fn plan_generation_does_not_embed_external_id_values() -> Result<()> {
     else {
         anyhow::bail!("wrong parsed command")
     };
-    let plan = planning::build(options)?;
+    let host = inventory_fleet_core::Host {
+        memory: inventory_fleet_core::HostMemory::from_readings(
+            inventory_fleet_core::MemoryReadings::default(),
+        ),
+        parallelism: inventory_fleet_core::Parallelism::Unavailable,
+    };
+    let plan = planning::build(options, &host)?;
     assert_eq!(plan.targets().len(), 2);
     let budget = plan.budget();
     assert!(budget.spec().calls_per_account >= budget.effective_global_calls());

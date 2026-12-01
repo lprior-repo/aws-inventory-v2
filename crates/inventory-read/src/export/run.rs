@@ -6,7 +6,8 @@ use serde::Serialize;
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    ExportMode, ExportOptions, ExportProjection, ExportSummary, checkpoint::Checkpoint,
+    ExportMode, ExportOptions, ExportProjection, ExportSummary,
+    checkpoint::Checkpoint,
     files::{Paths, require_absent},
     writer::Writer,
 };

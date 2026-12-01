@@ -87,6 +87,11 @@ impl InventoryStore for BufferedFleetStore<'_> {
             .finish_scope(lease, outcome, observed_at_ms, detail)
             .await
     }
+    async fn renew_lease(&self, lease: &WorkLease, lease_ms: i64) -> Result<(), StoreError> {
+        self.require_account(lease.scope().account())?;
+        self.writer.flush_account(&self.account).await?;
+        self.inner.renew_lease(lease, lease_ms).await
+    }
     async fn release_lease(&self, lease: WorkLease) -> Result<(), StoreError> {
         self.require_account(lease.scope().account())?;
         self.writer.flush_account(&self.account).await?;

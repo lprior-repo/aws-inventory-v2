@@ -644,7 +644,7 @@ fn emit_scalar(
         return Ok(());
     }
     if shape.kind == "unit" {
-        source.push_str("    let _ = value;\n    Ok(inventory_core::record::Value::Null)\n");
+        source.push_str("    drop(value);\n    Ok(inventory_core::record::Value::Null)\n");
         return Ok(());
     }
 

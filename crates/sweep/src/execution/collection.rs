@@ -53,23 +53,35 @@ impl Resources {
         max_body_bytes: usize,
         statistics: StatisticsHandle,
         report_transport_statistics: bool,
-        executor: Option<ApiExecutor>,
     ) -> Result<Self, SweepError> {
         config.validate()?;
-        let settings = executor_config(config.concurrency, config.per_bucket_concurrency)?;
+        Self::build(
+            config,
+            credentials,
+            http_client,
+            cancellation,
+            max_body_bytes,
+            statistics,
+            report_transport_statistics,
+            None,
+        )
+    }
+
+    fn build(
+        config: &SweepConfig,
+        credentials: &impl CredentialSource,
+        http_client: SharedHttpClient,
+        cancellation: tokio_util::sync::CancellationToken,
+        max_body_bytes: usize,
+        statistics: StatisticsHandle,
+        report_transport_statistics: bool,
+        executor: Option<ApiExecutor>,
+    ) -> Result<Self, SweepError> {
+        let settings = executor_config();
         let lease_ms = lease_budget(settings)?;
         let executor = match executor {
             Some(executor) => executor,
-            None => ApiExecutor::with_default_policy(
-                settings,
-                rate::policy(
-                    config.max_rps,
-                    config.max_rps_milli,
-                    config.initial_rps,
-                    settings.bucket_concurrency(),
-                ),
-                std::collections::BTreeMap::new(),
-            )?,
+            None => ApiExecutor::new(settings)?,
         };
         let home = RegionId::parse(credentials.region())
             .map_err(|_| SweepError::InvalidConfig("profile region is invalid"))?;

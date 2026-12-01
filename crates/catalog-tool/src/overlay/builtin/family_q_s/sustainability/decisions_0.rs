@@ -1,21 +1,15 @@
-use super::super::construction::Decision;
+use super::super::construction::Decisions;
 use crate::classes::DenyReason;
 
-pub(super) const DECISIONS: &[(&str, Decision)] = &[
-    (
-        "GetEstimatedCarbonEmissions",
-        Decision::Denied(DenyReason::Content),
-    ),
-    (
-        "GetEstimatedCarbonEmissionsDimensionValues",
-        Decision::Denied(DenyReason::Content),
-    ),
-    (
-        "GetEstimatedWaterAllocation",
-        Decision::Denied(DenyReason::Content),
-    ),
-    (
-        "GetEstimatedWaterAllocationDimensionValues",
-        Decision::Denied(DenyReason::Content),
-    ),
-];
+pub(super) const DECISIONS: Decisions = Decisions {
+    deferred: &[],
+    denied: &[(
+        DenyReason::Content,
+        &[
+            "GetEstimatedCarbonEmissions",
+            "GetEstimatedCarbonEmissionsDimensionValues",
+            "GetEstimatedWaterAllocation",
+            "GetEstimatedWaterAllocationDimensionValues",
+        ],
+    )],
+};

@@ -2,15 +2,13 @@ use super::support::{NameError, ServiceOverlay, service};
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     Ok(vec![
-        service(
+        super::support::model_deferred_service(
             "codepipeline",
             [
                 super::codepipeline_0::part_0()?,
                 super::codepipeline_0::part_1()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::codepipeline_0::MODEL_DEFERRALS,
         )?,
         super::support::model_deferred_service(
             "codestar-connections",

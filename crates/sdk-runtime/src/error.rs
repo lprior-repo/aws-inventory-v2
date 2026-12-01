@@ -5,7 +5,7 @@ use aws_smithy_runtime_api::client::orchestrator::HttpResponse;
 use aws_smithy_runtime_api::client::result::SdkError;
 use aws_smithy_types::error::metadata::ProvideErrorMetadata;
 use aws_smithy_types::retry::{ErrorKind, ProvideErrorKind};
-use http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
+use http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode};
 use inventory_engine::limiter::{ApiError, RetryAfter, RetryKind};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -309,7 +309,10 @@ fn retry_after_duration(milliseconds: Option<u64>) -> RetryAfter {
 }
 
 fn normalized_code(code: &str) -> &str {
-    let name = code.rsplit('#').next().unwrap_or(code);
+    let name = match code.rsplit('#').next() {
+        Some(n) => n,
+        None => code,
+    };
     match name.split([':', ',', ';']).next() {
         Some(normalized) => normalized.trim(),
         None => code.trim(),
@@ -328,7 +331,7 @@ fn error_kind(kind: RetryKind) -> SdkErrorKind {
 mod tests {
     use std::time::Duration;
 
-    use http::{HeaderValue, header::RETRY_AFTER};
+    use http::{header::RETRY_AFTER, HeaderValue};
     use inventory_engine::limiter::{ApiError, RetryAfter, RetryKind};
 
     use super::{SdkErrorKind, SdkServiceError};

@@ -114,10 +114,15 @@ fn given_database_password_when_debugged_or_clap_rejects_another_value_then_secr
     let database = "postgres://user:super-secret@localhost/inventory";
     let options = options(database)?;
     assert!(!format!("{options:?}").contains("super-secret"));
-    let error =
-        Options::try_parse_from(["test", "--database", database, "--concurrency", "invalid"])
-            .err()
-            .context("invalid concurrency was accepted")?;
+    let error = Options::try_parse_from([
+        "test",
+        "--database",
+        database,
+        "--account-execution-workers",
+        "invalid",
+    ])
+    .err()
+    .context("invalid account worker count was accepted")?;
     assert!(!error.to_string().contains("super-secret"));
     Ok(())
 }
