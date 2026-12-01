@@ -47,13 +47,6 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             denied(DenyReason::Secret),
         ),
         (
-            "GetCertificate",
-            deferred_missing_binding(
-                &["CertificateArn"],
-                "Retrieves a certificate and its certificate chain. The certificate may be either a public or private certificate issued using the ACM RequestCertificate action, or a certificate imported into ACM using the ImportCertificate…",
-            ),
-        ),
-        (
             "GetInventoryConfiguration",
             deferred(
                 "No reviewed inventory identity or safe configuration read binding is available.",
@@ -62,20 +55,6 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         (
             "GetInventoryInsights",
             deferred("No reviewed inventory root or endpoint contract is available."),
-        ),
-        (
-            "ImportCertificate",
-            deferred_missing_binding(
-                &["Certificate", "PrivateKey"],
-                "Imports a certificate into Certificate Manager (ACM) to use with services that are integrated with ACM. Note that integrated services allow only certificate types and keys they support to be associated with their resources.…",
-            ),
-        ),
-        (
-            "ListAcmeAccounts",
-            deferred_missing_binding(
-                &["AcmeEndpointArn"],
-                "Retrieves a list of ACME accounts registered with the specified ACME endpoint. ACME accounts are created when clients use external account binding credentials to register.",
-            ),
         ),
         (
             "ListAcmeDomainValidations",
@@ -137,13 +116,6 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     token("NextToken", "NextToken")?,
                 )?
             },
-        ),
-        (
-            "ListCertificateDomainValidations",
-            deferred_missing_binding(
-                &["CertificateArn"],
-                "Returns per-domain validation summaries for an ACM certificate. Each summary includes the domain name, the active validation configuration, and the requested validation configuration when a validation method migration is in…",
-            ),
         ),
         (
             "ListInventoryFindings",
