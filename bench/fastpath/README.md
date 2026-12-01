@@ -97,6 +97,30 @@ columns NULL, so the XML speedups below understate the gap.
 | DescribeInstances ×16 | generated, io_uring | 5,416 | 183.9 (148.9+35.0) | 2856 µs | 3902 µs | 12,000 |
 | DescribeInstances ×16 | SDK | 444 | 2252.6 (2196.8+55.8) | 38144 µs | 40959 µs | 1,500 |
 
+## Platforms (measured on real hardware)
+
+`.github/workflows/fastpath-platforms.yml` builds and runs everything on GitHub
+runners and posts the full tables to the PR. SIMD backends: AVX2 on x86_64
+(runtime-detected), NEON on aarch64; `FASTPATH_SIMD=0` forces the portable
+scanner. On every machine `tests/equivalence.rs` confirms SIMD and portable
+output are byte-identical on all 64 fixture pages (JSON + XML).
+
+| | Linux x86_64 (AMD EPYC 9V74, 4 vCPU) | Linux arm64 (Neoverse-N2, 4 vCPU) | macOS arm64 (Apple M1 virtual, 3 vCPU) |
+|---|---|---|---|
+| SIMD backend | AVX2 | NEON | NEON |
+| Decode ListResources ×1000 (JSON) | 2.70 GB/s (2.46× portable) | 1.58 GB/s (1.37×) | 2.14 GB/s (1.98×) |
+| Decode DescribeInstances ×16 (XML) | 2.82 GB/s (2.89×) | 2.57 GB/s (2.49×) | 2.60 GB/s (1.92×) |
+| Encode + SigV4 + framing | 0.93 µs | 0.71 µs | 0.64 µs |
+| Client CPU, ListViews ×16, generated vs SDK | 1.29 vs 32.6 µs (25×) | 1.12 vs 30.3 µs (27×) | 0.96 vs 23.6 µs (25×) |
+| E2E ListViews ×16 HTTPS, generated | 76k req/s tokio, 87k io_uring | 105k tokio, 120k io_uring | 130k tokio (no io_uring on macOS) |
+| E2E ListViews ×16 HTTPS, SDK | 10.5k req/s | 9.2k req/s | 23.4k req/s |
+
+Shared-tenant CI VMs with different CPUs, client and mock server on the same
+machine and unpinned: compare ratios within a column more than across columns.
+The NEON JSON path is the weakest spot (1.4–2.0× over portable vs 2.4× for
+AVX2): building four 64-bit masks per block costs more on NEON, which has no
+movemask instruction.
+
 ## Where the time goes now (generated path)
 
 * JSON decode: ~150–165 ns/row on ListResources (≈2.7–3.0 GB/s in, PGCOPY out); structural scan ~10 GB/s.
