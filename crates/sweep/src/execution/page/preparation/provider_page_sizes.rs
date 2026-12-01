@@ -162,3 +162,5 @@ fn given_ec2_page_caps_when_requests_are_prepared_then_caps_and_next_tokens_reac
     }
     Ok(())
 }
+
+mod health_checks;
