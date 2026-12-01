@@ -1,64 +1,65 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "ec2",
-        operation: "DescribeSecondaryNetworkAclAssociations",
-        kind: "AWS::ApiOnly::Ec2SecondaryNetworkAclAssociation",
-    },
-    OperationMapping {
-        service: "ec2",
-        operation: "DescribeSecondaryNetworkAclEntries",
-        kind: "AWS::ApiOnly::Ec2SecondaryNetworkAclEntry",
-    },
-    OperationMapping {
-        service: "ec2",
-        operation: "DescribeSecondaryNetworkAcls",
-        kind: "AWS::ApiOnly::Ec2SecondaryNetworkAcl",
-    },
-    OperationMapping {
-        service: "ec2",
-        operation: "DescribeTransitGatewayNetworkFunctionAttachments",
-        kind: "AWS::ApiOnly::Ec2TransitGatewayNetworkFunctionAttachment",
-    },
-    OperationMapping {
-        service: "ec2",
-        operation: "DescribeVirtualEdgeNetworkGatewayAllowedAdvertisements",
-        kind: "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayAllowedAdvertisement",
-    },
-    OperationMapping {
-        service: "ec2",
-        operation: "DescribeVirtualEdgeNetworkGatewayRouteTableAssociations",
-        kind: "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayRouteTableAssociation",
-    },
-    OperationMapping {
-        service: "ec2",
-        operation: "DescribeVirtualEdgeNetworkGatewayRouteTableFib",
-        kind: "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayRoute",
-    },
-    OperationMapping {
-        service: "ec2",
-        operation: "DescribeVirtualEdgeNetworkGatewayRouteTableRib",
-        kind: "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayRoute",
-    },
-    OperationMapping {
-        service: "ec2",
-        operation: "DescribeVirtualEdgeNetworkGatewayRouteTables",
-        kind: "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayRouteTable",
-    },
-    OperationMapping {
-        service: "ec2",
-        operation: "DescribeVirtualEdgeNetworkGatewayRoutes",
-        kind: "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayStaticRoute",
-    },
-    OperationMapping {
-        service: "ec2",
-        operation: "DescribeVirtualEdgeNetworkGateways",
-        kind: "AWS::ApiOnly::Ec2VirtualEdgeNetworkGateway",
-    },
-    OperationMapping {
-        service: "ec2",
-        operation: "DescribeVirtualEdgeNetworkRouteServerPeers",
-        kind: "AWS::ApiOnly::Ec2VirtualEdgeNetworkRouteServerPeer",
-    },
+    operation(
+        "ec2",
+        "DescribeSecondaryNetworkAclAssociations",
+        "AWS::ApiOnly::Ec2SecondaryNetworkAclAssociation",
+    ),
+    operation(
+        "ec2",
+        "DescribeSecondaryNetworkAclEntries",
+        "AWS::ApiOnly::Ec2SecondaryNetworkAclEntry",
+    ),
+    operation(
+        "ec2",
+        "DescribeSecondaryNetworkAcls",
+        "AWS::ApiOnly::Ec2SecondaryNetworkAcl",
+    ),
+    operation(
+        "ec2",
+        "DescribeTransitGatewayNetworkFunctionAttachments",
+        "AWS::ApiOnly::Ec2TransitGatewayNetworkFunctionAttachment",
+    ),
+    operation(
+        "ec2",
+        "DescribeVirtualEdgeNetworkGatewayAllowedAdvertisements",
+        "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayAllowedAdvertisement",
+    ),
+    operation(
+        "ec2",
+        "DescribeVirtualEdgeNetworkGatewayRouteTableAssociations",
+        "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayRouteTableAssociation",
+    ),
+    operation(
+        "ec2",
+        "DescribeVirtualEdgeNetworkGatewayRouteTableFib",
+        "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayRoute",
+    ),
+    operation(
+        "ec2",
+        "DescribeVirtualEdgeNetworkGatewayRouteTableRib",
+        "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayRoute",
+    ),
+    operation(
+        "ec2",
+        "DescribeVirtualEdgeNetworkGatewayRouteTables",
+        "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayRouteTable",
+    ),
+    operation(
+        "ec2",
+        "DescribeVirtualEdgeNetworkGatewayRoutes",
+        "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayStaticRoute",
+    ),
+    operation(
+        "ec2",
+        "DescribeVirtualEdgeNetworkGateways",
+        "AWS::ApiOnly::Ec2VirtualEdgeNetworkGateway",
+    ),
+    operation(
+        "ec2",
+        "DescribeVirtualEdgeNetworkRouteServerPeers",
+        "AWS::ApiOnly::Ec2VirtualEdgeNetworkRouteServerPeer",
+    ),
 ];

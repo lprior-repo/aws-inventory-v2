@@ -1,104 +1,73 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "app-mesh",
-        operation: "DescribeMesh",
-        kind: "AWS::AppMesh::Mesh",
-    },
-    OperationMapping {
-        service: "app-mesh",
-        operation: "ListMeshes",
-        kind: "AWS::AppMesh::Mesh",
-    },
-    OperationMapping {
-        service: "app-mesh",
-        operation: "ListVirtualGateways",
-        kind: "AWS::AppMesh::VirtualGateway",
-    },
-    OperationMapping {
-        service: "app-mesh",
-        operation: "ListVirtualNodes",
-        kind: "AWS::AppMesh::VirtualNode",
-    },
-    OperationMapping {
-        service: "app-mesh",
-        operation: "ListVirtualRouters",
-        kind: "AWS::AppMesh::VirtualRouter",
-    },
-    OperationMapping {
-        service: "app-mesh",
-        operation: "ListVirtualServices",
-        kind: "AWS::AppMesh::VirtualService",
-    },
-    OperationMapping {
-        service: "appconfig",
-        operation: "GetApplication",
-        kind: "AWS::AppConfig::Application",
-    },
-    OperationMapping {
-        service: "appconfig",
-        operation: "GetDeploymentStrategy",
-        kind: "AWS::AppConfig::DeploymentStrategy",
-    },
-    OperationMapping {
-        service: "appconfig",
-        operation: "GetExtension",
-        kind: "AWS::AppConfig::Extension",
-    },
-    OperationMapping {
-        service: "appconfig",
-        operation: "GetExtensionAssociation",
-        kind: "AWS::AppConfig::ExtensionAssociation",
-    },
-    OperationMapping {
-        service: "appconfig",
-        operation: "ListApplications",
-        kind: "AWS::AppConfig::Application",
-    },
-    OperationMapping {
-        service: "appconfig",
-        operation: "ListConfigurationProfiles",
-        kind: "AWS::AppConfig::ConfigurationProfile",
-    },
-    OperationMapping {
-        service: "appconfig",
-        operation: "ListDeploymentStrategies",
-        kind: "AWS::AppConfig::DeploymentStrategy",
-    },
-    OperationMapping {
-        service: "appconfig",
-        operation: "ListEnvironments",
-        kind: "AWS::AppConfig::Environment",
-    },
-    OperationMapping {
-        service: "appconfig",
-        operation: "ListExperimentDefinitions",
-        kind: "AWS::ApiOnly::AppConfigExperiment",
-    },
-    OperationMapping {
-        service: "appconfig",
-        operation: "ListExtensionAssociations",
-        kind: "AWS::AppConfig::ExtensionAssociation",
-    },
-    OperationMapping {
-        service: "appconfig",
-        operation: "ListExtensions",
-        kind: "AWS::AppConfig::Extension",
-    },
-    OperationMapping {
-        service: "appfabric",
-        operation: "GetAppBundle",
-        kind: "AWS::AppFabric::AppBundle",
-    },
-    OperationMapping {
-        service: "appfabric",
-        operation: "ListAppAuthorizations",
-        kind: "AWS::AppFabric::AppAuthorization",
-    },
-    OperationMapping {
-        service: "appfabric",
-        operation: "ListAppBundles",
-        kind: "AWS::AppFabric::AppBundle",
-    },
+    operation("app-mesh", "DescribeMesh", "AWS::AppMesh::Mesh"),
+    operation("app-mesh", "ListMeshes", "AWS::AppMesh::Mesh"),
+    operation(
+        "app-mesh",
+        "ListVirtualGateways",
+        "AWS::AppMesh::VirtualGateway",
+    ),
+    operation("app-mesh", "ListVirtualNodes", "AWS::AppMesh::VirtualNode"),
+    operation(
+        "app-mesh",
+        "ListVirtualRouters",
+        "AWS::AppMesh::VirtualRouter",
+    ),
+    operation(
+        "app-mesh",
+        "ListVirtualServices",
+        "AWS::AppMesh::VirtualService",
+    ),
+    operation("appconfig", "GetApplication", "AWS::AppConfig::Application"),
+    operation(
+        "appconfig",
+        "GetDeploymentStrategy",
+        "AWS::AppConfig::DeploymentStrategy",
+    ),
+    operation("appconfig", "GetExtension", "AWS::AppConfig::Extension"),
+    operation(
+        "appconfig",
+        "GetExtensionAssociation",
+        "AWS::AppConfig::ExtensionAssociation",
+    ),
+    operation(
+        "appconfig",
+        "ListApplications",
+        "AWS::AppConfig::Application",
+    ),
+    operation(
+        "appconfig",
+        "ListConfigurationProfiles",
+        "AWS::AppConfig::ConfigurationProfile",
+    ),
+    operation(
+        "appconfig",
+        "ListDeploymentStrategies",
+        "AWS::AppConfig::DeploymentStrategy",
+    ),
+    operation(
+        "appconfig",
+        "ListEnvironments",
+        "AWS::AppConfig::Environment",
+    ),
+    operation(
+        "appconfig",
+        "ListExperimentDefinitions",
+        "AWS::ApiOnly::AppConfigExperiment",
+    ),
+    operation(
+        "appconfig",
+        "ListExtensionAssociations",
+        "AWS::AppConfig::ExtensionAssociation",
+    ),
+    operation("appconfig", "ListExtensions", "AWS::AppConfig::Extension"),
+    operation("appfabric", "GetAppBundle", "AWS::AppFabric::AppBundle"),
+    operation(
+        "appfabric",
+        "ListAppAuthorizations",
+        "AWS::AppFabric::AppAuthorization",
+    ),
+    operation("appfabric", "ListAppBundles", "AWS::AppFabric::AppBundle"),
 ];

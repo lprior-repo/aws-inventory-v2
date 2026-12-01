@@ -1,6 +1,7 @@
+use crate::kind_map::source::operation;
 use crate::kind_map::{
-    AdditionalEmissionMapping, ApiOnlyMapping, CfnMapping, MappingSource, OperationMapping,
-    RelationMapping, RelationPath, RelationSource, RelationTarget,
+    AdditionalEmissionMapping, ApiOnlyMapping, CfnMapping, MappingSource, RelationMapping,
+    RelationPath, RelationSource, RelationTarget,
 };
 
 pub(super) const SOURCE: MappingSource<'static> = MappingSource {
@@ -136,361 +137,269 @@ pub(super) const SOURCE: MappingSource<'static> = MappingSource {
         },
     ],
     operations: &[
-        OperationMapping {
-            service: "amp",
-            operation: "ListAnomalyDetectors",
-            kind: "AWS::APS::AnomalyDetector",
-        },
-        OperationMapping {
-            service: "amp",
-            operation: "ListRuleGroupsNamespaces",
-            kind: "AWS::APS::RuleGroupsNamespace",
-        },
-        OperationMapping {
-            service: "app-mesh",
-            operation: "ListGatewayRoutes",
-            kind: "AWS::AppMesh::GatewayRoute",
-        },
-        OperationMapping {
-            service: "app-mesh",
-            operation: "ListRoutes",
-            kind: "AWS::AppMesh::Route",
-        },
-        OperationMapping {
-            service: "backup",
-            operation: "ListBackupSelections",
-            kind: "AWS::Backup::BackupSelection",
-        },
-        OperationMapping {
-            service: "backup",
-            operation: "ListRestoreTestingSelections",
-            kind: "AWS::Backup::RestoreTestingSelection",
-        },
-        OperationMapping {
-            service: "bedrock-agent",
-            operation: "ListDataSources",
-            kind: "AWS::Bedrock::DataSource",
-        },
-        OperationMapping {
-            service: "bedrock-agent",
-            operation: "ListAgentAliases",
-            kind: "AWS::Bedrock::AgentAlias",
-        },
-        OperationMapping {
-            service: "athena",
-            operation: "ListNamedQueries",
-            kind: "AWS::Athena::NamedQuery",
-        },
-        OperationMapping {
-            service: "athena",
-            operation: "ListPreparedStatements",
-            kind: "AWS::Athena::PreparedStatement",
-        },
-        OperationMapping {
-            service: "codedeploy",
-            operation: "ListDeploymentGroups",
-            kind: "AWS::CodeDeploy::DeploymentGroup",
-        },
-        OperationMapping {
-            service: "appfabric",
-            operation: "ListIngestionDestinations",
-            kind: "AWS::AppFabric::IngestionDestination",
-        },
-        OperationMapping {
-            service: "codeartifact",
-            operation: "ListPackageGroups",
-            kind: "AWS::CodeArtifact::PackageGroup",
-        },
-        OperationMapping {
-            service: "cleanrooms",
-            operation: "ListAnalysisTemplates",
-            kind: "AWS::CleanRooms::AnalysisTemplate",
-        },
-        OperationMapping {
-            service: "cleanrooms",
-            operation: "ListConfiguredTableAssociations",
-            kind: "AWS::CleanRooms::ConfiguredTableAssociation",
-        },
-        OperationMapping {
-            service: "cleanrooms",
-            operation: "ListIdMappingTables",
-            kind: "AWS::CleanRooms::IdMappingTable",
-        },
-        OperationMapping {
-            service: "cleanrooms",
-            operation: "ListIdNamespaceAssociations",
-            kind: "AWS::CleanRooms::IdNamespaceAssociation",
-        },
-        OperationMapping {
-            service: "cleanrooms",
-            operation: "ListIntermediateTables",
-            kind: "AWS::CleanRooms::IntermediateTable",
-        },
-        OperationMapping {
-            service: "cleanrooms",
-            operation: "ListPrivacyBudgetTemplates",
-            kind: "AWS::CleanRooms::PrivacyBudgetTemplate",
-        },
-        OperationMapping {
-            service: "cleanrooms",
-            operation: "ListConfiguredAudienceModelAssociations",
-            kind: "AWS::ApiOnly::CleanRoomsConfiguredAudienceModelAssociation",
-        },
-        OperationMapping {
-            service: "cognito-identity-provider",
-            operation: "ListGroups",
-            kind: "AWS::Cognito::UserPoolGroup",
-        },
-        OperationMapping {
-            service: "cognito-identity-provider",
-            operation: "ListIdentityProviders",
-            kind: "AWS::Cognito::UserPoolIdentityProvider",
-        },
-        OperationMapping {
-            service: "cognito-identity-provider",
-            operation: "ListResourceServers",
-            kind: "AWS::Cognito::UserPoolResourceServer",
-        },
-        OperationMapping {
-            service: "cognito-identity-provider",
-            operation: "ListTerms",
-            kind: "AWS::Cognito::Terms",
-        },
-        OperationMapping {
-            service: "connect",
-            operation: "ListAgentStatuses",
-            kind: "AWS::Connect::AgentStatus",
-        },
-        OperationMapping {
-            service: "connect",
-            operation: "ListQuickConnects",
-            kind: "AWS::Connect::QuickConnect",
-        },
-        OperationMapping {
-            service: "connect",
-            operation: "ListUserHierarchyGroups",
-            kind: "AWS::Connect::UserHierarchyGroup",
-        },
-        OperationMapping {
-            service: "connect",
-            operation: "ListUsers",
-            kind: "AWS::Connect::User",
-        },
-        OperationMapping {
-            service: "connect",
-            operation: "ListViews",
-            kind: "AWS::Connect::View",
-        },
-        OperationMapping {
-            service: "connectcases",
-            operation: "ListLayouts",
-            kind: "AWS::Cases::Layout",
-        },
-        OperationMapping {
-            service: "connectcases",
-            operation: "ListTemplates",
-            kind: "AWS::Cases::Template",
-        },
-        OperationMapping {
-            service: "connecthealth",
-            operation: "ListSubscriptions",
-            kind: "AWS::ApiOnly::ConnectHealthSubscription",
-        },
-        OperationMapping {
-            service: "api-gateway",
-            operation: "GetAuthorizers",
-            kind: "AWS::ApiGateway::Authorizer",
-        },
-        OperationMapping {
-            service: "api-gateway",
-            operation: "GetRequestValidators",
-            kind: "AWS::ApiGateway::RequestValidator",
-        },
-        OperationMapping {
-            service: "api-gateway",
-            operation: "GetResources",
-            kind: "AWS::ApiGateway::Resource",
-        },
-        OperationMapping {
-            service: "apigatewayv2",
-            operation: "GetRoutes",
-            kind: "AWS::ApiGatewayV2::Route",
-        },
-        OperationMapping {
-            service: "apigatewayv2",
-            operation: "GetAuthorizers",
-            kind: "AWS::ApiGatewayV2::Authorizer",
-        },
-        OperationMapping {
-            service: "auditmanager",
-            operation: "ListAssessmentFrameworks",
-            kind: "AWS::AuditManager::AssessmentFramework",
-        },
-        OperationMapping {
-            service: "auditmanager",
-            operation: "ListControls",
-            kind: "AWS::ApiOnly::AuditManagerControl",
-        },
-        OperationMapping {
-            service: "batch",
-            operation: "ListJobs",
-            kind: "AWS::ApiOnly::BatchJob",
-        },
-        OperationMapping {
-            service: "batch",
-            operation: "ListQuotaShares",
-            kind: "AWS::Batch::QuotaShare",
-        },
-        OperationMapping {
-            service: "cloudwatch",
-            operation: "DescribeAlarms",
-            kind: "AWS::CloudWatch::Alarm",
-        },
-        OperationMapping {
-            service: "appsync",
-            operation: "ListDataSources",
-            kind: "AWS::AppSync::DataSource",
-        },
-        OperationMapping {
-            service: "appsync",
-            operation: "ListFunctions",
-            kind: "AWS::AppSync::FunctionConfiguration",
-        },
-        OperationMapping {
-            service: "appsync",
-            operation: "ListResolvers",
-            kind: "AWS::AppSync::Resolver",
-        },
-        OperationMapping {
-            service: "appsync",
-            operation: "ListTypes",
-            kind: "AWS::AppSync::Type",
-        },
-        OperationMapping {
-            service: "amplify",
-            operation: "ListApps",
-            kind: "AWS::Amplify::App",
-        },
-        OperationMapping {
-            service: "amplify",
-            operation: "ListBranches",
-            kind: "AWS::Amplify::Branch",
-        },
-        OperationMapping {
-            service: "amplify",
-            operation: "ListDomainAssociations",
-            kind: "AWS::Amplify::Domain",
-        },
-        OperationMapping {
-            service: "amplifyuibuilder",
-            operation: "ListComponents",
-            kind: "AWS::AmplifyUIBuilder::Component",
-        },
-        OperationMapping {
-            service: "amplifyuibuilder",
-            operation: "ListForms",
-            kind: "AWS::AmplifyUIBuilder::Form",
-        },
-        OperationMapping {
-            service: "amplifyuibuilder",
-            operation: "ListThemes",
-            kind: "AWS::AmplifyUIBuilder::Theme",
-        },
-        OperationMapping {
-            service: "apigatewayv2",
-            operation: "ListRoutingRules",
-            kind: "AWS::ApiGatewayV2::RoutingRule",
-        },
-        OperationMapping {
-            service: "acm-pca",
-            operation: "ListPermissions",
-            kind: "AWS::ACMPCA::Permission",
-        },
-        OperationMapping {
-            service: "cloudfront",
-            operation: "ListConnectionFunctions",
-            kind: "AWS::CloudFront::ConnectionFunction",
-        },
-        OperationMapping {
-            service: "athena",
-            operation: "ListDatabases",
-            kind: "AWS::ApiOnly::AthenaDatabase",
-        },
-        OperationMapping {
-            service: "apigateway",
-            operation: "GetModels",
-            kind: "AWS::ApiGateway::Model",
-        },
-        OperationMapping {
-            service: "bedrock-agent",
-            operation: "ListAgentActionGroups",
-            kind: "AWS::ApiOnly::BedrockAgentActionGroup",
-        },
-        OperationMapping {
-            service: "bedrock-agent",
-            operation: "ListAgentCollaborators",
-            kind: "AWS::ApiOnly::BedrockAgentCollaborator",
-        },
-        OperationMapping {
-            service: "bedrock-agent",
-            operation: "ListAgentKnowledgeBases",
-            kind: "AWS::ApiOnly::BedrockAgentKnowledgeBaseAssociation",
-        },
-        OperationMapping {
-            service: "bedrock-agent",
-            operation: "ListFlowAliases",
-            kind: "AWS::Bedrock::FlowAlias",
-        },
-        OperationMapping {
-            service: "bedrock-agentcore-control",
-            operation: "ListAgentRuntimeEndpoints",
-            kind: "AWS::ApiOnly::BedrockAgentCoreRuntimeEndpoint",
-        },
-        OperationMapping {
-            service: "bedrock-agentcore-control",
-            operation: "ListGatewayRateLimits",
-            kind: "AWS::ApiOnly::BedrockAgentCoreGatewayRateLimit",
-        },
-        OperationMapping {
-            service: "bedrock-agentcore-control",
-            operation: "ListGatewayTargets",
-            kind: "AWS::ApiOnly::BedrockAgentCoreGatewayTarget",
-        },
-        OperationMapping {
-            service: "bedrock-agentcore-control",
-            operation: "ListHarnessEndpoints",
-            kind: "AWS::ApiOnly::BedrockAgentCoreHarnessEndpoint",
-        },
-        OperationMapping {
-            service: "bedrock-agentcore-control",
-            operation: "ListPaymentConnectors",
-            kind: "AWS::ApiOnly::BedrockAgentCorePaymentConnector",
-        },
-        OperationMapping {
-            service: "bedrock-agentcore-control",
-            operation: "ListPolicySummaries",
-            kind: "AWS::ApiOnly::BedrockAgentCorePolicy",
-        },
-        OperationMapping {
-            service: "apigatewayv2",
-            operation: "ListProductPages",
-            kind: "AWS::ApiOnly::ApiGatewayPortalProductPage",
-        },
-        OperationMapping {
-            service: "apigatewayv2",
-            operation: "ListProductRestEndpointPages",
-            kind: "AWS::ApiOnly::ApiGatewayPortalProductRestEndpointPage",
-        },
-        OperationMapping {
-            service: "cloudformation",
-            operation: "ListStackResources",
-            kind: "AWS::ApiOnly::CloudFormationStackResource",
-        },
-        OperationMapping {
-            service: "bedrock-agent",
-            operation: "ListVpcConfigurations",
-            kind: "AWS::ApiOnly::BedrockAgentVpcConfiguration",
-        },
+        operation("amp", "ListAnomalyDetectors", "AWS::APS::AnomalyDetector"),
+        operation(
+            "amp",
+            "ListRuleGroupsNamespaces",
+            "AWS::APS::RuleGroupsNamespace",
+        ),
+        operation(
+            "app-mesh",
+            "ListGatewayRoutes",
+            "AWS::AppMesh::GatewayRoute",
+        ),
+        operation("app-mesh", "ListRoutes", "AWS::AppMesh::Route"),
+        operation(
+            "backup",
+            "ListBackupSelections",
+            "AWS::Backup::BackupSelection",
+        ),
+        operation(
+            "backup",
+            "ListRestoreTestingSelections",
+            "AWS::Backup::RestoreTestingSelection",
+        ),
+        operation(
+            "bedrock-agent",
+            "ListDataSources",
+            "AWS::Bedrock::DataSource",
+        ),
+        operation(
+            "bedrock-agent",
+            "ListAgentAliases",
+            "AWS::Bedrock::AgentAlias",
+        ),
+        operation("athena", "ListNamedQueries", "AWS::Athena::NamedQuery"),
+        operation(
+            "athena",
+            "ListPreparedStatements",
+            "AWS::Athena::PreparedStatement",
+        ),
+        operation(
+            "codedeploy",
+            "ListDeploymentGroups",
+            "AWS::CodeDeploy::DeploymentGroup",
+        ),
+        operation(
+            "appfabric",
+            "ListIngestionDestinations",
+            "AWS::AppFabric::IngestionDestination",
+        ),
+        operation(
+            "codeartifact",
+            "ListPackageGroups",
+            "AWS::CodeArtifact::PackageGroup",
+        ),
+        operation(
+            "cleanrooms",
+            "ListAnalysisTemplates",
+            "AWS::CleanRooms::AnalysisTemplate",
+        ),
+        operation(
+            "cleanrooms",
+            "ListConfiguredTableAssociations",
+            "AWS::CleanRooms::ConfiguredTableAssociation",
+        ),
+        operation(
+            "cleanrooms",
+            "ListIdMappingTables",
+            "AWS::CleanRooms::IdMappingTable",
+        ),
+        operation(
+            "cleanrooms",
+            "ListIdNamespaceAssociations",
+            "AWS::CleanRooms::IdNamespaceAssociation",
+        ),
+        operation(
+            "cleanrooms",
+            "ListIntermediateTables",
+            "AWS::CleanRooms::IntermediateTable",
+        ),
+        operation(
+            "cleanrooms",
+            "ListPrivacyBudgetTemplates",
+            "AWS::CleanRooms::PrivacyBudgetTemplate",
+        ),
+        operation(
+            "cleanrooms",
+            "ListConfiguredAudienceModelAssociations",
+            "AWS::ApiOnly::CleanRoomsConfiguredAudienceModelAssociation",
+        ),
+        operation(
+            "cognito-identity-provider",
+            "ListGroups",
+            "AWS::Cognito::UserPoolGroup",
+        ),
+        operation(
+            "cognito-identity-provider",
+            "ListIdentityProviders",
+            "AWS::Cognito::UserPoolIdentityProvider",
+        ),
+        operation(
+            "cognito-identity-provider",
+            "ListResourceServers",
+            "AWS::Cognito::UserPoolResourceServer",
+        ),
+        operation(
+            "cognito-identity-provider",
+            "ListTerms",
+            "AWS::Cognito::Terms",
+        ),
+        operation("connect", "ListAgentStatuses", "AWS::Connect::AgentStatus"),
+        operation("connect", "ListQuickConnects", "AWS::Connect::QuickConnect"),
+        operation(
+            "connect",
+            "ListUserHierarchyGroups",
+            "AWS::Connect::UserHierarchyGroup",
+        ),
+        operation("connect", "ListUsers", "AWS::Connect::User"),
+        operation("connect", "ListViews", "AWS::Connect::View"),
+        operation("connectcases", "ListLayouts", "AWS::Cases::Layout"),
+        operation("connectcases", "ListTemplates", "AWS::Cases::Template"),
+        operation(
+            "connecthealth",
+            "ListSubscriptions",
+            "AWS::ApiOnly::ConnectHealthSubscription",
+        ),
+        operation(
+            "api-gateway",
+            "GetAuthorizers",
+            "AWS::ApiGateway::Authorizer",
+        ),
+        operation(
+            "api-gateway",
+            "GetRequestValidators",
+            "AWS::ApiGateway::RequestValidator",
+        ),
+        operation("api-gateway", "GetResources", "AWS::ApiGateway::Resource"),
+        operation("apigatewayv2", "GetRoutes", "AWS::ApiGatewayV2::Route"),
+        operation(
+            "apigatewayv2",
+            "GetAuthorizers",
+            "AWS::ApiGatewayV2::Authorizer",
+        ),
+        operation(
+            "auditmanager",
+            "ListAssessmentFrameworks",
+            "AWS::AuditManager::AssessmentFramework",
+        ),
+        operation(
+            "auditmanager",
+            "ListControls",
+            "AWS::ApiOnly::AuditManagerControl",
+        ),
+        operation("batch", "ListJobs", "AWS::ApiOnly::BatchJob"),
+        operation("batch", "ListQuotaShares", "AWS::Batch::QuotaShare"),
+        operation("cloudwatch", "DescribeAlarms", "AWS::CloudWatch::Alarm"),
+        operation("appsync", "ListDataSources", "AWS::AppSync::DataSource"),
+        operation(
+            "appsync",
+            "ListFunctions",
+            "AWS::AppSync::FunctionConfiguration",
+        ),
+        operation("appsync", "ListResolvers", "AWS::AppSync::Resolver"),
+        operation("appsync", "ListTypes", "AWS::AppSync::Type"),
+        operation("amplify", "ListApps", "AWS::Amplify::App"),
+        operation("amplify", "ListBranches", "AWS::Amplify::Branch"),
+        operation("amplify", "ListDomainAssociations", "AWS::Amplify::Domain"),
+        operation(
+            "amplifyuibuilder",
+            "ListComponents",
+            "AWS::AmplifyUIBuilder::Component",
+        ),
+        operation(
+            "amplifyuibuilder",
+            "ListForms",
+            "AWS::AmplifyUIBuilder::Form",
+        ),
+        operation(
+            "amplifyuibuilder",
+            "ListThemes",
+            "AWS::AmplifyUIBuilder::Theme",
+        ),
+        operation(
+            "apigatewayv2",
+            "ListRoutingRules",
+            "AWS::ApiGatewayV2::RoutingRule",
+        ),
+        operation("acm-pca", "ListPermissions", "AWS::ACMPCA::Permission"),
+        operation(
+            "cloudfront",
+            "ListConnectionFunctions",
+            "AWS::CloudFront::ConnectionFunction",
+        ),
+        operation("athena", "ListDatabases", "AWS::ApiOnly::AthenaDatabase"),
+        operation("apigateway", "GetModels", "AWS::ApiGateway::Model"),
+        operation(
+            "bedrock-agent",
+            "ListAgentActionGroups",
+            "AWS::ApiOnly::BedrockAgentActionGroup",
+        ),
+        operation(
+            "bedrock-agent",
+            "ListAgentCollaborators",
+            "AWS::ApiOnly::BedrockAgentCollaborator",
+        ),
+        operation(
+            "bedrock-agent",
+            "ListAgentKnowledgeBases",
+            "AWS::ApiOnly::BedrockAgentKnowledgeBaseAssociation",
+        ),
+        operation(
+            "bedrock-agent",
+            "ListFlowAliases",
+            "AWS::Bedrock::FlowAlias",
+        ),
+        operation(
+            "bedrock-agentcore-control",
+            "ListAgentRuntimeEndpoints",
+            "AWS::ApiOnly::BedrockAgentCoreRuntimeEndpoint",
+        ),
+        operation(
+            "bedrock-agentcore-control",
+            "ListGatewayRateLimits",
+            "AWS::ApiOnly::BedrockAgentCoreGatewayRateLimit",
+        ),
+        operation(
+            "bedrock-agentcore-control",
+            "ListGatewayTargets",
+            "AWS::ApiOnly::BedrockAgentCoreGatewayTarget",
+        ),
+        operation(
+            "bedrock-agentcore-control",
+            "ListHarnessEndpoints",
+            "AWS::ApiOnly::BedrockAgentCoreHarnessEndpoint",
+        ),
+        operation(
+            "bedrock-agentcore-control",
+            "ListPaymentConnectors",
+            "AWS::ApiOnly::BedrockAgentCorePaymentConnector",
+        ),
+        operation(
+            "bedrock-agentcore-control",
+            "ListPolicySummaries",
+            "AWS::ApiOnly::BedrockAgentCorePolicy",
+        ),
+        operation(
+            "apigatewayv2",
+            "ListProductPages",
+            "AWS::ApiOnly::ApiGatewayPortalProductPage",
+        ),
+        operation(
+            "apigatewayv2",
+            "ListProductRestEndpointPages",
+            "AWS::ApiOnly::ApiGatewayPortalProductRestEndpointPage",
+        ),
+        operation(
+            "cloudformation",
+            "ListStackResources",
+            "AWS::ApiOnly::CloudFormationStackResource",
+        ),
+        operation(
+            "bedrock-agent",
+            "ListVpcConfigurations",
+            "AWS::ApiOnly::BedrockAgentVpcConfiguration",
+        ),
     ],
     additional_emissions: &[
         AdditionalEmissionMapping {

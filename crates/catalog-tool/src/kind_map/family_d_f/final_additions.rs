@@ -1,6 +1,7 @@
+use crate::kind_map::source::operation;
 use crate::kind_map::{
-    ApiOnlyMapping, CfnMapping, MappingSource, OperationMapping, RelationMapping, RelationPath,
-    RelationSource, RelationTarget,
+    ApiOnlyMapping, CfnMapping, MappingSource, RelationMapping, RelationPath, RelationSource,
+    RelationTarget,
 };
 
 pub(super) const SOURCE: MappingSource<'static> = MappingSource {
@@ -102,136 +103,120 @@ pub(super) const SOURCE: MappingSource<'static> = MappingSource {
         },
     ],
     operations: &[
-        OperationMapping {
-            service: "dataexchange",
-            operation: "ListEventActions",
-            kind: "AWS::ApiOnly::DataExchangeEventAction",
-        },
-        OperationMapping {
-            service: "directory-service",
-            operation: "DescribeEventTopics",
-            kind: "AWS::ApiOnly::DirectoryServiceEventTopicSubscription",
-        },
-        OperationMapping {
-            service: "elasticache",
-            operation: "DescribeReservedCacheNodes",
-            kind: "AWS::ApiOnly::ElastiCacheReservedCacheNode",
-        },
-        OperationMapping {
-            service: "elasticsearch-service",
-            operation: "DescribeReservedElasticsearchInstances",
-            kind: "AWS::ApiOnly::ElasticsearchReservedInstance",
-        },
-        OperationMapping {
-            service: "frauddetector",
-            operation: "GetBatchImportJobs",
-            kind: "AWS::ApiOnly::FraudDetectorBatchImportJob",
-        },
-        OperationMapping {
-            service: "frauddetector",
-            operation: "GetBatchPredictionJobs",
-            kind: "AWS::ApiOnly::FraudDetectorBatchPredictionJob",
-        },
-        OperationMapping {
-            service: "fsx",
-            operation: "DescribeDataRepositoryTasks",
-            kind: "AWS::ApiOnly::FSxDataRepositoryTask",
-        },
-        OperationMapping {
-            service: "emr",
-            operation: "ListNotebookExecutions",
-            kind: "AWS::ApiOnly::EMRNotebookExecution",
-        },
-        OperationMapping {
-            service: "emr",
-            operation: "ListStudioSessionMappings",
-            kind: "AWS::EMR::StudioSessionMapping",
-        },
-        OperationMapping {
-            service: "dataexchange",
-            operation: "ListDataSetRevisions",
-            kind: "AWS::ApiOnly::DataExchangeRevision",
-        },
-        OperationMapping {
-            service: "ecr",
-            operation: "DescribeImages",
-            kind: "AWS::ApiOnly::ECRImage",
-        },
-        OperationMapping {
-            service: "ecr-public",
-            operation: "DescribeImages",
-            kind: "AWS::ApiOnly::ECRPublicImage",
-        },
-        OperationMapping {
-            service: "detective",
-            operation: "ListInvitations",
-            kind: "AWS::ApiOnly::DetectiveInvitation",
-        },
-        OperationMapping {
-            service: "detective",
-            operation: "ListOrganizationAdminAccounts",
-            kind: "AWS::ApiOnly::DetectiveOrganizationAdministrator",
-        },
-        OperationMapping {
-            service: "direct-connect",
-            operation: "DescribeDirectConnectGatewayAssociationProposals",
-            kind: "AWS::ApiOnly::DirectConnectGatewayAssociationProposal",
-        },
-        OperationMapping {
-            service: "direct-connect",
-            operation: "DescribeDirectConnectGatewayAssociations",
-            kind: "AWS::DirectConnect::DirectConnectGatewayAssociation",
-        },
-        OperationMapping {
-            service: "direct-connect",
-            operation: "DescribeDirectConnectGatewayAttachments",
-            kind: "AWS::ApiOnly::DirectConnectGatewayAttachment",
-        },
-        OperationMapping {
-            service: "endusermessaging",
-            operation: "ListJobs",
-            kind: "AWS::ApiOnly::EndUserMessagingJob",
-        },
-        OperationMapping {
-            service: "dsql",
-            operation: "ListStreams",
-            kind: "AWS::ApiOnly::DSQLStream",
-        },
-        OperationMapping {
-            service: "emr-serverless",
-            operation: "ListJobRuns",
-            kind: "AWS::ApiOnly::EMRServerlessJobRun",
-        },
-        OperationMapping {
-            service: "emr-serverless",
-            operation: "ListSessions",
-            kind: "AWS::ApiOnly::EMRServerlessSession",
-        },
-        OperationMapping {
-            service: "detective",
-            operation: "ListMembers",
-            kind: "AWS::ApiOnly::DetectiveGraphMembership",
-        },
-        OperationMapping {
-            service: "fms",
-            operation: "ListAppsLists",
-            kind: "AWS::FMS::ApplicationsList",
-        },
-        OperationMapping {
-            service: "fms",
-            operation: "ListProtocolsLists",
-            kind: "AWS::FMS::ProtocolsList",
-        },
-        OperationMapping {
-            service: "drs",
-            operation: "ListRecoveryPlanSteps",
-            kind: "AWS::ApiOnly::DRSRecoveryPlanStep",
-        },
-        OperationMapping {
-            service: "drs",
-            operation: "ListRecoveryPlanExecutionSteps",
-            kind: "AWS::ApiOnly::DRSRecoveryPlanExecutionStep",
-        },
+        operation(
+            "dataexchange",
+            "ListEventActions",
+            "AWS::ApiOnly::DataExchangeEventAction",
+        ),
+        operation(
+            "directory-service",
+            "DescribeEventTopics",
+            "AWS::ApiOnly::DirectoryServiceEventTopicSubscription",
+        ),
+        operation(
+            "elasticache",
+            "DescribeReservedCacheNodes",
+            "AWS::ApiOnly::ElastiCacheReservedCacheNode",
+        ),
+        operation(
+            "elasticsearch-service",
+            "DescribeReservedElasticsearchInstances",
+            "AWS::ApiOnly::ElasticsearchReservedInstance",
+        ),
+        operation(
+            "frauddetector",
+            "GetBatchImportJobs",
+            "AWS::ApiOnly::FraudDetectorBatchImportJob",
+        ),
+        operation(
+            "frauddetector",
+            "GetBatchPredictionJobs",
+            "AWS::ApiOnly::FraudDetectorBatchPredictionJob",
+        ),
+        operation(
+            "fsx",
+            "DescribeDataRepositoryTasks",
+            "AWS::ApiOnly::FSxDataRepositoryTask",
+        ),
+        operation(
+            "emr",
+            "ListNotebookExecutions",
+            "AWS::ApiOnly::EMRNotebookExecution",
+        ),
+        operation(
+            "emr",
+            "ListStudioSessionMappings",
+            "AWS::EMR::StudioSessionMapping",
+        ),
+        operation(
+            "dataexchange",
+            "ListDataSetRevisions",
+            "AWS::ApiOnly::DataExchangeRevision",
+        ),
+        operation("ecr", "DescribeImages", "AWS::ApiOnly::ECRImage"),
+        operation(
+            "ecr-public",
+            "DescribeImages",
+            "AWS::ApiOnly::ECRPublicImage",
+        ),
+        operation(
+            "detective",
+            "ListInvitations",
+            "AWS::ApiOnly::DetectiveInvitation",
+        ),
+        operation(
+            "detective",
+            "ListOrganizationAdminAccounts",
+            "AWS::ApiOnly::DetectiveOrganizationAdministrator",
+        ),
+        operation(
+            "direct-connect",
+            "DescribeDirectConnectGatewayAssociationProposals",
+            "AWS::ApiOnly::DirectConnectGatewayAssociationProposal",
+        ),
+        operation(
+            "direct-connect",
+            "DescribeDirectConnectGatewayAssociations",
+            "AWS::DirectConnect::DirectConnectGatewayAssociation",
+        ),
+        operation(
+            "direct-connect",
+            "DescribeDirectConnectGatewayAttachments",
+            "AWS::ApiOnly::DirectConnectGatewayAttachment",
+        ),
+        operation(
+            "endusermessaging",
+            "ListJobs",
+            "AWS::ApiOnly::EndUserMessagingJob",
+        ),
+        operation("dsql", "ListStreams", "AWS::ApiOnly::DSQLStream"),
+        operation(
+            "emr-serverless",
+            "ListJobRuns",
+            "AWS::ApiOnly::EMRServerlessJobRun",
+        ),
+        operation(
+            "emr-serverless",
+            "ListSessions",
+            "AWS::ApiOnly::EMRServerlessSession",
+        ),
+        operation(
+            "detective",
+            "ListMembers",
+            "AWS::ApiOnly::DetectiveGraphMembership",
+        ),
+        operation("fms", "ListAppsLists", "AWS::FMS::ApplicationsList"),
+        operation("fms", "ListProtocolsLists", "AWS::FMS::ProtocolsList"),
+        operation(
+            "drs",
+            "ListRecoveryPlanSteps",
+            "AWS::ApiOnly::DRSRecoveryPlanStep",
+        ),
+        operation(
+            "drs",
+            "ListRecoveryPlanExecutionSteps",
+            "AWS::ApiOnly::DRSRecoveryPlanExecutionStep",
+        ),
     ],
     relations: &[
         RelationMapping {
