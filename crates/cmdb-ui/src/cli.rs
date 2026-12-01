@@ -43,7 +43,7 @@ pub fn with_lod(command: Command, lod: Option<&str>) -> Result<Command, String> 
 }
 
 pub fn set_startup_config(config: WorkerConfig) {
-    let _ = STARTUP.set(config);
+    STARTUP.get_or_init(|| config);
 }
 
 pub fn startup_config() -> WorkerConfig {

@@ -125,9 +125,11 @@ fn sweep_down(
     keyed: &mut Vec<(u32, usize)>,
     adj: &Adjacency,
 ) -> bool {
-    layers.iter_mut().skip(1).fold(false, |changed, layer| {
-        sort_layer(layer, &adj.preds, positions, keyed) || changed
-    })
+    let mut changed = false;
+    layers.iter_mut().skip(1).for_each(|layer| {
+        changed |= sort_layer(layer, &adj.preds, positions, keyed);
+    });
+    changed
 }
 
 fn sweep_up(
@@ -137,13 +139,11 @@ fn sweep_up(
     adj: &Adjacency,
 ) -> bool {
     let last = layers.len().saturating_sub(1);
-    layers
-        .iter_mut()
-        .take(last)
-        .rev()
-        .fold(false, |changed, layer| {
-            sort_layer(layer, &adj.succs, positions, keyed) || changed
-        })
+    let mut changed = false;
+    layers.iter_mut().take(last).rev().for_each(|layer| {
+        changed |= sort_layer(layer, &adj.succs, positions, keyed);
+    });
+    changed
 }
 
 fn update_positions(layer: &[usize], positions: &mut [f32]) {
