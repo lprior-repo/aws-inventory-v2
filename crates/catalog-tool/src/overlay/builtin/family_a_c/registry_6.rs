@@ -77,15 +77,13 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .flatten()
                 .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "clouddirectory",
             [
                 super::clouddirectory_0::part_0()?,
                 super::clouddirectory_0::part_1()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::clouddirectory_0::MODEL_DEFERRALS,
         )?,
     ])
 }

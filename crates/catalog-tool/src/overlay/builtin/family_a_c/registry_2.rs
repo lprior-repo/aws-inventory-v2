@@ -79,16 +79,14 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             ],
             super::appstream_0::MODEL_DEFERRALS,
         )?,
-        service(
+        super::support::model_deferred_service(
             "appsync",
             [
                 super::appsync_0::part_0()?,
                 super::appsync_0::part_1()?,
                 super::appsync_0::part_2()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::appsync_0::MODEL_DEFERRALS,
         )?,
     ])
 }

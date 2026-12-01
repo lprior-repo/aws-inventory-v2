@@ -2,16 +2,14 @@ use super::support::{NameError, ServiceOverlay, service};
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     Ok(vec![
-        service(
+        super::support::model_deferred_service(
             "cloudformation",
             [
                 super::cloudformation_0::part_0()?,
                 super::cloudformation_1::part_1()?,
                 super::cloudformation_2::part_2()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::cloudformation_0::MODEL_DEFERRALS,
         )?,
         service(
             "cloudfront-keyvaluestore",
@@ -53,16 +51,14 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .flatten()
                 .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "cloudtrail",
             [
                 super::cloudtrail_0::part_0()?,
                 super::cloudtrail_0::part_1()?,
                 super::cloudtrail_0::part_2()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::cloudtrail_0::MODEL_DEFERRALS,
         )?,
         service(
             "cloudtrail-data",

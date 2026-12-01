@@ -67,12 +67,10 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             [super::chatbot_0::part_0()?, super::chatbot_0::part_1()?],
             super::chatbot_0::MODEL_DEFERRALS,
         )?,
-        service(
+        super::support::model_deferred_service(
             "chime",
-            [super::chime_0::part_0()?, super::chime_0::part_1()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::chime_0::part_0()?, super::chime_0::part_1()?],
+            super::chime_0::MODEL_DEFERRALS,
         )?,
     ])
 }
