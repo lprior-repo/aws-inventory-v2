@@ -81,49 +81,11 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "GetPartnership",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("partnershipId")?,
-                    Binding::From {
-                        operation: name("ListPartnerships")?,
-                        path: path("partnershipId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("partnershipId")?],
-                exclude_response_members: vec![path("email")?, path("phone")?],
-                ..read(
-                    "$",
-                    Identity::Key(vec![path("partnershipId")?]),
-                    Scope::Region,
-                    Paginator::None,
-                )?
-            },
+            get_contact_redacted("partnershipId", "ListPartnerships")?,
         ),
         (
             "GetProfile",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("profileId")?,
-                    Binding::From {
-                        operation: name("ListProfiles")?,
-                        path: path("profileId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("profileId")?],
-                exclude_response_members: vec![path("email")?, path("phone")?],
-                ..read(
-                    "$",
-                    Identity::Key(vec![path("profileId")?]),
-                    Scope::Region,
-                    Paginator::None,
-                )?
-            },
+            get_contact_redacted("profileId", "ListProfiles")?,
         ),
         ("GetTransformer", denied(DenyReason::Content)),
         (
@@ -135,45 +97,18 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListCapabilities",
-            OperationOverlay {
-                queryable: vec![path("capabilityId")?],
-                ..read(
-                    "capabilities",
-                    Identity::Key(vec![path("capabilityId")?]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
+            list_keyed_items("capabilityId", "capabilities")?,
         ),
         (
             "ListPartnerships",
-            OperationOverlay {
-                queryable: vec![path("partnershipId")?],
-                ..read(
-                    "partnerships",
-                    Identity::Key(vec![path("partnershipId")?]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
+            list_keyed_items("partnershipId", "partnerships")?,
         ),
     ])
 }
 
 pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
-            "ListProfiles",
-            OperationOverlay {
-                queryable: vec![path("profileId")?],
-                ..read(
-                    "profiles",
-                    Identity::Key(vec![path("profileId")?]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
+        ("ListProfiles", list_keyed_items("profileId", "profiles")?),
         (
             "ListTagsForResource",
             deferred_missing_binding(
@@ -253,4 +188,39 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
     ])
+}
+
+fn get_contact_redacted(key: &str, parent: &str) -> Result<OperationOverlay, NameError> {
+    Ok(OperationOverlay {
+        class: Some(OverlayClass::Expand),
+        bind: [(
+            path(key)?,
+            Binding::From {
+                operation: name(parent)?,
+                path: path(key)?,
+            },
+        )]
+        .into_iter()
+        .collect(),
+        queryable: vec![path(key)?],
+        exclude_response_members: vec![path("email")?, path("phone")?],
+        ..read(
+            "$",
+            Identity::Key(vec![path(key)?]),
+            Scope::Region,
+            Paginator::None,
+        )?
+    })
+}
+
+fn list_keyed_items(key: &str, items: &str) -> Result<OperationOverlay, NameError> {
+    Ok(OperationOverlay {
+        queryable: vec![path(key)?],
+        ..read(
+            items,
+            Identity::Key(vec![path(key)?]),
+            Scope::Region,
+            token("nextToken", "nextToken")?,
+        )?
+    })
 }

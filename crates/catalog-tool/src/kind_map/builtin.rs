@@ -42,6 +42,27 @@ const EMPTY: MappingSource<'static> = MappingSource {
     additional_emissions: &[],
 };
 
+impl MappingSource<'static> {
+    const fn only_cfn(cfn: &'static [super::CfnMapping<'static>]) -> Self {
+        Self { cfn, ..EMPTY }
+    }
+
+    const fn only_api_only(api_only: &'static [super::ApiOnlyMapping<'static>]) -> Self {
+        Self { api_only, ..EMPTY }
+    }
+
+    const fn only_operations(operations: &'static [super::OperationMapping<'static>]) -> Self {
+        Self {
+            operations,
+            ..EMPTY
+        }
+    }
+
+    const fn only_relations(relations: &'static [super::RelationMapping<'static>]) -> Self {
+        Self { relations, ..EMPTY }
+    }
+}
+
 pub(super) const SOURCE: MappingSource<'static> = MappingSource {
     version: 1,
     reviewer: "Automated model review; no human approval; limited explicit scope",
