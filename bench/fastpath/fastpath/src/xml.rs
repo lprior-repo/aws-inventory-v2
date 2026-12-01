@@ -77,6 +77,58 @@ mod simd {
     }
 }
 
+/// NEON backend (aarch64), same API as the AVX2 module.
+#[cfg(target_arch = "aarch64")]
+mod simd {
+    //! SAFETY (whole module): NEON is part of the aarch64 baseline; loads read
+    //! exactly the borrowed 32-byte array.
+    use crate::json::simd::mask32;
+    use std::arch::aarch64::*;
+
+    #[inline(always)]
+    #[allow(unused_unsafe)]
+    fn load(p: &[u8; 32]) -> (uint8x16_t, uint8x16_t) {
+        unsafe { (vld1q_u8(p.as_ptr()), vld1q_u8(p.as_ptr().add(16))) }
+    }
+
+    #[inline(always)]
+    #[allow(unused_unsafe)]
+    fn eq(v: (uint8x16_t, uint8x16_t), b: u8) -> u32 {
+        unsafe {
+            let n = vdupq_n_u8(b);
+            mask32(vceqq_u8(v.0, n), vceqq_u8(v.1, n))
+        }
+    }
+
+    #[inline(always)]
+    pub fn lt_amp(p: &[u8; 32]) -> (u32, u32) {
+        let v = load(p);
+        (eq(v, b'<'), eq(v, b'&'))
+    }
+
+    #[inline(always)]
+    #[allow(unused_unsafe)]
+    pub fn json_special(p: &[u8; 32]) -> u32 {
+        let v = load(p);
+        let ctl = unsafe {
+            let t = vdupq_n_u8(0x20);
+            mask32(vcltq_u8(v.0, t), vcltq_u8(v.1, t))
+        };
+        eq(v, b'"') | eq(v, b'\\') | ctl
+    }
+
+    #[inline(always)]
+    #[allow(unused_unsafe)]
+    pub fn name_end(p: &[u8; 32]) -> u32 {
+        let v = load(p);
+        let ws = unsafe {
+            let t = vdupq_n_u8(0x20);
+            mask32(vcleq_u8(v.0, t), vcleq_u8(v.1, t))
+        };
+        eq(v, b'>') | eq(v, b'/') | ws
+    }
+}
+
 impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
     #[inline(always)]
     pub fn new(b: &'a [u8]) -> Self {
@@ -98,7 +150,7 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
     fn find_lt(&self, from: usize) -> Result<(usize, bool), DecodeError> {
         let mut at = from;
         let mut amp = false;
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         if SIMD {
             while let Some(w) = self.b.get(at..at + 32) {
                 let (lt, a) = simd::lt_amp(w.try_into().unwrap_or(&[0; 32]));
@@ -188,7 +240,7 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
     pub fn json_str(&self, out: &mut Vec<u8>, s: Span) -> Result<(), DecodeError> {
         let (a, b) = (s.start as usize, s.end as usize);
         let len = b - a;
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         if SIMD && s.kind == Kind::Str && len <= 32 {
             if let Some(w) = self.b.get(a..a + 32) {
                 let w: &[u8; 32] = w.try_into().unwrap_or(&[0; 32]);
@@ -235,7 +287,7 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
     pub fn open(&mut self, lt: usize) -> Result<Tag, DecodeError> {
         let start = lt + 1;
         let mut at = start;
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         if SIMD {
             if let Some(w) = self.b.get(at..at + 32) {
                 let m = simd::name_end(w.try_into().unwrap_or(&[0; 32]));
@@ -507,15 +559,17 @@ mod tests {
             format!("long={}", "v".repeat(70)),
         ];
         assert_eq!(walk::<false>(doc.as_bytes()), expect);
-        #[cfg(target_arch = "x86_64")]
-        if std::is_x86_feature_detected!("avx2") {
-            // SAFETY: AVX2 detected.
+        if crate::simd_supported() {
+            #[cfg(target_arch = "x86_64")]
+            // SAFETY: simd_supported() checked the features at runtime.
             assert_eq!(unsafe { walk_avx2(doc.as_bytes()) }, expect);
+            #[cfg(target_arch = "aarch64")]
+            assert_eq!(walk::<true>(doc.as_bytes()), expect);
         }
     }
 
     #[cfg(target_arch = "x86_64")]
-    #[target_feature(enable = "avx2")]
+    #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
     unsafe fn walk_avx2(doc: &[u8]) -> Vec<String> {
         walk::<true>(doc)
     }

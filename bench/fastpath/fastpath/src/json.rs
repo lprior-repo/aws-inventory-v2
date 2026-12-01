@@ -121,6 +121,103 @@ mod simd {
     }
 }
 
+/// NEON backend (aarch64): same API as the AVX2 module. NEON has no
+/// movemask, so byte masks are built with simdjson's AND-with-bit-weights
+/// plus pairwise-add reduction.
+#[cfg(target_arch = "aarch64")]
+pub(crate) mod simd {
+    //! SAFETY (whole module): NEON is part of the aarch64 baseline, so every
+    //! intrinsic is available; loads read exactly the borrowed array.
+    use std::arch::aarch64::*;
+
+    pub struct Masks {
+        pub quote: u64,
+        pub backslash: u64,
+        pub open: u64,
+        pub close: u64,
+    }
+
+    const WEIGHTS: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128];
+
+    /// 64 comparison lanes (0xFF/0x00) -> 64-bit mask, bit i = byte i.
+    #[inline(always)]
+    #[allow(unused_unsafe)]
+    pub(crate) fn mask64(c: [uint8x16_t; 4]) -> u64 {
+        unsafe {
+            let w = vld1q_u8(WEIGHTS.as_ptr());
+            let s0 = vpaddq_u8(vandq_u8(c[0], w), vandq_u8(c[1], w));
+            let s1 = vpaddq_u8(vandq_u8(c[2], w), vandq_u8(c[3], w));
+            let s = vpaddq_u8(s0, s1);
+            let s = vpaddq_u8(s, s);
+            vgetq_lane_u64::<0>(vreinterpretq_u64_u8(s))
+        }
+    }
+
+    /// 32 comparison lanes -> 32-bit mask.
+    #[inline(always)]
+    #[allow(unused_unsafe)]
+    pub(crate) fn mask32(c0: uint8x16_t, c1: uint8x16_t) -> u32 {
+        unsafe {
+            let w = vld1q_u8(WEIGHTS.as_ptr());
+            let s = vpaddq_u8(vandq_u8(c0, w), vandq_u8(c1, w));
+            let s = vpaddq_u8(s, s);
+            let s = vpaddq_u8(s, s);
+            vgetq_lane_u32::<0>(vreinterpretq_u32_u8(s))
+        }
+    }
+
+    #[inline(always)]
+    #[allow(unused_unsafe)]
+    pub fn masks(block: &[u8; 64]) -> Masks {
+        unsafe {
+            let p = block.as_ptr();
+            let v = [
+                vld1q_u8(p),
+                vld1q_u8(p.add(16)),
+                vld1q_u8(p.add(32)),
+                vld1q_u8(p.add(48)),
+            ];
+            let fold = vdupq_n_u8(0x20);
+            let f = [
+                vorrq_u8(v[0], fold),
+                vorrq_u8(v[1], fold),
+                vorrq_u8(v[2], fold),
+                vorrq_u8(v[3], fold),
+            ];
+            let eq = |x: &[uint8x16_t; 4], b: u8| {
+                let n = vdupq_n_u8(b);
+                mask64([
+                    vceqq_u8(x[0], n),
+                    vceqq_u8(x[1], n),
+                    vceqq_u8(x[2], n),
+                    vceqq_u8(x[3], n),
+                ])
+            };
+            Masks {
+                quote: eq(&v, b'"'),
+                backslash: eq(&v, b'\\'),
+                open: eq(&f, b'{'),
+                close: eq(&f, b'}'),
+            }
+        }
+    }
+
+    #[inline(always)]
+    #[allow(unused_unsafe)]
+    pub fn string_window(p: &[u8; 32]) -> (u32, u32) {
+        unsafe {
+            let a = vld1q_u8(p.as_ptr());
+            let b = vld1q_u8(p.as_ptr().add(16));
+            let q = vdupq_n_u8(b'"');
+            let bs = vdupq_n_u8(b'\\');
+            (
+                mask32(vceqq_u8(a, q), vceqq_u8(b, q)),
+                mask32(vceqq_u8(a, bs), vceqq_u8(b, bs)),
+            )
+        }
+    }
+}
+
 /// simdjson's escape scanner: which bytes are escaped by an odd backslash run.
 #[inline(always)]
 fn escaped_bits(backslash: u64, next_is_escaped: &mut u64) -> u64 {
@@ -277,17 +374,17 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
     /// and leaves the cursor after the closing quote. Scans 8 bytes per step.
     #[inline(always)]
     fn string_body(&mut self) -> Result<(usize, usize, bool), DecodeError> {
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         if SIMD {
-            return self.string_body_avx2();
+            return self.string_body_simd();
         }
         let start = self.i;
         self.string_tail(start, start, false)
     }
 
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     #[inline(always)]
-    fn string_body_avx2(&mut self) -> Result<(usize, usize, bool), DecodeError> {
+    fn string_body_simd(&mut self) -> Result<(usize, usize, bool), DecodeError> {
         let start = self.i;
         let mut at = start;
         let mut esc = false;
@@ -414,16 +511,16 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
     /// where the depth can return to zero.
     #[inline(always)]
     fn skip_container(&mut self) -> Result<(), DecodeError> {
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         if SIMD {
-            return self.skip_container_avx2();
+            return self.skip_container_simd();
         }
         self.skip_container_swar()
     }
 
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     #[inline(always)]
-    fn skip_container_avx2(&mut self) -> Result<(), DecodeError> {
+    fn skip_container_simd(&mut self) -> Result<(), DecodeError> {
         let mut depth: i64 = 0;
         let mut at = self.i;
         let mut in_string: u64 = 0; // all-ones when the previous block ended inside a string
@@ -730,10 +827,24 @@ mod tests {
     }
 
     #[cfg(target_arch = "x86_64")]
-    #[target_feature(enable = "avx2")]
+    #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
     unsafe fn capture_avx2(b: &[u8]) -> Span {
         let mut c: Cursor<'_, true> = Cursor::new(b);
         c.capture().unwrap()
+    }
+
+    /// Capture with the SIMD backend when this CPU has one.
+    fn capture_simd(b: &[u8]) -> Option<Span> {
+        if !crate::simd_supported() {
+            return None;
+        }
+        #[cfg(target_arch = "x86_64")]
+        // SAFETY: simd_supported() checked the features at runtime.
+        return Some(unsafe { capture_avx2(b) });
+        #[cfg(target_arch = "aarch64")]
+        return Some(Cursor::<'_, true>::new(b).capture().unwrap());
+        #[allow(unreachable_code)]
+        None
     }
 
     #[test]
@@ -754,11 +865,8 @@ mod tests {
                 body,
                 "pad {pad}"
             );
-            #[cfg(target_arch = "x86_64")]
-            if std::is_x86_feature_detected!("avx2") {
-                // SAFETY: AVX2 detected at runtime.
-                let s2 = unsafe { capture_avx2(doc.as_bytes()) };
-                assert_eq!(s2, s, "avx2 pad {pad}");
+            if let Some(s2) = capture_simd(doc.as_bytes()) {
+                assert_eq!(s2, s, "simd pad {pad}");
             }
         }
     }

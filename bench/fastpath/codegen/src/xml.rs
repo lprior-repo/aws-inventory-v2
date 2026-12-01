@@ -367,32 +367,38 @@ pub(crate) fn generate_operation(m: &Model<'_>, id: &str, out: &mut String) -> R
     spec_fn(w, "spec_row", &row);
     // Page decoder: runtime AVX2 dispatch into a variant module compiled with
     // the target feature, so every cursor intrinsic inlines.
-    writeln!(w, "        pub fn decode_page(body: &[u8], out: &mut CopyBuf, next_token: &mut Vec<u8>) -> Result<crate::Page, DecodeError> {{").ok();
-    writeln!(w, "            #[cfg(target_arch = \"x86_64\")]").ok();
-    writeln!(
-        w,
-        "            if std::is_x86_feature_detected!(\"avx2\") {{"
-    )
-    .ok();
-    writeln!(w, "                // SAFETY: AVX2 (and BMI/POPCNT, implied on every AVX2 CPU we target) checked above.").ok();
-    writeln!(
-        w,
-        "                return unsafe {{ avx2::decode(body, out, next_token) }};"
-    )
-    .ok();
-    writeln!(w, "            }}").ok();
-    writeln!(w, "            portable::decode(body, out, next_token)").ok();
-    writeln!(w, "        }}").ok();
+    for line in [
+        "        pub fn decode_page(body: &[u8], out: &mut CopyBuf, next_token: &mut Vec<u8>) -> Result<crate::Page, DecodeError> {",
+        "            decode_page_with(body, out, next_token, crate::simd_enabled())",
+        "        }",
+        "        /// `simd = false` forces the portable scanner (used to prove both paths agree).",
+        "        pub fn decode_page_with(body: &[u8], out: &mut CopyBuf, next_token: &mut Vec<u8>, simd: bool) -> Result<crate::Page, DecodeError> {",
+        "            if simd && crate::simd_supported() {",
+        "                #[cfg(target_arch = \"x86_64\")]",
+        "                // SAFETY: simd_supported() verified AVX2/BMI1/BMI2/POPCNT at runtime.",
+        "                return unsafe { simd::decode(body, out, next_token) };",
+        "                #[cfg(target_arch = \"aarch64\")]",
+        "                return simd::decode(body, out, next_token);",
+        "            }",
+        "            portable::decode(body, out, next_token)",
+        "        }",
+    ] {
+        writeln!(w, "{line}").ok();
+    }
     for (vmod, simd, attr) in [
         ("portable", false, ""),
         (
-            "avx2",
+            "simd",
             true,
-            "#[target_feature(enable = \"avx2,bmi1,bmi2,popcnt\")]",
+            "#[cfg_attr(target_arch = \"x86_64\", target_feature(enable = \"avx2,bmi1,bmi2,popcnt\"))]",
         ),
     ] {
         if simd {
-            writeln!(w, "        #[cfg(target_arch = \"x86_64\")]").ok();
+            writeln!(
+                w,
+                "        #[cfg(any(target_arch = \"x86_64\", target_arch = \"aarch64\"))]"
+            )
+            .ok();
         }
         writeln!(w, "        mod {vmod} {{").ok();
         writeln!(w, "        use super::*;").ok();

@@ -758,6 +758,7 @@ name = "fastpath"
 version = "0.1.0"
 dependencies = [
  "fastpath-codegen",
+ "fixtures",
  "httparse",
  "io-uring",
  "memchr",

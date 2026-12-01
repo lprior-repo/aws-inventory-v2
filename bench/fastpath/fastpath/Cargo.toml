@@ -18,3 +18,6 @@ fastpath-codegen = { path = "../codegen" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 io-uring = "0.7"
+
+[dev-dependencies]
+fixtures = { path = "../fixtures" }
