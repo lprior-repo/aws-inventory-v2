@@ -8,13 +8,12 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed(
         "wellarchitected",
         vec![
-("ListProfiles", wellarchitected_plans_1::list_profiles()?),
-(
+            ("ListProfiles", wellarchitected_plans_1::list_profiles()?),
+            (
                 "ListReviewTemplates",
                 wellarchitected_plans_1::list_review_templates()?,
             ),
-("ListWorkloads", wellarchitected_plans_1::list_workloads()?),
-
+            ("ListWorkloads", wellarchitected_plans_1::list_workloads()?),
         ],
         &[
             (
@@ -78,7 +77,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                     "UpdateReviewTemplateLensReview",
                     "UpdateShareInvitation",
                     "UpdateWorkload",
-                    "UpdateWorkloadShare"
+                    "UpdateWorkloadShare",
                 ],
             ),
             (
@@ -88,29 +87,19 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                     "GetAgentOrganizationalReportData",
                     "GetProfile",
                     "GetReviewTemplate",
-                    "GetWorkload"
+                    "GetWorkload",
                 ],
             ),
-            (
-                DenyReason::ReferenceData,
-                &[
-                    "GetProfileTemplate"
-                ],
-            ),
+            (DenyReason::ReferenceData, &["GetProfileTemplate"]),
         ],
         &[
             (
                 "Missing executable inventory binding for profileArn, id: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &[
-                    "GetAgentContext",
-                    "GetAgentGoal"
-                ],
+                &["GetAgentContext", "GetAgentGoal"],
             ),
             (
                 "Requires a specific agent profile and preference identity not exposed by a reviewed inventory binding.",
-                &[
-                    "GetAgentPreferences"
-                ],
+                &["GetAgentPreferences"],
             ),
             (
                 "Missing executable inventory binding for profileArn: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
@@ -119,45 +108,32 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                     "ListAgentContexts",
                     "ListAgentGoals",
                     "ListAgentRecommendationGenerations",
-                    "ListAgentRecommendations"
+                    "ListAgentRecommendations",
                 ],
             ),
             (
                 "Requires a specific agent profile identifier; no reviewed complete profile-policy resource binding is available.",
-                &[
-                    "GetAgentProfilePolicy"
-                ],
+                &["GetAgentProfilePolicy"],
             ),
             (
                 "Missing executable inventory binding for recommendationArn: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &[
-                    "GetAgentRecommendation",
-                    "ListAgentRecommendationItems"
-                ],
+                &["GetAgentRecommendation", "ListAgentRecommendationItems"],
             ),
             (
                 "Missing executable inventory binding for profileArn, generationId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &[
-                    "GetAgentRecommendationGeneration"
-                ],
+                &["GetAgentRecommendationGeneration"],
             ),
             (
                 "Requires a specific agent profile identifier; no reviewed complete recommendation-policy resource binding is available.",
-                &[
-                    "GetAgentRecommendationPolicy"
-                ],
+                &["GetAgentRecommendationPolicy"],
             ),
             (
                 "Missing executable inventory binding for WorkloadId, LensAlias, QuestionId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &[
-                    "GetAnswer"
-                ],
+                &["GetAnswer"],
             ),
             (
                 "Missing executable inventory binding for Format: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &[
-                    "GetConsolidatedReport"
-                ],
+                &["GetConsolidatedReport"],
             ),
             (
                 "The documented response is aggregate, reference, operational history, or a singleton without an exact returned resource identity; it is not an executable resource enumeration.",
@@ -167,16 +143,12 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                     "ListLenses",
                     "ListNotifications",
                     "ListProfileNotifications",
-                    "ListShareInvitations"
+                    "ListShareInvitations",
                 ],
             ),
             (
                 "Missing executable inventory binding for LensAlias: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &[
-                    "GetLens",
-                    "GetLensVersionDifference",
-                    "ListLensShares"
-                ],
+                &["GetLens", "GetLensVersionDifference", "ListLensShares"],
             ),
             (
                 "Missing executable inventory binding for WorkloadId, LensAlias: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
@@ -184,79 +156,56 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                     "GetLensReview",
                     "GetLensReviewReport",
                     "ListAnswers",
-                    "ListLensReviewImprovements"
+                    "ListLensReviewImprovements",
                 ],
             ),
             (
                 "Missing executable inventory binding for WorkloadId, MilestoneNumber: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &[
-                    "GetMilestone"
-                ],
+                &["GetMilestone"],
             ),
             (
                 "Missing executable inventory binding for TemplateArn, LensAlias, QuestionId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &[
-                    "GetReviewTemplateAnswer"
-                ],
+                &["GetReviewTemplateAnswer"],
             ),
             (
                 "Missing executable inventory binding for TemplateArn, LensAlias: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
                 &[
                     "GetReviewTemplateLensReview",
                     "ListReviewTemplateAnswers",
-                    "UpgradeReviewTemplateLensReview"
+                    "UpgradeReviewTemplateLensReview",
                 ],
             ),
             (
                 "Organizational report inventory has no reviewed account/organization scope and returns report content references not bound to a complete resource identity.",
-                &[
-                    "ListAgentOrganizationalReports"
-                ],
+                &["ListAgentOrganizationalReports"],
             ),
             (
                 "Missing executable inventory binding for WorkloadId, LensArn, PillarId, QuestionId, ChoiceId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &[
-                    "ListCheckDetails",
-                    "ListCheckSummaries"
-                ],
+                &["ListCheckDetails", "ListCheckSummaries"],
             ),
             (
                 "Missing executable inventory binding for WorkloadId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &[
-                    "ListLensReviews",
-                    "ListMilestones",
-                    "ListWorkloadShares"
-                ],
+                &["ListLensReviews", "ListMilestones", "ListWorkloadShares"],
             ),
             (
                 "Missing executable inventory binding for ProfileArn: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &[
-                    "ListProfileShares"
-                ],
+                &["ListProfileShares"],
             ),
             (
                 "Tag-only response omits the resource identity; the runtime does not yet merge bound-parent identity into complete tag-only observations.",
-                &[
-                    "ListTagsForResource"
-                ],
+                &["ListTagsForResource"],
             ),
             (
                 "Missing executable inventory binding for TemplateArn: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &[
-                    "ListTemplateShares"
-                ],
+                &["ListTemplateShares"],
             ),
             (
                 "Missing executable inventory binding for WorkloadId, LensAlias, MilestoneName: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &[
-                    "UpgradeLensReview"
-                ],
+                &["UpgradeLensReview"],
             ),
             (
                 "Missing executable inventory binding for WorkloadId, ProfileArn: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &[
-                    "UpgradeProfileVersion"
-                ],
+                &["UpgradeProfileVersion"],
             ),
         ],
     )
