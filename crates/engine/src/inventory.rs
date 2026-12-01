@@ -5,7 +5,11 @@ pub use batch::{
 };
 mod commit;
 mod facets;
-pub mod postgres;
+pub mod memory_queue;
+mod memory_sweep;
+mod page_admission;
+pub use memory_sweep::{MemorySeed, MemorySweep, MemorySweepLimits, MemoryTrace};
+mod postgres;
 pub use postgres::{
     DatabaseUrl, FleetLease, FleetOwner, PgFleetRenewal, PgFleetStore, PgStore, PgWriteConfig,
 };
@@ -16,6 +20,7 @@ pub use projection_identity::ProjectionIdentity;
 mod reference_candidates;
 mod registry;
 mod relation_permissions;
+mod staged_work;
 mod store_api;
 mod sweep_history;
 mod unobserved;
@@ -37,6 +42,7 @@ pub use projection_types::{
     ProjectionEdgeCursor, ProjectionEdgeHeader, ProjectionEdgePage, ProjectionResource,
     ProjectionState, ProjectionTag, ProjectionTagCursor, ProjectionTagPage,
 };
+pub use staged_work::{PreparedStage, StageError, StageLimits, StagedWork};
 pub use store_api::{InventoryStore, ProjectionDelivery, ProjectionSnapshotRead, ProjectionStore};
 pub use sweep_history::{LastSweep, RunStart, decide_start, last_completed_sweep, plan_run};
 pub use unobserved::UnobservedScope;

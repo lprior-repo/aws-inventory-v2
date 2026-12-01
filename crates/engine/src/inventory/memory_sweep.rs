@@ -1,0 +1,272 @@
+mod store;
+
+use std::collections::BTreeSet;
+use std::num::NonZeroUsize;
+use std::sync::{Mutex, MutexGuard};
+
+use inventory_core::catalog::runtime::RuntimeCatalog;
+use inventory_core::inventory::{AccountId, ScopeOutcome};
+use tokio_util::sync::CancellationToken;
+
+use super::memory_queue::Queue;
+use super::{
+    BatchCommit, ChangeStats, CommitResult, InventoryStore, PageCommit, SchemaRegistry,
+    ScopeFinish, StageError, StageLimits, StagedWork, StoreError, SweepId, SweepSummary,
+    WorkCommit, WorkLease, WorkSpec, page_admission, work::transitions::encode_scope,
+};
+
+/// Bounds both queue state and the retained, owned publication inputs.
+/// Byte budgets count payload bytes; they do not represent process RSS.
+#[derive(Clone, Copy, Debug)]
+pub struct MemorySweepLimits {
+    pub queue_scopes: NonZeroUsize,
+    pub queue_tokens: NonZeroUsize,
+    pub queue_bytes: NonZeroUsize,
+    pub stage: StageLimits,
+    pub seed_items: NonZeroUsize,
+    pub seed_bytes: NonZeroUsize,
+}
+
+/// Account-local collection only. Never opens a SQL connection. The accepted
+/// inputs are not durable or externally queryable until a separate publication.
+pub struct MemorySweep {
+    account: AccountId,
+    registry: SchemaRegistry,
+    limits: MemorySweepLimits,
+    cancel: CancellationToken,
+    state: Mutex<Option<Active>>,
+}
+
+struct Active {
+    sweep: SweepId,
+    queue: Queue,
+    stage: StagedWork,
+    seeds: Vec<MemorySeed>,
+    seed_items: usize,
+    seed_bytes: usize,
+}
+
+/// Admission can happen between work commits, not just at scan start.
+/// Replay seed input before the work item at this offset.
+pub struct MemorySeed {
+    pub(in crate::inventory) before_item: usize,
+    pub(in crate::inventory) work: Vec<WorkSpec>,
+}
+
+/// Non-publication result from a terminal, uncancelled collection. Its caller
+/// must still validate and atomically publish against the durable backend.
+pub struct MemoryTrace {
+    pub(in crate::inventory) account: AccountId,
+    pub(in crate::inventory) sweep: SweepId,
+    pub(in crate::inventory) catalog_digest: [u8; 32],
+    pub(in crate::inventory) seeds: Vec<MemorySeed>,
+    pub(in crate::inventory) work: Vec<WorkCommit>,
+    pub(in crate::inventory) summary: SweepSummary,
+}
+
+impl MemoryTrace {
+    pub fn account(&self) -> &AccountId {
+        &self.account
+    }
+
+    pub fn sweep(&self) -> &SweepId {
+        &self.sweep
+    }
+
+    pub fn catalog_digest(&self) -> &[u8; 32] {
+        &self.catalog_digest
+    }
+
+    pub fn summary(&self) -> SweepSummary {
+        self.summary
+    }
+
+    pub fn work(&self) -> &[WorkCommit] {
+        &self.work
+    }
+
+    pub fn seeds(&self) -> &[MemorySeed] {
+        &self.seeds
+    }
+}
+
+impl MemorySeed {
+    pub fn work(&self) -> &[WorkSpec] {
+        &self.work
+    }
+}
+
+impl MemorySweep {
+    pub fn new(
+        account: AccountId,
+        registry: SchemaRegistry,
+        limits: MemorySweepLimits,
+        cancel: CancellationToken,
+    ) -> Self {
+        Self {
+            account,
+            registry,
+            limits,
+            cancel,
+            state: Mutex::new(None),
+        }
+    }
+
+    pub fn freeze(self) -> Result<MemoryTrace, StoreError> {
+        let active = self
+            .state
+            .into_inner()
+            .map_err(|_| StoreError::Invalid("memory sweep lock poisoned"))?
+            .ok_or(StoreError::Invalid("memory sweep did not start"))?;
+        let summary = active.summary()?;
+        if summary.work_pending != 0 {
+            return Err(StoreError::Invalid("memory sweep has unfinished work"));
+        }
+        let work = active.stage.into_items(&self.cancel).map_err(stage_error)?;
+        Ok(MemoryTrace {
+            account: self.account,
+            sweep: active.sweep,
+            catalog_digest: *self.registry.digest(),
+            seeds: active.seeds,
+            work,
+            summary,
+        })
+    }
+
+    fn lock(&self) -> Result<MutexGuard<'_, Option<Active>>, StoreError> {
+        self.state
+            .lock()
+            .map_err(|_| StoreError::Invalid("memory sweep lock poisoned"))
+    }
+
+    fn active<R>(
+        &self,
+        sweep: &SweepId,
+        f: impl FnOnce(&mut Active) -> Result<R, StoreError>,
+    ) -> Result<R, StoreError> {
+        let mut state = self.lock()?;
+        let active = state
+            .as_mut()
+            .filter(|active| &active.sweep == sweep)
+            .ok_or(StoreError::Invalid("memory sweep identifier mismatch"))?;
+        f(active)
+    }
+
+    fn page(
+        &self,
+        page: PageCommit,
+        keep_ms: Option<i64>,
+    ) -> Result<(CommitResult, Option<WorkLease>), StoreError> {
+        page_admission::validate_page(&self.registry, &page)?;
+        super::commit::edges::references(&self.registry, &page)?;
+        let sweep = page.lease.sweep().clone();
+        self.active(&sweep, |active| {
+            // The scheduler treats a stale lease as a benign lost race. Do
+            // not put a sound staged prefix at risk for that rejected item.
+            active.queue.check_fence(&page.lease, page.observed_at_ms)?;
+            let staged = active
+                .stage
+                .prepare(
+                    WorkCommit::Page(BatchCommit { page, keep_ms }),
+                    &self.cancel,
+                )
+                .map_err(stage_error)?;
+            let WorkCommit::Page(item) = staged.item() else {
+                return Err(StoreError::Invalid("memory stage work kind mismatch"));
+            };
+            let (repeated_token, kept) = active.queue.advance(&item.page, item.keep_ms)?;
+            let result = CommitResult {
+                // A RAM trace has not mutated any durable resource rows. Report
+                // durable write statistics from publication, not collection.
+                stats: ChangeStats::default(),
+                next_generation: (!item.page.done && !repeated_token)
+                    .then_some(item.page.lease.generation()),
+                repeated_token,
+            };
+            staged.commit();
+            Ok((result, kept))
+        })
+    }
+}
+
+impl Active {
+    fn summary(&self) -> Result<SweepSummary, StoreError> {
+        let mut summary = self.queue.summary(&self.sweep)?;
+        let unique: BTreeSet<_> = self
+            .stage
+            .items()
+            .map_err(stage_error)?
+            .iter()
+            .filter_map(|item| match item {
+                WorkCommit::Page(page) => Some(&page.page.observations),
+                WorkCommit::Finish(_) => None,
+            })
+            .flatten()
+            .map(|observation| observation.key())
+            .collect();
+        summary.resources_observed = u64::try_from(unique.len())
+            .map_err(|_| StoreError::Invalid("memory sweep resource count overflow"))?;
+        Ok(summary)
+    }
+
+    fn seed(&mut self, works: &[WorkSpec], limits: MemorySweepLimits) -> Result<(), StoreError> {
+        let count = self
+            .seed_items
+            .checked_add(works.len())
+            .filter(|count| *count <= limits.seed_items.get())
+            .ok_or(StoreError::Invalid(
+                "memory sweep seed item budget exceeded",
+            ))?;
+        let bytes = works.iter().try_fold(self.seed_bytes, seed_bytes)?;
+        if bytes > limits.seed_bytes.get() {
+            return Err(StoreError::Invalid(
+                "memory sweep seed byte budget exceeded",
+            ));
+        }
+        let offset = self.stage.items().map_err(stage_error)?.len();
+        self.seeds
+            .try_reserve(1)
+            .map_err(|_| StoreError::Invalid("memory sweep seed trace allocation failed"))?;
+        let mut work = Vec::new();
+        work.try_reserve_exact(works.len())
+            .map_err(|_| StoreError::Invalid("memory sweep seeds allocation failed"))?;
+        work.extend_from_slice(works);
+        self.queue.seed(works)?;
+        self.seeds.push(MemorySeed {
+            before_item: offset,
+            work,
+        });
+        self.seed_items = count;
+        self.seed_bytes = bytes;
+        Ok(())
+    }
+}
+
+fn seed_bytes(prior: usize, work: &WorkSpec) -> Result<usize, StoreError> {
+    let scope = encode_scope(work.scope())?;
+    [
+        scope.len(),
+        work.bindings.len(),
+        work.context.len(),
+        work.token.as_ref().map_or(0, Vec::len),
+        work.scope_member.as_ref().map_or(0, |id| id.as_str().len()),
+    ]
+    .into_iter()
+    .try_fold(prior, |sum, n| {
+        sum.checked_add(n).ok_or(StoreError::Invalid(
+            "memory sweep seed byte budget overflow",
+        ))
+    })
+}
+
+fn stage_error(error: StageError) -> StoreError {
+    match error {
+        StageError::Closed => StoreError::Invalid("memory sweep stage was discarded"),
+        StageError::Cancelled => StoreError::Invalid("memory sweep stage was cancelled"),
+        StageError::ForeignWork => StoreError::Invalid("memory sweep staged foreign work"),
+        StageError::Items => StoreError::Invalid("memory sweep staged item budget exceeded"),
+        StageError::Payload => StoreError::Invalid("memory sweep staged byte budget exceeded"),
+        StageError::Capacity(_) => StoreError::Invalid("memory sweep staging allocation failed"),
+        StageError::InvalidItem(error) => error,
+    }
+}

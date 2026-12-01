@@ -1,4 +1,5 @@
 mod fixture;
+mod memory;
 mod peer;
 mod scenarios;
 

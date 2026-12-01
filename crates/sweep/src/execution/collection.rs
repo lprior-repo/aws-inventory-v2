@@ -131,11 +131,12 @@ impl Resources {
 
 pub(super) async fn collect(
     catalog: &RuntimeCatalog<'_>,
-    store: &(impl InventoryStore + ProjectionStore),
+    store: &impl InventoryStore,
     config: &SweepConfig,
     credentials: &impl CredentialSource,
     resources: &Resources,
     progress: &Progress,
+    graph_pending: impl Future<Output = Result<u64, inventory_engine::inventory::StoreError>> + Send,
 ) -> Result<SweepSummary, SweepError> {
     resources.client.register_successful_api_latency_services(
         catalog.plans().iter().map(|plan| plan.service_name()),
@@ -157,9 +158,7 @@ pub(super) async fn collect(
         "region count exceeds progress range",
     )
     .await?;
-    // The outbox is global, not account-local. A fleet takes one snapshot after
-    // its accounts settle instead of rescanning a growing outbox N times.
-    summary.graph_pending = store.projection_state().await?.pending;
+    summary.graph_pending = graph_pending.await?;
     resources.complete(&mut metrics);
     summary.metrics = metrics;
     Ok(summary)

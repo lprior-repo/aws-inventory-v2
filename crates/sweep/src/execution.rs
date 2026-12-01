@@ -75,6 +75,48 @@ pub async fn run<S: InventoryStore + ProjectionStore>(
     credentials: &impl CredentialSource,
     control: crate::SweepControl,
 ) -> Result<SweepSummary, SweepError> {
+    run_collection(catalog, store, config, credentials, control, async {
+        // The outbox is global, not account-local. Only the durable path
+        // supplies this query; fleet takes its own snapshot after its accounts settle.
+        Ok(store.projection_state().await?.pending)
+    })
+    .await
+}
+
+/// Run a fresh sweep against a collection store without consulting graph
+/// projection state. The caller owns persistence and any later publication.
+/// A zero `graph_pending` in this summary means that no outbox was consulted.
+pub async fn run_fresh_collection<S: InventoryStore>(
+    catalog: &RuntimeCatalog<'_>,
+    store: &S,
+    config: SweepConfig,
+    credentials: &impl CredentialSource,
+    control: crate::SweepControl,
+) -> Result<SweepSummary, SweepError> {
+    if config.resume {
+        return Err(SweepError::InvalidConfig(
+            "fresh collection cannot resume an earlier sweep",
+        ));
+    }
+    run_collection(
+        catalog,
+        store,
+        config,
+        credentials,
+        control,
+        std::future::ready(Ok(0)),
+    )
+    .await
+}
+
+async fn run_collection<S: InventoryStore>(
+    catalog: &RuntimeCatalog<'_>,
+    store: &S,
+    config: SweepConfig,
+    credentials: &impl CredentialSource,
+    control: crate::SweepControl,
+    graph_pending: impl Future<Output = Result<u64, inventory_engine::inventory::StoreError>> + Send,
+) -> Result<SweepSummary, SweepError> {
     let mut runtime = collection::Resources::new(&config, credentials)?;
     runtime.executor = runtime.executor.with_cancellation_parent(&control.cancel);
     runtime.set_shutdown_grace(control.shutdown_grace);
@@ -89,6 +131,7 @@ pub async fn run<S: InventoryStore + ProjectionStore>(
         credentials,
         &runtime,
         &progress,
+        graph_pending,
     ));
     let summary = supervise(&runtime.executor, collection, control.cancel.cancelled()).await?;
     Ok(progress.finish(summary))

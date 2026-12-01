@@ -45,6 +45,7 @@ impl ContinuationPause {
 
 pub(super) enum Mode {
     Normal,
+    AlternateAccount,
     Reject(Arc<Rejections>),
     PauseFirstContinuation(Arc<ContinuationPause>),
     Fanout(Arc<Fanout>),
@@ -192,6 +193,9 @@ async fn response(bytes: &[u8], mode: &Mode) -> TestResult<Option<(&'static str,
         }
     }
     match (target.path(), target.query()) {
+        ("/identity", None) if matches!(mode, Mode::AlternateAccount) => {
+            Ok(r#"{"Account":"210987654321"}"#)
+        }
         ("/identity", None) => Ok(r#"{"Account":"123456789012"}"#),
         ("/regions", None) => Ok(r#"{"Regions":[{"RegionName":"us-east-1"}]}"#),
         ("/items", None) => Ok(

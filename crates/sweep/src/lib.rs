@@ -45,7 +45,7 @@ pub use control::{ProgressEvent, SweepControl};
 pub use credentials::{CredentialFailure, CredentialSource};
 pub use execution::{
     AccountQuotaState, AccountSweepSummary, ResumeMode, SharedSweep, SharedSweepConfig,
-    SweepTarget, resolve_account, run,
+    SweepTarget, resolve_account, run, run_fresh_collection,
 };
 pub use metrics::SweepMetrics;
 pub use probe::{

@@ -7,6 +7,7 @@ pub(super) mod keys;
 pub(super) mod kind_rows;
 pub(super) mod lifecycle;
 mod locking;
+mod memory_replay;
 mod queue;
 pub(super) mod references;
 pub(super) mod resource_write;
@@ -26,6 +27,7 @@ use grants::Grant;
 use inventory_core::inventory::{
     Observation, ResourceId, ResourceKey, ScopeOutcome, UnresolvedReference,
 };
+use lifecycle::Drain;
 use resources::State;
 use sqlx::{Acquire, Postgres, Transaction};
 use std::collections::{BTreeMap, BTreeSet};
@@ -205,29 +207,12 @@ impl PgStore {
                 continue;
             };
             let mut pending = outbox::Pending::default();
-            let Some(mut outcomes) =
-                persist_batch(self, &mut tx, prepared, &mut plan, &mut pending).await?
+            let Some(outcomes) =
+                persist_and_drain(self, &mut tx, prepared, &mut plan, &mut pending, drains).await?
             else {
                 tx.rollback().await?;
                 continue;
             };
-            for drain in drains {
-                let completed = completion::drain(
-                    self,
-                    &mut tx,
-                    drain.sweep,
-                    drain.account,
-                    drain.at,
-                    &mut pending,
-                )
-                .await?;
-                let outcome = outcomes
-                    .get_mut(drain.last_index)
-                    .ok_or(StoreError::Invalid(
-                        "completion result index exceeds batch bounds",
-                    ))?;
-                completion::add(&mut outcome.stats, completed)?;
-            }
             pending.flush(&mut tx).await?;
             // All fallible result shaping happens before COMMIT. Semantic errors
             // therefore never masquerade as an uncertain acknowledgement.
@@ -237,6 +222,33 @@ impl PgStore {
         }
         Err(StoreError::Invalid("commit lock fallback was exhausted"))
     }
+}
+
+// Database effects only: the caller owns the transaction and the pending
+// outbox. This boundary permits bounded persistence batches to share one
+// publication without issuing a COMMIT or acknowledging any intermediate batch.
+async fn persist_and_drain(
+    store: &PgStore,
+    tx: &mut Transaction<'_, Postgres>,
+    prepared: &batching::Prepared<'_>,
+    plan: &mut locking::Plan,
+    pending: &mut outbox::Pending,
+    drains: Vec<Drain<'_>>,
+) -> Result<Option<Vec<batching::Outcome>>, StoreError> {
+    let Some(mut outcomes) = persist_batch(store, tx, prepared, plan, pending).await? else {
+        return Ok(None);
+    };
+    for drain in drains {
+        let completed =
+            completion::drain(store, tx, drain.sweep, drain.account, drain.at, pending).await?;
+        let outcome = outcomes
+            .get_mut(drain.last_index)
+            .ok_or(StoreError::Invalid(
+                "completion result index exceeds batch bounds",
+            ))?;
+        completion::add(&mut outcome.stats, completed)?;
+    }
+    Ok(Some(outcomes))
 }
 
 async fn persist_batch(
