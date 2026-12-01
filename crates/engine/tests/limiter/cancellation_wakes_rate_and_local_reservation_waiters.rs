@@ -5,8 +5,8 @@ pub(super) async fn cancellation_wakes_rate_and_local_reservation_waiters() -> T
     let executor = ApiExecutor::with_seed(
         ExecutorConfig {
             global_concurrency: 1,
-            per_bucket_concurrency: 1,
-            requests_per_second: 1,
+            per_bucket_concurrency: Some(1),
+            requests_per_second: Some(1),
             ..config()
         },
         42,

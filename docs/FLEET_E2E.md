@@ -29,7 +29,7 @@ mkdir -p .local/runs
 work="$(mktemp -d "$PWD/.local/runs/live.XXXXXXXX")"
 bin=./target/release/aws-inventory
 printf '["%s"]\n' "$TARGET_ACCOUNT_ID" > "$work/accounts.json"
-printf '{"max_rps_milli":10000}\n' > "$work/budget.json"
+printf '{"calls_per_account":16,"account_execution_workers":1,"max_rps_milli":10000}\n' > "$work/budget.json"
 ```
 
 ### PostgreSQL on this machine
@@ -81,20 +81,16 @@ export INVENTORY_DATABASE_URL="postgresql://inventory@localhost/inventory_full?h
 ```sh
 "$bin" fleet plan --accounts "$work/accounts.json" \
   --home-region "$AWS_INVENTORY_HOME_REGION" --source-profile "$AWS_INVENTORY_PROFILE" \
-  --budget "$work/budget.json" > "$work/full-plan.json"
+  > "$work/full-plan.json"
 "$bin" fleet validate --plan "$work/full-plan.json"
 "$bin" fleet e2e --plan "$work/full-plan.json" --output-dir "$work/full-001"
 ```
 
 Omitting `--service` selects all reviewed callable operations, not every AWS API or resource type. Omitting `--region` selects all enabled Regions for regional work. The profile or target role must cover the selected operations; see the [read-only role guidance](../README.md#deploy-the-read-only-role) before interpreting permission failures.
 
-Both examples retain the default account limit of 16 in-flight calls and cap
-admission at 10 requests per second per quota bucket, not across all AWS
-services combined. Before using a different `fleet plan --budget`, check applied
-quotas and host memory, then inspect the `admission` section of `fleet validate`
-for effective page slots and response-memory reservation. Leave memory for
-the rest of the collector, PostgreSQL, and the OS. A concurrency limit is not
-a throughput guarantee: pagination, latency, quotas and retries still apply.
+The smoke budget explicitly caps the account at 16 concurrent pages and each quota bucket at 10 requests/s. **Omit `--budget` for a throughput run.** By default there is no client requests-per-second target or separate eight-request limit per bucket: ready calls can use the shared page window immediately. A throttle or `Retry-After` delays the affected bucket, not unrelated services or Regions. Regenerate saved smoke plans; explicit limits in them are still honored.
+
+`fleet validate` reports `effective_single_account_pages` and the shared `effective_page_slots`. These are ceilings, not requests per second. The default page-memory budget is 16 GiB; supply an explicit budget on smaller hosts, leaving headroom for the rest of the collector, PostgreSQL and the OS. Pagination tokens, endpoint latency and retries still constrain throughput.
 
 Verify `full-001/checksums.sha256` and inspect `full-001/e2e.json` as in the smoke test. Retries use the same plan, database and catalog with a new output directory. The default `--resume if-present` resumes eligible work or starts the next sweep; `--resume fresh` requests a new sweep under the store's active-work rules.
 

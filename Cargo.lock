@@ -256,7 +256,7 @@ name = "aws-inventory"
 version = "0.6.0"
 dependencies = [
  "anyhow",
- "aws-wire",
+ "aws-credential-types",
  "base16ct",
  "bytes",
  "catalog-tool",
@@ -264,6 +264,9 @@ dependencies = [
  "cmdb-view",
  "futures-util",
  "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "inventory-aws",
  "inventory-control",
  "inventory-core",
@@ -2354,6 +2357,43 @@ dependencies = [
  "tokio",
  "tokio-util",
  "uuid",
+]
+
+[[package]]
+name = "inventory-sdk-codegen"
+version = "0.6.0"
+dependencies = [
+ "inventory-core",
+ "quote",
+ "serde_json",
+ "syn 2.0.119",
+ "thiserror",
+ "toml",
+]
+
+[[package]]
+name = "inventory-sdk-runtime"
+version = "0.6.0"
+dependencies = [
+ "aws-config",
+ "aws-credential-types",
+ "aws-runtime",
+ "aws-smithy-async",
+ "aws-smithy-http-client",
+ "aws-smithy-runtime-api",
+ "aws-smithy-types",
+ "aws-types",
+ "bytes",
+ "futures-util",
+ "http",
+ "http-body",
+ "http-body-util",
+ "httpdate",
+ "inventory-core",
+ "inventory-engine",
+ "thiserror",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]

@@ -16,8 +16,8 @@ use crate::RunFailure;
 /// make their own calls and must be budgeted by their operator.
 pub struct CredentialGate {
     slots: Arc<Semaphore>,
-    next: Mutex<tokio::time::Instant>,
-    interval: Duration,
+    next: Option<Mutex<tokio::time::Instant>>,
+    interval: Option<Duration>,
     admitted: AtomicU64,
     active: AtomicUsize,
     peak: AtomicUsize,
@@ -31,15 +31,18 @@ pub struct GateStats {
 }
 
 impl CredentialGate {
-    pub fn new(concurrency: u16, milli_rps: u32) -> Result<Self, RunFailure> {
-        if !(1..=256).contains(&concurrency) || !(1..=1_000_000).contains(&milli_rps) {
+    pub fn new(concurrency: u16, milli_rps: Option<u32>) -> Result<Self, RunFailure> {
+        if !(1..=256).contains(&concurrency)
+            || milli_rps.is_some_and(|rate| !(1..=1_000_000).contains(&rate))
+        {
             return Err(RunFailure::failed("credential_gate_bounds"));
         }
-        let nanos = 1_000_000_000_000_u64.div_ceil(u64::from(milli_rps));
+        let interval = milli_rps
+            .map(|rate| Duration::from_nanos(1_000_000_000_000_u64.div_ceil(u64::from(rate))));
         Ok(Self {
             slots: Arc::new(Semaphore::new(usize::from(concurrency))),
-            next: Mutex::new(tokio::time::Instant::now()),
-            interval: Duration::from_nanos(nanos),
+            next: interval.map(|_| Mutex::new(tokio::time::Instant::now())),
+            interval,
             admitted: AtomicU64::new(0),
             active: AtomicUsize::new(0),
             peak: AtomicUsize::new(0),
@@ -55,20 +58,8 @@ impl CredentialGate {
             () = cancel.cancelled() => return Err(cancelled()),
             result = Arc::clone(&self.slots).acquire_owned() => result.map_err(|_| RunFailure::failed("credential_gate_closed"))?,
         };
-        // Serialize time reservations, not network work. Cancellation after a
-        // reservation leaves a safe gap rather than releasing a burst.
-        let at = {
-            let mut next = self.next.lock().await;
-            let at = (*next).max(tokio::time::Instant::now());
-            *next = at
-                .checked_add(self.interval)
-                .ok_or(RunFailure::failed("credential_schedule_overflow"))?;
-            at
-        };
-        tokio::select! {
-            biased;
-            () = cancel.cancelled() => return Err(cancelled()),
-            () = tokio::time::sleep_until(at) => {},
+        if let Some(interval) = self.interval {
+            self.wait_for_rate_slot(interval, cancel).await?;
         }
         self.admitted.fetch_add(1, Ordering::Relaxed);
         let active = self
@@ -80,6 +71,29 @@ impl CredentialGate {
             gate: self,
             _slot: slot,
         })
+    }
+
+    async fn wait_for_rate_slot(
+        &self,
+        interval: Duration,
+        cancel: &CancellationToken,
+    ) -> Result<(), RunFailure> {
+        let Some(next) = &self.next else {
+            return Err(RunFailure::failed("credential_schedule_missing"));
+        };
+        let at = {
+            let mut next = next.lock().await;
+            let at = (*next).max(tokio::time::Instant::now());
+            *next = at
+                .checked_add(interval)
+                .ok_or(RunFailure::failed("credential_schedule_overflow"))?;
+            at
+        };
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => Err(cancelled()),
+            () = tokio::time::sleep_until(at) => Ok(()),
+        }
     }
 
     pub fn statistics(&self) -> GateStats {

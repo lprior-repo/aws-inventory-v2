@@ -13,12 +13,7 @@ fn executor(
     let settings = executor_config(8, None)?;
     Ok(ApiExecutor::with_default_policy(
         settings,
-        rate::policy(
-            max_rps,
-            max_rps_milli,
-            None,
-            settings.per_bucket_concurrency,
-        ),
+        rate::policy(max_rps, max_rps_milli, None, settings.bucket_concurrency()),
         BTreeMap::new(),
     )?)
 }
@@ -56,14 +51,13 @@ async fn given_a_cap_of_four_when_forty_calls_succeed_then_they_take_at_least_ni
 }
 
 #[tokio::test(start_paused = true)]
-async fn given_no_cap_when_two_hundred_calls_succeed_then_the_rate_rose_above_the_start()
--> TestResult {
+async fn successful_calls_without_a_rate_policy_advance_no_virtual_time() -> TestResult {
     let executor = executor(None, None)?;
 
     let elapsed = succeed(&executor, 200).await?;
 
-    assert!(elapsed < Duration::from_secs(19), "{elapsed:?}");
-    assert!(current_rate(&executor)? > 10);
+    assert_eq!(elapsed, Duration::ZERO);
+    assert!(executor.bucket_rates().is_empty());
     Ok(())
 }
 
@@ -127,13 +121,11 @@ async fn given_a_sweep_with_a_cap_of_three_when_its_resources_are_built_then_its
 }
 
 #[tokio::test(start_paused = true)]
-async fn given_a_sweep_without_a_cap_when_its_resources_are_built_then_its_bucket_starts_at_ten()
--> TestResult {
+async fn sweep_resources_apply_no_implicit_starting_rate() -> TestResult {
     let credentials = crate::credentials::TestCredentials::new("us-east-1");
     let resources = collection::Resources::new(&sweep_config(None), &credentials)?;
 
-    succeed(&resources.executor, 1).await?;
-
-    assert_eq!(current_rate(&resources.executor)?, 10);
+    assert_eq!(succeed(&resources.executor, 2).await?, Duration::ZERO);
+    assert!(resources.executor.bucket_rates().is_empty());
     Ok(())
 }

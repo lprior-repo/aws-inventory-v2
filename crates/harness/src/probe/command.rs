@@ -58,7 +58,7 @@ async fn execute(arguments: &[String]) -> Result<(), ProbeError> {
 fn executor() -> Result<ApiExecutor, ProbeError> {
     Ok(ApiExecutor::new(ExecutorConfig {
         global_concurrency: 8,
-        per_bucket_concurrency: 8,
+        per_bucket_concurrency: Some(8),
         max_attempts: 1,
         ..ExecutorConfig::default()
     })?)

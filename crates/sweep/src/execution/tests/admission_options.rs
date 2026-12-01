@@ -42,15 +42,35 @@ async fn fifty_calls(executor: &ApiExecutor) -> Result<Duration, ApiError> {
 }
 
 #[tokio::test(start_paused = true)]
+async fn omitted_rate_policy_does_not_add_pacing() -> TestResult {
+    // Given: the sweep config omits rate settings.
+    // When: fifty successful calls execute through the configured client.
+    // Then: no client-side pacing adds elapsed time.
+    let unpaced = executor(&SweepConfig {
+        max_rps: None,
+        ..config()
+    })?;
+    let elapsed = fifty_calls(&unpaced).await?;
+    assert_eq!(elapsed, Duration::ZERO);
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
 async fn explicit_initial_rate_removes_the_cold_ramp_without_exceeding_the_ceiling() -> TestResult {
-    let baseline = executor(&config())?;
+    // Given: one client uses an explicit 10 RPS ceiling.
+    // When: another client opts into an initial 100 RPS.
+    // Then: the raised rate completes sooner without exceeding its ceiling.
+    let baseline = executor(&SweepConfig {
+        max_rps: Some(10),
+        ..config()
+    })?;
     let baseline_elapsed = fifty_calls(&baseline).await?;
     let raised = executor(&SweepConfig {
         initial_rps: Some(100),
         ..config()
     })?;
     let raised_elapsed = fifty_calls(&raised).await?;
-    assert!(baseline_elapsed >= Duration::from_secs(3));
+    assert!(baseline_elapsed >= Duration::from_millis(4_800));
     assert!(raised_elapsed >= Duration::from_millis(490));
     assert!(raised_elapsed <= Duration::from_millis(550));
     assert!(raised_elapsed < baseline_elapsed);
@@ -93,12 +113,16 @@ async fn overlapping_calls(
 }
 
 #[tokio::test(start_paused = true)]
-async fn default_bucket_window_is_adaptive_and_explicit_window_caps_it() -> TestResult {
+async fn account_window_uses_full_concurrency_and_explicit_bucket_limit_is_preserved() -> TestResult
+{
+    // Given: both clients have a 32-request account window.
+    // When: one uses the full window and one explicitly caps its bucket at 16.
+    // Then: observed in-flight calls respect each respective limit.
     let (default_peak, default_elapsed) = overlapping_calls(None).await?;
-    let (capped_peak, capped_elapsed) = overlapping_calls(Some(4)).await?;
-    assert!((16..=32).contains(&default_peak));
-    assert_eq!(capped_peak, 4);
-    assert!(default_elapsed < capped_elapsed);
+    let (limited_peak, limited_elapsed) = overlapping_calls(Some(16)).await?;
+    assert_eq!(default_peak, 32);
+    assert_eq!(limited_peak, 16);
+    assert!(default_elapsed < limited_elapsed);
     Ok(())
 }
 

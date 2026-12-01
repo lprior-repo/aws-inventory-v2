@@ -13,19 +13,19 @@ pub(super) fn validates_every_configuration_bound() {
             ..normal
         },
         ExecutorConfig {
-            per_bucket_concurrency: 0,
+            per_bucket_concurrency: Some(0),
             ..normal
         },
         ExecutorConfig {
-            per_bucket_concurrency: 5,
+            per_bucket_concurrency: Some(5),
             ..normal
         },
         ExecutorConfig {
-            requests_per_second: 0,
+            requests_per_second: Some(0),
             ..normal
         },
         ExecutorConfig {
-            requests_per_second: 100_001,
+            requests_per_second: Some(100_001),
             ..normal
         },
         ExecutorConfig {

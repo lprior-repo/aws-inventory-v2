@@ -15,7 +15,7 @@ use super::stack::Stack;
 use super::state::{Database, InventorySnapshot, assert_graph, create_database, database_snapshot};
 use anyhow::{Context, Result, ensure};
 use arguments::*;
-use aws_wire::sign::Credentials;
+use aws_credential_types::Credentials;
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_harness::inventory_seed::{SeedConfig, TypedSeedOracle, run_seed};
 use std::io::Read;

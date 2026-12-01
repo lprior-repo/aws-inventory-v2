@@ -186,7 +186,7 @@ fn executor_config(
 ) -> Result<ExecutorConfig, SweepError> {
     Ok(ExecutorConfig {
         global_concurrency: concurrency,
-        per_bucket_concurrency: per_bucket_concurrency.unwrap_or(concurrency),
+        per_bucket_concurrency,
         ..ExecutorConfig::default()
     })
 }

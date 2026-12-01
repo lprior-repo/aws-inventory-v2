@@ -5,8 +5,8 @@ pub(super) async fn backoff_holds_no_global_permit() -> TestResult {
     let executor = ApiExecutor::with_seed(
         ExecutorConfig {
             global_concurrency: 1,
-            per_bucket_concurrency: 1,
-            requests_per_second: 100_000,
+            per_bucket_concurrency: Some(1),
+            requests_per_second: Some(100_000),
             max_backoff_ms: 1_000,
             ..config()
         },

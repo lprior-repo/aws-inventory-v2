@@ -25,7 +25,7 @@ impl AccountQuotaState {
             config.max_rps,
             config.max_rps_milli,
             config.initial_rps,
-            settings.per_bucket_concurrency,
+            settings.bucket_concurrency(),
         );
         Ok(Self {
             account: account.clone(),
@@ -46,7 +46,7 @@ impl AccountQuotaState {
             config.max_rps,
             config.max_rps_milli,
             config.initial_rps,
-            settings.per_bucket_concurrency,
+            settings.bucket_concurrency(),
         );
         if account != &self.account || settings != self.settings || policy != self.policy {
             return Err(SweepError::InvalidConfig(

@@ -4,7 +4,7 @@ use super::*;
 pub(super) async fn retries_consume_the_same_rate_budget_as_initial_calls() -> TestResult {
     let executor = ApiExecutor::with_seed(
         ExecutorConfig {
-            requests_per_second: 2,
+            requests_per_second: Some(2),
             ..config()
         },
         42,

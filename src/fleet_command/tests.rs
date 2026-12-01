@@ -91,6 +91,13 @@ fn plan_generation_does_not_embed_external_id_values() -> Result<()> {
     };
     let plan = planning::build(options)?;
     assert_eq!(plan.targets().len(), 2);
+    let budget = plan.budget();
+    assert!(budget.spec().calls_per_account >= budget.effective_global_calls());
+    assert_eq!(budget.spec().max_rps_milli, None);
+    assert_eq!(
+        budget.effective_account_execution_workers(2),
+        usize::from(budget.spec().execution_workers) / 2
+    );
     let json = serde_json::to_string(&plan.spec())?;
     assert!(json.contains("external_id_env"));
     assert!(!json.contains("\"external_id\":"));

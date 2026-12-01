@@ -40,8 +40,8 @@ fn require_error(
 fn config() -> ExecutorConfig {
     ExecutorConfig {
         global_concurrency: 4,
-        per_bucket_concurrency: 4,
-        requests_per_second: 10,
+        per_bucket_concurrency: Some(4),
+        requests_per_second: Some(10),
         max_attempts: 3,
         attempt_timeout_ms: 5_000,
         max_backoff_ms: 1,
@@ -119,6 +119,8 @@ mod dropping_a_call_releases_capacity_and_records_cancellation;
 mod every_concurrent_start_obeys_bucket_rate;
 #[path = "limiter/eviction.rs"]
 mod eviction;
+#[path = "limiter/feedback_only_policy_has_no_healthy_pacing_and_retains_throttle_cooldown.rs"]
+mod feedback_only_policy_has_no_healthy_pacing_and_retains_throttle_cooldown;
 #[path = "limiter/final_attempt_retry_hint_delays_queued_peers.rs"]
 mod final_attempt_retry_hint_delays_queued_peers;
 #[path = "limiter/fractional_and_sub_one_rps_policies_pace_every_concurrent_start.rs"]

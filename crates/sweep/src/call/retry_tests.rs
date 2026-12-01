@@ -1,11 +1,15 @@
 use super::*;
-use crate::{consumer_fixture as fixture, credentials::TestCredentials};
+use crate::{
+    consumer_fixture as fixture,
+    credentials::{CredentialFailure, CredentialSource, TestCredentials},
+};
+use aws_wire::sign::Credentials;
 use inventory_core::{catalog::runtime::RuntimeCatalog, inventory::RegionId, record::Value};
 use inventory_engine::limiter::ExecutorConfig;
 use std::{
     collections::BTreeMap,
     sync::atomic::{AtomicBool, AtomicUsize, Ordering},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -34,7 +38,7 @@ impl RetryFixture {
             executor: ApiExecutor::new(ExecutorConfig {
                 max_attempts: 2,
                 max_backoff_ms: 1,
-                requests_per_second: 1000,
+                requests_per_second: Some(1000),
                 ..Default::default()
             })?,
             credentials: TestCredentials::new("us-east-1"),
@@ -45,6 +49,18 @@ impl RetryFixture {
 
     async fn call(
         &self,
+        plan: &CallablePlan<'_>,
+        url: &str,
+        limit: inventory_core::record::FieldId,
+        now: impl Fn() -> SystemTime,
+    ) -> Result<DecodedResponse, SweepError> {
+        self.call_with(&self.credentials, plan, url, limit, now)
+            .await
+    }
+
+    async fn call_with<C: CredentialSource>(
+        &self,
+        credentials: &C,
         plan: &CallablePlan<'_>,
         url: &str,
         limit: inventory_core::record::FieldId,
@@ -61,7 +77,7 @@ impl RetryFixture {
         Call {
             client: &self.client,
             executor: &self.executor,
-            credentials: &self.credentials,
+            credentials,
             plan,
             endpoint: &endpoint,
             url,
@@ -381,4 +397,250 @@ async fn read_request(socket: &mut TcpStream) -> TestResult<(String, Vec<u8>)> {
         }
     }
     Err("request exceeds fixed read budget".into())
+}
+
+const THROTTLE: &str = r#"{"__type":"ThrottlingException","message":"Rate exceeded"}"#;
+
+#[tokio::test]
+async fn given_throttled_with_retry_after_when_retried_then_second_request_waits_for_server_delay()
+-> TestResult {
+    let compiled = fixture::compile("firehose", "2015-08-04", &["ListDeliveryStreams"])?;
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    let plan = catalog
+        .lookup("firehose", "ListDeliveryStreams")
+        .ok_or("plan absent")?;
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let url = format!("http://{}", listener.local_addr()?);
+    let fixture = RetryFixture::new()?;
+    let limit = compiled.fields.id("Limit").ok_or("limit field absent")?;
+    let advanced = AtomicBool::new(false);
+    let first = SystemTime::UNIX_EPOCH
+        .checked_add(Duration::from_secs(1_704_067_200))
+        .ok_or("clock overflow")?;
+    let second = first
+        .checked_add(Duration::from_secs(600))
+        .ok_or("clock overflow")?;
+    let now = || {
+        if advanced.swap(true, Ordering::Relaxed) {
+            second
+        } else {
+            first
+        }
+    };
+    let (response, served) = tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::join!(
+            fixture.call(plan, &url, limit, now),
+            serve_throttle_then_page(listener)
+        )
+    })
+    .await?;
+    let decoded =
+        crate::record::policy_dfgk_tests::fixture::decode_as_sweep(plan, PAGE.as_bytes())?;
+    let response = response?;
+    let (requests, gap) = served?;
+    assert_retry_requests(&requests)?;
+    assert!(
+        gap >= Duration::from_secs(1),
+        "retry reached the server after {gap:?}, before Retry-After elapsed"
+    );
+    assert_eq!(response.record.as_bytes(), decoded.as_bytes());
+    assert_eq!(fixture.encodes.load(Ordering::Relaxed), 1);
+    let stats = fixture.executor.stats();
+    assert_eq!(
+        (
+            stats.attempts,
+            stats.retries,
+            stats.throttles,
+            stats.server_delays,
+            stats.successes,
+            stats.failures,
+        ),
+        (2, 1, 1, 1, 1, 0)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn given_server_retry_after_when_cancelled_during_cooldown_then_no_further_request_is_sent()
+-> TestResult {
+    let compiled = fixture::compile("firehose", "2015-08-04", &["ListDeliveryStreams"])?;
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    let plan = catalog
+        .lookup("firehose", "ListDeliveryStreams")
+        .ok_or("plan absent")?;
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let url = format!("http://{}", listener.local_addr()?);
+    let fixture = RetryFixture::new()?;
+    let limit = compiled.fields.id("Limit").ok_or("limit field absent")?;
+    let (response, served) = tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::join!(
+            fixture.call(plan, &url, limit, SystemTime::now),
+            serve_throttle_then_cancel(listener, &fixture.executor)
+        )
+    })
+    .await?;
+    let error = response.err().ok_or("expected cancellation")?;
+    served?;
+    assert_eq!(
+        error.to_string(),
+        "API executor error: API execution cancelled"
+    );
+    let stats = fixture.executor.stats();
+    assert_eq!(
+        (
+            stats.attempts,
+            stats.throttles,
+            stats.server_delays,
+            stats.failures,
+            stats.cancelled,
+        ),
+        (1, 1, 1, 0, 1)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn given_cancelled_executor_with_valid_endpoint_when_executed_then_no_connection_is_opened()
+-> TestResult {
+    let compiled = fixture::compile("firehose", "2015-08-04", &["ListDeliveryStreams"])?;
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    let plan = catalog
+        .lookup("firehose", "ListDeliveryStreams")
+        .ok_or("plan absent")?;
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let url = format!("http://{}", listener.local_addr()?);
+    let fixture = RetryFixture::new()?;
+    fixture.executor.cancel();
+    let limit = compiled.fields.id("Limit").ok_or("limit field absent")?;
+    let error = fixture
+        .call(plan, &url, limit, SystemTime::now)
+        .await
+        .err()
+        .ok_or("expected an error")?;
+    assert_eq!(
+        error.to_string(),
+        "API executor error: API execution cancelled"
+    );
+    assert_no_connection(&listener).await?;
+    assert_eq!(fixture.encodes.load(Ordering::Relaxed), 1);
+    let stats = fixture.executor.stats();
+    assert_eq!((stats.attempts, stats.failures, stats.cancelled), (0, 0, 1));
+    Ok(())
+}
+
+#[tokio::test]
+async fn given_500_then_success_when_each_attempt_resolves_credentials_then_each_is_signed_with_its_own()
+-> TestResult {
+    let compiled = fixture::compile("firehose", "2015-08-04", &["ListDeliveryStreams"])?;
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    let plan = catalog
+        .lookup("firehose", "ListDeliveryStreams")
+        .ok_or("plan absent")?;
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let url = format!("http://{}", listener.local_addr()?);
+    let fixture = RetryFixture::new()?;
+    let limit = compiled.fields.id("Limit").ok_or("limit field absent")?;
+    let credentials = RotatingCredentials {
+        region: "us-east-1".to_owned(),
+        resolves: AtomicUsize::new(0),
+    };
+    let (response, served) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(
+            fixture.call_with(&credentials, plan, &url, limit, SystemTime::now),
+            serve(listener)
+        )
+    })
+    .await?;
+    response?;
+    let requests = served?;
+    let [first, second] = requests.as_slice() else {
+        return Err("two signed requests expected".into());
+    };
+    assert!(first.authorization.contains("Credential=FIRSTKEY/"));
+    assert!(second.authorization.contains("Credential=SECONDKEY/"));
+    assert_eq!(credentials.resolves.load(Ordering::Relaxed), 2);
+    assert_eq!(fixture.executor.stats().attempts, 2);
+    Ok(())
+}
+
+struct RotatingCredentials {
+    region: String,
+    resolves: AtomicUsize,
+}
+
+impl CredentialSource for RotatingCredentials {
+    fn region(&self) -> &str {
+        &self.region
+    }
+
+    fn resolve(&self) -> impl Future<Output = Result<Credentials, CredentialFailure>> + Send {
+        let key = match self.resolves.fetch_add(1, Ordering::Relaxed) {
+            0 => "FIRSTKEY",
+            _ => "SECONDKEY",
+        };
+        std::future::ready(
+            Credentials::new(key, "fixture-secret", None).map_err(|error| CredentialFailure {
+                retryable: false,
+                message: error.to_string(),
+            }),
+        )
+    }
+}
+
+fn throttle_response(retry_after: &str) -> String {
+    format!(
+        "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/x-amz-json-1.1\r\nRetry-After: {retry_after}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{THROTTLE}",
+        THROTTLE.len()
+    )
+}
+
+async fn serve_throttle_then_page(
+    listener: TcpListener,
+) -> TestResult<(Vec<SignedRequest>, Duration)> {
+    let mut requests = Vec::new();
+    let mut accepted = Vec::new();
+    for attempt in 0..2 {
+        let (mut socket, _) = listener.accept().await?;
+        accepted.push(Instant::now());
+        let (headers, body) = read_request(&mut socket).await?;
+        requests.push(SignedRequest::parse(&headers, body)?);
+        let response = if attempt == 0 {
+            throttle_response("1")
+        } else {
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/x-amz-json-1.1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{PAGE}",
+                PAGE.len()
+            )
+        };
+        socket.write_all(response.as_bytes()).await?;
+        socket.shutdown().await?;
+    }
+    let [first, second] = accepted.as_slice() else {
+        return Err("two connections expected".into());
+    };
+    Ok((requests, second.duration_since(*first)))
+}
+
+async fn serve_throttle_then_cancel(listener: TcpListener, executor: &ApiExecutor) -> TestResult {
+    let (mut socket, _) = listener.accept().await?;
+    let (headers, body) = read_request(&mut socket).await?;
+    SignedRequest::parse(&headers, body)?;
+    socket.write_all(throttle_response("60").as_bytes()).await?;
+    socket.shutdown().await?;
+    for _ in 0..10_000 {
+        if executor.stats().server_delays > 0 {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    executor.cancel();
+    assert_no_connection(&listener).await
+}
+
+async fn assert_no_connection(listener: &TcpListener) -> TestResult {
+    match tokio::time::timeout(Duration::from_millis(300), listener.accept()).await {
+        Err(_elapsed) => Ok(()),
+        Ok(Ok(_)) => Err("connection opened after cancellation".into()),
+        Ok(Err(error)) => Err(error.into()),
+    }
 }

@@ -29,6 +29,21 @@ fn insufficient_memory_and_invalid_rates_are_rejected() {
         );
     }
 }
+#[test]
+fn explicit_sts_rate_overrides_remain_range_checked() {
+    // Given: invalid lower and upper STS rate overrides.
+    // When: each budget is validated.
+    // Then: values outside the explicit rate range are rejected.
+    for rate in [0, 1_000_001] {
+        assert!(
+            Budget::new(BudgetSpec {
+                sts_milli_requests_per_second: Some(rate),
+                ..BudgetSpec::default()
+            })
+            .is_err()
+        );
+    }
+}
 
 #[test]
 fn omitted_admission_fields_preserve_legacy_serialization() -> Result<(), Box<dyn std::error::Error>>
@@ -39,6 +54,7 @@ fn omitted_admission_fields_preserve_legacy_serialization() -> Result<(), Box<dy
         "initial_rps",
         "per_bucket_concurrency",
         "account_execution_workers",
+        "sts_milli_requests_per_second",
     ] {
         assert!(serialized.get(field).is_none());
     }
@@ -85,7 +101,10 @@ fn valid_initial_rate_and_fractional_boundaries_are_accepted()
 
 #[test]
 fn per_bucket_concurrency_cannot_exceed_the_account_window() {
-    for concurrency in [0, 17, 4_097] {
+    // Given: the default account window is 512, and an explicit window is 16.
+    // When: bucket concurrency is zero or greater than its account window.
+    // Then: every invalid override is rejected.
+    for concurrency in [0, 513, 4_097] {
         assert!(
             Budget::new(BudgetSpec {
                 per_bucket_concurrency: Some(concurrency),
@@ -94,6 +113,14 @@ fn per_bucket_concurrency_cannot_exceed_the_account_window() {
             .is_err()
         );
     }
+    assert!(
+        Budget::new(BudgetSpec {
+            calls_per_account: 16,
+            per_bucket_concurrency: Some(17),
+            ..BudgetSpec::default()
+        })
+        .is_err()
+    );
 }
 
 #[test]
@@ -129,11 +156,61 @@ fn account_workers_share_the_process_execution_budget() -> Result<(), Box<dyn st
 }
 
 #[test]
-fn source_sts_budget_is_conservatively_divided_across_shards()
+fn omitted_sts_rate_disables_shard_pacing_and_explicit_rate_is_divided()
 -> Result<(), Box<dyn std::error::Error>> {
-    let budget = Budget::new(BudgetSpec::default())?;
+    // Given: omitted and explicit STS rate settings.
+    // When: each setting is divided across three shards.
+    // Then: omission stays unpaced and the explicit limit is divided.
     let shard = Shard::new(2, 3)?;
-    assert_eq!(budget.per_shard_sts_milli_rps(shard)?, 133_333);
+    let omitted = Budget::new(BudgetSpec::default())?;
+    assert_eq!(omitted.per_shard_sts_milli_rps(shard)?, None);
+    let explicit = Budget::new(BudgetSpec {
+        sts_milli_requests_per_second: Some(400_000),
+        ..BudgetSpec::default()
+    })?;
+    assert_eq!(explicit.per_shard_sts_milli_rps(shard)?, Some(133_333));
+    Ok(())
+}
+
+#[test]
+fn omitted_account_workers_use_available_process_capacity() -> Result<(), Box<dyn std::error::Error>>
+{
+    // Given: account worker count is omitted, then explicitly capped.
+    // When: one or two accounts are selected.
+    // Then: available process workers are used unless the explicit cap is lower.
+    let budget = Budget::new(BudgetSpec::default())?;
+    assert_eq!(budget.spec().calls_per_account, 512);
+    assert_eq!(budget.effective_account_execution_workers(1), 8);
+    assert_eq!(budget.effective_account_execution_workers(2), 4);
+    let capped = Budget::new(BudgetSpec {
+        account_execution_workers: Some(2),
+        ..BudgetSpec::default()
+    })?;
+    assert_eq!(capped.effective_account_execution_workers(1), 2);
+    let narrow = Budget::new(BudgetSpec {
+        calls_per_account: 2,
+        global_calls: 1,
+        ..BudgetSpec::default()
+    })?;
+    assert_eq!(narrow.effective_account_execution_workers(1), 1);
+    Ok(())
+}
+
+#[test]
+fn explicit_low_account_call_and_worker_budgets_are_preserved()
+-> Result<(), Box<dyn std::error::Error>> {
+    // Given: explicit lower call, global, and worker limits.
+    // When: the budget derives its effective admission values.
+    // Then: each configured cap remains intact.
+    let budget = Budget::new(BudgetSpec {
+        account_execution_workers: Some(1),
+        calls_per_account: 4,
+        global_calls: 2,
+        ..BudgetSpec::default()
+    })?;
+    assert_eq!(budget.effective_global_calls(), 2);
+    assert_eq!(budget.spec().calls_per_account, 4);
+    assert_eq!(budget.effective_account_execution_workers(1), 1);
     Ok(())
 }
 

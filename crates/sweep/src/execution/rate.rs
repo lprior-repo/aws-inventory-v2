@@ -12,6 +12,9 @@ pub(super) fn policy(
     initial_rps: Option<u32>,
     concurrency: usize,
 ) -> BucketPolicy {
+    if max_rps.is_none() && max_rps_milli.is_none() && initial_rps.is_none() {
+        return BucketPolicy::FeedbackOnly { concurrency };
+    }
     match max_rps_milli {
         Some(rate) => fractional_policy(rate, concurrency),
         None => adaptive_policy(max_rps, initial_rps, concurrency),
@@ -53,18 +56,24 @@ mod tests {
     }
 
     #[test]
-    fn given_no_cap_when_built_then_the_rate_starts_at_ten_and_may_rise_to_the_limiter_maximum()
-    -> Result<(), &'static str> {
-        let built = limits(policy(None, None, None, 8))?;
+    fn omitted_rate_limits_select_feedback_only_policy() {
+        // Given: no max rate or initial rate was supplied.
+        // When: the per-bucket policy is selected.
+        // Then: feedback-only admission carries the account window.
         assert_eq!(
-            built,
-            AdaptiveLimits {
-                start_rps: 10,
-                floor_rps: 1,
-                ceiling_rps: 100_000,
-                concurrency: 8
-            }
+            policy(None, None, None, 8),
+            BucketPolicy::FeedbackOnly { concurrency: 8 }
         );
+    }
+
+    #[test]
+    fn explicit_initial_rate_keeps_adaptive_rate_control() -> Result<(), &'static str> {
+        // Given: an initial rate is explicitly requested.
+        // When: the policy is selected without a separate ceiling.
+        // Then: adaptive admission starts at that requested rate.
+        let built = limits(policy(None, None, Some(25), 8))?;
+        assert_eq!(built.start_rps, 25);
+        assert_eq!(built.concurrency, 8);
         Ok(())
     }
 

@@ -1,0 +1,685 @@
+use std::any::{Any, TypeId};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use aws_config::{BehaviorVersion, retry::RetryConfig, timeout::TimeoutConfig};
+use aws_credential_types::provider::SharedCredentialsProvider;
+use aws_smithy_runtime_api::client::http::SharedHttpClient;
+use aws_types::{SdkConfig, region::Region};
+use inventory_core::record::MemberExclusions;
+use inventory_engine::limiter::ApiError;
+use tokio_util::sync::CancellationToken;
+
+use crate::error::SdkServiceError;
+use crate::stats::{SharedStatistics, Statistics};
+use crate::transport::CappedHttpClient;
+
+pub const DEFAULT_MAX_BODY_BYTES: usize = inventory_core::record::MAX_RECORD_BYTES;
+
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+struct ClientCacheKey {
+    service: &'static str,
+    client_type: TypeId,
+    region: Arc<str>,
+    endpoint_url: Option<Arc<str>>,
+    max_body_bytes: usize,
+}
+struct ClientFlightGuard {
+    shared: Arc<Shared>,
+    key: ClientCacheKey,
+    signal: Arc<tokio::sync::watch::Sender<bool>>,
+}
+
+impl Drop for ClientFlightGuard {
+    fn drop(&mut self) {
+        if let Ok(mut flights) = self.shared.sdk_client_flights.entries.lock() {
+            if matches!(
+                flights.get(&self.key),
+                Some(flight) if Arc::ptr_eq(flight, &self.signal)
+            ) {
+                drop(flights.remove(&self.key));
+            }
+        }
+        self.signal.send_replace(true);
+    }
+}
+
+enum ClientFlight {
+    Leader(ClientFlightGuard),
+    Waiter(tokio::sync::watch::Receiver<bool>),
+}
+
+#[derive(Default)]
+struct ClientFlightCache {
+    entries: Mutex<HashMap<ClientCacheKey, Arc<tokio::sync::watch::Sender<bool>>>>,
+}
+
+pub struct ContextOptions {
+    pub region: Region,
+    pub endpoint_url: Option<String>,
+    pub credentials_provider: SharedCredentialsProvider,
+    pub credential_scope: String,
+    pub timeout: Duration,
+    pub max_body_bytes: usize,
+    pub cancellation: CancellationToken,
+    pub statistics: Option<StatisticsHandle>,
+    pub http_client: Option<SharedHttpClient>,
+}
+
+#[derive(Clone, Default)]
+pub struct StatisticsHandle(SharedStatistics);
+
+impl StatisticsHandle {
+    pub fn snapshot(&self) -> Statistics {
+        self.0.snapshot()
+    }
+
+    pub fn register_successful_api_latency_services<'a>(
+        &self,
+        services: impl IntoIterator<Item = &'a str>,
+    ) {
+        self.0.latency().register_services(services);
+    }
+
+    pub fn successful_api_latency(&self) -> crate::ApiLatencySummary {
+        self.0.latency().summary()
+    }
+}
+
+struct Shared {
+    base_http_client: SharedHttpClient,
+    stats: SharedStatistics,
+    credentials_provider: SharedCredentialsProvider,
+    timeout: Duration,
+    cancellation: CancellationToken,
+    sdk_clients: Mutex<HashMap<ClientCacheKey, Box<dyn Any + Send + Sync>>>,
+    sdk_client_flights: ClientFlightCache,
+}
+
+#[derive(Clone)]
+pub struct Context {
+    shared: Arc<Shared>,
+    sdk_config: SdkConfig,
+    region: Region,
+    base_endpoint_url: Option<Arc<str>>,
+    scoped_endpoint_url: Option<Arc<str>>,
+    max_body_bytes: usize,
+    exclusions: MemberExclusions,
+}
+
+impl Context {
+    pub async fn new(options: ContextOptions) -> Result<Self, ApiError> {
+        if options.timeout.is_zero() {
+            return Err(ApiError::InvalidConfig(
+                "SDK timeout must be non-zero".into(),
+            ));
+        }
+        if options.max_body_bytes == 0 {
+            return Err(ApiError::InvalidConfig(
+                "maximum SDK response body must be non-zero".into(),
+            ));
+        }
+        let timeout = options.timeout;
+        let timeout_config = TimeoutConfig::builder().operation_timeout(timeout).build();
+        let endpoint_option = options.endpoint_url.clone();
+        let mut loader = aws_config::defaults(BehaviorVersion::latest())
+            .region(options.region.clone())
+            .credentials_provider(options.credentials_provider.clone())
+            .retry_config(RetryConfig::disabled())
+            .timeout_config(timeout_config);
+        if let Some(endpoint_url) = endpoint_option {
+            loader = loader.endpoint_url(endpoint_url);
+        }
+        if let Some(http_client) = options.http_client {
+            loader = loader.http_client(http_client);
+        }
+        let loaded_config = loader.load().await;
+        let configured_endpoint = options
+            .endpoint_url
+            .or_else(|| loaded_config.endpoint_url().map(str::to_owned))
+            .map(Arc::from);
+        let base_http_client = loaded_config.http_client().ok_or_else(|| {
+            ApiError::InvalidConfig("AWS SDK config did not provide an HTTP client".into())
+        })?;
+        let stats = match options.statistics {
+            Some(statistics) => statistics.0,
+            None => SharedStatistics::default(),
+        };
+        let sdk_config = configure_transport(
+            &loaded_config,
+            base_http_client.clone(),
+            options.max_body_bytes,
+            stats.clone(),
+        );
+        let shared = Arc::new(Shared {
+            base_http_client,
+            stats,
+            credentials_provider: options.credentials_provider,
+            timeout,
+            cancellation: options.cancellation,
+            sdk_clients: Mutex::new(HashMap::new()),
+            sdk_client_flights: ClientFlightCache::default(),
+        });
+        Ok(Self {
+            shared,
+            sdk_config,
+            region: options.region,
+            base_endpoint_url: configured_endpoint,
+            scoped_endpoint_url: None,
+            max_body_bytes: options.max_body_bytes,
+            exclusions: MemberExclusions::default(),
+        })
+    }
+
+    pub fn sdk_config(&self) -> &SdkConfig {
+        &self.sdk_config
+    }
+
+    pub fn region(&self) -> &Region {
+        &self.region
+    }
+
+    pub fn endpoint_url(&self) -> Option<&str> {
+        self.scoped_endpoint_url
+            .as_deref()
+            .or_else(|| self.base_endpoint_url.as_deref())
+    }
+
+    pub fn timeout(&self) -> Duration {
+        self.shared.timeout
+    }
+
+    pub fn max_body_bytes(&self) -> usize {
+        self.max_body_bytes
+    }
+
+    pub fn cancellation(&self) -> &CancellationToken {
+        &self.shared.cancellation
+    }
+
+    pub fn with_exclusions(&self, exclusions: MemberExclusions) -> Self {
+        Self {
+            exclusions,
+            ..self.clone()
+        }
+    }
+
+    pub fn exclusions(&self) -> MemberExclusions {
+        self.exclusions
+    }
+
+    pub fn credentials_provider(&self) -> SharedCredentialsProvider {
+        self.shared.credentials_provider.clone()
+    }
+
+    pub fn sdk_client<T>(
+        &self,
+        service: &'static str,
+        http_body_limit: usize,
+        build: impl FnOnce() -> T,
+    ) -> Result<T, SdkServiceError>
+    where
+        T: Clone + Send + Sync + 'static,
+    {
+        if http_body_limit != self.max_body_bytes {
+            return Err(SdkServiceError::internal(
+                "SDK client body limit does not match its context",
+            ));
+        }
+        let key = ClientCacheKey {
+            service,
+            client_type: TypeId::of::<T>(),
+            region: Arc::from(self.region.as_ref()),
+            endpoint_url: self.endpoint_url().map(Arc::from),
+            max_body_bytes: http_body_limit,
+        };
+        let mut clients = self
+            .shared
+            .sdk_clients
+            .lock()
+            .map_err(|_| SdkServiceError::internal("SDK client cache is unavailable"))?;
+        if let Some(client) = clients.get(&key) {
+            return client
+                .downcast_ref::<T>()
+                .cloned()
+                .ok_or_else(|| SdkServiceError::internal("SDK client cache type mismatch"));
+        }
+        let client = build();
+        clients.insert(key, Box::new(client.clone()));
+        Ok(client)
+    }
+    fn cached_discovery_client<T>(&self, key: &ClientCacheKey) -> Result<Option<T>, SdkServiceError>
+    where
+        T: Clone + 'static,
+    {
+        let clients = self
+            .shared
+            .sdk_clients
+            .lock()
+            .map_err(|_| SdkServiceError::internal("SDK client cache is unavailable"))?;
+        clients
+            .get(key)
+            .map(|client| {
+                client
+                    .downcast_ref::<T>()
+                    .cloned()
+                    .ok_or_else(|| SdkServiceError::internal("SDK client cache type mismatch"))
+            })
+            .transpose()
+    }
+
+    fn claim_discovery_flight(
+        &self,
+        key: &ClientCacheKey,
+    ) -> Result<ClientFlight, SdkServiceError> {
+        let mut flights = self
+            .shared
+            .sdk_client_flights
+            .entries
+            .lock()
+            .map_err(|_| SdkServiceError::internal("SDK client cache is unavailable"))?;
+        match flights.get(key) {
+            Some(signal) => Ok(ClientFlight::Waiter(signal.subscribe())),
+            None => {
+                let (signal, receiver) = tokio::sync::watch::channel(false);
+                drop(receiver);
+                let signal = Arc::new(signal);
+                flights.insert(key.clone(), signal.clone());
+                Ok(ClientFlight::Leader(ClientFlightGuard {
+                    shared: self.shared.clone(),
+                    key: key.clone(),
+                    signal,
+                }))
+            }
+        }
+    }
+
+    fn cache_discovered_client<T>(
+        &self,
+        key: ClientCacheKey,
+        client: T,
+    ) -> Result<(T, bool), SdkServiceError>
+    where
+        T: Clone + Send + Sync + 'static,
+    {
+        let mut clients = self
+            .shared
+            .sdk_clients
+            .lock()
+            .map_err(|_| SdkServiceError::internal("SDK client cache is unavailable"))?;
+        if let Some(cached) = clients.get(&key) {
+            return cached
+                .downcast_ref::<T>()
+                .cloned()
+                .map(|cached| (cached, false))
+                .ok_or_else(|| SdkServiceError::internal("SDK client cache type mismatch"));
+        }
+        clients.insert(key, Box::new(client.clone()));
+        Ok((client, true))
+    }
+
+    pub async fn sdk_client_with_reloader<T, Build, Fut, Reload>(
+        &self,
+        service: &'static str,
+        http_body_limit: usize,
+        build: Build,
+    ) -> Result<T, SdkServiceError>
+    where
+        T: Clone + Send + Sync + 'static,
+        Build: FnOnce() -> Fut,
+        Fut: Future<Output = Result<(T, Reload), SdkServiceError>>,
+        Reload: Future<Output = ()> + Send + 'static,
+    {
+        if http_body_limit != self.max_body_bytes {
+            return Err(SdkServiceError::internal(
+                "SDK client body limit does not match its context",
+            ));
+        }
+        if self.endpoint_url().is_some() {
+            return Err(SdkServiceError::internal(
+                "endpoint discovery cannot be enabled with an endpoint override",
+            ));
+        }
+        let key = ClientCacheKey {
+            service,
+            client_type: TypeId::of::<T>(),
+            region: Arc::from(self.region.as_ref()),
+            endpoint_url: None,
+            max_body_bytes: http_body_limit,
+        };
+        let mut build = Some(build);
+        loop {
+            if let Some(client) = self.cached_discovery_client(&key)? {
+                return Ok(client);
+            }
+            match self.claim_discovery_flight(&key)? {
+                ClientFlight::Waiter(mut ready) => ready
+                    .changed()
+                    .await
+                    .map_err(|_| SdkServiceError::internal("SDK client cache flight closed"))?,
+                ClientFlight::Leader(guard) => {
+                    let build = build.take().ok_or_else(|| {
+                        SdkServiceError::internal("SDK client cache flight lost its builder")
+                    })?;
+                    let (client, reloader) = self.await_sdk(build()).await?;
+                    let (client, inserted) = self.cache_discovered_client(key.clone(), client)?;
+                    drop(guard);
+                    if inserted {
+                        tokio::spawn(reloader);
+                    }
+                    return Ok(client);
+                }
+            }
+        }
+    }
+
+    pub fn with_scope(&self, region: Region, endpoint_url: Option<String>) -> Self {
+        Self {
+            shared: self.shared.clone(),
+            sdk_config: self.sdk_config.clone(),
+            region,
+            base_endpoint_url: self.base_endpoint_url.clone(),
+            scoped_endpoint_url: endpoint_url.map(Arc::from),
+            max_body_bytes: self.max_body_bytes,
+            exclusions: self.exclusions,
+        }
+    }
+
+    pub fn with_max_body_bytes(&self, max_body_bytes: usize) -> Result<Self, ApiError> {
+        if max_body_bytes == 0 {
+            return Err(ApiError::InvalidConfig(
+                "maximum SDK response body must be non-zero".into(),
+            ));
+        }
+        let sdk_config = configure_transport(
+            &self.sdk_config,
+            self.shared.base_http_client.clone(),
+            max_body_bytes,
+            self.shared.stats.clone(),
+        );
+        Ok(Self {
+            shared: self.shared.clone(),
+            sdk_config,
+            region: self.region.clone(),
+            base_endpoint_url: self.base_endpoint_url.clone(),
+            scoped_endpoint_url: self.scoped_endpoint_url.clone(),
+            max_body_bytes,
+            exclusions: self.exclusions,
+        })
+    }
+
+    pub fn statistics(&self) -> Statistics {
+        self.shared.stats.snapshot()
+    }
+
+    pub fn register_successful_api_latency_services<'a>(
+        &self,
+        services: impl IntoIterator<Item = &'a str>,
+    ) {
+        self.shared.stats.latency().register_services(services);
+    }
+
+    pub fn record_successful_api_latency(&self, service: &str, elapsed: Duration) {
+        self.shared.stats.latency().record(service, elapsed);
+    }
+
+    pub fn successful_api_latency(&self) -> crate::ApiLatencySummary {
+        self.shared.stats.latency().summary()
+    }
+
+    pub async fn await_sdk<T, F>(&self, operation: F) -> Result<T, SdkServiceError>
+    where
+        F: Future<Output = Result<T, SdkServiceError>>,
+    {
+        tokio::select! {
+            _ = self.shared.cancellation.cancelled() => {
+                Err(SdkServiceError::from_api_error(ApiError::Cancelled))
+            }
+            // SDK send futures can exceed the worker's stack when stored inline in select.
+            result = tokio::time::timeout(self.shared.timeout, Box::pin(operation)) => {
+                match result {
+                    Ok(outcome) => outcome,
+                    Err(_) => Err(SdkServiceError::from_api_error(ApiError::Timeout)),
+                }
+            }
+        }
+    }
+}
+
+fn configure_transport(
+    config: &SdkConfig,
+    base_http_client: SharedHttpClient,
+    max_body_bytes: usize,
+    stats: SharedStatistics,
+) -> SdkConfig {
+    let capped_client = SharedHttpClient::new(CappedHttpClient::new(
+        base_http_client,
+        max_body_bytes,
+        stats,
+    ));
+    config
+        .to_builder()
+        .retry_config(RetryConfig::disabled())
+        .http_client(capped_client)
+        .build()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::error::Error;
+    use std::time::Duration;
+
+    use aws_credential_types::{Credentials, provider::SharedCredentialsProvider};
+    use aws_types::region::Region;
+    use inventory_core::record::{FieldId, MemberExclusions};
+    use tokio_util::sync::CancellationToken;
+
+    use super::{Context, ContextOptions};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    fn options(
+        credentials_provider: SharedCredentialsProvider,
+        max_body_bytes: usize,
+    ) -> Result<ContextOptions, inventory_engine::limiter::ApiError> {
+        Ok(ContextOptions {
+            region: Region::new("us-east-1"),
+            endpoint_url: None,
+            credentials_provider,
+            credential_scope: "same-label".to_owned(),
+            timeout: Duration::from_secs(5),
+            max_body_bytes,
+            cancellation: CancellationToken::new(),
+            statistics: None,
+            http_client: Some(crate::transport::shared_http_client(
+                crate::transport::HttpClientOptions::default(),
+            )?),
+        })
+    }
+
+    fn credentials(access_key: &'static str) -> SharedCredentialsProvider {
+        SharedCredentialsProvider::new(Credentials::new(
+            access_key,
+            "secret",
+            None,
+            None,
+            "sdk-runtime-test",
+        ))
+    }
+
+    #[tokio::test]
+    async fn client_cache_is_context_local_and_body_limit_scoped() -> Result<(), Box<dyn Error>> {
+        let first = Context::new(options(credentials("first"), 64)?).await?;
+        let second = Context::new(options(credentials("second"), 64)?).await?;
+
+        assert_eq!(first.sdk_client("test-service", 64, || 1_u8)?, 1);
+        assert_eq!(first.sdk_client("test-service", 64, || 2_u8)?, 1);
+        assert_eq!(second.sdk_client("test-service", 64, || 3_u8)?, 3);
+
+        let exclusions = MemberExclusions::new([FieldId::new(7)?])?;
+        let excluded = first.with_exclusions(exclusions);
+        assert_eq!(excluded.exclusions(), exclusions);
+        assert_eq!(first.exclusions(), MemberExclusions::default());
+        assert_eq!(excluded.sdk_client("test-service", 64, || 9_u8)?, 1);
+
+        let smaller = first.with_max_body_bytes(32)?;
+        assert_eq!(smaller.sdk_client("test-service", 32, || 4_u8)?, 4);
+        assert!(first.sdk_client("test-service", 32, || 5_u8).is_err());
+        Ok(())
+    }
+    #[tokio::test]
+    async fn discovery_client_cache_is_region_scoped() -> Result<(), Box<dyn Error>> {
+        let context = Context::new(options(credentials("discovery"), 64)?).await?;
+        let other_region = context.with_scope(Region::new("us-west-2"), None);
+        let first = context
+            .sdk_client_with_reloader("discovery-service", 64, || async {
+                Ok((1_u8, std::future::ready(())))
+            })
+            .await?;
+        let cached = context
+            .sdk_client_with_reloader("discovery-service", 64, || async {
+                Ok((2_u8, std::future::ready(())))
+            })
+            .await?;
+        let regional = other_region
+            .sdk_client_with_reloader("discovery-service", 64, || async {
+                Ok((3_u8, std::future::ready(())))
+            })
+            .await?;
+
+        assert_eq!(first, 1);
+        assert_eq!(cached, 1);
+        assert_eq!(regional, 3);
+        Ok(())
+    }
+    #[tokio::test]
+    async fn cached_discovery_client_keeps_one_reloader() -> Result<(), Box<dyn Error>> {
+        let context = Context::new(options(credentials("reload-cache"), 64)?).await?;
+        let refresh_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let refresh_started = Arc::new(tokio::sync::Notify::new());
+        let first_count = refresh_count.clone();
+        let first_started = refresh_started.clone();
+        let first = context
+            .sdk_client_with_reloader("reload-service", 64, || async move {
+                Ok((1_u8, async move {
+                    first_count.fetch_add(1, Ordering::SeqCst);
+                    first_started.notify_one();
+                }))
+            })
+            .await?;
+        refresh_started.notified().await;
+        let cached = context
+            .sdk_client_with_reloader("reload-service", 64, || async {
+                Ok((2_u8, std::future::ready(())))
+            })
+            .await?;
+
+        assert_eq!(first, 1);
+        assert_eq!(cached, 1);
+        assert_eq!(refresh_count.load(Ordering::SeqCst), 1);
+        Ok(())
+    }
+    #[tokio::test]
+    async fn simultaneous_discovery_misses_share_one_setup() -> Result<(), Box<dyn Error>> {
+        let context = Context::new(options(credentials("single-flight"), 64)?).await?;
+        let setup_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let gate = Arc::new(tokio::sync::Semaphore::new(0));
+        let started = Arc::new(tokio::sync::Notify::new());
+        let first_context = context.clone();
+        let second_context = context;
+        let first_count = setup_count.clone();
+        let second_count = setup_count.clone();
+        let first_gate = gate.clone();
+        let second_gate = gate.clone();
+        let first_started = started.clone();
+        let second_started = started.clone();
+        let calls = tokio::spawn(async move {
+            tokio::join!(
+                first_context.sdk_client_with_reloader("single-flight-service", 64, move || {
+                    first_count.fetch_add(1, Ordering::SeqCst);
+                    first_started.notify_one();
+                    async move {
+                        match first_gate.acquire().await {
+                            Ok(permit) => {
+                                permit.forget();
+                                Ok((1_u8, std::future::ready(())))
+                            }
+                            Err(_) => Err(super::SdkServiceError::internal(
+                                "discovery setup gate closed",
+                            )),
+                        }
+                    }
+                }),
+                second_context.sdk_client_with_reloader("single-flight-service", 64, move || {
+                    second_count.fetch_add(1, Ordering::SeqCst);
+                    second_started.notify_one();
+                    async move {
+                        match second_gate.acquire().await {
+                            Ok(permit) => {
+                                permit.forget();
+                                Ok((2_u8, std::future::ready(())))
+                            }
+                            Err(_) => Err(super::SdkServiceError::internal(
+                                "discovery setup gate closed",
+                            )),
+                        }
+                    }
+                })
+            )
+        });
+        started.notified().await;
+        gate.add_permits(1);
+        let (first, second) = calls.await?;
+
+        assert_eq!(first?, 1);
+        assert_eq!(second?, 1);
+        assert_eq!(setup_count.load(Ordering::SeqCst), 1);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn loopback_endpoint_override_never_starts_discovery() -> Result<(), Box<dyn Error>> {
+        let mut options = options(credentials("loopback"), 64)?;
+        options.endpoint_url = Some("http://127.0.0.1:9".to_owned());
+        let context = Context::new(options).await?;
+        let called = Arc::new(AtomicBool::new(false));
+        let build_called = called.clone();
+
+        let result = context
+            .sdk_client_with_reloader("discovery-service", 64, move || async move {
+                build_called.store(true, Ordering::SeqCst);
+                Ok((1_u8, std::future::ready(())))
+            })
+            .await;
+
+        assert!(result.is_err());
+        assert!(!called.load(Ordering::SeqCst));
+        assert_eq!(context.endpoint_url(), Some("http://127.0.0.1:9"));
+        Ok(())
+    }
+    #[tokio::test]
+    async fn discovery_initialization_preserves_cancellation() -> Result<(), Box<dyn Error>> {
+        let options = options(credentials("cancelled-discovery"), 64)?;
+        let cancellation = options.cancellation.clone();
+        let context = Context::new(options).await?;
+        let result = context
+            .sdk_client_with_reloader("cancelled-service", 64, move || {
+                cancellation.cancel();
+                async {
+                    std::future::pending::<
+                        Result<(u8, std::future::Ready<()>), crate::SdkServiceError>,
+                    >()
+                    .await
+                }
+            })
+            .await;
+        let error_kind = match result {
+            Ok(_) => None,
+            Err(error) => Some(error.kind),
+        };
+
+        assert_eq!(error_kind, Some(crate::SdkErrorKind::Cancelled));
+        Ok(())
+    }
+}

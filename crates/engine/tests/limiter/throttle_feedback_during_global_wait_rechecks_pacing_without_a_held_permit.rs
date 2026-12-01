@@ -6,7 +6,7 @@ pub(super) async fn throttle_feedback_during_global_wait_rechecks_pacing_without
     let executor = ApiExecutor::with_seed(
         ExecutorConfig {
             global_concurrency: 2,
-            per_bucket_concurrency: 2,
+            per_bucket_concurrency: Some(2),
             max_attempts: 1,
             ..config()
         },

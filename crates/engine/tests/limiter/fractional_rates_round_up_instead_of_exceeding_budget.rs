@@ -4,7 +4,7 @@ use super::*;
 pub(super) async fn fractional_rates_round_up_instead_of_exceeding_budget() -> TestResult {
     let executor = ApiExecutor::with_seed(
         ExecutorConfig {
-            requests_per_second: 3,
+            requests_per_second: Some(3),
             ..config()
         },
         42,

@@ -64,7 +64,7 @@ impl Resources {
                     config.max_rps,
                     config.max_rps_milli,
                     config.initial_rps,
-                    settings.per_bucket_concurrency,
+                    settings.bucket_concurrency(),
                 ),
                 std::collections::BTreeMap::new(),
             )?,

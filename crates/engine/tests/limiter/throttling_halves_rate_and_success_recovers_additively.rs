@@ -4,7 +4,7 @@ use super::*;
 pub(super) async fn throttling_halves_rate_and_success_recovers_additively() -> TestResult {
     let executor = ApiExecutor::with_seed(
         ExecutorConfig {
-            requests_per_second: 4,
+            requests_per_second: Some(4),
             ..config()
         },
         42,

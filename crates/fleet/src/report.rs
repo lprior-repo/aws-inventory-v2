@@ -53,27 +53,35 @@ pub struct AdmissionReport {
     pub effective_global_calls: u16,
     pub effective_per_bucket_concurrency: u16,
     pub effective_account_execution_workers: usize,
-    /// None selects the separate below-one-RPS period policy.
+    /// None indicates feedback-only or fractional-period rate admission.
     pub initial_adaptive_rps: Option<u32>,
 }
 
 impl AdmissionReport {
     pub(crate) fn new(budget: &Budget, selected_accounts: usize) -> Self {
         let spec = budget.spec();
-        let initial_adaptive_rps = match spec.max_rps_milli {
-            Some(rate) if rate < 1_000 => None,
-            ceiling => Some(
-                spec.initial_rps
-                    .unwrap_or(10)
-                    .min(ceiling.unwrap_or(100_000_000).saturating_div(1_000)),
-            ),
+        let initial_adaptive_rps = match (spec.max_rps_milli, spec.initial_rps) {
+            (None, None) => None,
+            (Some(rate), None) if rate < 1_000 => None,
+            (ceiling, initial) => {
+                let initial = match initial {
+                    Some(value) => value,
+                    None => 10,
+                };
+                let ceiling = match ceiling {
+                    Some(value) => value,
+                    None => 100_000_000,
+                };
+                Some(initial.min(ceiling.saturating_div(1_000)))
+            }
         };
         Self {
             configured: spec.clone(),
             effective_global_calls: budget.effective_global_calls(),
             effective_per_bucket_concurrency: spec
                 .per_bucket_concurrency
-                .unwrap_or_else(|| spec.calls_per_account.min(8)),
+                .unwrap_or(spec.calls_per_account)
+                .min(budget.effective_global_calls()),
             effective_account_execution_workers: budget
                 .effective_account_execution_workers(selected_accounts),
             initial_adaptive_rps,
@@ -214,17 +222,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reported_default_start_respects_lower_whole_rate_ceilings()
+    fn feedback_only_defaults_report_no_rate_or_bucket_cap()
     -> Result<(), Box<dyn std::error::Error>> {
-        for (ceiling, expected) in [(None, 10), (Some(3_000), 3), (Some(50_000), 10)] {
+        // Given: a default budget with no rate or bucket override.
+        // When: admission settings are reported for one selected account.
+        // Then: reporting shows no adaptive start and the complete account window.
+        let budget = Budget::new(BudgetSpec::default())?;
+        let report = AdmissionReport::new(&budget, 1);
+        assert_eq!(report.initial_adaptive_rps, None);
+        assert_eq!(
+            report.effective_per_bucket_concurrency,
+            budget.effective_global_calls()
+        );
+        assert_eq!(report.effective_account_execution_workers, 8);
+        Ok(())
+    }
+
+    #[test]
+    fn explicit_bucket_and_rate_limits_remain_reported() -> Result<(), Box<dyn std::error::Error>> {
+        // Given: explicit bucket concurrency and whole-number rate ceilings.
+        // When: those settings are reported.
+        // Then: the configured bucket cap and adaptive start are visible.
+        for (ceiling, expected) in [(Some(3_000), 3), (Some(50_000), 10)] {
             let budget = Budget::new(BudgetSpec {
                 max_rps_milli: ceiling,
+                per_bucket_concurrency: Some(8),
                 ..BudgetSpec::default()
             })?;
             let report = AdmissionReport::new(&budget, 1);
             assert_eq!(report.initial_adaptive_rps, Some(expected));
             assert_eq!(report.effective_per_bucket_concurrency, 8);
-            assert_eq!(report.effective_account_execution_workers, 1);
         }
         Ok(())
     }
@@ -263,7 +290,7 @@ mod tests {
         let report = AdmissionReport::new(&budget, 4);
         assert_eq!(report.configured, *budget.spec());
         assert_eq!(report.effective_global_calls, 4);
-        assert_eq!(report.effective_per_bucket_concurrency, 64);
+        assert_eq!(report.effective_per_bucket_concurrency, 4);
         assert_eq!(report.effective_account_execution_workers, 2);
         assert_eq!(report.initial_adaptive_rps, Some(50));
         Ok(())
