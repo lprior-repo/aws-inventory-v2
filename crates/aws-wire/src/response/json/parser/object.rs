@@ -21,7 +21,7 @@ impl Object {
         })
     }
 
-    fn remember(&mut self, key: &Key) -> Result<(), DecodeError> {
+    fn remember(&mut self, key: &Key<'_>) -> Result<(), DecodeError> {
         if let Key::Field(id, _, true) = key {
             self.fields.try_reserve(1)?;
             self.fields.push(*id);
@@ -31,7 +31,7 @@ impl Object {
 }
 
 impl Variants {
-    fn observe(&mut self, key: &Key) -> Result<(), DecodeError> {
+    fn observe(&mut self, key: &Key<'_>) -> Result<(), DecodeError> {
         if matches!(key, Key::Ignore) {
             return Ok(());
         }
@@ -44,16 +44,18 @@ impl Variants {
     }
 }
 
-impl Engine<'_, '_> {
+impl<'a, 'b> Engine<'a, 'b> {
     pub(super) fn object(&mut self, mut object: Object) -> Result<(), DecodeError> {
-        let name = match object.position {
+        let start = self.parser.current_index();
+        let decoded = match object.position {
             Position::First => self.parser.next_object(),
             Position::Next => self.parser.next_key(),
         }
         .map_err(syntax)?;
-        let Some(name) = name else {
+        let Some(decoded) = decoded else {
             return self.end_object(object);
         };
+        let name = schema::borrow_name(self.context.body, start, decoded)?;
         let (target, key) = member_target(self.context, object.target, name)?;
         let (target, key) = self.null_child(object.target, target, key, object.role)?;
         object.variants.observe(&key)?;
@@ -72,9 +74,9 @@ impl Engine<'_, '_> {
         &mut self,
         parent: Option<Target>,
         target: Option<Target>,
-        key: Key,
+        key: Key<'a>,
         role: MapRole,
-    ) -> Result<(Option<Target>, Key), DecodeError> {
+    ) -> Result<(Option<Target>, Key<'a>), DecodeError> {
         if self.parser.peek().map_err(syntax)? == Peek::Null
             && !self.context.limits.raw_values
             && !schema::preserves_null(self.context, parent)?

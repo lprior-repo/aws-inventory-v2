@@ -180,26 +180,6 @@ fn discover_present(models: &Path) -> Result<Vec<std::path::PathBuf>, Error> {
 
 const SERVICE_LIMIT: usize = 1024;
 
-#[cfg(test)]
-mod tests {
-    use super::{BTreeSet, SERVICE_LIMIT, verified_endpoints_for};
-    use std::fs;
-
-    #[test]
-    fn given_more_models_than_limit_when_selection_empty_then_no_endpoints_and_no_bound()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let root = tempfile::tempdir()?;
-        let models = root.path().join("models");
-        for index in 0..=SERVICE_LIMIT {
-            let directory = models.join(format!("svc{index:04}")).join("2020-01-01");
-            fs::create_dir_all(&directory)?;
-            fs::write(directory.join("service-2.json"), "{}")?;
-        }
-        assert!(verified_endpoints_for(root.path(), &BTreeSet::new())?.is_empty());
-        Ok(())
-    }
-}
-
 struct ServiceEvidence {
     name: String,
     rules: Value,
@@ -336,4 +316,23 @@ fn host_label(model: &Model, operation: &Shape) -> Option<HostLabel> {
 
 fn malformed(file: &Path, message: &str) -> Error {
     model_error(file, Fault::Malformed(message.into()))
+}
+#[cfg(test)]
+mod tests {
+    use super::{BTreeSet, SERVICE_LIMIT, verified_endpoints_for};
+    use std::fs;
+
+    #[test]
+    fn given_more_models_than_limit_when_selection_empty_then_no_endpoints_and_no_bound()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root = tempfile::tempdir()?;
+        let models = root.path().join("models");
+        for index in 0..=SERVICE_LIMIT {
+            let directory = models.join(format!("svc{index:04}")).join("2020-01-01");
+            fs::create_dir_all(&directory)?;
+            fs::write(directory.join("service-2.json"), "{}")?;
+        }
+        assert!(verified_endpoints_for(root.path(), &BTreeSet::new())?.is_empty());
+        Ok(())
+    }
 }

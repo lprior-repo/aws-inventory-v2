@@ -34,7 +34,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "internetmonitor",
         approved,
         DEFERRED,
-        "Monitor metadata is approved with a name-bound detail call. Query-result data is denied; health/internet events and query lifecycle are not approved resource discovery.",
+        "Monitor metadata is approved with a name-bound detail call. Query-result data is denied; health/internet events and query lifecycle are not approved resource discovery. ListHealthEvents requires MonitorName from callable ListMonitors but returns health-event records, not owned resources. ListInternetEvents returns internet-event records, not owned resources.",
         &[
             (policy::DenyReason::Mutating, MUTATING),
             (policy::DenyReason::Content, CONTENT),

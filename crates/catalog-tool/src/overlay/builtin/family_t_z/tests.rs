@@ -81,16 +81,6 @@ fn secret_or_content_bearing_calls_remain_denied_before_any_projection() -> Test
         ("wickr", "GetOidcInfo", DenyReason::Secret),
         ("wickr", "GetOpentdfConfig", DenyReason::Secret),
         ("workspaces-web", "GetIdentityProvider", DenyReason::Secret),
-        (
-            "workspaces-thin-client",
-            "GetEnvironment",
-            DenyReason::Secret,
-        ),
-        (
-            "workspaces-thin-client",
-            "ListEnvironments",
-            DenyReason::Secret,
-        ),
         ("wafv2", "GetDecryptedAPIKey", DenyReason::Secret),
         ("wafv2", "ListAPIKeys", DenyReason::Secret),
         ("textract", "GetDocumentAnalysis", DenyReason::Content),

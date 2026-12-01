@@ -69,6 +69,7 @@ fn bound_paginator_endpoint()
 fn compile_bound_paginator(
     protocol: &str,
     binding: serde_json::Value,
+    page_size: Option<i64>,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let directory = tempfile::tempdir()?;
     let source = directory.path().join("source");
@@ -87,7 +88,7 @@ fn compile_bound_paginator(
             MemberPath::new("Cursor")?,
             MemberPath::new("NextCursor")?,
         ))),
-        page_size: Some(10),
+        page_size,
         ..OperationOverlay::default()
     };
     let policies = [ServiceOverlay::new("example", vec![("ListThings", plan)])?];
@@ -126,7 +127,7 @@ fn given_document_protocol_http_bindings_when_catalog_is_loaded_then_pagination_
         ]
         .into_iter()
         .try_for_each(|binding| -> TestResult {
-            let bytes = compile_bound_paginator(protocol, binding)?;
+            let bytes = compile_bound_paginator(protocol, binding, Some(10))?;
             let catalog = RuntimeCatalog::from_bytes(&bytes)?;
             let plan = catalog
                 .lookup("example", "ListThings")
@@ -166,6 +167,7 @@ fn given_rest_json_query_bindings_when_catalog_is_loaded_then_pagination_keeps_q
     let bytes = compile_bound_paginator(
         "aws.protocols#restJson1",
         serde_json::json!({"smithy.api#httpQuery":"cursor"}),
+        Some(10),
     )?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let plan = catalog
@@ -189,5 +191,26 @@ fn given_rest_json_query_bindings_when_catalog_is_loaded_then_pagination_keeps_q
     assert_eq!(size.path.as_ref(), &[limit]);
     assert_eq!(size.placement, TokenPlacement::Query("limit".to_owned()));
     assert_eq!(size.max, 10);
+    Ok(())
+}
+
+#[test]
+fn given_no_overlay_page_size_when_model_has_a_maximum_then_runtime_uses_model_max() -> TestResult {
+    use inventory_core::catalog::runtime::RuntimeCatalog;
+    let bytes = compile_bound_paginator(
+        "aws.protocols#restJson1",
+        serde_json::json!({"smithy.api#httpQuery":"cursor"}),
+        None,
+    )?;
+    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    let plan = catalog
+        .lookup("example", "ListThings")
+        .ok_or("callable plan")?;
+    let size = plan
+        .pagination()
+        .page_size
+        .as_ref()
+        .ok_or("page size plan")?;
+    assert_eq!(size.max, 100);
     Ok(())
 }

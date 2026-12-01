@@ -70,7 +70,7 @@ pub struct SweepConfig {
     pub max_rps_milli: Option<u32>,
     /// Initial whole requests/s per quota bucket; defaults to min(10, max_rps).
     pub initial_rps: Option<u32>,
-    /// In-flight calls per quota bucket; defaults to min(concurrency, 8).
+    /// In-flight calls per quota bucket; defaults to the account concurrency ceiling.
     pub per_bucket_concurrency: Option<usize>,
     pub max_page_size: Option<u32>,
 }

@@ -12,7 +12,7 @@ use inventory_core::{
     },
     record::{Record, ValueRef},
 };
-use inventory_engine::inventory::{InventoryStore, PageCommit, SchemaRegistry, SweepId, WorkSpec};
+use inventory_engine::inventory::{PageCommit, SchemaRegistry, SweepId, WorkSpec};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 

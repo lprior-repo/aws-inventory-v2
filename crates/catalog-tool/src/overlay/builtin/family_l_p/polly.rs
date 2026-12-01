@@ -9,6 +9,8 @@ const GROUPS: &[Group] = &[
     Group {
         operations: &[
             "DeleteLexicon",
+            "CreateVoice",
+            "DeleteVoice",
             "PutLexicon",
             "StartSpeechSynthesisStream",
             "TagResource",
@@ -52,6 +54,13 @@ const GROUPS: &[Group] = &[
         operations: &["StartSpeechSynthesisTask", "SynthesizeSpeech"],
         class: OverlayClass::Deny(DenyReason::Paid),
         reason: None,
+    },
+    Group {
+        operations: &["GetVoice"],
+        class: OverlayClass::Defer,
+        reason: Some(
+            "Voice response contains secret-bearing member data and is not approved for inventory persistence.",
+        ),
     },
 ];
 

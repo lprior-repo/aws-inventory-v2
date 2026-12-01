@@ -203,7 +203,22 @@ fn production_embedded_map_pins_the_complete_api_only_count() -> TestResult {
         "../../../../../../catalog/cloudcontrol-universal.json"
     ))?;
     let api_only = map.api_only();
-    assert_eq!(api_only.len(), 679);
+    assert_eq!(api_only.len(), 794);
+    let removed = [
+        "AWS::ApiOnly::HealthLakeDataTransformationJob",
+        "AWS::ApiOnly::EMRServerlessJobRunAttempt",
+        "AWS::ApiOnly::ELBProxyCertificateAssociation",
+    ];
+    assert!(
+        api_only
+            .iter()
+            .all(|row| !removed.contains(&row.kind.as_str()))
+    );
+    assert!(
+        map.operations()
+            .iter()
+            .all(|operation| !removed.contains(&operation.kind.as_str()))
+    );
     assert!(
         !api_only
             .iter()

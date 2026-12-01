@@ -12,6 +12,16 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         kind: "AWS::ApiOnly::CloudDirectorySchema",
     },
     OperationMapping {
+        service: "cloudextensions",
+        operation: "ListProfiles",
+        kind: "AWS::ApiOnly::CloudExtensionsProfile",
+    },
+    OperationMapping {
+        service: "cloudextensions",
+        operation: "ListProfileEntries",
+        kind: "AWS::ApiOnly::CloudExtensionsProfileEntry",
+    },
+    OperationMapping {
         service: "cloudformation",
         operation: "ListGeneratedTemplates",
         kind: "AWS::ApiOnly::CloudFormationGeneratedTemplate",
@@ -84,6 +94,11 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
     OperationMapping {
         service: "cloudtrail",
         operation: "GetTrail",
+        kind: "AWS::CloudTrail::Trail",
+    },
+    OperationMapping {
+        service: "cloudtrail",
+        operation: "ListTrails",
         kind: "AWS::CloudTrail::Trail",
     },
     OperationMapping {

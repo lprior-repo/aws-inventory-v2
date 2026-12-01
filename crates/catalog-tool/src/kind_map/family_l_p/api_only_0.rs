@@ -2,6 +2,14 @@ use crate::kind_map::ApiOnlyMapping;
 
 pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
     ApiOnlyMapping {
+        kind: "AWS::ApiOnly::OmicsConfiguration",
+        reason: "Distinct API-managed OmicsConfiguration resource identified by arn in omics ListConfigurations items. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::ManagedNotificationChannelAssociation",
+        reason: "Distinct API-managed ManagedNotificationChannelAssociation identified by managedNotificationConfigurationArn and channelIdentifier; the request ARN is correlated with each selected channel identifier.",
+    },
+    ApiOnlyMapping {
         kind: "AWS::ApiOnly::FlatRatePricingSubscription",
         reason: "FlatRatePricingSubscription is a native metadata resource absent from the pinned 1881 CloudFormation schemas; preserve its own stable identity rather than aliasing an unrelated CFN resource.",
     },

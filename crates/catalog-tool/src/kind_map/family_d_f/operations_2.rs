@@ -67,9 +67,19 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         kind: "AWS::ApiOnly::DocDBElasticClusterSnapshot",
     },
     OperationMapping {
+        service: "docdb-elastic",
+        operation: "ListPendingMaintenanceActions",
+        kind: "AWS::ApiOnly::DocDBElasticPendingMaintenanceAction",
+    },
+    OperationMapping {
         service: "docdb",
         operation: "DescribeDBClusterParameterGroups",
         kind: "AWS::DocDB::DBClusterParameterGroup",
+    },
+    OperationMapping {
+        service: "docdb",
+        operation: "DescribeDBClusterParameters",
+        kind: "AWS::ApiOnly::DocDBClusterParameter",
     },
     OperationMapping {
         service: "docdb",
@@ -100,6 +110,11 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         service: "docdb",
         operation: "DescribeGlobalClusters",
         kind: "AWS::DocDB::GlobalCluster",
+    },
+    OperationMapping {
+        service: "docdb",
+        operation: "DescribePendingMaintenanceActions",
+        kind: "AWS::ApiOnly::DocDBPendingMaintenanceAction",
     },
     OperationMapping {
         service: "drs",

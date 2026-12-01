@@ -16,6 +16,7 @@ use inventory_core::record::{ContentHash, Record};
 use sqlx::postgres::{PgPoolOptions, PgRow};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 pub struct Database {
     pool: PgPool,
@@ -36,6 +37,9 @@ impl Database {
         max_connections: u32,
         acquire_timeout: std::time::Duration,
     ) -> Result<Self, StoreError> {
+        if !valid_pool_options(max_connections, acquire_timeout) {
+            return Err(StoreError::PostgresOptions);
+        }
         let pool = PgPoolOptions::new()
             .max_connections(max_connections)
             .acquire_timeout(acquire_timeout)
@@ -94,6 +98,11 @@ impl Database {
     }
 }
 
+pub(crate) fn valid_pool_options(max_connections: u32, acquire_timeout: Duration) -> bool {
+    (1..=32).contains(&max_connections)
+        && (Duration::from_millis(1)..=Duration::from_secs(60)).contains(&acquire_timeout)
+}
+
 fn open_error(error: sqlx::Error) -> StoreError {
     match error
         .as_database_error()
@@ -146,21 +155,26 @@ fn row_tags(
     Ok((tags, truncated, observation))
 }
 
+fn matching_hash(metadata: &PgRow, detail: &PgRow) -> Result<ContentHash, StoreError> {
+    let expected: &[u8] = metadata.try_get("content_hash")?;
+    let actual: &[u8] = detail.try_get("content_hash")?;
+    if expected != actual {
+        return Err(StoreError::StoredRow);
+    }
+    Ok(ContentHash::from_bytes(stored_hash(expected)?))
+}
+
 fn decode_resource(
     key: ResourceKey,
     row: PgRow,
     detail: PgRow,
 ) -> Result<StoredResource, StoreError> {
-    let expected: Vec<u8> = row.try_get("content_hash")?;
-    let actual: Vec<u8> = detail.try_get("content_hash")?;
-    if expected != actual {
-        return Err(StoreError::StoredRow);
-    }
+    let content_hash = matching_hash(&row, &detail)?;
     let (tags, tags_truncated, tag_observation) = row_tags(&row)?;
     Ok(StoredResource {
         key,
         name: row.try_get("name")?,
-        content_hash: ContentHash::from_bytes(stored_hash(&expected)?),
+        content_hash,
         record: Record::from_bytes(detail.try_get::<Vec<u8>, _>("record")?)?,
         tags,
         tags_truncated,
@@ -172,7 +186,7 @@ async fn decode_resources(
     snapshot: &mut Snapshot,
     rows: Vec<PgRow>,
 ) -> Result<Vec<StoredResource>, StoreError> {
-    let details = records::read_details(snapshot, &rows).await?;
+    let details = records::read(snapshot, &rows, records::Fields::Record).await?;
     rows.into_iter()
         .zip(details)
         .map(|(row, detail)| {
@@ -192,6 +206,21 @@ fn row_payload_bytes(record_bytes: usize, name: Option<&str>, tags: &[ResourceTa
                 .saturating_add(tag.value.len())
         },
     )
+}
+
+fn decode_keyed_row(row: PgRow, detail: PgRow) -> Result<ResourceRow, StoreError> {
+    let record_bytes = usize::try_from(detail.try_get::<i32, _>("record_bytes")?)
+        .map_err(|_| StoreError::StoredRow)?;
+    let (tags, tags_truncated, tag_observation) = row_tags(&row)?;
+    Ok(ResourceRow {
+        key: row_key(&row)?,
+        name: row.try_get("name")?,
+        content_hash: matching_hash(&row, &detail)?,
+        record_bytes,
+        tags,
+        tags_truncated,
+        tag_observation,
+    })
 }
 
 fn decode_rows(

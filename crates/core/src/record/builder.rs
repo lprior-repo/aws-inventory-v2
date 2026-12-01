@@ -8,8 +8,6 @@ use bounds::{entry_buffer_size, key_size, key_size_ref, owned_key, validate_limi
 #[cfg(test)]
 mod tests;
 
-const MAX_NODES: usize = 65_536;
-
 #[derive(Debug, thiserror::Error)]
 pub enum BuildError {
     #[error(transparent)]
@@ -224,7 +222,7 @@ impl RecordBuilder {
             .nodes
             .checked_add(1)
             .ok_or(BuildError::Limit("nodes"))?;
-        if next > MAX_NODES || next > self.max_nodes {
+        if next > self.max_nodes {
             return Err(BuildError::Limit("nodes"));
         }
         self.nodes = next;

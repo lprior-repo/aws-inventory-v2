@@ -179,17 +179,22 @@ fn page_size_value(
     inputs: &PageInputs<'_, '_>,
     descriptor: Option<&Descriptor<'_>>,
 ) -> Result<Option<Value>, RuntimeCatalogCompileError> {
-    let Some(value) = inputs.overlay.page_size else {
+    let Some(descriptor) = descriptor else {
+        return missing_page_size(inputs.overlay.page_size);
+    };
+    let Some(path) = descriptor.page_size else {
+        return missing_page_size(inputs.overlay.page_size);
+    };
+    let Some(value) = inputs.overlay.page_size.or_else(|| {
+        if overlay_claims(inputs.overlay, path) {
+            return None;
+        }
+        descriptor
+            .max_page_size
+            .and_then(|max| i64::try_from(max).ok())
+    }) else {
         return Ok(None);
     };
-    let descriptor = descriptor.ok_or(RuntimeCatalogCompileError::Path {
-        path: "page_size descriptor".to_owned(),
-    })?;
-    let path = descriptor
-        .page_size
-        .ok_or(RuntimeCatalogCompileError::Path {
-            path: "page_size path".to_owned(),
-        })?;
     let member = model_path::terminal_member(inputs.service, inputs.operation.input()?, path)?;
     let kind = model_path::kind(inputs.service, member.1.target)?;
     let max = validated_max(value, kind, descriptor)?;
@@ -214,6 +219,41 @@ fn page_size_value(
         ),
     ];
     Ok(Some(encode::map(fields)?))
+}
+
+fn missing_page_size(configured: Option<i64>) -> Result<Option<Value>, RuntimeCatalogCompileError> {
+    if configured.is_some() {
+        Err(RuntimeCatalogCompileError::Path {
+            path: "page_size descriptor".to_owned(),
+        })
+    } else {
+        Ok(None)
+    }
+}
+
+/// The model-maximum default never overrides a member the overlay already
+/// fixes or binds, at top level or in any execution branch.
+fn overlay_claims(overlay: &OperationOverlay, path: &str) -> bool {
+    let overlaps = |claimed: &str| {
+        let (short, long) = if claimed.len() <= path.len() {
+            (claimed, path)
+        } else {
+            (path, claimed)
+        };
+        long.strip_prefix(short)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+    };
+    overlay
+        .fixed
+        .keys()
+        .chain(overlay.bind.keys())
+        .chain(
+            overlay
+                .branches
+                .iter()
+                .flat_map(|branch| branch.fixed.keys().chain(branch.bind.keys())),
+        )
+        .any(|claimed| overlaps(claimed.as_str()))
 }
 
 fn validated_max(

@@ -93,12 +93,12 @@ async fn overlapping_calls(
 }
 
 #[tokio::test(start_paused = true)]
-async fn explicit_bucket_window_admits_more_than_eight_without_exceeding_its_limit() -> TestResult {
+async fn default_bucket_window_is_adaptive_and_explicit_window_caps_it() -> TestResult {
     let (default_peak, default_elapsed) = overlapping_calls(None).await?;
-    let (raised_peak, raised_elapsed) = overlapping_calls(Some(16)).await?;
-    assert_eq!(default_peak, 8);
-    assert_eq!(raised_peak, 16);
-    assert!(raised_elapsed < default_elapsed);
+    let (capped_peak, capped_elapsed) = overlapping_calls(Some(4)).await?;
+    assert!((16..=32).contains(&default_peak));
+    assert_eq!(capped_peak, 4);
+    assert!(default_elapsed < capped_elapsed);
     Ok(())
 }
 

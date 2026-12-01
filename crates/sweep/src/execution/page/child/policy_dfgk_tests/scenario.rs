@@ -27,12 +27,7 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             None,
         )?;
         let bindings = input::root_bindings(plan, Some(&self.account), Some(&region))?;
-        let work = WorkSpec::new(
-            self.sweep.clone(),
-            scope,
-            None,
-            bindings.into_bytes(),
-        )?;
+        let work = WorkSpec::new(self.sweep.clone(), scope, None, bindings.into_bytes())?;
         self.store.seed_works(&[work]).await?;
         Ok(())
     }

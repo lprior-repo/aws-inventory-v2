@@ -61,16 +61,13 @@ async fn measure(store: &PgStore, pool: &PgPool, count: u32, mixed: bool) -> Tes
         // The preceding claim expires at the next sample's logical clock, so
         // every sample sees the same eligible priority prefix. Live control
         // leases expire far beyond all sample clocks and remain unavailable.
-        let now = i64::from(sample + 1) * 1_000;
+        let generation = i64::from(sample).saturating_add(1);
+        let now = generation.saturating_mul(1_000);
         let start = Instant::now();
         let leases = store.claim_batch(&sweep, now, 1_000, LIMIT).await?;
         let ns = start.elapsed().as_nanos();
         assert_eq!(leases.len(), usize::from(LIMIT));
-        assert!(
-            leases
-                .iter()
-                .all(|lease| lease.generation() == i64::from(sample + 1))
-        );
+        assert!(leases.iter().all(|lease| lease.generation() == generation));
         let scopes: Vec<_> = leases.iter().map(|lease| lease.scope().clone()).collect();
         if let Some(expected) = &expected {
             assert_eq!(

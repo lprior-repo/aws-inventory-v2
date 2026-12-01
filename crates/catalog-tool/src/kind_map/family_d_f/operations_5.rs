@@ -2,9 +2,79 @@ use crate::kind_map::OperationMapping;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
     OperationMapping {
+        service: "eks",
+        operation: "DescribeAccessEntry",
+        kind: "AWS::EKS::AccessEntry",
+    },
+    OperationMapping {
+        service: "eks",
+        operation: "DescribeAddon",
+        kind: "AWS::EKS::Addon",
+    },
+    OperationMapping {
+        service: "eks",
+        operation: "DescribeFargateProfile",
+        kind: "AWS::EKS::FargateProfile",
+    },
+    OperationMapping {
+        service: "eks",
+        operation: "DescribeIdentityProviderConfig",
+        kind: "AWS::EKS::IdentityProviderConfig",
+    },
+    OperationMapping {
+        service: "eks",
+        operation: "DescribeNodegroup",
+        kind: "AWS::EKS::Nodegroup",
+    },
+    OperationMapping {
+        service: "eks",
+        operation: "ListAssociatedAccessPolicies",
+        kind: "AWS::ApiOnly::EKSAssociatedAccessPolicy",
+    },
+    OperationMapping {
+        service: "eks",
+        operation: "ListCertificateAuthorities",
+        kind: "AWS::ApiOnly::EKSClusterCertificateAuthority",
+    },
+    OperationMapping {
+        service: "elastic-load-balancing-v2",
+        operation: "DescribeListenerCertificates",
+        kind: "AWS::ElasticLoadBalancingV2::ListenerCertificate",
+    },
+    OperationMapping {
+        service: "elastic-load-balancing-v2",
+        operation: "DescribeTrustStoreAssociations",
+        kind: "AWS::ApiOnly::ELBv2TrustStoreAssociation",
+    },
+    OperationMapping {
+        service: "elastic-load-balancing-v2",
+        operation: "DescribeTrustStoreRevocations",
+        kind: "AWS::ElasticLoadBalancingV2::TrustStoreRevocation",
+    },
+    OperationMapping {
         service: "elementalinference",
         operation: "ListFeeds",
         kind: "AWS::ApiOnly::ElementalInferenceFeed",
+    },
+    OperationMapping {
+        service: "elementalinference",
+        operation: "ListFunctions",
+        kind: "AWS::ApiOnly::ElementalInferenceFunction",
+    },
+    OperationMapping {
+        service: "elementalinference",
+        operation: "ListQuestionSets",
+        kind: "AWS::ApiOnly::ElementalInferenceQuestionSet",
+    },
+    OperationMapping {
+        service: "elementalinference",
+        operation: "ListQuestionSetVersions",
+        kind: "AWS::ApiOnly::ElementalInferenceQuestionSetVersion",
+    },
+    OperationMapping {
+        service: "elementalinference",
+        operation: "ListScheduleActions",
+        kind: "AWS::ApiOnly::ElementalInferenceScheduleAction",
     },
     OperationMapping {
         service: "emr-containers",
@@ -33,6 +103,26 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
     },
     OperationMapping {
         service: "emr",
+        operation: "ListInstanceFleets",
+        kind: "AWS::EMR::InstanceFleetConfig",
+    },
+    OperationMapping {
+        service: "emr",
+        operation: "ListInstanceGroups",
+        kind: "AWS::EMR::InstanceGroupConfig",
+    },
+    OperationMapping {
+        service: "emr",
+        operation: "ListInstances",
+        kind: "AWS::EC2::Instance",
+    },
+    OperationMapping {
+        service: "emr",
+        operation: "ListSteps",
+        kind: "AWS::EMR::Step",
+    },
+    OperationMapping {
+        service: "emr",
         operation: "ListStudios",
         kind: "AWS::EMR::Studio",
     },
@@ -40,6 +130,16 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         service: "endusermessaging",
         operation: "ListBrandProfiles",
         kind: "AWS::ApiOnly::EndUserMessagingBrandProfile",
+    },
+    OperationMapping {
+        service: "endusermessaging",
+        operation: "ListBrandProfileAttributes",
+        kind: "AWS::ApiOnly::EndUserMessagingBrandProfileAttribute",
+    },
+    OperationMapping {
+        service: "endusermessaging",
+        operation: "ListRegistrationsFromBrandProfile",
+        kind: "AWS::ApiOnly::EndUserMessagingRegistration",
     },
     OperationMapping {
         service: "entityresolution",

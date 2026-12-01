@@ -60,7 +60,7 @@ async fn inspect(rows: i64, mixed: bool, enforce: bool) -> TestResult {
 fn candidate_work(candidate: &Value) -> TestResult<(f64, usize)> {
     let mut pending = vec![candidate];
     let mut examined = 0.0;
-    let mut sorts = 0;
+    let mut sorts: usize = 0;
     while let Some(node) = pending.pop() {
         if node["Relation Name"] == "work_queue" {
             let selected = node["Actual Rows"].as_f64().ok_or("missing row count")?;
@@ -72,7 +72,7 @@ fn candidate_work(candidate: &Value) -> TestResult<(f64, usize)> {
             node["Node Type"].as_str(),
             Some("Sort" | "Incremental Sort")
         ) {
-            sorts += 1;
+            sorts = sorts.saturating_add(1);
         }
         if let Some(children) = node["Plans"].as_array() {
             pending.extend(children);

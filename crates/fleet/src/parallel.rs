@@ -37,7 +37,11 @@ pub async fn run_parallel(
     if handle.runtime_flavor() != tokio::runtime::RuntimeFlavor::MultiThread {
         return Err(ParallelError::Runtime);
     }
-    tokio::task::block_in_place(|| scoped(plan, shard, runner, cancel, &handle))
+    tokio::task::block_in_place(|| {
+        let mut report = scoped(plan, shard, runner, cancel, &handle)?;
+        report.transport = runner.transport_report();
+        Ok(report)
+    })
 }
 
 fn scoped(

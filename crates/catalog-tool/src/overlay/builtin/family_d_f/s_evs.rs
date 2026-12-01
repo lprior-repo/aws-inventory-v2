@@ -1,5 +1,5 @@
-use super::support::{arn, bound, correlated, inventory, queried, reviewed, token};
-use crate::overlay::{Identity, IdentityField, MemberPath, NameError, ServiceOverlay};
+use super::support::{arn, bound, correlated, fixed_value, inventory, queried, reviewed, token};
+use crate::overlay::{FixedValue, Identity, IdentityField, MemberPath, NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed(
@@ -69,6 +69,38 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                     &[("environmentId", "ListEnvironments", "environmentId")],
                 )?,
                 &["vlanId", "cidr", "subnetId", "vlanState", "networkAclId"],
+            )?,
+            fixed_value(
+                queried(
+                    bound(
+                        inventory(
+                            "ListVmEntitlements",
+                            "entitlements",
+                            correlated(
+                                &["environmentId", "connectorId", "entitlementType"],
+                                &["vmId"],
+                            )?,
+                            token("nextToken", "nextToken")?,
+                        )?,
+                        &[
+                            ("environmentId", "ListEnvironments", "environmentId"),
+                            ("connectorId", "ListEnvironmentConnectors", "connectorId"),
+                        ],
+                    )?,
+                    &[
+                        "environmentId",
+                        "connectorId",
+                        "vmId",
+                        "vmName",
+                        "type",
+                        "status",
+                        "lastSyncedAt",
+                        "startedAt",
+                        "stoppedAt",
+                    ],
+                )?,
+                "entitlementType",
+                FixedValue::String("WINDOWS_SERVER".to_owned()),
             )?,
         ],
         &[super::s_evs_decisions_0::ENTRIES],

@@ -12,6 +12,11 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         kind: "AWS::ApiOnly::TextractAdapterVersion",
     },
     OperationMapping {
+        service: "textract",
+        operation: "ListProjects",
+        kind: "AWS::ApiOnly::TextractProject",
+    },
+    OperationMapping {
         service: "timestream-influxdb",
         operation: "ListDbBackups",
         kind: "AWS::Timestream::InfluxDBBackup",

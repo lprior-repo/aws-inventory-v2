@@ -31,13 +31,12 @@ fn lenses(service: &mut ServiceOverlay) -> Result<(), NameError> {
         "LensStatus",
     ])?;
     insert(service, "ListLenses", plan)?;
-    let mut profiles = inventory(
+    let profiles = inventory(
         "items",
         Identity::Arn(path("arn")?),
         token("nextToken", "nextToken")?,
         Scope::Region,
     )?;
-    profiles.tags = Some(path("tags")?);
     insert(service, "ListAgentProfiles", profiles)?;
     let mut goals = inventory(
         "items",

@@ -32,10 +32,6 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
         "Requires ResourceArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns the named resource policy attached to an event bus.",
     ),
     (
-        "ListResourcePolicies",
-        "Requires ResourceArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists the resource policies attached to an event bus as summaries (policy name and revision ID).",
-    ),
-    (
         "ListTagsForResource",
         "Requires ResourceArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists the tags on an event bus, subscriber, or event source.",
     ),

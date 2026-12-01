@@ -14,7 +14,7 @@ const SCHEMA_LOCK: &str =
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn fresh_schema_installs_only_the_ordered_pending_index() -> TestResult {
+async fn fresh_schema_installs_the_ordered_and_legacy_pending_indexes() -> TestResult {
     with_database(check_fresh).await
 }
 
@@ -32,14 +32,8 @@ async fn reopened_store_does_not_rebuild_the_index_or_acquire_the_schema_lock() 
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn coexisting_legacy_index_is_removed_without_rebuilding_the_ordered_index() -> TestResult {
-    with_database(check_coexisting).await
-}
-
-#[tokio::test]
-#[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn legacy_migration_waits_for_read_then_write_transactions_without_deadlock() -> TestResult {
-    with_database(check_read_then_write).await
+async fn legacy_migration_does_not_wait_for_read_transactions() -> TestResult {
+    with_database(check_read_transaction).await
 }
 
 async fn with_database(check: impl AsyncFn(&DatabaseUrl, &PgPool) -> TestResult) -> TestResult {
@@ -70,11 +64,12 @@ async fn ordered_index(pool: &PgPool) -> TestResult<i64> {
     assert!(definition.contains("(sweep_id, last_complete, scope_key)"));
     // Pending-work consumers deliberately retain unknown legacy states too.
     assert_eq!(predicate, "(state <> 2)");
-    let old_absent: bool =
-        sqlx::query_scalar("SELECT to_regclass('inventory.work_queue_pending_scope') IS NULL")
+    // The previous binary's pending index stays so its queries keep their plan during rollout.
+    let legacy_kept: bool =
+        sqlx::query_scalar("SELECT to_regclass('inventory.work_queue_pending_scope') IS NOT NULL")
             .fetch_one(pool)
             .await?;
-    assert!(old_absent, "legacy index still adds queue-write overhead");
+    assert!(legacy_kept, "rollback window needs the legacy index");
     Ok(oid)
 }
 
@@ -108,9 +103,13 @@ async fn upgrade(url: &DatabaseUrl, pool: &PgPool) -> TestResult {
     Ok(())
 }
 
+/// Recreates the schema shape before the ordered index: only the legacy pending index.
 async fn install_legacy(pool: &PgPool) -> TestResult {
     let mut tx = pool.begin().await?;
     sqlx::query("DROP INDEX inventory.work_queue_pending_order")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DROP INDEX IF EXISTS inventory.work_queue_pending_scope")
         .execute(&mut *tx)
         .await?;
     sqlx::query(OLD_INDEX).execute(&mut *tx).await?;
@@ -118,7 +117,7 @@ async fn install_legacy(pool: &PgPool) -> TestResult {
     Ok(())
 }
 
-async fn check_read_then_write(url: &DatabaseUrl, pool: &PgPool) -> TestResult {
+async fn check_read_transaction(url: &DatabaseUrl, pool: &PgPool) -> TestResult {
     seed(url, pool).await?;
     install_legacy(pool).await?;
     let mut reader = pool.begin().await?;
@@ -126,59 +125,15 @@ async fn check_read_then_write(url: &DatabaseUrl, pool: &PgPool) -> TestResult {
         .fetch_one(&mut *reader)
         .await?;
     assert_eq!(count, 5);
-    let (opened, written) = tokio::join!(
+    let opened = tokio::time::timeout(
+        Duration::from_secs(10),
         PgStore::open(url, PgWriteConfig::default()),
-        write_after_migration_waits(pool, reader),
-    );
-    opened?.close().await;
-    written?;
-    ordered_index(pool).await?;
-    let changed: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM inventory.work_queue WHERE generation=1")
-            .fetch_one(pool)
-            .await?;
-    assert_eq!(changed, 5);
-    Ok(())
-}
-
-async fn write_after_migration_waits(
-    pool: &PgPool,
-    mut reader: Transaction<'_, Postgres>,
-) -> TestResult {
-    let written: TestResult<u64> = async {
-        tokio::time::timeout(Duration::from_secs(10), wait_for_table_lock(pool)).await??;
-        Ok(
-            sqlx::query("UPDATE inventory.work_queue SET generation=generation+1")
-                .execute(&mut *reader)
-                .await?
-                .rows_affected(),
-        )
-    }
+    )
     .await;
-    // Release the reader even if the wait or write fails, so open can finish.
-    if written.is_ok() {
-        reader.commit().await?;
-    } else {
-        reader.rollback().await?;
-    }
-    assert_eq!(written?, 5);
+    reader.rollback().await?;
+    opened??.close().await;
+    ordered_index(pool).await?;
     Ok(())
-}
-
-async fn wait_for_table_lock(pool: &PgPool) -> Result<(), sqlx::Error> {
-    loop {
-        let waiting: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='relation' \
-             AND relation='inventory.work_queue'::regclass AND NOT granted \
-             AND mode='AccessExclusiveLock')",
-        )
-        .fetch_one(pool)
-        .await?;
-        if waiting {
-            return Ok(());
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
 }
 
 async fn release_after_both_wait(pool: &PgPool, blocker: Transaction<'_, Postgres>) -> TestResult {
@@ -216,15 +171,6 @@ async fn check_fast_reopen(url: &DatabaseUrl, pool: &PgPool) -> TestResult {
     reopened??.close().await;
     assert_eq!(ordered_index(pool).await?, before);
     Ok(())
-}
-
-async fn check_coexisting(url: &DatabaseUrl, pool: &PgPool) -> TestResult {
-    let before = ordered_index(pool).await?;
-    sqlx::query(OLD_INDEX).execute(pool).await?;
-    let store = PgStore::open(url, PgWriteConfig::default()).await?;
-    store.close().await;
-    assert_eq!(ordered_index(pool).await?, before);
-    check_fast_reopen(url, pool).await
 }
 
 async fn seed(url: &DatabaseUrl, pool: &PgPool) -> TestResult {

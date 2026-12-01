@@ -172,4 +172,8 @@ pub(super) const DECISIONS: &[(&str, Decision)] = &[
         "UpdateReputationEntityPolicy",
         Decision::Denied(DenyReason::Mutating),
     ),
+    (
+        "PutAccountDeliveryAttributes",
+        Decision::Denied(DenyReason::Mutating),
+    ),
 ];
