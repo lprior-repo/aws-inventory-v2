@@ -1,4 +1,4 @@
-use super::{context::Context, fixture, server::Server, TestResult};
+use super::{TestResult, context::Context, server::Server};
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
     inventory::AccountId,
@@ -6,7 +6,6 @@ use inventory_core::{
 };
 use inventory_sweep::{ProbeScope, ProbeSession, probe_pair};
 use std::time::Duration;
-
 
 #[tokio::test]
 async fn given_bound_parent_row_when_pair_is_probed_then_raw_null_and_filled_values_survive()

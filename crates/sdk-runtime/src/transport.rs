@@ -3,6 +3,8 @@ use std::time::Duration;
 
 use aws_smithy_http_client::{Builder, tls};
 use aws_smithy_runtime_api::box_error::BoxError;
+use aws_smithy_runtime_api::client::orchestrator::{HttpRequest, HttpResponse};
+use aws_smithy_runtime_api::client::result::ConnectorError;
 use aws_smithy_runtime_api::client::{
     http::{
         HttpClient, HttpConnector, HttpConnectorFuture, HttpConnectorSettings, SharedHttpClient,
@@ -10,8 +12,6 @@ use aws_smithy_runtime_api::client::{
     },
     runtime_components::RuntimeComponents,
 };
-use aws_smithy_runtime_api::client::orchestrator::{HttpRequest, HttpResponse};
-use aws_smithy_runtime_api::client::result::ConnectorError;
 use aws_smithy_types::body::SdkBody;
 use futures_util::stream;
 use http_body::Frame;
@@ -56,7 +56,9 @@ pub fn shared_http_client(options: HttpClientOptions) -> Result<SharedHttpClient
     Ok(Builder::new()
         .pool_idle_timeout(options.pool_idle_timeout)
         .pool_max_idle_per_host(options.max_idle_per_host)
-        .tls_provider(tls::Provider::Rustls(tls::rustls_provider::CryptoMode::AwsLc))
+        .tls_provider(tls::Provider::Rustls(
+            tls::rustls_provider::CryptoMode::AwsLc,
+        ))
         .tls_context(context)
         .build_https())
 }
@@ -189,7 +191,8 @@ fn bounded_response(
                                 if !http_error {
                                     stats.request_error();
                                 }
-                                return Err(Box::new(BodyLimitError::TooLarge { limit }) as BoxError);
+                                let error: BoxError = Box::new(BodyLimitError::TooLarge { limit });
+                                return Err(error);
                             }
                         };
                         Ok(Some((Frame::data(bytes), (body, next_total))))
@@ -204,12 +207,8 @@ fn bounded_response(
 }
 
 fn u64_or_max(value: usize) -> u64 {
-    match u64::try_from(value) {
-        Ok(value) => value,
-        Err(_) => u64::MAX,
-    }
+    u64::try_from(value).unwrap_or(u64::MAX)
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -258,7 +257,11 @@ mod tests {
         let statistics = SharedStatistics::default();
         let mut response = bounded_response(response(body)?, 3, statistics.clone(), false)
             .map_err(|_| "response at limit was rejected")?;
-        let output = response.body_mut().collect().await.map_err(|_| "body failed")?;
+        let output = response
+            .body_mut()
+            .collect()
+            .await
+            .map_err(|_| "body failed")?;
         assert_eq!(output.to_bytes().as_ref(), b"abc");
         assert_eq!(statistics.snapshot().bytes_read, 3);
         Ok(())
@@ -287,4 +290,3 @@ mod tests {
         assert!(client.is_ok());
     }
 }
-

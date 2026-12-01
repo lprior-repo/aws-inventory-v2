@@ -567,6 +567,7 @@ async fn given_first_producer_without_items_when_probed_then_next_producer_feeds
     assert_row(&report, "forecast DescribeDatasetGroup awsJson1_1 items 1");
     Ok(())
 }
+
 fn dynamodb_catalog() -> TestResult<Vec<u8>> {
     catalog::compile(
         "dynamodb",

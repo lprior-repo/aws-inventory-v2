@@ -187,5 +187,3 @@ async fn assert_durable_failure(
     reopened.close().await;
     Ok(())
 }
-
-

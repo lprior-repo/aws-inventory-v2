@@ -54,10 +54,7 @@ fn root_work(
     Ok(work)
 }
 
-fn production_key(
-    fields: &catalog_tool::smithy::Registry,
-    name: &str,
-) -> TestResult<Key> {
+fn production_key(fields: &catalog_tool::smithy::Registry, name: &str) -> TestResult<Key> {
     fields
         .id(name)
         .map(Key::Field)
@@ -97,11 +94,7 @@ fn wire_request(
     Ok(PageRequest { record, region })
 }
 
-fn native_page(
-    plan: &CallablePlan<'_>,
-    lease: &WorkLease,
-    request: &Record,
-) -> TestResult<Record> {
+fn native_page(plan: &CallablePlan<'_>, lease: &WorkLease, request: &Record) -> TestResult<Record> {
     let fields = crate::sdk_test_support::production_fields()?;
     let second = lease.token().is_some();
     let mut root = BTreeMap::new();
@@ -138,7 +131,11 @@ fn native_page(
                     field_text(request, "majorVersion")?.is_none(),
                     "major discovery accidentally became a minor request"
                 );
-                (if second { "2" } else { "1" }, "99", "not-the-requested-template")
+                (
+                    if second { "2" } else { "1" },
+                    "99",
+                    "not-the-requested-template",
+                )
             }
             "minors" => (
                 field_text(request, "majorVersion")?.ok_or("minor request major absent")?,

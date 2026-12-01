@@ -12,14 +12,13 @@ async fn sdk_decode(plan: &CallablePlan<'_>, body: &str) -> TestResult<Record> {
         http::header::CONTENT_TYPE,
         http::HeaderValue::from_static("text/xml"),
     );
-    let replay = crate::sdk_test_support::SdkReplay::new([
-        crate::sdk_test_support::ReplayResponse::new(
+    let replay =
+        crate::sdk_test_support::SdkReplay::new([crate::sdk_test_support::ReplayResponse::new(
             http::StatusCode::OK,
             headers,
             bytes::Bytes::copy_from_slice(body.as_bytes()),
-        ),
-    ])
-    .await?;
+        )])
+        .await?;
     let context = replay
         .context("us-east-1", plan.service_name(), plan.operation_name())
         .await?;
@@ -75,8 +74,14 @@ async fn given_missing_required_tag_scalars_or_completion_flag_when_decoded_then
     let compiled = iam()?;
     let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
     let skip = [
-        ("value", json!({"Tags":[{"Key":"Owner"}],"IsTruncated":false})),
-        ("key", json!({"Tags":[{"Value":"value"}],"IsTruncated":false})),
+        (
+            "value",
+            json!({"Tags":[{"Key":"Owner"}],"IsTruncated":false}),
+        ),
+        (
+            "key",
+            json!({"Tags":[{"Value":"value"}],"IsTruncated":false}),
+        ),
     ];
     for (name, body) in skip {
         let (database, store, owner, sweep) = seeded(&compiled, &format!("missing-{name}")).await?;

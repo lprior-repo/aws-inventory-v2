@@ -65,8 +65,8 @@ pub(super) struct RequestEndpoint {
 }
 
 impl RequestEndpoint {
-    pub(super) fn url(&self) -> &str {
-        self.discovered_url.as_deref().unwrap_or(&self.modeled.url)
+    pub(super) fn discovered_url(&self) -> Option<&str> {
+        self.discovered_url.as_deref()
     }
 }
 
@@ -168,6 +168,7 @@ async fn discovery_call(
         plan,
         endpoint,
         endpoint_override: bootstrap.config.endpoint_override()?,
+        endpoint_url: None,
         base: &base,
         fields: &[],
         metrics: bootstrap.metrics,

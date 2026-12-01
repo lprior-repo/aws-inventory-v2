@@ -19,6 +19,42 @@ pub(super) struct Resources {
     metrics: crate::metrics::Accumulators,
     resolved: resolved_endpoints::ResolvedEndpoints,
 }
+#[tokio::test]
+async fn http_endpoint_override_is_rejected_before_any_request() -> TestResult {
+    let config = SweepConfig {
+        region: Some("us-east-1".to_owned()),
+        max_pages: 1,
+        account_execution_workers: 1,
+        resume: false,
+        endpoint: Some("http://127.0.0.1:1".to_owned()),
+        ca_bundle: Some(std::path::PathBuf::from("unused-ca.pem")),
+        idle_timeout: None,
+        pool_idle_per_host: None,
+        slice_timeout_secs: None,
+        max_page_size: None,
+    };
+    let credentials = TestCredentials::new("us-east-1");
+    let result = collection::Resources::with_http_client(
+        &config,
+        &credentials,
+        collection::ResourcesOptions {
+            http_client: shared_http_client(HttpClientOptions::default())?,
+            cancellation: tokio_util::sync::CancellationToken::new(),
+            max_body_bytes: DEFAULT_RESPONSE_BODY_LIMIT,
+            statistics: StatisticsHandle::default(),
+            report_transport_statistics: false,
+            executor: None,
+        },
+    )
+    .await;
+    assert!(matches!(
+        result,
+        Err(SweepError::InvalidConfig(
+            "endpoint override must be HTTPS on a loopback host"
+        ))
+    ));
+    Ok(())
+}
 
 impl Resources {
     pub(super) async fn new(home: &str) -> TestResult<Self> {
@@ -88,12 +124,12 @@ impl Resources {
             catalog,
             client: &self.client,
             executor: &self.executor,
-            credentials: &self.credentials,
             home: &self.home,
             config: &self.config,
             metrics: &self.metrics,
             resolved_endpoints: &self.resolved,
             shutdown_grace: std::time::Duration::from_secs(30),
+            _credential_source: std::marker::PhantomData,
         }
     }
 

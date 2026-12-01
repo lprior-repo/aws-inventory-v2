@@ -9,21 +9,23 @@ use std::time::Duration;
 use aws_smithy_runtime_api::client::{
     http::{HttpClient, HttpConnector, HttpConnectorSettings},
     interceptors::{
-        context::{FinalizerInterceptorContextRef, Input, InterceptorContext, Output},
         Intercept,
+        context::{FinalizerInterceptorContextRef, Input, InterceptorContext, Output},
     },
     orchestrator::HttpRequest,
     runtime_components::RuntimeComponentsBuilder,
 };
 use aws_smithy_types::config_bag::ConfigBag;
-use inventory_sdk_runtime::{response_capture, shared_http_client, HttpClientOptions};
+use inventory_sdk_runtime::{HttpClientOptions, response_capture, shared_http_client};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
-type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
+// Tests return () and use assert!() for all error checking
 
 /// Serves `connections` HTTP/1.1 connections; `/slow` delays so two requests overlap.
-async fn spawn_server(connections: usize) -> Result<std::net::SocketAddr, Box<dyn Error + Send + Sync>> {
+async fn spawn_server(
+    connections: usize,
+) -> Result<std::net::SocketAddr, Box<dyn Error + Send + Sync>> {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
     tokio::spawn(async move {
@@ -39,7 +41,10 @@ async fn spawn_server(connections: usize) -> Result<std::net::SocketAddr, Box<dy
                         Ok(0) | Err(_) => return,
                         Ok(n) => read += n,
                     }
-                    if buffer[..read].windows(4).any(|window| window == b"\r\n\r\n") {
+                    if buffer[..read]
+                        .windows(4)
+                        .any(|window| window == b"\r\n\r\n")
+                    {
                         break;
                     }
                 }
@@ -81,7 +86,8 @@ async fn send_and_capture(
         .build()?;
     let connector = client.http_connector(&HttpConnectorSettings::builder().build(), &components);
     let request = HttpRequest::get(format!("http://{addr}{path}"))?;
-    let response: aws_smithy_runtime_api::client::orchestrator::HttpResponse = connector.call(request).await?;
+    let response: aws_smithy_runtime_api::client::orchestrator::HttpResponse =
+        connector.call(request).await?;
     let status = Some(u16::from(response.status()));
 
     let (capture, interceptor) = response_capture();
@@ -94,26 +100,44 @@ async fn send_and_capture(
 }
 
 #[tokio::test]
-async fn loopback_http1_response_headers_are_captured_without_inventing_version() -> TestResult {
-    let addr = spawn_server(1).await?;
-    let (metadata, status) = send_and_capture(addr, "/single").await?;
+async fn loopback_http1_response_headers_are_captured_without_inventing_version() {
+    let addr = spawn_server(1).await;
+    assert!(addr.is_ok(), "spawn_server failed: {:?}", addr);
+    let addr = addr.unwrap();
+    let result = send_and_capture(addr, "/single").await;
+    assert!(result.is_ok(), "send_and_capture failed: {:?}", result);
+    let (metadata, status) = result.unwrap();
     assert_eq!(status, Some(200));
     assert_eq!(
-        metadata.headers.get("x-amz-request-id").map(|v| v.as_bytes()),
+        metadata
+            .headers
+            .get("x-amz-request-id")
+            .map(|v| v.as_bytes()),
         Some(b"req-single".as_slice())
     );
     // The official connector drops the hyper response version before the
     // smithy response is built, so the observed version must stay unknown.
     assert_eq!(metadata.http_version, None);
-    Ok(())
 }
 
 #[tokio::test]
-async fn overlapping_loopback_requests_keep_their_own_metadata() -> TestResult {
-    let addr = spawn_server(2).await?;
+async fn overlapping_loopback_requests_keep_their_own_metadata() {
+    let addr = spawn_server(2).await;
+    assert!(addr.is_ok(), "spawn_server failed: {:?}", addr);
+    let addr = addr.unwrap();
     let slow = tokio::spawn(async move { send_and_capture(addr, "/slow-a").await });
-    let fast = send_and_capture(addr, "/fast-b").await?;
-    let slow = slow.await??;
+    let fast = send_and_capture(addr, "/fast-b").await;
+    assert!(fast.is_ok(), "fast send_and_capture failed: {:?}", fast);
+    let fast = fast.unwrap();
+    let slow_join = slow.await;
+    assert!(slow_join.is_ok(), "slow task join failed: {:?}", slow_join);
+    let slow_result = slow_join.unwrap();
+    assert!(
+        slow_result.is_ok(),
+        "slow send_and_capture failed: {:?}",
+        slow_result
+    );
+    let slow = slow_result.unwrap();
     assert_eq!(
         fast.0.headers.get("x-amz-request-id").map(|v| v.as_bytes()),
         Some(b"req-fast-b".as_slice())
@@ -122,5 +146,4 @@ async fn overlapping_loopback_requests_keep_their_own_metadata() -> TestResult {
         slow.0.headers.get("x-amz-request-id").map(|v| v.as_bytes()),
         Some(b"req-slow-a".as_slice())
     );
-    Ok(())
 }

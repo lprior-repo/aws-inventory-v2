@@ -41,8 +41,6 @@ impl Phase {
 pub(crate) struct Attempt {
     pub(crate) phase: Phase,
     pub(crate) account: String,
-    pub(crate) region: String,
-    pub(crate) service: String,
     pub(crate) operation: String,
     pub(crate) page: Option<u16>,
     pub(crate) status: u16,
@@ -187,8 +185,6 @@ impl Script {
         state.history.push(Attempt {
             phase,
             account: request.account.clone(),
-            region: request.region.clone(),
-            service: request.service.clone(),
             operation: request.operation.clone(),
             page: request.page,
             status,
@@ -199,6 +195,10 @@ impl Script {
 }
 
 fn reply_status(phase: Phase, request: &Request, attempt: u16) -> u16 {
+    if request.operation == "DescribeRegions" {
+        return 403;
+    }
+
     if request.operation != "DescribeInstances" || request.region != crate::REGION {
         return 200;
     }

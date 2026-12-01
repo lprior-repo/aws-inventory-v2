@@ -237,16 +237,16 @@ fn emits_ec2_nested_lists_structures_enums_and_absence() -> Result<(), CodegenEr
     assert!(source.contains(
         "if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())"
     ));
-    assert!(source.contains("if let Some(member) = output.next_token.as_ref()"));
-    assert!(source.contains("if let Some(member) = output.reservations.as_ref()"));
+    assert!(source.contains("if let Some(member) = output.next_token.as_ref().filter"));
+    assert!(source.contains("if let Some(member) = output.reservations.as_ref().filter"));
     assert!(source.contains("let member = &output.extension;"));
-    assert!(source.contains("super::convert_shape_0005(member, 0, exclusions, excluded_fields)"));
+    assert!(source.contains("super::shared::output_shapes_000::convert_shape_0005(member, 0, exclusions, excluded_fields)"));
     assert!(helper_source.contains("convert_shape_0005"));
-    assert!(helper_source
-        .contains("convert_shape_0001(item, next_depth, _exclusions, _excluded_fields)"));
+    assert!(
+        helper_source.contains("convert_shape_0001(item, next_depth, exclusions, excluded_fields)")
+    );
     assert!(helper_source.contains("FieldId::new(1001)"));
-    assert!(helper_source
-        .contains("convert_shape_0003(member, next_depth, _exclusions, _excluded_fields)"));
+    assert!(helper_source.contains("convert_shape_0003(member, next_depth)"));
     assert!(helper_source.contains("Document::Null => Ok(inventory_core::record::Value::Null)"));
     assert_eq!(
         helpers.first().map(|(module, _)| module.as_str()),
@@ -286,15 +286,14 @@ fn operation_converters_reference_shared_shape_helpers() -> Result<(), CodegenEr
     let service = service_model("ec2", "ec2", first.clone(), ec2_shapes());
     let first_source = emit_output_conversion(&service, &first)?;
     let second_source = emit_output_conversion(&service, &second)?;
-    assert!(first_source.contains("super::convert_shape_0004"));
-    assert!(second_source.contains("super::convert_shape_0004"));
+    assert!(first_source.contains("super::shared::output_shapes_000::convert_shape_0004"));
+    assert!(second_source.contains("super::shared::output_shapes_000::convert_shape_0004"));
     assert!(!first_source.contains("pub(super) fn convert_shape_"));
     assert!(!first_source.contains("\nuse "));
     Ok(())
 }
 #[test]
 fn shape_helpers_distinguish_names_that_differ_only_by_case() -> Result<(), CodegenError> {
-    // Given two shapes that the old lowercase normalizer mapped to the same identifier.
     let upper = reference("Color", "long", "i64");
     let lower = reference("color", "long", "i64");
     let operation = operation(
@@ -320,7 +319,6 @@ fn shape_helpers_distinguish_names_that_differ_only_by_case() -> Result<(), Code
         ],
     );
 
-    // When both operation conversion and shared helpers are emitted.
     let operation_source = emit_output_conversion(&service, &operation)?;
     let helpers = emit_service_output_helpers(&service)?;
     let helper_source = helpers
@@ -330,16 +328,18 @@ fn shape_helpers_distinguish_names_that_differ_only_by_case() -> Result<(), Code
             source
         });
 
-    // Then each call resolves to its unique deterministic helper.
     assert!(helper_source.contains("pub(crate) fn convert_shape_0000("));
     assert!(helper_source.contains("pub(crate) fn convert_shape_0001("));
-    assert!(operation_source
-        .contains("super::convert_shape_0000(member, 0, exclusions, excluded_fields)"));
-    assert!(operation_source
-        .contains("super::convert_shape_0001(member, 0, exclusions, excluded_fields)"));
+    assert!(
+        operation_source
+            .contains("super::shared::output_shapes_000::convert_shape_0000(member, 0)")
+    );
+    assert!(
+        operation_source
+            .contains("super::shared::output_shapes_000::convert_shape_0001(member, 0)")
+    );
     Ok(())
 }
-
 fn dynamodb_shapes() -> Vec<ShapeModel> {
     let string = reference("String", "string", "String");
     let blob = reference("Blob", "blob", "aws_smithy_types::Blob");
@@ -385,7 +385,6 @@ fn dynamodb_shapes() -> Vec<ShapeModel> {
         ),
     ]
 }
-
 #[test]
 fn emits_dynamodb_map_union_and_blob_conversion() -> Result<(), CodegenError> {
     let fields = vec![field(
@@ -414,11 +413,13 @@ fn emits_dynamodb_map_union_and_blob_conversion() -> Result<(), CodegenError> {
             source.push_str(generated);
             source
         });
-    assert!(helper_source.contains("inventory_core::record::Value::Bytes(value.as_ref().to_vec())"));
+    assert!(
+        helper_source.contains("inventory_core::record::Value::Bytes(value.as_ref().to_vec())")
+    );
     assert!(helper_source.contains("inventory_core::record::Key::Name(key.clone())"));
     assert!(helper_source.contains("aws_sdk_dynamodb::types::AttributeValue::S(member)"));
     assert!(helper_source.contains("FieldId::new(2002)"));
-    assert!(source.contains("super::convert_shape_0002(member, 0, exclusions, excluded_fields)"));
+    assert!(source.contains("super::shared::output_shapes_000::convert_shape_0002(member, 0, exclusions, excluded_fields)"));
     Ok(())
 }
 
@@ -474,14 +475,15 @@ fn emits_unit_union_variants_without_payloads() -> Result<(), CodegenError> {
             source.push_str(generated);
             source
         });
-    assert!(source.contains("super::convert_shape_0000(member, 0, exclusions, excluded_fields)"));
+    assert!(source.contains("super::shared::output_shapes_000::convert_shape_0000(member, 0, exclusions, excluded_fields)"));
     assert!(helper_source.contains("aws_sdk_example::types::Choice::Empty =>"));
-    assert!(helper_source
-        .contains("convert_shape_0001(&member, next_depth, _exclusions, _excluded_fields)"));
+    assert!(helper_source.contains("convert_shape_0001(&member, next_depth)"));
     assert!(helper_source.contains("Ok(inventory_core::record::Value::Null)"));
-    assert!(helpers
-        .iter()
-        .all(|(_, source)| source.lines().count() <= 850));
+    assert!(
+        helpers
+            .iter()
+            .all(|(_, source)| source.lines().count() <= 850)
+    );
     assert!(helper_source.contains("Variant001"));
     assert!(helper_source.contains("Variant089"));
     Ok(())
@@ -535,15 +537,14 @@ fn emits_s3_nested_timestamp_conversion() -> Result<(), CodegenError> {
             source
         });
     assert!(helper_source.contains("Time::new(value.secs(), value.subsec_nanos())"));
-    assert!(source.contains("if let Some(member) = output.contents.as_ref()"));
+    assert!(source.contains("if let Some(member) = output.contents.as_ref().filter"));
     assert!(helper_source.contains("FieldId::new(3002)"));
-    assert!(source.contains("super::convert_shape_0002(member, 0, exclusions, excluded_fields)"));
+    assert!(source.contains("super::shared::output_shapes_000::convert_shape_0002(member, 0, exclusions, excluded_fields)"));
     Ok(())
 }
 
 #[test]
 fn groups_service_helpers_into_bounded_modules() -> Result<(), CodegenError> {
-    // Given output structures that exceed one shared module's line budget.
     let names = (0..90)
         .map(|index| format!("Output{index:02}"))
         .collect::<Vec<_>>();
@@ -581,10 +582,8 @@ fn groups_service_helpers_into_bounded_modules() -> Result<(), CodegenError> {
     );
     let service = service_model("example", "example", operation.clone(), shapes);
 
-    // When service output helpers are emitted.
     let helpers = emit_service_output_helpers(&service)?;
 
-    // Then they split deterministically and cross-group references resolve.
     assert_eq!(
         helpers
             .iter()
@@ -592,18 +591,19 @@ fn groups_service_helpers_into_bounded_modules() -> Result<(), CodegenError> {
             .collect::<Vec<_>>(),
         vec!["output_shapes_000", "output_shapes_001"]
     );
-    assert!(helpers
-        .iter()
-        .all(|(_, source)| source.lines().count() < 1000));
+    assert!(
+        helpers
+            .iter()
+            .all(|(_, source)| source.lines().count() < 1000)
+    );
     assert!(helpers.first().is_some_and(|(_, source)| {
-        source.contains("super::output_shapes_001::convert_shape_0090(member, next_depth, _exclusions, _excluded_fields)")
+        source.contains("super::output_shapes_001::convert_shape_0090(member, next_depth)")
     }));
     Ok(())
 }
 
 #[test]
 fn emits_recursive_shape_helpers_with_runtime_depth_limits() -> Result<(), CodegenError> {
-    // Given an output structure that directly refers back to itself.
     let node = reference("Node", "structure", "aws_sdk_example::types::Node");
     let operation = operation(
         "example",
@@ -627,24 +627,21 @@ fn emits_recursive_shape_helpers_with_runtime_depth_limits() -> Result<(), Codeg
     );
     let service = service_model("example", "example", operation.clone(), vec![node_shape]);
 
-    // When the public codegen APIs emit the operation and shared helpers.
     let source = emit_output_conversion(&service, &operation)?;
     let helpers = emit_service_output_helpers(&service)?;
 
-    // Then recursion is generated once and cut off at the record depth limit.
-    assert!(source.contains("super::convert_shape_0000(member, 0, exclusions, excluded_fields)"));
+    assert!(source.contains("super::shared::output_shapes_000::convert_shape_0000(member, 0, exclusions, excluded_fields)"));
     assert!(helpers.first().is_some_and(|(_, generated)| {
         generated.contains("depth: usize")
             && generated.contains("depth > inventory_core::record::MAX_DEPTH")
             && generated
-                .contains("super::output_shapes_000::convert_shape_0000(member, next_depth, _exclusions, _excluded_fields)")
+                .contains("super::output_shapes_000::convert_shape_0000(member, next_depth, exclusions, excluded_fields)")
     }));
     Ok(())
 }
 #[test]
-fn oversized_structures_are_chunked_without_losing_fields_or_exclusions(
-) -> Result<(), Box<dyn std::error::Error>> {
-    // Given a structure whose old inline converter exceeded the 850-line module limit.
+fn oversized_structures_are_chunked_without_losing_fields_or_exclusions()
+-> Result<(), Box<dyn std::error::Error>> {
     let members = (0..180)
         .map(|index| {
             let name = format!("field_{index:03}");
@@ -692,12 +689,13 @@ fn oversized_structures_are_chunked_without_losing_fields_or_exclusions(
             ),
         ],
     );
-    // When bounded helpers and the operation converter are emitted.
     let helpers = emit_service_output_helpers(&service)?;
     let operation_source = emit_output_conversion(&service, &operation)?;
-    assert!(helpers
-        .iter()
-        .all(|(_, source)| source.lines().count() <= 850));
+    assert!(
+        helpers
+            .iter()
+            .all(|(_, source)| source.lines().count() <= 850)
+    );
     let helper_source = helpers
         .iter()
         .fold(String::new(), |mut result, (_, source)| {
@@ -800,16 +798,13 @@ pub struct Output {
 }
 mod service {
     use super::*;
-    use shared::*;
     mod shared {
 "#;
 
 #[test]
-fn sparse_collections_enum_keys_and_boxed_recursion_compile_through_service_reexports(
-) -> Result<(), Box<dyn std::error::Error>> {
-    // Given Smithy-style sparse collections, an enum-keyed map, and a boxed recursive shape.
+fn sparse_collections_enum_keys_and_boxed_recursion_compile_through_shared_modules()
+-> Result<(), Box<dyn std::error::Error>> {
     let (service, operation) = sparse_output_service();
-    // When the public output emitters generate operation and shared helper modules.
     let operation_source = emit_output_conversion(&service, &operation)?;
     let helpers = emit_service_output_helpers(&service)?;
     let helper_source = helpers
@@ -819,13 +814,14 @@ fn sparse_collections_enum_keys_and_boxed_recursion_compile_through_service_reex
             result
         });
 
-    // Then nested helpers preserve visibility, nulls, enum keys, and omission semantics.
     assert!(helper_source.contains("pub(crate) fn convert_shape_0002(value: &[Option<String>]"));
     assert!(helper_source.contains("None => Ok(inventory_core::record::Value::Null)"));
     assert!(helper_source.contains("None => inventory_core::record::Value::Null"));
     assert!(helper_source.contains("Key::Name(key.as_str().to_owned())"));
-    assert!(operation_source.contains("convert_shape_0004(member, 0, exclusions, excluded_fields)"));
-    assert!(helper_source.contains("if let Some(member) = value.child.as_ref()"));
+    assert!(
+        operation_source.contains("convert_shape_0003(member, 0, exclusions, excluded_fields)")
+    );
+    assert!(helper_source.contains("if let Some(member) = value.child.as_ref().filter"));
 
     compile_nested_helpers_fixture(&helpers, &operation_source)?;
     Ok(())
@@ -928,7 +924,8 @@ fn compile_nested_helpers_fixture(
     helpers.iter().try_for_each(|(module, source)| {
         writeln!(fixture, "pub(super) mod {module} {{")?;
         fixture.push_str(source);
-        writeln!(fixture, "}} pub(super) use {module}::*;")
+        writeln!(fixture, "}}")?;
+        Ok::<(), std::fmt::Error>(())
     })?;
     fixture.push_str("}\nmod operation {\n");
     fixture.push_str(operation);
@@ -988,7 +985,8 @@ fn compile_chunked_structure_fixture(
     helpers.iter().try_for_each(|(module, source)| {
         writeln!(fixture, "pub(super) mod {module} {{")?;
         fixture.push_str(source);
-        writeln!(fixture, "}} pub(super) use {module}::*;")
+        writeln!(fixture, "}}")?;
+        Ok::<(), std::fmt::Error>(())
     })?;
     fixture.push_str("}\nmod operation {\n");
     fixture.push_str(operation);

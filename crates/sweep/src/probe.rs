@@ -4,7 +4,6 @@ use crate::{
     execution::{discovery, routing},
     input, metrics, record,
 };
-use inventory_sdk_runtime::Context;
 use inventory_core::{
     catalog::runtime::{
         CallablePlan, ExecutionBranch, PlanPurpose, PlanScope, RequestRouting, ResolvedEndpoint,
@@ -14,6 +13,7 @@ use inventory_core::{
     record::Record,
 };
 use inventory_engine::limiter::ApiExecutor;
+use inventory_sdk_runtime::Context;
 pub use pair::{ProbePage, ProbeSession, probe_pair};
 use std::borrow::Cow;
 
@@ -117,9 +117,18 @@ impl Probe<'_, '_> {
         branch: Option<usize>,
         ancestry: DiscoveryContext,
     ) -> Result<ProbeAnswer, SweepError> {
-        self.discover_endpoint(endpoint).await?;
+        let discovered_url = self.discover_endpoint(endpoint).await?;
         let fields = first_page_fields(self.plan);
-        let response = self.request(self.plan, endpoint, &base, &fields, &scope).await?;
+        let response = self
+            .request(
+                self.plan,
+                endpoint,
+                &base,
+                &fields,
+                &scope,
+                discovered_url.as_deref(),
+            )
+            .await?;
         let (count, _) = record::item_selection(&response.record, self.plan.items())?;
         let account = self.account(&response.record)?;
         let request = if fields.is_empty() {
@@ -179,9 +188,9 @@ impl Probe<'_, '_> {
     async fn discover_endpoint<'a>(
         &self,
         endpoint: &'a ResolvedEndpoint,
-    ) -> Result<Cow<'a, str>, SweepError> {
+    ) -> Result<Option<Cow<'a, str>>, SweepError> {
         let RequestRouting::Discovered { operation, .. } = self.plan.routing() else {
-            return Ok(Cow::Borrowed(&endpoint.url));
+            return Ok(None);
         };
         let plan = discovery::lookup(self.catalog, self.plan, operation)?;
         let region = RegionId::parse(&endpoint.signing_region)?;
@@ -189,11 +198,11 @@ impl Probe<'_, '_> {
         let scope = Region::Regional(region);
         let base = input::root_bindings(plan, self.scope.account, Some(&scope))?;
         let response = self
-            .request(plan, &bootstrap, &base, &[], &scope)
+            .request(plan, &bootstrap, &base, &[], &scope, Some(&bootstrap.url))
             .await?;
         let (url, _) =
             discovery::endpoint_lease(self.plan, &response.record, &endpoint.signing_region)?;
-        Ok(Cow::Owned(url))
+        Ok(Some(Cow::Owned(url)))
     }
 
     async fn request(
@@ -203,6 +212,7 @@ impl Probe<'_, '_> {
         base: &Record,
         fields: &[input::InputField],
         scope: &Region,
+        endpoint_url: Option<&str>,
     ) -> Result<call::DecodedResponse, SweepError> {
         let metrics = metrics::Accumulators::default();
         call::Call {
@@ -211,6 +221,7 @@ impl Probe<'_, '_> {
             plan,
             endpoint,
             endpoint_override: self.scope.endpoint_override,
+            endpoint_url,
             base,
             fields,
             metrics: &metrics,

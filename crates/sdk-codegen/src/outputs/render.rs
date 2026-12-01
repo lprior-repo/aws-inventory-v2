@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::model::{CodegenError, FieldModel, OperationModel, ServiceModel, ShapeModel};
 
@@ -17,6 +17,7 @@ struct HelperPlan {
     modules_by_shape: BTreeMap<String, String>,
     helper_names_by_shape: BTreeMap<String, String>,
     shape_chunk_modules_by_shape: BTreeMap<String, Vec<String>>,
+    context_shapes: BTreeSet<String>,
     document_module: Option<String>,
 }
 
@@ -70,8 +71,10 @@ fn helper_plan(service: &ServiceModel) -> Result<HelperPlan, CodegenError> {
         .operations
         .iter()
         .flat_map(|operation| operation.output.fields.iter().cloned())
+        .filter(|field| !is_string_field(field))
         .collect::<Vec<_>>();
     let shapes = reachable_shapes(service, &roots)?;
+    let context_shapes = context_shapes(&shapes);
     shapes.values().try_for_each(validate_shape)?;
     let helper_names_by_shape = shapes
         .keys()
@@ -97,7 +100,35 @@ fn helper_plan(service: &ServiceModel) -> Result<HelperPlan, CodegenError> {
         modules_by_shape,
         helper_names_by_shape,
         shape_chunk_modules_by_shape,
+        context_shapes,
         document_module,
+    })
+}
+fn context_shapes(shapes: &BTreeMap<String, ShapeModel>) -> BTreeSet<String> {
+    let initial = shapes
+        .values()
+        .filter(|shape| {
+            shape.kind == "union" || (shape.kind == "structure" && !shape.members.is_empty())
+        })
+        .map(|shape| shape.name.clone())
+        .collect::<BTreeSet<_>>();
+    (0..shapes.len()).fold(initial, |mut contexts, _| {
+        let newly_contextual = shapes
+            .values()
+            .filter(|shape| {
+                let child = match shape.kind.as_str() {
+                    "list" => shape.member.as_ref(),
+                    "map" => shape.value.as_ref(),
+                    _ => None,
+                };
+                child.is_some_and(|reference| contexts.contains(&reference.name))
+            })
+            .map(|shape| shape.name.clone())
+            .collect::<Vec<_>>();
+        newly_contextual.iter().for_each(|name| {
+            contexts.insert(name.clone());
+        });
+        contexts
     })
 }
 
@@ -369,10 +400,16 @@ fn emit_shape(shape: &ShapeModel, plan: &HelperPlan) -> Result<String, CodegenEr
                 format!("[{}]", member.sdk_type)
             }
         }
+        "string" if shape.sdk_type == "String" => "str".to_owned(),
         _ => shape.sdk_type.clone(),
     };
+    let context_parameters = if plan.context_shapes.contains(&shape.name) {
+        ", exclusions: &inventory_core::record::MemberExclusions, excluded_fields: &[u32]"
+    } else {
+        ""
+    };
     let mut source = format!(
-        "pub(crate) fn {function}(value: &{input_type}, depth: usize, _exclusions: &inventory_core::record::MemberExclusions, _excluded_fields: &[u32]) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {{\n\
+        "pub(crate) fn {function}(value: &{input_type}, depth: usize{context_parameters}) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {{\n\
          \x20   if depth > inventory_core::record::MAX_DEPTH {{\n\
          \x20       return Err(inventory_sdk_runtime::SdkServiceError::invalid_input(\"output nesting exceeds record depth limit\"));\n\
          \x20   }}\n",
@@ -401,7 +438,14 @@ fn emit_structure(
     if let Some(modules) = plan.shape_chunk_modules_by_shape.get(&shape.name) {
         return emit_chunked_structure(shape, modules, source);
     }
-    source.push_str("    let mut fields = std::collections::BTreeMap::new();\n");
+    if shape.members.is_empty() {
+        source.push_str("    drop(value);\n");
+    }
+    source.push_str(if shape.members.is_empty() {
+        "    let fields = std::collections::BTreeMap::new();\n"
+    } else {
+        "    let mut fields = std::collections::BTreeMap::new();\n"
+    });
     if shape.members.iter().any(|field| !is_string_field(field)) {
         source.push_str("    let next_depth = depth.checked_add(1).ok_or_else(|| inventory_sdk_runtime::SdkServiceError::invalid_input(\"output nesting depth overflow\"))?;\n");
     }
@@ -423,10 +467,20 @@ fn emit_chunked_structure(
     if has_nested {
         source.push_str("    let next_depth = depth.checked_add(1).ok_or_else(|| inventory_sdk_runtime::SdkServiceError::invalid_input(\"output nesting depth overflow\"))?;\n");
     }
-    modules.iter().try_for_each(|module| {
-        let depth = if has_nested { ", next_depth" } else { "" };
+    let chunk_size = shape_chunk_size(shape)?;
+    modules.iter().enumerate().try_for_each(|(index, module)| {
+        let members = shape
+            .members
+            .chunks(chunk_size)
+            .nth(index)
+            .ok_or_else(|| unsupported(&shape.name, "structure helper chunk missing"))?;
+        let depth = if members.iter().any(|field| !is_string_field(field)) {
+            ", next_depth"
+        } else {
+            ""
+        };
         source.push_str(&format!(
-            "    super::{module}::insert_fields(value, &mut fields{depth}, _exclusions, _excluded_fields)?;\n"
+            "    super::{module}::insert_fields(value, &mut fields{depth}, exclusions, excluded_fields)?;\n"
         ));
         Ok::<(), CodegenError>(())
     })?;
@@ -439,15 +493,14 @@ fn emit_structure_chunk(
     members: &[FieldModel],
     plan: &HelperPlan,
 ) -> Result<String, CodegenError> {
-    let shape_has_depth = shape.members.iter().any(|field| !is_string_field(field));
     let chunk_has_depth = members.iter().any(|field| !is_string_field(field));
-    let depth_parameter = match (shape_has_depth, chunk_has_depth) {
-        (true, true) => ", next_depth: usize",
-        (true, false) => ", _next_depth: usize",
-        (false, _) => "",
+    let depth_parameter = if chunk_has_depth {
+        ", next_depth: usize"
+    } else {
+        ""
     };
     let mut source = format!(
-        "pub(crate) fn insert_fields(value: &{}, fields: &mut std::collections::BTreeMap<inventory_core::record::Key, inventory_core::record::Value>{depth_parameter}, _exclusions: &inventory_core::record::MemberExclusions, _excluded_fields: &[u32]) -> Result<(), inventory_sdk_runtime::SdkServiceError> {{\n",
+        "pub(crate) fn insert_fields(value: &{}, fields: &mut std::collections::BTreeMap<inventory_core::record::Key, inventory_core::record::Value>{depth_parameter}, exclusions: &inventory_core::record::MemberExclusions, excluded_fields: &[u32]) -> Result<(), inventory_sdk_runtime::SdkServiceError> {{\n",
         shape.sdk_type
     );
     members
@@ -489,7 +542,7 @@ fn emit_chunked_union(
     source.push_str("    let next_depth = depth.checked_add(1).ok_or_else(|| inventory_sdk_runtime::SdkServiceError::invalid_input(\"output nesting depth overflow\"))?;\n");
     modules.iter().try_for_each(|module| {
         source.push_str(&format!(
-            "    if let Some(converted) = super::{module}::convert(value, next_depth, _exclusions, _excluded_fields)? {{ return Ok(converted); }}\n"
+            "    if let Some(converted) = super::{module}::convert(value, next_depth, exclusions, excluded_fields)? {{ return Ok(converted); }}\n"
         ));
         Ok::<(), CodegenError>(())
     })?;
@@ -506,7 +559,7 @@ fn emit_union_chunk(
     plan: &HelperPlan,
 ) -> Result<String, CodegenError> {
     let mut source = format!(
-        "pub(crate) fn convert(value: &{}, next_depth: usize, _exclusions: &inventory_core::record::MemberExclusions, _excluded_fields: &[u32]) -> Result<Option<inventory_core::record::Value>, inventory_sdk_runtime::SdkServiceError> {{\n    match value {{\n",
+        "pub(crate) fn convert(value: &{}, next_depth: usize, exclusions: &inventory_core::record::MemberExclusions, excluded_fields: &[u32]) -> Result<Option<inventory_core::record::Value>, inventory_sdk_runtime::SdkServiceError> {{\n    match value {{\n",
         shape.sdk_type
     );
     members.iter().try_for_each(|field| {
@@ -541,7 +594,8 @@ fn emit_union_arm(
     let member = if has_payload { "member" } else { "&member" };
     let converter = helper_converter(plan, &field.shape.name)?;
     let field_id = field_id_expression(field)?;
-    let result = union_arm_result(&converter, "field_id", member, chunked);
+    let context_args = context_arguments(plan, &field.shape.name, "exclusions", "excluded_fields");
+    let result = union_arm_result(&converter, "field_id", member, &context_args, chunked);
     let excluded = if chunked {
         "Ok(Some(inventory_core::record::Value::Map(std::collections::BTreeMap::new())))"
     } else {
@@ -550,7 +604,7 @@ fn emit_union_arm(
     Ok(format!(
         "        {pattern} => {{\n\
              \x20           let field_id = {field_id};\n\
-             \x20           if _exclusions.contains(field_id) || _excluded_fields.contains(&field_id.value()) {{\n\
+             \x20           if exclusions.contains(field_id) || excluded_fields.contains(&field_id.value()) {{\n\
              \x20               {excluded}\n\
              \x20           }} else {{\n\
 {member_setup}             \x20           {result}\n\
@@ -559,9 +613,15 @@ fn emit_union_arm(
     ))
 }
 
-fn union_arm_result(converter: &str, field_id: &str, member: &str, chunked: bool) -> String {
+fn union_arm_result(
+    converter: &str,
+    field_id: &str,
+    member: &str,
+    context_args: &str,
+    chunked: bool,
+) -> String {
     let map = format!(
-        "inventory_core::record::Value::Map(std::collections::BTreeMap::from([(inventory_core::record::Key::Field({field_id}), {converter}({member}, next_depth, _exclusions, _excluded_fields)?)]))"
+        "inventory_core::record::Value::Map(std::collections::BTreeMap::from([(inventory_core::record::Key::Field({field_id}), {converter}({member}, next_depth{context_args})?)]))"
     );
     if chunked {
         format!("Ok(Some({map}))")
@@ -581,13 +641,14 @@ fn emit_list(
         .ok_or_else(|| unsupported(&shape.name, "list without member"))?;
     source.push_str("    let next_depth = depth.checked_add(1).ok_or_else(|| inventory_sdk_runtime::SdkServiceError::invalid_input(\"output nesting depth overflow\"))?;\n");
     let converter = helper_converter(plan, &member.name)?;
+    let context_args = context_arguments(plan, &member.name, "exclusions", "excluded_fields");
     if sparse_list(shape) {
         source.push_str(&format!(
-            "    Ok(inventory_core::record::Value::List(value.iter().map(|item| match item {{ Some(item) => {converter}(item, next_depth, _exclusions, _excluded_fields), None => Ok(inventory_core::record::Value::Null) }}).collect::<Result<Vec<_>, _>>()?))\n"
+            "    Ok(inventory_core::record::Value::List(value.iter().map(|item| match item {{ Some(item) => {converter}(item, next_depth{context_args}), None => Ok(inventory_core::record::Value::Null) }}).collect::<Result<Vec<_>, _>>()?))\n"
         ));
     } else {
         source.push_str(&format!(
-            "    Ok(inventory_core::record::Value::List(value.iter().map(|item| {converter}(item, next_depth, _exclusions, _excluded_fields)).collect::<Result<Vec<_>, _>>()?))\n"
+            "    Ok(inventory_core::record::Value::List(value.iter().map(|item| {converter}(item, next_depth{context_args})).collect::<Result<Vec<_>, _>>()?))\n"
         ));
     }
     Ok(())
@@ -616,13 +677,14 @@ fn emit_map(
     };
     source.push_str("    let next_depth = depth.checked_add(1).ok_or_else(|| inventory_sdk_runtime::SdkServiceError::invalid_input(\"output nesting depth overflow\"))?;\n");
     let converter = helper_converter(plan, &value.name)?;
+    let context_args = context_arguments(plan, &value.name, "exclusions", "excluded_fields");
     if sparse_map(shape) {
         source.push_str(&format!(
-            "    Ok(inventory_core::record::Value::Map(value.iter().map(|(key, item)| Ok((inventory_core::record::Key::Name({key_value}), match item {{ Some(item) => {converter}(item, next_depth, _exclusions, _excluded_fields)?, None => inventory_core::record::Value::Null }}))).collect::<Result<std::collections::BTreeMap<_, _>, inventory_sdk_runtime::SdkServiceError>>()?))\n"
+            "    Ok(inventory_core::record::Value::Map(value.iter().map(|(key, item)| Ok((inventory_core::record::Key::Name({key_value}), match item {{ Some(item) => {converter}(item, next_depth{context_args})?, None => inventory_core::record::Value::Null }}))).collect::<Result<std::collections::BTreeMap<_, _>, inventory_sdk_runtime::SdkServiceError>>()?))\n"
         ));
     } else {
         source.push_str(&format!(
-            "    Ok(inventory_core::record::Value::Map(value.iter().map(|(key, item)| Ok((inventory_core::record::Key::Name({key_value}), {converter}(item, next_depth, _exclusions, _excluded_fields)?))).collect::<Result<std::collections::BTreeMap<_, _>, inventory_sdk_runtime::SdkServiceError>>()?))\n"
+            "    Ok(inventory_core::record::Value::Map(value.iter().map(|(key, item)| Ok((inventory_core::record::Key::Name({key_value}), {converter}(item, next_depth{context_args})?))).collect::<Result<std::collections::BTreeMap<_, _>, inventory_sdk_runtime::SdkServiceError>>()?))\n"
         ));
     }
     Ok(())
@@ -639,7 +701,7 @@ fn emit_scalar(
             .as_deref()
             .ok_or_else(|| unsupported(&shape.name, "document converter module missing"))?;
         source.push_str(&format!(
-            "    super::{module}::convert_document(value, depth, _exclusions, _excluded_fields)\n"
+            "    super::{module}::convert_document(value, depth)\n"
         ));
         return Ok(());
     }
@@ -649,7 +711,12 @@ fn emit_scalar(
     }
 
     let expression = match shape.kind.as_str() {
-        "string" | "enum" => "inventory_core::record::Value::Text(value.as_str().to_owned())".to_owned(),
+        "string" if shape.sdk_type == "String" => {
+            "inventory_core::record::Value::Text(value.to_owned())".to_owned()
+        }
+        "string" | "enum" => {
+            "inventory_core::record::Value::Text(value.as_str().to_owned())".to_owned()
+        }
         "boolean" | "bool" => "inventory_core::record::Value::Bool(*value)".to_owned(),
         "byte" | "short" | "integer" | "int" => "inventory_core::record::Value::Int(i64::from(*value))".to_owned(),
         "long" => "inventory_core::record::Value::Int(*value)".to_owned(),
@@ -689,13 +756,9 @@ fn emit_field(
     source: &mut String,
 ) -> Result<(), CodegenError> {
     let indent = "    ".repeat(indent);
-    let nested_indent = format!("{indent}    ");
     let field_id = field_id_expression(field)?;
-    let (caller_exclusions, operation_exclusions) = if operation_module {
-        ("exclusions", "excluded_fields")
-    } else {
-        ("_exclusions", "_excluded_fields")
-    };
+    let caller_exclusions = "exclusions";
+    let operation_exclusions = "excluded_fields";
     let key = "inventory_core::record::Key::Field(field_id)";
     let value = field_value(
         field,
@@ -704,11 +767,17 @@ fn emit_field(
         operation_exclusions,
         plan,
     )?;
-    source.push_str(&format!(
-        "{indent}let field_id = {field_id};\n{indent}if !{caller_exclusions}.contains(field_id) && !{operation_exclusions}.contains(&field_id.value()) {{\n"
-    ));
-    emit_field_body(field, parent, fields, &nested_indent, key, &value, source);
-    source.push_str(&format!("{indent}}}\n"));
+    if field.sdk_field_optional {
+        source.push_str(&format!(
+            "{indent}let field_id = {field_id};\n{indent}if let Some(member) = {parent}.{}.as_ref().filter(|_| !{caller_exclusions}.contains(field_id) && !{operation_exclusions}.contains(&field_id.value())) {{\n{indent}    {fields}.extend(std::iter::once(({key}, {value})));\n{indent}}}\n",
+            field.sdk_field_name
+        ));
+    } else {
+        source.push_str(&format!(
+            "{indent}let field_id = {field_id};\n{indent}if !{caller_exclusions}.contains(field_id) && !{operation_exclusions}.contains(&field_id.value()) {{\n{indent}    let member = &{parent}.{};\n{indent}    {fields}.extend(std::iter::once(({key}, {value})));\n{indent}}}\n",
+            field.sdk_field_name
+        ));
+    }
     Ok(())
 }
 
@@ -723,41 +792,30 @@ fn field_value(
         return Ok("inventory_core::record::Value::Text(member.to_owned())".to_owned());
     }
     let converter = if operation_module {
+        let module = plan
+            .modules_by_shape
+            .get(&field.shape.name)
+            .ok_or_else(|| {
+                unsupported(&field.shape.name, "shape missing from output helper plan")
+            })?;
         let helper = plan
             .helper_names_by_shape
             .get(&field.shape.name)
             .ok_or_else(|| unsupported(&field.shape.name, "shape helper name missing"))?;
-        format!("super::{helper}")
+        format!("super::shared::{module}::{helper}")
     } else {
         helper_converter(plan, &field.shape.name)?
     };
     let depth = if operation_module { "0" } else { "next_depth" };
-    Ok(format!(
-        "{converter}(member, {depth}, {caller_exclusions}, {operation_exclusions})?"
-    ))
+    let context_args = context_arguments(
+        plan,
+        &field.shape.name,
+        caller_exclusions,
+        operation_exclusions,
+    );
+    Ok(format!("{converter}(member, {depth}{context_args})?"))
 }
 
-fn emit_field_body(
-    field: &FieldModel,
-    parent: &str,
-    fields: &str,
-    indent: &str,
-    key: &str,
-    value: &str,
-    source: &mut String,
-) {
-    if field.sdk_field_optional {
-        source.push_str(&format!(
-            "{indent}if let Some(member) = {parent}.{}.as_ref() {{\n{indent}    {fields}.extend(std::iter::once(({key}, {value})));\n{indent}}}\n",
-            field.sdk_field_name
-        ));
-    } else {
-        source.push_str(&format!(
-            "{indent}let member = &{parent}.{};\n{indent}{fields}.extend(std::iter::once(({key}, {value})));\n",
-            field.sdk_field_name
-        ));
-    }
-}
 fn helper_converter(plan: &HelperPlan, shape: &str) -> Result<String, CodegenError> {
     let module = plan
         .modules_by_shape
@@ -768,6 +826,18 @@ fn helper_converter(plan: &HelperPlan, shape: &str) -> Result<String, CodegenErr
         .get(shape)
         .ok_or_else(|| unsupported(shape, "shape helper name missing"))?;
     Ok(format!("super::{module}::{helper}"))
+}
+fn context_arguments(
+    plan: &HelperPlan,
+    shape: &str,
+    exclusions: &str,
+    excluded_fields: &str,
+) -> String {
+    if plan.context_shapes.contains(shape) {
+        format!(", {exclusions}, {excluded_fields}")
+    } else {
+        String::new()
+    }
 }
 
 fn sparse_list(shape: &ShapeModel) -> bool {
@@ -812,14 +882,22 @@ fn reachable_shapes(
         let shape = registry
             .get(reference.name.as_str())
             .ok_or_else(|| unsupported(&reference.name, "shape missing from service registry"))?;
-        let mut children = shape
-            .members
-            .iter()
-            .map(|field| field.shape.clone())
-            .collect::<Vec<_>>();
-        children.extend(shape.member.iter().cloned());
-        children.extend(shape.key.iter().cloned());
-        children.extend(shape.value.iter().cloned());
+        let children = match shape.kind.as_str() {
+            "structure" => shape
+                .members
+                .iter()
+                .filter(|field| !is_string_field(field))
+                .map(|field| field.shape.clone())
+                .collect::<Vec<_>>(),
+            "union" => shape
+                .members
+                .iter()
+                .map(|field| field.shape.clone())
+                .collect(),
+            "list" => shape.member.iter().cloned().collect(),
+            "map" => shape.value.iter().cloned().collect(),
+            _ => Vec::new(),
+        };
         pending.extend(children);
         selected.insert(shape.name.clone(), (*shape).clone());
     }
@@ -836,7 +914,7 @@ fn unsupported(name: &str, kind: &str) -> CodegenError {
 fn document_converter() -> String {
     let function = "convert_document";
     format!(
-        "pub(super) fn {function}(value: &aws_smithy_types::Document, depth: usize, _exclusions: &inventory_core::record::MemberExclusions, _excluded_fields: &[u32]) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {{\n\
+        "pub(super) fn {function}(value: &aws_smithy_types::Document, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {{\n\
          \x20   if depth > inventory_core::record::MAX_DEPTH {{\n\
          \x20       return Err(inventory_sdk_runtime::SdkServiceError::invalid_input(\"document nesting exceeds record depth limit\"));\n\
          \x20   }}\n\
@@ -849,11 +927,11 @@ fn document_converter() -> String {
          \x20       aws_smithy_types::Document::Number(aws_smithy_types::Number::Float(value)) => Ok(inventory_core::record::Value::Float(inventory_core::record::Float::new(*value))),\n\
          \x20       aws_smithy_types::Document::Array(values) => {{\n\
          \x20           let next_depth = depth.checked_add(1).ok_or_else(|| inventory_sdk_runtime::SdkServiceError::invalid_input(\"document nesting depth overflow\"))?;\n\
-         \x20           values.iter().map(|value| {function}(value, next_depth, _exclusions, _excluded_fields)).collect::<Result<Vec<_>, _>>().map(inventory_core::record::Value::List)\n\
+         \x20           values.iter().map(|value| {function}(value, next_depth)).collect::<Result<Vec<_>, _>>().map(inventory_core::record::Value::List)\n\
          \x20       }}\n\
          \x20       aws_smithy_types::Document::Object(values) => {{\n\
          \x20           let next_depth = depth.checked_add(1).ok_or_else(|| inventory_sdk_runtime::SdkServiceError::invalid_input(\"document nesting depth overflow\"))?;\n\
-         \x20           values.iter().map(|(key, value)| {function}(value, next_depth, _exclusions, _excluded_fields).map(|value| (inventory_core::record::Key::Name(key.clone()), value))).collect::<Result<std::collections::BTreeMap<_, _>, _>>().map(inventory_core::record::Value::Map)\n\
+         \x20           values.iter().map(|(key, value)| {function}(value, next_depth).map(|value| (inventory_core::record::Key::Name(key.clone()), value))).collect::<Result<std::collections::BTreeMap<_, _>, _>>().map(inventory_core::record::Value::Map)\n\
          \x20       }}\n\
          \x20   }}\n\
          }}\n\n"

@@ -107,6 +107,26 @@ fn emits_resolved_sts_sdk_structure_and_field_names() -> TestResult {
     assert!(source.contains(&format!("fn {string_converter}(")));
     assert!(source.contains("operation input contains an unknown field"));
     assert!(source.contains("Ok(builder.build())"));
+    assert!(source.contains("None => builder,"));
+    assert!(source.contains("None => return Err(input_value_error"));
+    assert!(!source.contains("None if false"));
+    Ok(())
+}
+
+#[test]
+fn empty_input_emits_no_mutability_or_unused_builder_binding() -> TestResult {
+    let input = InputShape {
+        operation: "ListThings".to_owned(),
+        method: "list_things".to_owned(),
+        sdk_type: "aws_sdk_example::operation::list_things::ListThingsInput".to_owned(),
+        fields: Vec::new(),
+    };
+    let source = emitted_source(&input, &[])?;
+
+    assert!(!source.contains("mut "));
+    assert!(!source.contains("let builder"));
+    assert!(!source.contains("None if false"));
+    assert!(source.contains("let allowed_field_ids: &[u32] = &[];"));
     Ok(())
 }
 
@@ -244,6 +264,9 @@ fn optional_fields_without_a_verified_setter_fail_closed_when_supplied() -> Test
     }
     let source = emitted_source(&input, &sts_shapes())?;
     assert!(source.contains("unsupported input field Tags"));
+    assert!(!source.contains(&format!("fn {}(", converter("com.amazonaws.sts#Tag"))));
+    assert!(!source.contains(&format!("fn {}(", converter("com.amazonaws.sts#String"))));
+    assert!(!source.contains("use input_converters::*"));
     Ok(())
 }
 
@@ -545,14 +568,18 @@ fn large_converter_graph_emits_bounded_deterministic_files() -> TestResult {
     assert!(emission.support_files.len() > 1);
     let repeated = emit_input_setters(&input, &shapes)?;
     assert_eq!(emission, repeated);
-    assert!(emission
-        .support_files
-        .iter()
-        .all(|file| file.contents.lines().count() <= 950));
-    assert!(emission
-        .support_files
-        .iter()
-        .all(|file| file.relative_path.starts_with("input_converters")));
+    assert!(
+        emission
+            .support_files
+            .iter()
+            .all(|file| file.contents.lines().count() <= 950)
+    );
+    assert!(
+        emission
+            .support_files
+            .iter()
+            .all(|file| file.relative_path.starts_with("input_converters"))
+    );
     assert_eq!(
         emission
             .support_files
@@ -678,5 +705,71 @@ fn unit_converters_accept_null_and_preserve_sibling_input_members() -> TestResul
         "builder.set_name(Some({}(field_value)?))",
         converter("example#String")
     )));
+    Ok(())
+}
+
+#[test]
+fn converter_names_are_snake_case_for_punctuated_shape_names() {
+    for name in ["__string", "com.amazonaws.sts#Tag", "__integer"] {
+        let converter = converter_name(name);
+        assert!(!converter.contains("__"), "{converter}");
+        assert!(!converter.starts_with('_'), "{converter}");
+        assert!(!converter.ends_with('_'), "{converter}");
+    }
+    assert_ne!(converter_name("a.b"), converter_name("a_b"));
+}
+
+#[test]
+fn unsparse_lists_pass_converter_paths_instead_of_closures() -> TestResult {
+    let string = shape_ref("example#String", "string", "String");
+    let list = ShapeRef {
+        name: "example#StringList".to_owned(),
+        kind: "list".to_owned(),
+        sdk_type: "Vec<String>".to_owned(),
+        streaming: false,
+    };
+    let input = InputShape {
+        operation: "ListThings".to_owned(),
+        method: "list_things".to_owned(),
+        sdk_type: "aws_sdk_example::operation::list_things::ListThingsInput".to_owned(),
+        fields: vec![field(1, "Names", "names", list.clone(), false)],
+    };
+    let mut shapes = vec![example_leaf_shape(&string.name, &string.kind, &string.sdk_type)];
+    shapes.push(ShapeModel {
+        name: list.name,
+        kind: list.kind,
+        sdk_type: list.sdk_type,
+        streaming: false,
+        members: Vec::new(),
+        member: Some(string),
+        key: None,
+        value: None,
+        enum_values: Vec::new(),
+        build_fallible: false,
+    });
+    let source = emitted_source(&input, &shapes)?;
+    assert!(source.contains(&format!(".map({})", converter("example#String"))));
+    assert!(!source.contains("map(|value|"));
+    Ok(())
+}
+
+#[test]
+fn float32_conversion_is_checked_without_lossy_casts() -> TestResult {
+    let float = ShapeRef {
+        name: "example#Ratio".to_owned(),
+        kind: "float".to_owned(),
+        sdk_type: "f32".to_owned(),
+        streaming: false,
+    };
+    let input = InputShape {
+        operation: "Tune".to_owned(),
+        method: "tune".to_owned(),
+        sdk_type: "aws_sdk_example::operation::tune::TuneInput".to_owned(),
+        fields: vec![field(1, "Ratio", "ratio", float.clone(), false)],
+    };
+    let shapes = vec![example_leaf_shape(&float.name, &float.kind, &float.sdk_type)];
+    let source = emitted_source(&input, &shapes)?;
+    assert!(!source.contains(" as f32"));
+    assert!(source.contains("parse::<f32>()"));
     Ok(())
 }

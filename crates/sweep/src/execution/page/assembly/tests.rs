@@ -122,10 +122,7 @@ impl Scenario {
     }
 }
 
-fn production_key(
-    fields: &catalog_tool::smithy::Registry,
-    name: &str,
-) -> TestResult<Key> {
+fn production_key(fields: &catalog_tool::smithy::Registry, name: &str) -> TestResult<Key> {
     fields
         .id(name)
         .map(Key::Field)

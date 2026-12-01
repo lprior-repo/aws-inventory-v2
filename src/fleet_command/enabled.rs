@@ -239,7 +239,8 @@ async fn collect(
             writer,
             quota_state_entries: usize::try_from(options.quota_state_entries)?,
         },
-    )?;
+    )
+    .await?;
     let result = inventory_fleet::run_parallel(plan, shard, &runner, cancel.clone()).await;
     let result = match result {
         Ok(mut report) => {

@@ -11,22 +11,11 @@ autotests = false
 resolver = "3"
 
 [[test]]
-name = "dispatch_catalog_parity"
-path = "tests/dispatch_catalog_parity.rs"
-
-[[test]]
-name = "resource_explorer_wire"
-path = "tests/resource_explorer_wire.rs"
-
-[[test]]
-name = "typed_invoke_parity"
-path = "tests/typed_invoke_parity.rs"
-[[test]]
-name = "iam_virtual_mfa_privacy"
-path = "tests/iam_virtual_mfa_privacy.rs"
+name = "parity"
+path = "tests/parity/main.rs"
 
 [dev-dependencies]
-aws-sdk-resourceexplorer2 = { version = "=1.126.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-resourceexplorer2 = { version = "=1.128.0", default-features = false, features = ["rt-tokio"] }
 aws-smithy-http-client = { version = "=1.5.3", default-features = false, features = ["test-util"] }
 aws-smithy-types = "=1.9.5"
 http = "=1.5.0"

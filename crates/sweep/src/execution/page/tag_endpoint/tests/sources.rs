@@ -5,7 +5,7 @@ use inventory_core::{
     record::{Exclusions, Key},
 };
 use inventory_engine::inventory::{PageCommit, SchemaRegistry};
-use serde_json::{json, Value as Json};
+use serde_json::{Value as Json, json};
 
 struct Source {
     service: &'static str,

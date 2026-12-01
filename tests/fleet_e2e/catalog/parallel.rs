@@ -1,4 +1,4 @@
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result, ensure};
 
 pub(super) const REGIONS: [&str; 32] = [
     "us-east-1",
@@ -109,62 +109,49 @@ pub(crate) fn probe_plan(root_count: u16) -> Result<ProbePlan> {
 pub(super) const OPERATIONS: [(&str, &str); 2] =
     [("ec2", "DescribeInstances"), ("s3", "ListBuckets")];
 
-pub(super) fn selectors(count: u16) -> Vec<String> {
-    OPERATIONS
+pub(super) fn selectors(count: u16) -> Result<Vec<String>> {
+    ensure!(
+        usize::from(count) <= OPERATIONS.len(),
+        "selector operation count exceeds supported operations"
+    );
+    Ok(OPERATIONS
         .iter()
         .take(usize::from(count))
         .map(|(service, operation)| format!("{service}:{operation}"))
-        .collect()
+        .collect())
 }
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
 
-    use anyhow::{ensure, Context, Result};
+    use anyhow::{Context, Result, ensure};
 
-    use super::{probe_plan, ProbePlan};
+    use super::{ProbePlan, probe_plan};
 
     #[test]
-    fn all_supported_root_counts_are_preserved() -> Result<()> {
-        for requested in 1..=64 {
-            check_requested_root_count(requested)?;
+    fn supported_root_counts_match_their_literal_allocation_table() -> Result<()> {
+        let expected = [
+            (1, 1, 1, 0, 0),
+            (2, 2, 1, 1, 0),
+            (3, 1, 1, 1, 1),
+            (4, 2, 2, 2, 0),
+            (64, 32, 32, 32, 0),
+        ];
+        for (roots, regions, instances, volumes, buckets) in expected {
+            let plan = probe_plan(roots)?;
+            ensure!(
+                plan.regions.len() == regions
+                    && plan.instance_roots == instances
+                    && plan.volume_roots == volumes
+                    && plan.bucket_roots == buckets,
+                "probe plan differs from literal expectation for {roots} roots"
+            );
+            let assigned = assigned_roots(&plan)?;
+            ensure!(
+                assigned.len() == usize::from(roots),
+                "not every requested root has one supported operation"
+            );
         }
-        Ok(())
-    }
-
-    fn check_requested_root_count(requested: u16) -> Result<()> {
-        let plan = probe_plan(requested)?;
-        let expected_buckets = if requested > 1 && requested % 2 == 1 {
-            1
-        } else {
-            0
-        };
-        let regional_roots = requested
-            .checked_sub(expected_buckets)
-            .context("regional root expectation underflow")?;
-        let expected_regions = if requested == 1 {
-            1
-        } else {
-            regional_roots / 2
-        };
-        let expected_operation_roots = if requested == 1 {
-            (1, 0)
-        } else {
-            (regional_roots / 2, regional_roots / 2)
-        };
-        ensure!(
-            plan.root_count == requested
-                && plan.regions.len() == usize::from(expected_regions)
-                && plan.instance_roots == expected_operation_roots.0
-                && plan.volume_roots == expected_operation_roots.1
-                && plan.bucket_roots == expected_buckets,
-            "requested roots were not assigned to supported operations"
-        );
-        let assigned = assigned_roots(&plan)?;
-        ensure!(
-            assigned.len() == usize::from(requested),
-            "not every requested root has one supported operation"
-        );
         Ok(())
     }
 

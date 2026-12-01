@@ -1,8 +1,8 @@
 use super::*;
-use std::collections::BTreeSet;
 use inventory_control::{
     AuthToken, Client, ClientOptions, Endpoint, Id, Job, JobState, Request, Response,
 };
+use std::collections::BTreeSet;
 use tokio_util::sync::CancellationToken;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -133,8 +133,8 @@ async fn warm_daemon_reuses_catalog_transport_and_credentials_and_drains() -> Re
             "warm job transport counters"
         );
         ensure!(
-            number(&second_report, "/credential_gate_cumulative/admitted")?
-                == number(&first_report, "/credential_gate_cumulative/admitted")?,
+            number(&second_report, "/credential_refresh_cumulative/admitted")?
+                == number(&first_report, "/credential_refresh_cumulative/admitted")?,
             "warm credential cache reloaded cold files"
         );
         let Response::Status(status) = client.request(&Request::Ping {}, &cancel).await? else {

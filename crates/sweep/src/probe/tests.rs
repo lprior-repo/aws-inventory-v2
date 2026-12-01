@@ -1,9 +1,10 @@
-use super::{ChildProbeOutcome, ChildProbeSamples, ProbeChildren, ProbeScope, call_once, probe_children};
+use super::{
+    ChildProbeOutcome, ChildProbeSamples, ProbeChildren, ProbeScope, call_once, probe_children,
+};
 use crate::{
     credentials::{CredentialSource, TestCredentials},
     execution::test_catalog,
 };
-use inventory_sdk_runtime::{Context, ContextOptions, HttpClientOptions, shared_http_client};
 use catalog_tool::overlay::{
     Binding, ContextSource, ExecutionBranch, FixedValue, Identity, ItemSelector, MemberPath,
     OperationName, OverlayClass, Scope,
@@ -13,12 +14,23 @@ use inventory_core::{
     inventory::{AccountId, RegionId},
 };
 use inventory_engine::limiter::{ApiExecutor, ExecutorConfig};
+use inventory_sdk_runtime::{Context, ContextOptions, HttpClientOptions, shared_http_client};
 use std::collections::BTreeMap;
 
 #[path = "../../../harness/tests/probe/server.rs"]
 mod server;
 
 const ACCOUNT: &str = "111122223333";
+const BROWSERS: &str = r#"{
+    "browserSummaries": [{
+        "browserId": "testBrowser-abcdefghij",
+        "browserArn": "arn:aws:bedrock-agentcore:us-east-1:111122223333:browser/testBrowser-abcdefghij",
+        "status": "READY",
+        "createdAt": "2026-11-23T15:06:46.337384223Z",
+        "lastUpdatedAt": "2026-11-23T15:06:47Z"
+    }]
+}"#;
+const IDENTITY_RESPONSE: &str = "<GetCallerIdentityResponse><GetCallerIdentityResult><Account>111122223333</Account><Arn>arn:aws:iam::111122223333:user/test</Arn><UserId>test</UserId></GetCallerIdentityResult></GetCallerIdentityResponse>";
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -52,7 +64,7 @@ async fn given_account_when_sdk_probes_list_analyses_then_request_path_contains_
             if request.starts_with("POST /accounts/111122223333/analyses ") {
                 Ok((200, r#"{"AnalysisSummaryList":[]}"#))
             } else {
-                Err("SDK request did not use the discovered account path".into())
+                Err("SDK request did not use the account path".into())
             }
         })
         .await?;
@@ -61,6 +73,54 @@ async fn given_account_when_sdk_probes_list_analyses_then_request_path_contains_
         requests
             .first()
             .is_some_and(|request| request.starts_with("POST /accounts/111122223333/analyses "))
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn given_sts_account_identity_when_sdk_probes_then_account_is_returned() -> TestResult {
+    let (answer, requests) =
+        run_probe("sts", "2011-06-15", "GetCallerIdentity", IDENTITY_RESPONSE).await?;
+    assert_eq!(requests.len(), 1);
+    assert_eq!(
+        answer.account.as_ref().map(AccountId::as_str),
+        Some(ACCOUNT)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn given_browser_created_at_when_sdk_probes_then_timestamp_is_decoded() -> TestResult {
+    let (answer, requests) = run_probe(
+        "bedrock-agentcore-control",
+        "2023-06-05",
+        "ListBrowsers",
+        BROWSERS,
+    )
+    .await?;
+    assert_eq!(requests.len(), 1);
+    let bytes = compile("bedrock-agentcore-control", "2023-06-05", "ListBrowsers")?;
+    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    let plan = catalog
+        .lookup("bedrock-agentcore-control", "ListBrowsers")
+        .ok_or("ListBrowsers plan absent")?;
+    let rows = crate::record::item_records(&answer.page.response, plan.items())?;
+    let row = rows.first().ok_or("browser summary absent")?;
+    let fields = catalog_tool::smithy::Registry::parse(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../catalog/field-ids.txt"
+    )))?;
+    let created_at = fields.id("createdAt").ok_or("createdAt field absent")?;
+    let timestamp = row
+        .root()
+        .get_field(created_at)?
+        .ok_or("timestamp absent")?;
+    assert_eq!(
+        timestamp.to_value()?,
+        inventory_core::record::Value::Time(inventory_core::record::Time::new(
+            1_795_446_406,
+            337_384_223,
+        )?)
     );
     Ok(())
 }
@@ -87,6 +147,42 @@ async fn test_context(
     .await?)
 }
 
+async fn run_probe(
+    service: &str,
+    version: &str,
+    operation: &'static str,
+    response: &'static str,
+) -> TestResult<(super::ProbeAnswer, Vec<String>)> {
+    let bytes = compile(service, version, operation)?;
+    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    let plan = catalog
+        .lookup(service, operation)
+        .ok_or("probe plan absent")?;
+    let server = server::Server::new().await?;
+    let endpoint = server.endpoint()?;
+    let credentials = TestCredentials::new("us-east-1");
+    let context = test_context(&server, &credentials).await?;
+    let executor = ApiExecutor::new(ExecutorConfig {
+        max_attempts: 1,
+        ..ExecutorConfig::default()
+    })?;
+    let region = RegionId::parse("us-east-1")?;
+    let scope = ProbeScope {
+        region: &region,
+        account: None,
+        endpoint_override: Some(&endpoint),
+    };
+    let probe = call_once(&catalog, &context, &executor, plan, scope);
+    server
+        .capture_with(probe, |request| {
+            if server::target(request)? == operation {
+                Ok((200, response))
+            } else {
+                Err("probe sent an unexpected operation".into())
+            }
+        })
+        .await
+}
 
 fn compile(service: &str, version: &str, operation: &str) -> TestResult<Vec<u8>> {
     test_catalog::compile(service, version, &[operation], None, |_, _| Ok(()))
@@ -94,10 +190,7 @@ fn compile(service: &str, version: &str, operation: &str) -> TestResult<Vec<u8>>
 
 fn cognito_catalog(
     operations: &[&str],
-    mut customize: impl FnMut(
-        &str,
-        &mut catalog_tool::overlay::OperationOverlay,
-    ) -> TestResult<()>,
+    mut customize: impl FnMut(&str, &mut catalog_tool::overlay::OperationOverlay) -> TestResult<()>,
 ) -> TestResult<Vec<u8>> {
     test_catalog::compile(
         "cognito-idp",
@@ -134,22 +227,12 @@ fn cognito_catalog(
 fn cognito_response(request: &str) -> TestResult<(u16, &'static str)> {
     match server::target(request)? {
         "ListUserPools" => Ok((200, r#"{"UserPools":[{"Id":"pool-1"}]}"#)),
-        "ListUserPoolClients" => Ok((
-            200,
-            r#"{"UserPoolClients":[{"ClientId":"client-1"}]}"#,
-        )),
-        "DescribeUserPool" => Ok((
-            200,
-            r#"{"UserPool":{"Id":"pool-second","Name":"second"}}"#,
-        )),
-        "DescribeUserPoolClient" => Ok((
-            200,
-            r#"{"UserPoolClient":{"ClientId":"client-1"}}"#,
-        )),
+        "ListUserPoolClients" => Ok((200, r#"{"UserPoolClients":[{"ClientId":"client-1"}]}"#)),
+        "DescribeUserPool" => Ok((200, r#"{"UserPool":{"Id":"pool-second","Name":"second"}}"#)),
+        "DescribeUserPoolClient" => Ok((200, r#"{"UserPoolClient":{"ClientId":"client-1"}}"#)),
         _ => Err("unexpected Cognito operation".into()),
     }
 }
-
 
 #[tokio::test]
 async fn given_comparison_session_when_reading_root_page_then_no_child_is_sent() -> TestResult {
@@ -201,12 +284,15 @@ async fn given_comparison_session_when_reading_root_page_then_no_child_is_sent()
 async fn given_regional_or_global_parent_when_probing_regional_child_then_signing_region_follows_scope()
 -> TestResult {
     for (parent_scope, expected) in [(Scope::Region, "us-west-2"), (Scope::Account, "us-east-1")] {
-        let bytes = cognito_catalog(&["ListUserPools", "ListUserPoolClients"], |operation, overlay| {
-            if operation == "ListUserPools" {
-                overlay.scope = Some(parent_scope);
-            }
-            Ok(())
-        })?;
+        let bytes = cognito_catalog(
+            &["ListUserPools", "ListUserPoolClients"],
+            |operation, overlay| {
+                if operation == "ListUserPools" {
+                    overlay.scope = Some(parent_scope);
+                }
+                Ok(())
+            },
+        )?;
         let catalog = RuntimeCatalog::from_bytes(&bytes)?;
         let (outcomes, requests) = probe_fixture(
             &catalog,
@@ -216,7 +302,10 @@ async fn given_regional_or_global_parent_when_probing_regional_child_then_signin
             cognito_response,
         )
         .await?;
-        assert_eq!(targets(&requests)?, ["ListUserPools", "ListUserPoolClients"]);
+        assert_eq!(
+            targets(&requests)?,
+            ["ListUserPools", "ListUserPoolClients"]
+        );
         let request = requests.last().ok_or("child not sent")?;
         assert_eq!(
             server::header(request, "authorization")?
@@ -250,12 +339,15 @@ async fn given_error_in_first_branch_when_probing_child_then_later_bindable_bran
     second
         .fixed
         .insert(user_pool_id, FixedValue::String("chosen-branch".into()));
-    let bytes = cognito_catalog(&["ListUserPools", "ListUserPoolClients"], |operation, overlay| {
-        if operation == "ListUserPoolClients" {
-            overlay.branches = vec![first.clone(), second.clone()];
-        }
-        Ok(())
-    })?;
+    let bytes = cognito_catalog(
+        &["ListUserPools", "ListUserPoolClients"],
+        |operation, overlay| {
+            if operation == "ListUserPoolClients" {
+                overlay.branches = vec![first.clone(), second.clone()];
+            }
+            Ok(())
+        },
+    )?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let (outcomes, requests) = probe_fixture(
         &catalog,
@@ -265,7 +357,10 @@ async fn given_error_in_first_branch_when_probing_child_then_later_bindable_bran
         cognito_response,
     )
     .await?;
-    assert_eq!(targets(&requests)?, ["ListUserPools", "ListUserPoolClients"]);
+    assert_eq!(
+        targets(&requests)?,
+        ["ListUserPools", "ListUserPoolClients"]
+    );
     assert_eq!(
         body(requests.last().ok_or("child not sent")?)?.get("UserPoolId"),
         Some(&serde_json::json!("chosen-branch"))
@@ -345,8 +440,8 @@ fn second_producer_catalog() -> TestResult<Vec<u8>> {
 }
 
 #[tokio::test]
-async fn given_staged_operation_cycle_when_probing_children_then_reentry_terminates()
--> TestResult {
+async fn given_staged_operation_cycle_when_probing_children_then_reentry_terminates() -> TestResult
+{
     let bytes = cycle_catalog()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let samples = ChildProbeSamples::new(64).ok_or("invalid test limit")?;
@@ -360,17 +455,18 @@ async fn given_staged_operation_cycle_when_probing_children_then_reentry_termina
     .await?;
     assert_eq!(
         targets(&requests)?,
-        ["ListUserPools", "ListUserPoolClients", "ListUserPoolClients"]
+        [
+            "ListUserPools",
+            "ListUserPoolClients",
+            "ListUserPoolClients"
+        ]
     );
     let pool_ids = requests
         .iter()
         .skip(1)
         .map(|request| body(request).map(|body| body.get("UserPoolId").cloned()))
         .collect::<TestResult<Vec<_>>>()?;
-    assert_eq!(
-        pool_ids,
-        [Some(serde_json::json!("pool-1")); 2]
-    );
+    assert_eq!(pool_ids, [Some(serde_json::json!("pool-1")); 2]);
     assert!(
         matches!(outcomes.as_slice(), [("ListUserPoolClients", ChildProbeOutcome::Called { items: 2, errors })] if errors.is_empty())
     );

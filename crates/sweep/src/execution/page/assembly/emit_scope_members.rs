@@ -380,10 +380,7 @@ fn roles_record() -> TestResult<Record> {
             field_key(&fields, "RoleId")?,
             Value::Text("AROA12345678901234567".to_owned()),
         ),
-        (
-            field_key(&fields, "Arn")?,
-            Value::Text(ROLE_ARN.to_owned()),
-        ),
+        (field_key(&fields, "Arn")?, Value::Text(ROLE_ARN.to_owned())),
         (
             field_key(&fields, "CreateDate")?,
             Value::Time(Time::new(1_577_836_800, 0)?),
@@ -412,10 +409,7 @@ fn role_record() -> TestResult<Record> {
             field_key(&fields, "RoleId")?,
             Value::Text("AROA12345678901234567".to_owned()),
         ),
-        (
-            field_key(&fields, "Arn")?,
-            Value::Text(ROLE_ARN.to_owned()),
-        ),
+        (field_key(&fields, "Arn")?, Value::Text(ROLE_ARN.to_owned())),
         (
             field_key(&fields, "CreateDate")?,
             Value::Time(Time::new(1_577_836_800, 0)?),

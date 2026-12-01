@@ -122,7 +122,6 @@ fn validate(options: FleetValidateArgs) -> Result<ExitCode> {
             "reservation_budget_bytes": budget.page_memory().bytes(),
             "reservation_budget_source": budget.page_memory(),
             "response_body_limit_bytes": budget.spec().response_bytes,
-            "sts_milli_admissions_per_second_per_shard": budget.per_shard_sts_milli_rps(shard)?,
             "memory_model": "response limit times working factor plus 64KiB; excludes catalog, driver, root work and PostgreSQL memory" }
     }))?;
     Ok(ExitCode::SUCCESS)

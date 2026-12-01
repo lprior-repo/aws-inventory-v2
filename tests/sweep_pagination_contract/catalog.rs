@@ -39,7 +39,9 @@ fn bootstrap_plan(
     plan.class = Some(overlay::OverlayClass::Enumerate);
     plan.scope = Some(scope);
     plan.items = Some(overlay::ItemSelector::parse(items)?);
-    plan.identity = Some(overlay::Identity::Key(vec![overlay::MemberPath::new(identity)?]));
+    plan.identity = Some(overlay::Identity::Key(vec![overlay::MemberPath::new(
+        identity,
+    )?]));
     plan.paginator = Some(overlay::Paginator::None);
     Ok(plan)
 }
@@ -55,26 +57,29 @@ fn sts_fixture_policy() -> Result<overlay::ServiceOverlay> {
 }
 
 fn route53_fixture_policy() -> Result<overlay::ServiceOverlay> {
-    let mut instances =
-        bootstrap_plan(overlay::Scope::Account, "TrafficPolicyInstances", "Id")?;
+    let mut instances = bootstrap_plan(overlay::Scope::Account, "TrafficPolicyInstances", "Id")?;
     instances.paginator = Some(overlay::Paginator::Tokens {
         pairs: [
-            ("HostedZoneIdMarker", "HostedZoneIdMarker"),
+            ("HostedZoneIdMarker", "HostedZoneIdMarker", true),
             (
                 "TrafficPolicyInstanceNameMarker",
                 "TrafficPolicyInstanceNameMarker",
+                false,
             ),
             (
                 "TrafficPolicyInstanceTypeMarker",
                 "TrafficPolicyInstanceTypeMarker",
+                false,
             ),
         ]
         .into_iter()
-        .map(|(input, output)| {
-            Ok(overlay::TokenPair::new(
+        .map(|(input, output, optional)| {
+            let mut pair = overlay::TokenPair::new(
                 overlay::MemberPath::new(input)?,
                 overlay::MemberPath::new(output)?,
-            ))
+            );
+            pair.optional = optional;
+            Ok(pair)
         })
         .collect::<Result<Vec<_>>>()?,
         truncated: Some(overlay::MemberPath::new("IsTruncated")?),
@@ -185,10 +190,10 @@ fn assert_fixture_metadata(bytes: &[u8]) -> Result<()> {
     let registry = committed_registry()?;
     let pagination = route53.pagination();
     assert_eq!(pagination.tokens.len(), 3);
-    for (token, field) in pagination.tokens.iter().zip([
-        "HostedZoneIdMarker",
-        "TrafficPolicyInstanceNameMarker",
-        "TrafficPolicyInstanceTypeMarker",
+    for (token, (field, optional)) in pagination.tokens.iter().zip([
+        ("HostedZoneIdMarker", true),
+        ("TrafficPolicyInstanceNameMarker", false),
+        ("TrafficPolicyInstanceTypeMarker", false),
     ]) {
         assert_eq!(
             token.request_path.as_ref(),
@@ -198,22 +203,19 @@ fn assert_fixture_metadata(bytes: &[u8]) -> Result<()> {
             token.response_path.as_ref(),
             [registry.id(field).with_context(|| field.to_owned())?]
         );
-        assert!(!token.optional);
+        assert_eq!(token.optional, optional, "{field}");
     }
     assert_eq!(
         pagination.truncated_path.as_deref(),
-        Some(
-            [registry
-                .id("IsTruncated")
-                .context("IsTruncated")?]
-                .as_slice()
-        )
+        Some([registry.id("IsTruncated").context("IsTruncated")?].as_slice())
     );
     Ok(())
 }
 
 fn committed_registry() -> Result<smithy::Registry> {
-    Ok(smithy::Registry::parse(include_str!("../../catalog/field-ids.txt"))?)
+    Ok(smithy::Registry::parse(include_str!(
+        "../../catalog/field-ids.txt"
+    ))?)
 }
 
 pub(super) fn committed_field(name: &str) -> Result<FieldId> {
@@ -387,7 +389,6 @@ impl Fixture {
         Ok(tokio::time::timeout(DEADLINE, child.wait_with_output()).await??)
     }
 }
-
 
 fn verified_endpoint_for(service: &str) -> Result<endpoints::VerifiedEndpoint> {
     let url = format!("https://{service}.invalid");

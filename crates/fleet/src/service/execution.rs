@@ -17,7 +17,7 @@ struct JobReport<'a> {
     fleet: &'a crate::FleetReport,
     transport_cumulative_before: crate::TransportReport,
     transport_cumulative_after: crate::TransportReport,
-    credential_gate_cumulative: crate::GateStats,
+    credential_refresh_cumulative: crate::CredentialRefreshStats,
     writer_cumulative_before: Option<inventory_writer::WriterStats>,
     writer_cumulative_after: Option<inventory_writer::WriterStats>,
 }
@@ -119,7 +119,7 @@ async fn execute(
                     fleet: &fleet,
                     transport_cumulative_before: transport_before,
                     transport_cumulative_after: runner.transport(),
-                    credential_gate_cumulative: runner.credential_statistics(),
+                    credential_refresh_cumulative: runner.credential_refresh_statistics(),
                     writer_cumulative_before: writer_before,
                     writer_cumulative_after: runner.writer_statistics(),
                 },

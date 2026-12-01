@@ -93,6 +93,7 @@ impl Prepared {
             plan,
             endpoint: &self.endpoint.modeled,
             endpoint_override: context.bootstrap.config.endpoint_override()?,
+            endpoint_url: self.endpoint.discovered_url(),
             base: &self.base,
             fields: &self.fields,
             metrics: context.bootstrap.metrics,

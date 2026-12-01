@@ -1,9 +1,9 @@
 # AWS Inventory in Rust
 
-Native Rust AWS inventory collector: a model-driven wire engine (SigV4, pooled
-HTTP transport, protocol codecs) driven by the pinned official AWS API models,
-a bounded group-commit PostgreSQL writer, a fleet runner across many accounts,
-and a PostgreSQL keyset reader/exporter.
+Native Rust AWS inventory collector: a model-driven collector using the official
+AWS Rust SDK via generated dispatch crates, driven by the pinned official AWS API
+models, a bounded group-commit PostgreSQL writer, a fleet runner across many
+accounts, and a PostgreSQL keyset reader/exporter.
 
 PostgreSQL 18 or newer is required. Collect into PostgreSQL with `sweep` or
 `fleet run`.
@@ -27,12 +27,14 @@ git lfs install
 git lfs pull
 git submodule update --init --depth 1 -- .local/aws-models
 cargo run --locked --release -p inventory-harness --bin inventory-harness -- catalog bootstrap --root .
+scripts/regenerate-sdk.sh --models .local/aws-models/models
 cargo build --locked --release --features fleet
 ```
 
 The bootstrap command writes `catalog/aws-api.catalog`, the other ignored
 catalog outputs, and `MANIFEST.sha256`. It requires a clean models submodule at
-the pinned commit.
+the pinned commit. Run `scripts/regenerate-sdk.sh` with `--check` to verify the
+generated SDK dispatch crates are current without overwriting them.
 
 ## Check
 

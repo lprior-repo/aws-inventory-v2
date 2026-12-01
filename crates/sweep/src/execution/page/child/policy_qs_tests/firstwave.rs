@@ -8,21 +8,37 @@ async fn given_directory_buckets_when_express_control_xml_pages_resume_then_endp
     scenario
         .seed(fixture::plan(&catalog, "s3", "ListDirectoryBuckets")?)
         .await?;
-    scenario.run(&catalog,2,|plan,lease,wire| {
-        let endpoint=routing::resolve(plan,&RegionId::parse("us-east-1")?)?;
-        assert_eq!(endpoint.signing_region,"us-east-1");
-        assert_eq!(endpoint.signing_name,"s3express");
-        assert_eq!(endpoint.url.host_str(),Some("s3express-control.us-east-1.amazonaws.com"));
-        assert_eq!(wire.uri().path(),"/");
-        let second=lease.token().is_some();
-        assert_eq!(wire.uri().query().is_some_and(|query|query.contains("continuation-token=page-two")),second);
-        let page=if second {"b"} else {"a"};
-        let mut bucket=json!({"Name":format!("owned-{page}--use1-az4--x-s3")});
-        if !second { bucket["BucketArn"]=json!("arn:aws:s3express:us-east-1:123456789012:bucket/owned-a--use1-az4--x-s3"); }
-        let mut response=json!({"Buckets":[bucket]});
-        if !second { response["ContinuationToken"]=json!("page-two"); }
-        bytes(response)
-    }).await?;
+    scenario
+        .run(&catalog, 2, |plan, lease, wire| {
+            let endpoint = routing::resolve(plan, &RegionId::parse("us-east-1")?)?;
+            assert_eq!(endpoint.signing_region, "us-east-1");
+            assert_eq!(endpoint.signing_name, "s3express");
+            assert_eq!(
+                endpoint.url.host_str(),
+                Some("s3express-control.us-east-1.amazonaws.com")
+            );
+            assert_eq!(wire.uri().path(), "/");
+            let second = lease.token().is_some();
+            assert_eq!(
+                wire.uri()
+                    .query()
+                    .is_some_and(|query| query.contains("continuation-token=page-two")),
+                second
+            );
+            let page = if second { "b" } else { "a" };
+            let mut bucket = json!({"Name":format!("owned-{page}--use1-az4--x-s3")});
+            if !second {
+                bucket["BucketArn"] = json!(
+                    "arn:aws:s3express:us-east-1:123456789012:bucket/owned-a--use1-az4--x-s3"
+                );
+            }
+            let mut response = json!({"Buckets":[bucket]});
+            if !second {
+                response["ContinuationToken"] = json!("page-two");
+            }
+            bytes(response)
+        })
+        .await?;
     let saved = scenario.saved().await?;
     assert_eq!(
         saved,

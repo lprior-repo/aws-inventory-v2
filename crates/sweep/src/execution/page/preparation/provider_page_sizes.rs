@@ -3,10 +3,10 @@ mod hosted_zones;
 use super::{cursor, request_fields};
 use crate::{
     consumer_fixture, input,
-    sdk_test_support::{value_from_record, ReplayResponse, SdkReplay},
+    sdk_test_support::{ReplayResponse, SdkReplay, value_from_record},
 };
 use inventory_core::catalog::runtime::{CallablePlan, RuntimeCatalog};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 async fn first_request(
     plan: &CallablePlan<'_>,
@@ -39,16 +39,14 @@ async fn request_with_page_limit(
         .context("us-east-1", plan.service_name(), plan.operation_name())
         .await?;
     let value = value_from_record(&record)?;
-    let _ = crate::sdk_test_support::invoke(
-        &context,
-        plan.service_name(),
-        plan.operation_name(),
-        value,
-    )
-    .await;
+    crate::sdk_test_support::invoke(&context, plan.service_name(), plan.operation_name(), value)
+        .await?;
     let mut captured = replay.captured_requests()?.into_iter();
     let request = captured.next().ok_or("SDK issued no page-size request")?;
-    assert!(captured.next().is_none(), "SDK retried the page-size request");
+    assert!(
+        captured.next().is_none(),
+        "SDK retried the page-size request"
+    );
     Ok(request)
 }
 
@@ -151,7 +149,10 @@ async fn given_cloudfront_string_page_size_when_sdk_calls_use_lower_equal_and_hi
         (Some(150), "100"),
     ] {
         let request = request_with_page_limit(plan, &cursor::Cursor::default(), configured).await?;
-        let query = request.uri.query().ok_or("CloudFront request query absent")?;
+        let query = request
+            .uri
+            .query()
+            .ok_or("CloudFront request query absent")?;
         assert!(
             query
                 .split('&')

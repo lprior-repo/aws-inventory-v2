@@ -13,7 +13,9 @@ pub async fn twice(catalog: &RuntimeCatalog<'_>) -> TestResult<(String, Vec<Stri
         assert_eq!(first, second);
         Ok::<_, Box<dyn std::error::Error>>(first)
     };
-    server.capture_with(probe, super::server::outcome_response).await
+    server
+        .capture_with(probe, super::server::outcome_response)
+        .await
 }
 
 pub async fn once(
@@ -24,13 +26,8 @@ pub async fn once(
     let probe = async {
         Ok::<_, Box<dyn std::error::Error>>(
             context
-                .once(
-                    catalog,
-                    "cognito-identity-provider",
-                    "ListUserPools",
-                    None,
-                )
-                .await?,
+                .once(catalog, "cognito-identity-provider", "ListUserPools", None)
+                .await??,
         )
     };
     server

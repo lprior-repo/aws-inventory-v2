@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use crate::host::{resolve_account_workers, Host, HostMemory};
-use crate::{Error, Result, Shard};
+use crate::host::{Host, HostMemory, resolve_account_workers};
+use crate::{Error, Result};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -11,8 +11,6 @@ pub struct BudgetSpec {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub account_execution_workers: Option<usize>,
     pub active_accounts: u16,
-    pub credential_resolutions: u16,
-    pub sts_milli_requests_per_second: u32,
     /// Page-reservation memory; omission uses the probed host memory.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page_memory_bytes: Option<u64>,
@@ -33,8 +31,6 @@ impl Default for BudgetSpec {
             execution_workers: 8,
             account_execution_workers: None,
             active_accounts: 32,
-            credential_resolutions: 32,
-            sts_milli_requests_per_second: 400_000,
             page_memory_bytes: None,
             response_bytes: 8_388_608,
             response_working_factor: 4,
@@ -128,18 +124,6 @@ impl Budget {
     pub fn effective_account_execution_workers(&self) -> usize {
         self.account_execution_workers
     }
-
-    pub fn per_shard_sts_milli_rps(&self, shard: Shard) -> Result<u32> {
-        let rate = self
-            .spec
-            .sts_milli_requests_per_second
-            .checked_div(u32::from(shard.count()))
-            .ok_or(Error::Overflow("sharded STS rate"))?;
-        if rate == 0 {
-            return Err(Error::Setting("STS rate is too small for the shard layout"));
-        }
-        Ok(rate)
-    }
 }
 
 fn validate_counts(spec: &BudgetSpec) -> Result<()> {
@@ -150,12 +134,6 @@ fn validate_counts(spec: &BudgetSpec) -> Result<()> {
         return Err(Error::Setting("active_accounts must be 1..=1024"));
     }
 
-    if !(1..=256).contains(&spec.credential_resolutions) {
-        return Err(Error::Setting("credential_resolutions must be 1..=256"));
-    }
-    if !(1..=1_000_000).contains(&spec.sts_milli_requests_per_second) {
-        return Err(Error::Setting("STS milli-rate must be 1..=1000000"));
-    }
     if spec.page_memory_bytes.is_some_and(|bytes| bytes < 65_536) {
         return Err(Error::Setting("page memory must be at least 64KiB"));
     }

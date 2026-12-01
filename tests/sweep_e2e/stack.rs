@@ -93,8 +93,23 @@ fn write_profile(root: &Path, emulator: &Emulator) -> Result<Profile> {
     Ok(Profile {
         config,
         credentials,
-        keys: Credentials::new(id, secret, None, None, "inventory-e2e"),
+        keys: validated_keys(&id, &secret)?,
     })
+}
+
+/// Rejects issued keys the SDK signer cannot represent: an alphanumeric access key id and a visible-ASCII secret, each at most 128 bytes.
+fn validated_keys(id: &str, secret: &str) -> Result<Credentials> {
+    ensure!(
+        !id.is_empty() && id.len() <= 128 && id.bytes().all(|byte| byte.is_ascii_alphanumeric()),
+        "emulator access key id is malformed"
+    );
+    ensure!(
+        !secret.is_empty()
+            && secret.len() <= 128
+            && secret.bytes().all(|byte| byte.is_ascii_graphic()),
+        "emulator secret access key is malformed"
+    );
+    Ok(Credentials::new(id, secret, None, None, "inventory-e2e"))
 }
 
 fn environment(emulator: &Emulator, graph_url: &str, profile: &Profile) -> Environment {

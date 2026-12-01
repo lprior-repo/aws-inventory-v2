@@ -115,8 +115,8 @@ async fn given_discovered_scope_differs_from_home_when_prepared_then_discovery_w
         format!("http://{address}/us-west-2")
     );
     assert_eq!(
-        prepared.endpoint.url(),
-        "https://ingest-cell.timestream.us-west-2.amazonaws.com"
+        prepared.endpoint.discovered_url(),
+        Some("https://ingest-cell.timestream.us-west-2.amazonaws.com")
     );
     store.close().await;
     Ok(database.finish().await?)
@@ -147,11 +147,12 @@ async fn given_discovered_inventory_when_probe_lease_is_invalid_then_data_call_i
         account: Some(&account),
         endpoint_override: None,
     };
+    let credentials = crate::credentials::TestCredentials::new("us-east-1");
     let (answer, captured) = tokio::time::timeout(Duration::from_secs(5), async {
         tokio::join!(
             crate::call_once(
                 &catalog,
-                bootstrap.credentials,
+                &credentials,
                 bootstrap.client,
                 bootstrap.executor,
                 plan,

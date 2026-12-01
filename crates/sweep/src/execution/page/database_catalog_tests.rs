@@ -201,9 +201,8 @@ async fn serve_query(
                     .is_some_and(|(key, value)| key.ends_with(".Name") && value == "engine")
             });
             let has_neptune_value = body.split('&').any(|pair| {
-                pair.split_once('=').is_some_and(|(key, value)| {
-                    key.contains(".Values.") && value == "neptune"
-                })
+                pair.split_once('=')
+                    .is_some_and(|(key, value)| key.contains(".Values.") && value == "neptune")
             });
             if !has_engine_name || !has_neptune_value {
                 return Err("Neptune instance request omitted its typed engine filter".into());

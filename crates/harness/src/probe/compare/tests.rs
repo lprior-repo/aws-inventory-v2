@@ -2,16 +2,13 @@ use super::*;
 use std::time::Duration;
 
 #[path = "../../../../catalog-tool/tests/support/bindings.rs"]
-mod fixture;
+pub(super) mod fixture;
 #[path = "../../../tests/probe/server.rs"]
 mod server;
 use server::{Server, TestResult};
 #[path = "../../../tests/probe/context.rs"]
 mod context;
 use context::Context;
-#[path = "../../../tests/probe/catalog.rs"]
-mod probe_catalog;
-
 
 async fn compare(list: &str, describe: &str) -> TestResult<(String, String)> {
     let bytes = fixture::compiled(1, |_| {})?;
@@ -52,9 +49,7 @@ async fn compare_catalog_pair(
     let ((report, evidence), requests) = tokio::time::timeout(Duration::from_secs(10), async {
         tokio::try_join!(
             async {
-                let result = probe
-                    .compare_pair(pair, &account)
-                    .await;
+                let result = probe.compare_pair(pair, &account).await;
                 completed.send(()).map_err(|_| "comparison server closed")?;
                 Ok::<_, Box<dyn std::error::Error>>(result?)
             },
@@ -282,17 +277,10 @@ async fn given_unbound_child_when_compared_then_pair_is_unverified_without_reque
 #[tokio::test]
 async fn given_mismatched_list_and_describe_shapes_when_compared_then_refused_without_requests()
 -> TestResult {
-    let bytes = probe_catalog::app_mesh_compare_catalog()?;
-    let (report, overlay, requests) =
-        compare_catalog_pair(&bytes, "app-mesh/ListMeshes/DescribeMesh", &[]).await?;
-    let member = report
-        .strip_prefix("app-mesh/ListMeshes/DescribeMesh\tdifferent\t$.")
-        .and_then(|rest| rest.strip_suffix('\n'))
-        .ok_or("refusal report shape")?;
-    assert!(
-        matches!(member, "metadata" | "spec" | "status"),
-        "unexpected refusal member {member}"
-    );
+    let bytes = extra_member_catalog()?;
+    let pair = "bindings/ListParents0/ListChildren";
+    let (report, overlay, requests) = compare_catalog_pair(&bytes, pair, &[]).await?;
+    assert_eq!(report, format!("{pair}\tdifferent\t$.Count\n"));
     assert_eq!(overlay, "");
     assert!(requests.is_empty());
     Ok(())
@@ -649,5 +637,26 @@ async fn given_extra_describe_map_value_member_when_raw_values_match_then_skip_i
     );
     assert_eq!(overlay, "");
     assert_eq!(requests.len(), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn given_sdk_context_when_one_shot_list_probe_runs_then_items_and_request_are_exact()
+-> TestResult {
+    let bytes = fixture::compiled(1, |_| {})?;
+    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    let server = Server::new().await?;
+    let context = Context::new(&server)?;
+    let (answer, requests) = server
+        .capture_with(
+            context.once(&catalog, "bindings", "ListChildren", None),
+            server::response,
+        )
+        .await?;
+    let answer = answer?;
+    let request = requests.first().ok_or("list request missing")?;
+    assert_eq!(answer.items, 1);
+    assert_eq!(server::target(request)?, "ListChildren");
+    assert_eq!(requests.len(), 1);
     Ok(())
 }

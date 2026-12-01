@@ -87,3 +87,22 @@ fn plan<'a>(catalog: &'a RuntimeCatalog<'_>) -> Result<&'a CallablePlan<'a>, &'s
         .lookup("organizations", "ListAccounts")
         .ok_or("plan absent")
 }
+
+#[test]
+fn given_sdk_transport_and_credential_errors_when_classified_then_telemetry_is_restored() {
+    assert_eq!(
+        super::class(&SweepError::Api(ApiError::Transient("offline".into()))),
+        "transport"
+    );
+    assert_eq!(
+        super::class(&SweepError::Api(ApiError::EndpointAbsent)),
+        "transport"
+    );
+    assert_eq!(super::class(&SweepError::Api(ApiError::Timeout)), "timeout");
+    assert_eq!(
+        super::class(&SweepError::Api(ApiError::InvalidConfig(
+            "credentials".into()
+        ))),
+        "credentials"
+    );
+}

@@ -49,10 +49,16 @@ pub(super) fn hop_by_hop(name: &HeaderName) -> bool {
         || name.as_str().eq_ignore_ascii_case("trailer")
 }
 
-pub(super) fn content_length(headers: &HeaderMap) -> Result<usize> {
-    headers
-        .get(header::CONTENT_LENGTH)
-        .context("AWS request omitted Content-Length")?
+pub(super) fn content_length(method: &Method, headers: &HeaderMap) -> Result<usize> {
+    let Some(value) = headers.get(header::CONTENT_LENGTH) else {
+        // A bodyless GET or HEAD may omit Content-Length, which means a zero-length body. Any other method must declare its length.
+        ensure!(
+            *method == Method::GET || *method == Method::HEAD,
+            "AWS {method} request omitted Content-Length"
+        );
+        return Ok(0);
+    };
+    value
         .to_str()?
         .parse()
         .context("AWS request Content-Length is invalid")

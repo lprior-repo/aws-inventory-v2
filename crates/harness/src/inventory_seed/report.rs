@@ -1,6 +1,4 @@
 use super::{ScenarioSeedOracle, SeedError, StepId};
-mod message;
-pub(super) use message::message;
 use std::fmt::Write;
 
 #[derive(Debug, PartialEq, Eq)]

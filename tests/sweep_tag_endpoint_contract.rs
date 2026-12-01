@@ -79,7 +79,12 @@ async fn given_signed_paginated_tags_when_collected_then_all_pages_replace_only_
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        assert_eq!(peer.tag_calls(), if map { 1 } else { 2 });
+        assert_eq!(peer.root_calls(), 1);
+        assert_eq!(
+            peer.tag_calls(),
+            if map { 1 } else { 2 },
+            "child scheduling and signed continuation must both execute"
+        );
         assert_identity_isolation(&fixture.database, &[("alpha", "one"), ("omega", "")]).await?;
         peer.stop().await?;
         fixture.database.finish().await?;

@@ -1,3 +1,5 @@
+#[path = "probe/catalog.rs"]
+mod catalog;
 #[path = "probe/children.rs"]
 mod children;
 #[path = "probe/cli.rs"]
@@ -20,16 +22,25 @@ mod scoped;
 mod server;
 #[path = "probe/skip_execution.rs"]
 mod skip_execution;
+#[path = "../../catalog-tool/tests/support/skip_runtime.rs"]
+mod skip_runtime;
 #[path = "probe/skip_validation.rs"]
 mod skip_validation;
-#[path = "probe/catalog.rs"]
-mod catalog;
 
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use server::{Server, TestResult};
 
 const PROTOCOL_TOTAL: &str =
     "protocol awsJson1_1 items 2 empty 1 unsupported 1 failed 1 skipped-child 0";
+
+fn sorted_targets(requests: &[String]) -> TestResult<Vec<&str>> {
+    let mut targets = requests
+        .iter()
+        .map(|request| server::target(request))
+        .collect::<TestResult<Vec<_>>>()?;
+    targets.sort_unstable();
+    Ok(targets)
+}
 
 #[tokio::test]
 async fn given_four_outcomes_when_probed_twice_then_rows_and_totals_are_stable() -> TestResult {
@@ -39,22 +50,39 @@ async fn given_four_outcomes_when_probed_twice_then_rows_and_totals_are_stable()
     for expected in [
         "cognito-identity-provider ListIdentityProviders awsJson1_1 failed",
         "cognito-identity-provider ListResourceServers awsJson1_1 unsupported",
-        "cognito-identity-provider ListUserPoolClients awsJson1_1 empty",
-        "cognito-identity-provider ListUserPools awsJson1_1 items 2",
     ] {
         assert!(
             report.lines().any(|line| line.starts_with(expected)),
             "missing report row {expected:?} in {report}"
         );
     }
+    children::assert_row(
+        &report,
+        "cognito-identity-provider ListUserPoolClients awsJson1_1 empty",
+    );
+    children::assert_row(
+        &report,
+        "cognito-identity-provider ListUserPools awsJson1_1 items 2",
+    );
     assert_eq!(report.lines().last(), Some(PROTOCOL_TOTAL));
-    assert_eq!(requests.len(), 8);
+    assert_eq!(
+        sorted_targets(&requests)?,
+        [
+            "ListIdentityProviders",
+            "ListIdentityProviders",
+            "ListResourceServers",
+            "ListResourceServers",
+            "ListUserPoolClients",
+            "ListUserPoolClients",
+            "ListUserPools",
+            "ListUserPools",
+        ]
+    );
     Ok(())
 }
 
 #[tokio::test]
-async fn given_next_token_when_calling_once_then_only_first_page_returns()
--> TestResult {
+async fn given_next_token_when_calling_once_then_only_first_page_returns() -> TestResult {
     let bytes = catalog::cognito_catalog()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let (answer, requests) = proof::once(&catalog).await?;
@@ -77,8 +105,16 @@ async fn given_child_plan_when_calling_once_then_root_contract_rejects_before_tr
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let server = Server::new().await?;
     let context = context::Context::new(&server)?;
+    let result = context
+        .once(
+            &catalog,
+            "cognito-identity-provider",
+            "ListUserPoolClients",
+            None,
+        )
+        .await?;
     assert!(matches!(
-        context.once(&catalog, "cognito-identity-provider", "ListUserPoolClients", None).await,
+        result,
         Err(inventory_sweep::SweepError::InvalidConfig(
             "probe requires a root callable from this catalog"
         ))
@@ -91,13 +127,24 @@ async fn given_no_python_when_probe_cli_runs_then_report_contains_every_enumerat
 {
     let bytes = catalog::cognito_outcomes_catalog()?;
     let (report, requests) = cli::run(&bytes, &[], server::outcome_response).await?;
-    assert_eq!(requests.len(), 4);
-    for operation in [
-        "ListIdentityProviders",
-        "ListResourceServers",
-        "ListUserPoolClients",
-        "ListUserPools",
-    ] {
+    assert_eq!(
+        sorted_targets(&requests)?,
+        [
+            "ListIdentityProviders",
+            "ListResourceServers",
+            "ListUserPoolClients",
+            "ListUserPools",
+        ]
+    );
+    children::assert_row(
+        &report,
+        "cognito-identity-provider ListUserPools awsJson1_1 items 2",
+    );
+    children::assert_row(
+        &report,
+        "cognito-identity-provider ListUserPoolClients awsJson1_1 empty",
+    );
+    for operation in ["ListIdentityProviders", "ListResourceServers"] {
         assert!(
             report.lines().any(|line| {
                 line.starts_with(&format!(

@@ -15,4 +15,4 @@ export SDK_PARITY_CATALOG
     printf 'SDK_PARITY_CATALOG must name an existing absolute catalog path\n' >&2
     exit 2
 }
-exec cargo test --manifest-path "$repo_root/tests/sdk-parity/Cargo.toml" "$@"
+exec cargo test --locked --manifest-path "$repo_root/tests/sdk-parity/Cargo.toml" "$@"

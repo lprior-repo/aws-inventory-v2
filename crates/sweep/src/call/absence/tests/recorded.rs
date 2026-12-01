@@ -19,15 +19,14 @@ fn assert_absence(
     code: &str,
     message: &str,
 ) -> TestResult {
-    let answer =
-        validate_status(plan, service_error(status, Some(code), message))?.decode(plan, false);
+    let answer = validate_status(plan, service_error(status, Some(code), message))?.decode();
     assert!(matches!(answer, Err(SweepError::Absent(actual)) if actual == message));
     Ok(())
 }
 
 #[test]
-fn given_retryable_sdk_errors_when_classified_then_retry_and_terminal_outcomes_are_preserved(
-) -> TestResult {
+fn given_retryable_sdk_errors_when_classified_then_retry_and_terminal_outcomes_are_preserved()
+-> TestResult {
     let compiled = fixture::compile("fms", "2018-01-01", &["ListPolicies"])?;
     let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
     let plan = catalog.lookup("fms", "ListPolicies").ok_or("plan absent")?;
@@ -69,13 +68,12 @@ fn given_retryable_sdk_errors_when_classified_then_retry_and_terminal_outcomes_a
 #[tokio::test]
 async fn given_transient_sdk_failure_then_success_when_executed_then_retry_is_bounded()
 -> Result<(), ApiError> {
-    let executor = inventory_engine::limiter::ApiExecutor::new(
-        inventory_engine::limiter::ExecutorConfig {
+    let executor =
+        inventory_engine::limiter::ApiExecutor::new(inventory_engine::limiter::ExecutorConfig {
             max_attempts: 2,
             max_backoff_ms: 1,
             ..inventory_engine::limiter::ExecutorConfig::default()
-        },
-    )?;
+        })?;
     let attempts = std::sync::atomic::AtomicUsize::new(0);
     let result = executor
         .execute("account/service", || {
@@ -95,8 +93,8 @@ async fn given_transient_sdk_failure_then_success_when_executed_then_retry_is_bo
 }
 
 #[test]
-fn given_provider_error_codes_when_structured_messages_match_then_only_reviewed_absences_are_empty(
-) -> TestResult {
+fn given_provider_error_codes_when_structured_messages_match_then_only_reviewed_absences_are_empty()
+-> TestResult {
     let cases = [
         (
             "billingconductor",
@@ -219,8 +217,8 @@ fn given_provider_error_codes_when_structured_messages_match_then_only_reviewed_
 }
 
 #[test]
-fn given_scoped_error_messages_when_account_or_region_differs_then_provider_denial_is_preserved(
-) -> TestResult {
+fn given_scoped_error_messages_when_account_or_region_differs_then_provider_denial_is_preserved()
+-> TestResult {
     for (service, version, operation, code, message) in [
         (
             "billingconductor",
@@ -235,6 +233,13 @@ fn given_scoped_error_messages_when_account_or_region_differs_then_provider_deni
             "ListPolicies",
             "AccessDeniedException",
             "No default admin could be found for account 111111111111 in Region us-west-2",
+        ),
+        (
+            "securityhub",
+            "2018-10-26",
+            "DescribeHub",
+            "InvalidAccessException",
+            "Account 111111111111 is not subscribed to Security Hub CSPM in Region us-west-2",
         ),
     ] {
         let compiled = fixture::compile(service, version, &[operation])?;
@@ -256,8 +261,8 @@ fn given_scoped_error_messages_when_account_or_region_differs_then_provider_deni
 }
 
 #[test]
-fn given_known_error_code_when_sdk_status_is_not_client_error_then_scope_is_not_absent(
-) -> TestResult {
+fn given_known_error_code_when_sdk_status_is_not_client_error_then_scope_is_not_absent()
+-> TestResult {
     let compiled = fixture::compile("drs", "2020-02-26", &["DescribeSourceServers"])?;
     let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
     let plan = catalog
@@ -285,5 +290,363 @@ fn given_known_error_code_when_sdk_status_is_not_client_error_then_scope_is_not_
         ),
         Err(ApiError::Permanent(message)) if message == "not initialized"
     ));
+    Ok(())
+}
+type CodeOnlyCase = (
+    &'static str,
+    &'static str,
+    &'static str,
+    u16,
+    &'static str,
+    &'static str,
+);
+
+const CODE_ONLY_CASES: &[CodeOnlyCase] = &[
+    (
+        "iam",
+        "2010-05-08",
+        "GetLoginProfile",
+        404,
+        "NoSuchEntity",
+        "profile absent",
+    ),
+    (
+        "mgn",
+        "2020-02-26",
+        "DescribeSourceServers",
+        400,
+        "UninitializedAccountException",
+        "not initialized",
+    ),
+    (
+        "ec2",
+        "2016-11-15",
+        "DescribeSpotDatafeedSubscription",
+        400,
+        "InvalidSpotDatafeed.NotFound",
+        "no subscription",
+    ),
+    (
+        "resource-explorer-2",
+        "2022-07-28",
+        "GetIndex",
+        404,
+        "ResourceNotFoundException",
+        "index absent",
+    ),
+    (
+        "compute-optimizer",
+        "2019-11-01",
+        "DescribeRecommendationExportJobs",
+        403,
+        "OptInRequiredException",
+        "not opted in",
+    ),
+    (
+        "compute-optimizer-automation",
+        "2025-09-22",
+        "ListAutomationRules",
+        403,
+        "OptInRequiredException",
+        "not registered",
+    ),
+    (
+        "s3-control",
+        "2018-08-20",
+        "GetAccessGrantsInstance",
+        404,
+        "AccessGrantsInstanceNotExistsError",
+        "instance absent",
+    ),
+    (
+        "s3-control",
+        "2018-08-20",
+        "ListAccessGrants",
+        404,
+        "AccessGrantsInstanceNotExistsError",
+        "instance absent",
+    ),
+    (
+        "s3-control",
+        "2018-08-20",
+        "ListAccessGrantsLocations",
+        404,
+        "AccessGrantsInstanceNotExistsError",
+        "instance absent",
+    ),
+    (
+        "drs",
+        "2020-02-26",
+        "DescribeSourceServers",
+        400,
+        "UninitializedAccountException",
+        "not initialized",
+    ),
+];
+
+#[test]
+fn given_recorded_code_only_absences_when_status_matches_then_scope_is_absent() -> TestResult {
+    for &(service, version, operation, status, code, message) in CODE_ONLY_CASES {
+        let compiled = fixture::compile(service, version, &[operation])?;
+        let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+        let plan = catalog.lookup(service, operation).ok_or("plan absent")?;
+        assert_absence(plan, http::StatusCode::from_u16(status)?, code, message)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn given_govcloud_not_found_when_account_is_unlinked_then_only_that_account_is_absent() -> TestResult
+{
+    let compiled = fixture::compile("account", "2021-02-01", &["GetGovCloudAccountInformation"])?;
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    let plan = catalog
+        .lookup("account", "GetGovCloudAccountInformation")
+        .ok_or("GovCloud plan absent")?;
+    let message = "No GovCloud account is linked to account 000000000000";
+    assert_absence(
+        plan,
+        http::StatusCode::NOT_FOUND,
+        "ResourceNotFoundException",
+        message,
+    )?;
+    assert!(matches!(
+        classify_at(
+            plan,
+            http::StatusCode::NOT_FOUND,
+            Some("ResourceNotFoundException"),
+            message,
+            "111111111111",
+            REGION,
+        ),
+        Err(ApiError::Permanent(_))
+    ));
+    Ok(())
+}
+
+#[test]
+fn given_security_lake_disabled_message_when_status_is_404_then_subscribers_are_absent()
+-> TestResult {
+    let compiled = fixture::compile("securitylake", "2018-05-10", &["ListSubscribers"])?;
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    let plan = catalog
+        .lookup("securitylake", "ListSubscribers")
+        .ok_or("plan absent")?;
+    assert_absence(
+        plan,
+        http::StatusCode::NOT_FOUND,
+        "ResourceNotFoundException",
+        "The request failed because Security Lake isn't enabled for your account in any Regions. Enable Security Lake for your account and then try again.",
+    )
+}
+
+#[test]
+fn given_securityhub_not_subscribed_message_when_account_differs_then_denial_is_preserved()
+-> TestResult {
+    let compiled = fixture::compile("securityhub", "2018-10-26", &["ListConnectors"])?;
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    let plan = catalog
+        .lookup("securityhub", "ListConnectors")
+        .ok_or("plan absent")?;
+    let message = "Account 294022175841 is not subscribed to AWS Security Hub";
+    assert_absence(
+        plan,
+        http::StatusCode::UNAUTHORIZED,
+        "InvalidAccessException",
+        message,
+    )?;
+    assert!(matches!(
+        classify_at(
+            plan,
+            http::StatusCode::UNAUTHORIZED,
+            Some("InvalidAccessException"),
+            message,
+            "000000000000",
+            REGION,
+        ),
+        Err(ApiError::Denied(_))
+    ));
+    Ok(())
+}
+
+#[test]
+fn given_chime_voice_connector_groups_not_permitted_when_classified_then_operation_is_unsupported()
+-> TestResult {
+    let compiled = fixture::compile(
+        "chime-sdk-voice",
+        "2022-08-03",
+        &["ListVoiceConnectorGroups"],
+    )?;
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    let plan = catalog
+        .lookup("chime-sdk-voice", "ListVoiceConnectorGroups")
+        .ok_or("Chime plan absent")?;
+    assert!(matches!(
+        classify_at(
+            plan,
+            http::StatusCode::FORBIDDEN,
+            Some("ForbiddenException"),
+            "Request is not permitted",
+            ACCOUNT,
+            REGION,
+        ),
+        Err(ApiError::UnsupportedType(_))
+    ));
+    Ok(())
+}
+
+#[test]
+fn given_fms_near_match_messages_when_classified_then_denial_is_preserved() -> TestResult {
+    let compiled = fixture::compile("fms", "2018-01-01", &["ListPolicies"])?;
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    let plan = catalog
+        .lookup("fms", "ListPolicies")
+        .ok_or("FMS plan absent")?;
+    for message in [
+        "No default admin could be found for account 123456789012 in Region us-east-1 (access denied)",
+        "No default admin could be found for account 1234567890123 in Region us-east-1",
+        "No default admin could be found for account 123456789012 in Region us-east-10",
+    ] {
+        assert!(matches!(
+            classify_at(
+                plan,
+                http::StatusCode::BAD_REQUEST,
+                Some("AccessDeniedException"),
+                message,
+                "123456789012",
+                "us-east-1",
+            ),
+            Err(ApiError::Denied(_))
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn given_macie_absence_message_when_status_is_500_then_scope_is_transient() -> TestResult {
+    let compiled = fixture::compile("macie2", "2020-01-01", &["ListMembers"])?;
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    let plan = catalog
+        .lookup("macie2", "ListMembers")
+        .ok_or("Macie plan absent")?;
+    assert!(matches!(
+        classify_at(
+            plan,
+            http::StatusCode::INTERNAL_SERVER_ERROR,
+            Some("AccessDeniedException"),
+            "Macie is not enabled.",
+            ACCOUNT,
+            REGION,
+        ),
+        Err(ApiError::Transient(_))
+    ));
+    Ok(())
+}
+
+#[test]
+fn given_timestream_routing_ambiguity_when_status_is_server_error_then_scope_is_transient()
+-> TestResult {
+    let bytes = crate::execution::test_catalog::compile(
+        "timestream-query",
+        "2018-11-01",
+        &["DescribeEndpoints", "ListScheduledQueries"],
+        None,
+        |_, _| Ok(()),
+    )?;
+    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    let plan = catalog
+        .lookup("timestream-query", "DescribeEndpoints")
+        .ok_or("Timestream plan absent")?;
+    for (code, message) in [
+        (
+            "AmbiguousService",
+            "2 emulated services all claim requests for 'timestream': timestream, timestream; the request is rejected rather than served by an arbitrary one",
+        ),
+        ("NewServerFailure", "new failure"),
+    ] {
+        assert!(matches!(
+            classify_at(
+                plan,
+                http::StatusCode::INTERNAL_SERVER_ERROR,
+                Some(code),
+                message,
+                ACCOUNT,
+                REGION,
+            ),
+            Err(ApiError::Transient(_))
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn given_conflicting_macie_error_codes_when_classified_then_absence_message_stays_denied()
+-> TestResult {
+    let compiled = fixture::compile("macie2", "2020-01-01", &["ListMembers"])?;
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    let plan = catalog
+        .lookup("macie2", "ListMembers")
+        .ok_or("Macie plan absent")?;
+    let mut headers = http::HeaderMap::new();
+    headers.insert(
+        "x-amzn-errortype",
+        http::HeaderValue::from_static("OtherException"),
+    );
+    let disagreement = SdkServiceError::new(
+        Some(http::StatusCode::FORBIDDEN),
+        Some("AccessDeniedException".to_owned()),
+        "Macie is not enabled.",
+        headers,
+    );
+    assert!(matches!(
+        validate_status(plan, disagreement),
+        Err(ApiError::Denied(_))
+    ));
+
+    let mut duplicate_headers = http::HeaderMap::new();
+    duplicate_headers.append(
+        "x-amzn-errortype",
+        http::HeaderValue::from_static("AccessDeniedException"),
+    );
+    duplicate_headers.append(
+        "x-amzn-errortype",
+        http::HeaderValue::from_static("ResourceNotFoundException"),
+    );
+    let duplicate = SdkServiceError::new(
+        Some(http::StatusCode::FORBIDDEN),
+        None,
+        "HTTP 403 Forbidden: invalid response: invalid service error code",
+        duplicate_headers,
+    );
+    assert!(matches!(
+        validate_status(plan, duplicate),
+        Err(ApiError::Denied(reason))
+            if reason == "HTTP 403 Forbidden: invalid response: invalid service error code"
+    ));
+    Ok(())
+}
+
+#[test]
+fn given_agent_registry_unknown_route_when_classified_then_operation_is_unsupported() -> TestResult
+{
+    let operations = ["ListPublishers", "ListPublisherAssociations"];
+    let compiled = fixture::compile("agent-registry-control", "2025-12-01", &operations)?;
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    for operation in operations {
+        let plan = catalog
+            .lookup("agent-registry-control", operation)
+            .ok_or("agent registry plan absent")?;
+        assert!(matches!(
+            classify_at(
+                plan,
+                http::StatusCode::NOT_FOUND,
+                Some("UnknownOperationException"),
+                "unknown route",
+                ACCOUNT,
+                REGION,
+            ),
+            Err(ApiError::UnsupportedType(_))
+        ));
+    }
     Ok(())
 }

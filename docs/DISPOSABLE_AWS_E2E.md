@@ -59,7 +59,7 @@ jq -e --arg account "$TARGET_ACCOUNT_ID" --arg role "$EXPECTED_STS_ARN_PREFIX" \
 bin=./target/release/aws-inventory
 catalog=catalog/aws-api.catalog
 printf '["%s"]\n' "$TARGET_ACCOUNT_ID" > "$work/accounts.json"
-printf '%s\n' '{"execution_workers":1,"active_accounts":1,"credential_resolutions":1,"sts_milli_requests_per_second":1000,"max_pages":20,"account_timeout_seconds":120,"shutdown_grace_seconds":20,"page_memory_bytes":134217728}' > "$work/budget.json"
+printf '%s\n' '{"execution_workers":1,"active_accounts":1,"max_pages":20,"account_timeout_seconds":120,"shutdown_grace_seconds":20,"page_memory_bytes":134217728}' > "$work/budget.json"
 "$bin" fleet plan --accounts "$work/accounts.json" \
   --home-region "$AWS_INVENTORY_HOME_REGION" --region "$AWS_INVENTORY_HOME_REGION" \
   --source-profile "$AWS_INVENTORY_PROFILE" --service ec2:DescribeInstances \

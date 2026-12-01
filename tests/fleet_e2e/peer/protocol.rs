@@ -53,7 +53,10 @@ pub(super) async fn read(
                 return parse(headers, body, scenario, connection_id).map(Some);
             }
         }
-        ensure!(bytes.len() <= MAX_REQUEST_BYTES, "HTTP request exceeds fixture bound");
+        ensure!(
+            bytes.len() <= MAX_REQUEST_BYTES,
+            "HTTP request exceeds fixture bound"
+        );
     }
     anyhow::bail!("fixture request exceeds 32 KiB")
 }
@@ -66,12 +69,7 @@ fn header<'a>(headers: &'a str, name: &str) -> Option<&'a str> {
         .map(|(_, value)| value.trim())
 }
 
-fn parse(
-    headers: &str,
-    body: &str,
-    scenario: &Scenario,
-    connection_id: usize,
-) -> Result<Request> {
+fn parse(headers: &str, body: &str, scenario: &Scenario, connection_id: usize) -> Result<Request> {
     let first = headers
         .lines()
         .next()
@@ -137,7 +135,10 @@ fn signing_identity(headers: &str, scenario: &Scenario) -> Result<(String, Strin
             .strip_prefix("AKIAFLEET")
             .context("request did not use a fixture account profile")?,
     };
-    ensure!(scenario.accounts.contains(account), "unknown fixture credential account");
+    ensure!(
+        scenario.accounts.contains(account),
+        "unknown fixture credential account"
+    );
     let date = scope.next().context("credential date missing")?;
     ensure!(
         date.len() == 8 && date.bytes().all(|byte| byte.is_ascii_digit()),
@@ -171,11 +172,17 @@ fn signing_identity(headers: &str, scenario: &Scenario) -> Result<(String, Strin
 fn operation(service: &str, method: &str, uri: &Uri, body: &str) -> Result<&'static str> {
     match (service, method, uri.path()) {
         ("sts", "POST", "/") if form_field(body, "Action")? == "GetCallerIdentity" => {
-            ensure!(form_field(body, "Version")? == "2011-06-15", "STS API version changed");
+            ensure!(
+                form_field(body, "Version")? == "2011-06-15",
+                "STS API version changed"
+            );
             Ok("GetCallerIdentity")
         }
         ("ec2", "POST", "/") => {
-            ensure!(form_field(body, "Version")? == "2016-11-15", "EC2 API version changed");
+            ensure!(
+                form_field(body, "Version")? == "2016-11-15",
+                "EC2 API version changed"
+            );
             match form_field(body, "Action")? {
                 "DescribeInstances" => Ok("DescribeInstances"),
                 "DescribeVolumes" => Ok("DescribeVolumes"),
@@ -216,7 +223,10 @@ fn page_number(
         .strip_prefix(&prefix)
         .context("pagination token belongs to another account, operation, or region")?
         .parse::<u16>()?;
-    ensure!(page > 0 && page < scenario.pages, "pagination token out of bounds");
+    ensure!(
+        page > 0 && page < scenario.pages,
+        "pagination token out of bounds"
+    );
     Ok(page)
 }
 
@@ -241,10 +251,14 @@ pub(super) fn respond(request: &Request, scenario: &Scenario) -> Result<Response
     if let Behavior::Scripted(script) = &scenario.behavior {
         return script.respond(request, scenario);
     }
-    let denied = matches!(&scenario.behavior, Behavior::DenyAfterFirstPage(account)
-        if account == &request.account && request.page.is_some_and(|page| page > 0));
+    let denied = request.operation == "DescribeRegions"
+        || matches!(&scenario.behavior, Behavior::DenyAfterFirstPage(account)
+            if account == &request.account && request.page.is_some_and(|page| page > 0));
     let (status, body) = if denied {
-        ("403 Forbidden", error_document(request, "AccessDenied", "fixture denies this scope"))
+        (
+            "403 Forbidden",
+            error_document(request, "AccessDenied", "fixture denies this scope"),
+        )
     } else {
         ("200 OK", document(request, scenario, None)?)
     };
@@ -259,7 +273,9 @@ pub(super) fn document(
     match request.operation.as_str() {
         "GetCallerIdentity" => {
             let account = match &scenario.behavior {
-                Behavior::IdentityMismatch(mismatch) if mismatch == &request.account => "999999999999",
+                Behavior::IdentityMismatch(mismatch) if mismatch == &request.account => {
+                    "999999999999"
+                }
                 _ => &request.account,
             };
             Ok(format!(
@@ -294,11 +310,15 @@ fn ec2_page(request: &Request, scenario: &Scenario, phase: Option<Phase>) -> Res
     let start = u32::from(page)
         .checked_mul(u32::from(scenario.rows))
         .context("EC2 item offset overflow")?;
-    let omitted = phase.is_some_and(|phase| matches!(
-        phase,
-        Phase::ChangedMissing | Phase::DeniedMissing | Phase::SecondMiss | Phase::Blocked
-    ));
-    let changed = phase.is_some_and(|phase| !matches!(phase, Phase::InitialRetry | Phase::Unchanged));
+    let phase = phase.filter(|_| request.account == crate::FIRST);
+    let omitted = phase.is_some_and(|phase| {
+        matches!(
+            phase,
+            Phase::ChangedMissing | Phase::DeniedMissing | Phase::SecondMiss | Phase::Blocked
+        )
+    });
+    let changed =
+        phase.is_some_and(|phase| !matches!(phase, Phase::InitialRetry | Phase::Unchanged));
     let instances = (0..u32::from(scenario.rows))
         .map(|offset| {
             let item = start.checked_add(offset).context("EC2 item index overflow")?;
@@ -350,7 +370,9 @@ fn volume_page(request: &Request, scenario: &Scenario) -> Result<String> {
             ))
         })
         .collect::<Result<String>>()?;
-    let next = page.checked_add(1).context("EC2 volume page index overflow")?;
+    let next = page
+        .checked_add(1)
+        .context("EC2 volume page index overflow")?;
     let token = if next < scenario.pages {
         format!(
             "<nextToken>{}</nextToken>",
@@ -363,7 +385,6 @@ fn volume_page(request: &Request, scenario: &Scenario) -> Result<String> {
         "<DescribeVolumesResponse xmlns=\"http://ec2.amazonaws.com/doc/2016-11-15/\"><requestId>fleet-e2e</requestId><volumeSet>{volumes}</volumeSet>{token}</DescribeVolumesResponse>"
     ))
 }
-
 
 fn s3_page(request: &Request, scenario: &Scenario, _phase: Option<Phase>) -> Result<String> {
     let page = request.page.context("S3 page missing")?;
@@ -407,9 +428,13 @@ fn cursor(account: &str, operation: &str, region: &str, page: u16) -> String {
 
 pub(super) fn error_document(request: &Request, code: &str, message: &str) -> String {
     if request.service == "s3" {
-        format!("<Error><Code>{code}</Code><Message>{message}</Message><RequestId>fleet-e2e</RequestId></Error>")
+        format!(
+            "<Error><Code>{code}</Code><Message>{message}</Message><RequestId>fleet-e2e</RequestId></Error>"
+        )
     } else {
-        format!("<Response><Errors><Error><Code>{code}</Code><Message>{message}</Message></Error></Errors><RequestID>fleet-e2e</RequestID></Response>")
+        format!(
+            "<Response><Errors><Error><Code>{code}</Code><Message>{message}</Message></Error></Errors><RequestID>fleet-e2e</RequestID></Response>"
+        )
     }
 }
 
@@ -419,7 +444,11 @@ pub(super) fn encode(
     body: &str,
     retry_after: Option<u16>,
 ) -> Result<String> {
-    let content_type = if service == "s3" { "application/xml" } else { "text/xml" };
+    let content_type = if service == "s3" {
+        "application/xml"
+    } else {
+        "text/xml"
+    };
     let request_id = if service == "s3" {
         "x-amz-request-id"
     } else {

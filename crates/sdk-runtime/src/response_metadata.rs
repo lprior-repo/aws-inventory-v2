@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex};
 
 use aws_smithy_runtime_api::box_error::BoxError;
 use aws_smithy_runtime_api::client::{
-    interceptors::{context::FinalizerInterceptorContextRef, Intercept},
+    interceptors::{Intercept, context::FinalizerInterceptorContextRef},
     runtime_components::RuntimeComponents,
 };
 use aws_smithy_types::config_bag::ConfigBag;
@@ -94,8 +94,8 @@ mod tests {
 
     use aws_smithy_runtime_api::client::{
         interceptors::{
-            context::{FinalizerInterceptorContextRef, Input, InterceptorContext, Output},
             Intercept,
+            context::{FinalizerInterceptorContextRef, Input, InterceptorContext, Output},
         },
         runtime_components::RuntimeComponentsBuilder,
     };

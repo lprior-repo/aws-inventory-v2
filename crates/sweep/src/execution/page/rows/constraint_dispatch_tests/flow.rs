@@ -10,7 +10,6 @@ use crate::{
 use inventory_engine::inventory::{PgStore, WorkLease};
 use inventory_harness::postgres::TestDatabase;
 
-
 async fn wire_request(
     plan: &CallablePlan<'_>,
     lease: &WorkLease,
@@ -40,13 +39,13 @@ async fn wire_request(
     let context = replay
         .context(region.as_str(), plan.service_name(), plan.operation_name())
         .await?;
-    let _ = crate::sdk_test_support::invoke(
+    crate::sdk_test_support::invoke(
         &context,
         plan.service_name(),
         plan.operation_name(),
         value_from_record(&request.record)?,
     )
-    .await;
+    .await?;
     let mut requests = replay.captured_requests()?.into_iter();
     let captured = requests.next().ok_or("SDK issued no constraint request")?;
     if requests.next().is_some() {

@@ -1,7 +1,7 @@
 use super::{CallablePlan, DecodedResponse, SweepError};
 use http::StatusCode;
 use inventory_engine::limiter::ApiError;
-use inventory_sdk_runtime::{header_body_codes_disagree, Page, SdkServiceError};
+use inventory_sdk_runtime::{Page, SdkServiceError, header_body_codes_disagree};
 
 mod messages;
 
@@ -11,11 +11,7 @@ pub(super) enum ValidatedResponse {
 }
 
 impl ValidatedResponse {
-    pub(super) fn decode(
-        self,
-        _plan: &CallablePlan<'_>,
-        _emulator_numeric_timestamps: bool,
-    ) -> Result<DecodedResponse, SweepError> {
+    pub(super) fn decode(self) -> Result<DecodedResponse, SweepError> {
         match self {
             Self::Page(page) => Ok(DecodedResponse {
                 record: page.record,
@@ -67,8 +63,11 @@ fn verdict(
     account: &str,
     region: &str,
 ) -> Option<Verdict> {
+    if header_body_codes_disagree(error) {
+        return None;
+    }
     if known(service, operation, code) {
-        return (!header_body_codes_disagree(error)).then_some(Verdict::Absent);
+        return Some(Verdict::Absent);
     }
     if unsupported_code(service, operation, code) {
         return Some(Verdict::Unsupported);

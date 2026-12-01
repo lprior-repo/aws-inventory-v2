@@ -228,11 +228,8 @@ async fn given_an_invalid_sdk_success_response_when_settled_then_scope_failure_i
         execution::test_transport::Resources,
         sdk_test_support::{ReplayResponse, SdkReplay},
     };
-    let compiled = crate::consumer_fixture::compile(
-        "organizations",
-        "2016-11-28",
-        &["ListAccounts"],
-    )?;
+    let compiled =
+        crate::consumer_fixture::compile("organizations", "2016-11-28", &["ListAccounts"])?;
     let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
     let plan = catalog
         .lookup("organizations", "ListAccounts")
@@ -253,8 +250,7 @@ async fn given_an_invalid_sdk_success_response_when_settled_then_scope_failure_i
         Resources::with_endpoint("us-east-1", replay.endpoint(), replay.ca_pem()).await?;
     let progress = crate::control::Progress::new(None);
     let context = resources.runtime(&catalog, &store, &progress)?;
-    let prepared =
-        preparation::prepare(&context, &lease, plan, &cursor::Cursor::default()).await?;
+    let prepared = preparation::prepare(&context, &lease, plan, &cursor::Cursor::default()).await?;
     let Err(error) = prepared.send(&context, plan).await else {
         return Err("invalid SDK response unexpectedly succeeded".into());
     };
@@ -266,7 +262,10 @@ async fn given_an_invalid_sdk_success_response_when_settled_then_scope_failure_i
     let result = finish_error(&store, lease, error, Some("ListAccountsResponse")).await?;
 
     assert_eq!(result.outcomes.failed, 1);
-    assert!(matches!(stored_reasons(database.url()).await?.as_slice(), [Some(_)]));
+    assert!(matches!(
+        stored_reasons(database.url()).await?.as_slice(),
+        [Some(_)]
+    ));
     store.close().await;
     Ok(database.finish().await?)
 }

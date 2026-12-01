@@ -18,7 +18,7 @@ use anyhow::{Context, Result, ensure};
 use catalog_tool::{endpoints, kind_map, names, overlay, runtime_catalog, smithy};
 use inventory_core::{
     catalog::runtime::{PlanPurpose, RuntimeCatalog},
-    record::ValueRef,
+    record::{FieldId, ValueRef},
 };
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair};
@@ -49,7 +49,8 @@ const EC2_KIND: &str = "AWS::EC2::Instance";
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB; signed local TLS endpoint"]
-async fn sweep_persists_every_traffic_policy_instance_when_the_full_marker_tuple_advances() -> Result<()> {
+async fn sweep_persists_every_traffic_policy_instance_when_the_full_marker_tuple_advances_and_optional_token_disappears()
+-> Result<()> {
     let fixture = Fixture::create().await?;
     let peer = Peer::start(fixture.root.path(), Pages::Advancing, None).await?;
     let output = fixture.collect(&peer, false).await?;
@@ -84,6 +85,7 @@ async fn sweep_persists_every_traffic_policy_instance_when_the_full_marker_tuple
     peer.stop().await?;
     fixture.database.finish().await.map_err(Into::into)
 }
+
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB; signed local TLS endpoint"]
 async fn sweep_flattens_ec2_reservations_keeps_owner_tags_and_continues() -> Result<()> {
@@ -153,7 +155,8 @@ async fn sweep_reports_partial_and_stops_when_the_entire_traffic_policy_marker_t
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB; signed local TLS endpoint"]
-async fn sweep_rejects_a_truncated_page_missing_an_optional_marker_atomically() -> Result<()> {
+async fn sweep_rejects_a_truncated_page_missing_a_required_tuple_component_atomically() -> Result<()>
+{
     let fixture = Fixture::create().await?;
     let peer = Peer::start(fixture.root.path(), Pages::MissingRequired, None).await?;
     let output = fixture.collect(&peer, false).await?;

@@ -20,4 +20,6 @@ pub fn emit_service_output_helpers(
     render::emit_service_helpers(service)
 }
 #[cfg(test)]
+mod reachability_tests;
+#[cfg(test)]
 mod tests;

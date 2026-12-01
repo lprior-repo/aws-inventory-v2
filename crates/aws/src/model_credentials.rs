@@ -107,9 +107,7 @@ impl ProfileCredentials {
             .build()
     }
 
-    pub fn try_cached(
-        &self,
-    ) -> Result<Option<aws_credential_types::Credentials>, CredentialError> {
+    pub fn try_cached(&self) -> Result<Option<aws_credential_types::Credentials>, CredentialError> {
         self.inner
             .cache
             .read(cache::Now::capture(), |value| value.raw.clone())
@@ -216,7 +214,6 @@ impl inventory_sweep::CredentialSource for ProfileCredentials {
         self.credentials_provider()
     }
 }
-
 
 #[tracing::instrument(level = "debug", skip_all, name = "credentials.load_config")]
 async fn load_config(

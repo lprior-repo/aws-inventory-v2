@@ -152,15 +152,15 @@ async fn serve_connection(
 ) -> Result<()> {
     let mut tls = acceptor.accept(stream).await?;
     let request = read_request(&mut tls).await?;
-    let route53 = request.method == "GET"
-        && request.uri.path() == "/2013-04-01/trafficpolicyinstances";
+    let route53 =
+        request.method == "GET" && request.uri.path() == "/2013-04-01/trafficpolicyinstances";
     let tuple = if route53 {
         query_tuple(&request.uri)?
     } else {
         None
     };
     if route53
-        && tuple == Some(("Z0123456789ABCDEF", "same.example.", "AAAA"))
+        && tuple == Some((None, "same.example.", "AAAA"))
         && let Some(checkpoint) = gate.take()
     {
         checkpoint
@@ -170,7 +170,7 @@ async fn serve_connection(
         checkpoint.release.await?;
         return Ok(());
     }
-    let (status, body) = page_response(&request, tuple, pages);
+    let (status, body) = page_response(&request, tuple, pages)?;
     let reply = format!(
         "HTTP/1.1 {status}\r\ncontent-type: text/xml\r\ncontent-length: {}\r\nconnection: close\r\nx-amzn-requestid: pagination-contract\r\n\r\n{body}",
         body.len()
@@ -185,9 +185,7 @@ struct Request {
     body: String,
 }
 
-async fn read_request(
-    stream: &mut tokio_rustls::server::TlsStream<TcpStream>,
-) -> Result<Request> {
+async fn read_request(stream: &mut tokio_rustls::server::TlsStream<TcpStream>) -> Result<Request> {
     let mut bytes = Vec::new();
     let mut buffer = [0_u8; 1024];
     for _ in 0..64 {
@@ -230,8 +228,12 @@ fn parse_request(bytes: &[u8], header_end: usize) -> Result<Option<Request>> {
             name.eq_ignore_ascii_case("content-length")
                 .then(|| value.trim().parse::<usize>())
         })
-        .transpose()?
-        .unwrap_or(0);
+        .transpose()?;
+    let content_length = match content_length {
+        Some(length) => length,
+        None if matches!(method.as_str(), "GET" | "HEAD") => 0,
+        None => anyhow::bail!("{method} request omitted Content-Length"),
+    };
     let body_start = header_end
         .checked_add(4)
         .context("HTTP header length overflow")?;
@@ -254,7 +256,7 @@ fn parse_request(bytes: &[u8], header_end: usize) -> Result<Option<Request>> {
     }))
 }
 
-type Tuple<'a> = Option<(&'a str, &'a str, &'a str)>;
+type Tuple<'a> = Option<(Option<&'a str>, &'a str, &'a str)>;
 
 fn query_tuple(uri: &http::Uri) -> Result<Tuple<'_>> {
     let query = uri.query().context("Route 53 pagination query missing")?;
@@ -266,41 +268,50 @@ fn query_tuple(uri: &http::Uri) -> Result<Tuple<'_>> {
         entries.remove("maxitems") == Some("5"),
         "Route 53 MaxItems request was not 5"
     );
+    let zone = entries.remove("hostedzoneid");
     match (
-        entries.remove("hostedzoneid"),
+        zone,
         entries.remove("trafficpolicyinstancename"),
         entries.remove("trafficpolicyinstancetype"),
     ) {
         (None, None, None) if entries.is_empty() => Ok(None),
-        (Some(zone), Some(name), Some(kind)) if entries.is_empty() => {
-            Ok(Some((zone, name, kind)))
-        }
+        (zone, Some(name), Some(kind)) if entries.is_empty() => Ok(Some((zone, name, kind))),
         _ => anyhow::bail!("Route 53 request had an incomplete or unexpected marker tuple"),
     }
 }
 
-fn page_response(request: &Request, tuple: Tuple<'_>, pages: Pages) -> (&'static str, String) {
+fn page_response(
+    request: &Request,
+    tuple: Tuple<'_>,
+    pages: Pages,
+) -> Result<(&'static str, String)> {
     if request.method == "POST" {
-        let fields = form_fields(&request.body);
-        return match fields.get("Action").copied() {
+        let fields = form_fields(&request.body)?;
+        return Ok(match fields.get("Action").copied() {
             Some("GetCallerIdentity") => ("200 OK", caller_identity()),
             Some("DescribeRegions") => ("200 OK", regions()),
             Some("DescribeInstances") => ec2_response(&fields, pages),
             _ => ("400 Bad Request", query_error("InvalidAction")),
-        };
+        });
     }
-    if request.method == "GET"
-        && request.uri.path() == "/2013-04-01/trafficpolicyinstances"
-    {
-        return route53_response(tuple, pages);
+    if request.method == "GET" && request.uri.path() == "/2013-04-01/trafficpolicyinstances" {
+        return Ok(route53_response(tuple, pages));
     }
-    ("400 Bad Request", query_error("InvalidAction"))
+    Ok(("400 Bad Request", query_error("InvalidAction")))
 }
 
-fn form_fields(body: &str) -> BTreeMap<&str, &str> {
-    body.split('&')
-        .filter_map(|entry| entry.split_once('='))
-        .collect()
+fn form_fields(body: &str) -> Result<BTreeMap<&str, &str>> {
+    let mut fields = BTreeMap::new();
+    for entry in body.split('&') {
+        let Some((key, value)) = entry.split_once('=') else {
+            continue;
+        };
+        ensure!(
+            fields.insert(key, value).is_none(),
+            "duplicate form key {key}"
+        );
+    }
+    Ok(fields)
 }
 
 fn caller_identity() -> String {
@@ -318,7 +329,11 @@ fn regions() -> String {
 fn route53_response(tuple: Tuple<'_>, pages: Pages) -> (&'static str, String) {
     let (instances, truncated, next) = match (tuple, pages) {
         (None, Pages::MissingRequired) => (
-            vec![traffic_policy_instance("tpi-not-committed", "must-not-commit.example.", "A")],
+            vec![traffic_policy_instance(
+                "tpi-not-committed",
+                "must-not-commit.example.",
+                "A",
+            )],
             true,
             (Some("Z0123456789ABCDEF"), Some("incomplete.example."), None),
         ),
@@ -328,54 +343,27 @@ fn route53_response(tuple: Tuple<'_>, pages: Pages) -> (&'static str, String) {
                 traffic_policy_instance("tpi-beta", "beta.example.", "A"),
             ],
             true,
-            (
-                Some("Z0123456789ABCDEF"),
-                Some("same.example."),
-                Some("A"),
-            ),
+            (Some("Z0123456789ABCDEF"), Some("same.example."), Some("A")),
         ),
-        (
-            Some(("Z0123456789ABCDEF", "same.example.", "A")),
-            Pages::Repeated,
-        ) => (
-            vec![traffic_policy_instance(
-                "tpi-same-a",
-                "same.example.",
-                "A",
-            )],
+        (Some((Some("Z0123456789ABCDEF"), "same.example.", "A")), Pages::Repeated) => (
+            vec![traffic_policy_instance("tpi-same-a", "same.example.", "A")],
             true,
-            (
-                Some("Z0123456789ABCDEF"),
-                Some("same.example."),
-                Some("A"),
-            ),
+            (Some("Z0123456789ABCDEF"), Some("same.example."), Some("A")),
         ),
-        (Some(("Z0123456789ABCDEF", "same.example.", "A")), _) => (
-            vec![traffic_policy_instance(
-                "tpi-same-a",
-                "same.example.",
-                "A",
-            )],
+        (Some((Some("Z0123456789ABCDEF"), "same.example.", "A")), _) => (
+            vec![traffic_policy_instance("tpi-same-a", "same.example.", "A")],
             true,
-            (
-                Some("Z0123456789ABCDEF"),
-                Some("same.example."),
-                Some("AAAA"),
-            ),
+            (None, Some("same.example."), Some("AAAA")),
         ),
-        (Some(("Z0123456789ABCDEF", "same.example.", "AAAA")), _) => (
+        (Some((None, "same.example.", "AAAA")), _) => (
             vec![
                 traffic_policy_instance("tpi-same-aaaa", "same.example.", "AAAA"),
                 traffic_policy_instance("tpi-same-mx", "same.example.", "MX"),
             ],
             true,
-            (
-                Some("Z0123456789ABCDEF"),
-                Some("zeta.example."),
-                Some("A"),
-            ),
+            (Some("Z0123456789ABCDEF"), Some("zeta.example."), Some("A")),
         ),
-        (Some(("Z0123456789ABCDEF", "zeta.example.", "A")), _) => (
+        (Some((Some("Z0123456789ABCDEF"), "zeta.example.", "A")), _) => (
             vec![traffic_policy_instance("tpi-zeta", "zeta.example.", "A")],
             false,
             (None, None, None),

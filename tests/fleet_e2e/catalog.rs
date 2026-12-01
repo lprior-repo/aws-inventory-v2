@@ -1,6 +1,6 @@
-use std::{collections::BTreeSet, path::Path, sync::OnceLock};
+use std::{collections::BTreeSet, path::Path};
 
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result, ensure};
 use catalog_tool::{kind_map, names, overlay, runtime_catalog, smithy};
 
 #[path = "catalog/parallel.rs"]
@@ -14,11 +14,7 @@ const ACCOUNT_KIND: &str = "AWS::ApiOnly::Account";
 const REGION_KIND: &str = "AWS::ApiOnly::Region";
 
 pub(super) fn build(directory: &Path) -> Result<Vec<u8>> {
-    static CATALOG: OnceLock<Result<Vec<u8>, String>> = OnceLock::new();
-    match CATALOG.get_or_init(|| build_catalog(directory).map_err(|error| format!("{error:#}"))) {
-        Ok(bytes) => Ok(bytes.clone()),
-        Err(error) => anyhow::bail!("{error}"),
-    }
+    build_catalog(directory)
 }
 
 fn build_catalog(directory: &Path) -> Result<Vec<u8>> {
@@ -149,7 +145,7 @@ pub(super) fn probe_plan(roots: u16) -> Result<parallel::ProbePlan> {
     parallel::probe_plan(roots)
 }
 
-pub(super) fn selectors(operations: u16) -> Vec<String> {
+pub(super) fn selectors(operations: u16) -> Result<Vec<String>> {
     parallel::selectors(operations)
 }
 

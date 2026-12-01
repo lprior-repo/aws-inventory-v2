@@ -158,8 +158,8 @@ fn content_length(head: &str) -> io::Result<usize> {
 pub fn target(request: &str) -> TestResult<&str> {
     match header(request, "x-amz-target") {
         Ok(target) => target
-            .rsplit('.')
-            .next()
+            .rsplit_once('.')
+            .map(|(_, operation)| operation)
             .ok_or_else(|| "probe target missing".into()),
         Err(_) => request
             .split_once("\r\n\r\n")
@@ -183,10 +183,7 @@ pub fn header<'a>(request: &'a str, name: &str) -> TestResult<&'a str> {
 
 pub fn response(request: &str) -> TestResult<(u16, &'static str)> {
     match target(request)? {
-        "ListUserPools" => Ok((
-            200,
-            r#"{"UserPools":[{"Id":"pool-1","Name":"pool"}]}"#,
-        )),
+        "ListUserPools" => Ok((200, r#"{"UserPools":[{"Id":"pool-1","Name":"pool"}]}"#)),
         "ListUserPoolClients" => Ok((
             200,
             r#"{"UserPoolClients":[{"ClientId":"client-1","ClientName":"client"}]}"#,
@@ -207,10 +204,7 @@ pub fn outcome_response(request: &str) -> TestResult<(u16, &'static str)> {
         "ListIdentityProviders" => Ok((200, "malformed JSON")),
         "ListResourceServers" => Ok((400, UNSUPPORTED)),
         "ListUserPoolClients" => Ok((200, r#"{"UserPoolClients":[]}"#)),
-        "ListUserPools" => Ok((
-            200,
-            r#"{"UserPools":[{"Id":"pool-1"},{"Id":"pool-2"}]}"#,
-        )),
+        "ListUserPools" => Ok((200, r#"{"UserPools":[{"Id":"pool-1"},{"Id":"pool-2"}]}"#)),
         _ => Err("unexpected Cognito outcome operation".into()),
     }
 }

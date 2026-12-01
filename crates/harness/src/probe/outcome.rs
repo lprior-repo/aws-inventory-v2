@@ -1,6 +1,6 @@
 use super::report::Outcome;
 use inventory_core::catalog::{Target, runtime::CallablePlan};
-use inventory_engine::limiter::ApiError;
+use inventory_engine::limiter::{ApiError, RetryKind};
 use inventory_sweep::{ChildProbeOutcome, SweepError};
 use std::fmt::{self, Write};
 
@@ -94,11 +94,26 @@ fn output_shape<'a>(plan: &'a CallablePlan<'_>) -> Option<&'a str> {
 fn class(error: &SweepError) -> &'static str {
     match error {
         SweepError::Record(_) | SweepError::Build(_) => "decode",
-        SweepError::Api(ApiError::Transient(_)) => "transient",
+        SweepError::Api(ApiError::Transient(_))
+        | SweepError::Api(ApiError::EndpointAbsent)
+        | SweepError::Api(ApiError::RetryAfter {
+            kind: RetryKind::Transient,
+            ..
+        }) => "transport",
+        SweepError::Api(ApiError::Timeout)
+        | SweepError::Api(ApiError::RetryAfter {
+            kind: RetryKind::Timeout,
+            ..
+        }) => "timeout",
+        SweepError::Api(ApiError::InvalidConfig(_)) => "credentials",
+        SweepError::Api(ApiError::Throttled(_))
+        | SweepError::Api(ApiError::RetryAfter {
+            kind: RetryKind::Throttled,
+            ..
+        }) => "throttled",
         SweepError::Api(ApiError::Denied(_)) => "denied",
-        SweepError::Api(ApiError::Throttled(_)) => "throttled",
-        SweepError::Api(ApiError::Timeout) => "timeout",
         SweepError::Api(ApiError::Cancelled) => "cancelled",
+        SweepError::Api(ApiError::UnsupportedType(_)) => "protocol",
         SweepError::Api(_) => "api",
         SweepError::Store(_) => "store",
         _ => "plan",

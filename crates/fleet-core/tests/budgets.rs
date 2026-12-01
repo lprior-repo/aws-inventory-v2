@@ -1,8 +1,8 @@
 use std::num::NonZeroUsize;
 
 use inventory_fleet_core::{
-    Budget, BudgetSpec, Host, HostMemory, MemorySource, PageMemory, Parallelism, Shard,
-    FALLBACK_PAGE_MEMORY,
+    Budget, BudgetSpec, FALLBACK_PAGE_MEMORY, Host, HostMemory, MemorySource, PageMemory,
+    Parallelism,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -82,13 +82,5 @@ fn explicit_account_worker_override_must_be_positive() -> TestResult {
         Budget::new(three, &probed)?.effective_account_execution_workers(),
         3
     );
-    Ok(())
-}
-
-#[test]
-fn source_sts_budget_is_conservatively_divided_across_shards() -> TestResult {
-    let budget = Budget::new(BudgetSpec::default(), &host(FALLBACK_PAGE_MEMORY, 4)?)?;
-    let shard = Shard::new(2, 3)?;
-    assert_eq!(budget.per_shard_sts_milli_rps(shard)?, 133_333);
     Ok(())
 }

@@ -1,6 +1,6 @@
 use super::*;
 use crate::inventory_seed::scenario::StepId;
-use crate::inventory_seed::{model::Selector, SeedIdentityEvidence};
+use crate::inventory_seed::{SeedIdentityEvidence, model::Selector};
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn output(
@@ -56,8 +56,8 @@ fn relationship() -> Result<PreparedRelationship, SeedError> {
 }
 
 #[test]
-fn given_non_ec2_resources_when_oracle_built_then_observed_edges_and_exact_keys_are_returned(
-) -> TestResult {
+fn given_non_ec2_resources_when_oracle_built_then_observed_edges_and_exact_keys_are_returned()
+-> TestResult {
     let oracle = state("target-id")?.generic_oracle(&[relationship()?])?;
     assert_eq!(oracle.resources.len(), 2);
     let edge = oracle.edges.first().ok_or("missing verified edge")?;
@@ -73,8 +73,8 @@ fn given_non_ec2_resources_when_oracle_built_then_observed_edges_and_exact_keys_
 }
 
 #[test]
-fn given_mismatched_or_partial_observed_identity_when_oracle_built_then_edge_is_rejected(
-) -> TestResult {
+fn given_mismatched_or_partial_observed_identity_when_oracle_built_then_edge_is_rejected()
+-> TestResult {
     for observed in ["target", "target-id-extra", "other-id"] {
         assert!(state(observed)?.generic_oracle(&[relationship()?]).is_err());
     }
@@ -82,8 +82,8 @@ fn given_mismatched_or_partial_observed_identity_when_oracle_built_then_edge_is_
 }
 
 #[test]
-fn given_single_resource_without_relations_when_oracle_built_then_resources_are_retained(
-) -> TestResult {
+fn given_single_resource_without_relations_when_oracle_built_then_resources_are_retained()
+-> TestResult {
     let mut state = state("target-id")?;
     *state.outputs.get_mut(1).ok_or("missing source slot")? = None;
     let oracle = state.generic_oracle(&[])?;
@@ -129,8 +129,8 @@ fn given_earlier_output_reference_when_materialized_then_observed_value_is_used(
 }
 
 #[test]
-fn given_unavailable_step_between_outputs_when_bound_then_error_names_the_missing_step(
-) -> TestResult {
+fn given_unavailable_step_between_outputs_when_bound_then_error_names_the_missing_step()
+-> TestResult {
     let mut state = state("target-id")?;
     *state.outputs.get_mut(1).ok_or("missing source slot")? = None;
     let later = output(&state, 2, "later-id", "later-id")?;

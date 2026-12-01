@@ -130,10 +130,7 @@ fn name_only_response(
                 Value::Text("page-one".to_owned()),
             ]),
         ),
-        (
-            field("nextToken")?,
-            Value::Text("next-page".to_owned()),
-        ),
+        (field("nextToken")?, Value::Text("next-page".to_owned())),
     ])))
     .map_err(Into::into)
 }

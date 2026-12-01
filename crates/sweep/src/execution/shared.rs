@@ -87,7 +87,7 @@ pub struct SharedSweep<'a, 'catalog> {
 }
 
 impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
-    pub fn new(
+    pub async fn new(
         catalog: &'a RuntimeCatalog<'catalog>,
         options: SharedSweepConfig,
     ) -> Result<Self, SweepError> {
@@ -101,11 +101,18 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
             descriptors::soft_open_files(),
             descriptors::local_port_range(),
         );
+        validate_shared_transport(
+            options.response_body_limit,
+            options.idle_timeout,
+            options.idle_per_host,
+            connections,
+        )?;
         let http_options = http_client_options(
             options.idle_timeout,
-            options.idle_per_host.min(connections),
+            options.idle_per_host,
             options.ca_bundle.as_deref(),
-        )?;
+        )
+        .await?;
         let client = shared_http_client(http_options).map_err(SweepError::Api)?;
         let index = ExecutionIndex::build(catalog).map_err(|error| {
             tracing::error!(%error, "fleet execution index construction failed");
@@ -169,12 +176,14 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
         let runtime = collection::Resources::with_http_client(
             &config,
             credentials,
-            self.client.clone(),
-            control.cancel.clone(),
-            self.response_body_limit,
-            self.statistics.clone(),
-            false,
-            None,
+            collection::ResourcesOptions {
+                http_client: self.client.clone(),
+                cancellation: control.cancel.clone(),
+                max_body_bytes: self.response_body_limit,
+                statistics: self.statistics.clone(),
+                report_transport_statistics: false,
+                executor: None,
+            },
         )
         .await?;
         self.run_resources(store, config, credentials, target, control, runtime)
@@ -197,12 +206,14 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
         let runtime = collection::Resources::with_http_client(
             &config,
             credentials,
-            self.client.clone(),
-            control.cancel.clone(),
-            self.response_body_limit,
-            self.statistics.clone(),
-            false,
-            Some(executor),
+            collection::ResourcesOptions {
+                http_client: self.client.clone(),
+                cancellation: control.cancel.clone(),
+                max_body_bytes: self.response_body_limit,
+                statistics: self.statistics.clone(),
+                report_transport_statistics: false,
+                executor: Some(executor),
+            },
         )
         .await?;
         self.run_resources(store, config, credentials, target, control, runtime)
@@ -314,6 +325,50 @@ impl Reservation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn response_body_limit_enforces_inclusive_bounds() -> Result<(), SweepError> {
+        for limit in [1, MAX_RESPONSE_BODY_LIMIT] {
+            validate_shared_transport(limit, Duration::from_secs(1), 1, 4)?;
+        }
+        for limit in [0, MAX_RESPONSE_BODY_LIMIT + 1] {
+            assert!(matches!(
+                validate_shared_transport(limit, Duration::from_secs(1), 1, 4),
+                Err(SweepError::InvalidConfig(
+                    "response body limit must be in 1..=64 MiB"
+                ))
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn idle_timeout_enforces_inclusive_bounds() -> Result<(), SweepError> {
+        for timeout in [Duration::from_millis(1), Duration::from_secs(90)] {
+            validate_shared_transport(1, timeout, 1, 4)?;
+        }
+        for timeout in [Duration::ZERO, Duration::from_millis(90_001)] {
+            assert!(matches!(
+                validate_shared_transport(1, timeout, 1, 4),
+                Err(SweepError::InvalidIdleTimeout { .. })
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn pool_idle_per_host_requires_one_through_connection_capacity() -> Result<(), SweepError> {
+        for idle_per_host in [1, 4] {
+            validate_shared_transport(1, Duration::from_secs(1), idle_per_host, 4)?;
+        }
+        for idle_per_host in [0, 5] {
+            assert!(matches!(
+                validate_shared_transport(1, Duration::from_secs(1), idle_per_host, 4),
+                Err(SweepError::InvalidPoolIdlePerHost { .. })
+            ));
+        }
+        Ok(())
+    }
 
     #[tokio::test]
     async fn cancellation_interrupts_admission_without_taking_a_slot()

@@ -25,7 +25,10 @@ mod warm;
 #[path = "fleet_e2e/worker.rs"]
 mod worker;
 
-use std::{collections::BTreeMap, time::{Duration, Instant}};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::{Duration, Instant},
+};
 
 use anyhow::{Context, Result, ensure};
 use fixture::{number, outcome};
@@ -88,6 +91,8 @@ async fn fleet_contract_profiles_pages_and_unchanged_rows_are_account_isolated()
                 "account manifest isolation"
             );
         }
+        let first_run_request_count = session.peer.scenario.requests()?.len();
+
         let before = session.snapshots().await?;
         ensure!(
             before.iter().all(|row| row.1 == "global"),
@@ -134,14 +139,20 @@ async fn fleet_contract_profiles_pages_and_unchanged_rows_are_account_isolated()
             ensure!(
                 requests
                     .iter()
-                    .filter(|request| &request.account == account && request.service == "sts" && request.operation == "GetCallerIdentity")
+                    .filter(|request| &request.account == account
+                        && request.service == "sts"
+                        && request.operation == "GetCallerIdentity")
                     .count()
                     == 2,
                 "identity not verified once per run"
             );
             let mut pages = requests
                 .iter()
-                .filter(|request| &request.account == account && request.service == "ec2" && request.operation == "DescribeInstances")
+                .filter(|request| {
+                    &request.account == account
+                        && request.service == "ec2"
+                        && request.operation == "DescribeInstances"
+                })
                 .filter_map(|request| request.page)
                 .collect::<Vec<_>>();
             pages.sort_unstable();
@@ -151,7 +162,11 @@ async fn fleet_contract_profiles_pages_and_unchanged_rows_are_account_isolated()
             );
             let mut bucket_pages = requests
                 .iter()
-                .filter(|request| &request.account == account && request.service == "s3" && request.operation == "ListBuckets")
+                .filter(|request| {
+                    &request.account == account
+                        && request.service == "s3"
+                        && request.operation == "ListBuckets"
+                })
                 .filter_map(|request| request.page)
                 .collect::<Vec<_>>();
             bucket_pages.sort_unstable();
@@ -160,6 +175,16 @@ async fn fleet_contract_profiles_pages_and_unchanged_rows_are_account_isolated()
                 "account bucket pagination crossed or repeated"
             );
         }
+        let warm_requests = requests.iter().skip(first_run_request_count);
+        let request_count = warm_requests.clone().count();
+        let distinct_connections = warm_requests
+            .map(|request| request.connection_id)
+            .collect::<BTreeSet<_>>()
+            .len();
+        ensure!(
+            request_count > 0 && distinct_connections < request_count,
+            "warm run did not reuse peer connections"
+        );
         ensure!(
             number(&second.report, "/transport/requests_sent")? > 0
                 && number(&second.report, "/transport/bytes_read")? > 0
@@ -216,16 +241,19 @@ async fn fleet_contract_identity_mismatch_creates_no_resources_or_manifest() -> 
         ensure!(session.rows(SECOND).await? == 4, "sibling rows missing");
         let requests = session.peer.scenario.requests()?;
         ensure!(
-            requests
-                .iter()
-                .filter(|request| request.account == FIRST)
-                .all(|request| request.service == "sts" && request.operation == "GetCallerIdentity"),
-            "enumeration started before identity validation"
-        );
+                requests
+                    .iter()
+                    .filter(|request| request.account == FIRST)
+                    .all(|request| request.service == "sts"
+                        && request.operation == "GetCallerIdentity"),
+                "enumeration started before identity validation"
+            );
         ensure!(
             requests
                 .iter()
-                .filter(|request| request.account == SECOND && request.operation == "DescribeRegions")
+                .filter(
+                    |request| request.account == SECOND && request.operation == "DescribeRegions"
+                )
                 .count()
                 == 1,
             "valid sibling account did not discover its target region"
@@ -302,7 +330,9 @@ async fn fleet_contract_partial_account_preserves_commits_and_finishes_sibling()
             ensure!(
                 requests
                     .iter()
-                    .filter(|request| &request.account == account && request.service == "ec2" && request.operation == "DescribeInstances")
+                    .filter(|request| &request.account == account
+                        && request.service == "ec2"
+                        && request.operation == "DescribeInstances")
                     .count()
                     == 2,
                 "account did not consume both pages"
@@ -310,7 +340,9 @@ async fn fleet_contract_partial_account_preserves_commits_and_finishes_sibling()
             ensure!(
                 requests
                     .iter()
-                    .filter(|request| &request.account == account && request.service == "s3" && request.operation == "ListBuckets")
+                    .filter(|request| &request.account == account
+                        && request.service == "s3"
+                        && request.operation == "ListBuckets")
                     .count()
                     == 2,
                 "account bucket listing did not consume both pages"
@@ -476,7 +508,13 @@ async fn collect_initial(
     let request_count = requests.len();
     println!(
         "{}",
-        probe_observation("initial", &first, &requests, input.options.roots, input.pages)?
+        probe_observation(
+            "initial",
+            &first,
+            &requests,
+            input.options.roots,
+            input.pages
+        )?
     );
     drop(requests);
     ensure!(
@@ -661,9 +699,12 @@ fn retry_count(requests: &[peer::Request]) -> Result<usize> {
             request.service.clone(),
             request.operation.clone(),
             request.page,
+            request.root,
         );
         let count = attempts.entry(key).or_insert(0_usize);
-        *count = count.checked_add(1).context("probe attempt count overflow")?;
+        *count = count
+            .checked_add(1)
+            .context("probe attempt count overflow")?;
     }
     attempts.values().try_fold(0_usize, |total, count| {
         total
@@ -701,22 +742,30 @@ fn assert_probe_requests(
             let count = root_pages
                 .entry((request.account.clone(), root, page))
                 .or_insert(0_usize);
-            *count = count.checked_add(1).context("root request count overflow")?;
+            *count = count
+                .checked_add(1)
+                .context("root request count overflow")?;
         } else {
             ensure!(
-                matches!(request.operation.as_str(), "DescribeRegions" | "GetCallerIdentity"),
+                matches!(
+                    request.operation.as_str(),
+                    "DescribeRegions" | "GetCallerIdentity"
+                ),
                 "non-bootstrap request has no root"
             );
             let count = bootstraps
                 .entry((request.account.clone(), request.operation.clone()))
                 .or_insert(0_usize);
-            *count = count.checked_add(1).context("bootstrap request count overflow")?;
+            *count = count
+                .checked_add(1)
+                .context("bootstrap request count overflow")?;
         }
     }
     for account in accounts {
         for operation in ["DescribeRegions", "GetCallerIdentity"] {
             ensure!(
-                bootstraps.get(&(account.clone(), operation.to_owned())) == Some(&usize::from(runs)),
+                bootstraps.get(&(account.clone(), operation.to_owned()))
+                    == Some(&usize::from(runs)),
                 "bootstrap request count differs"
             );
         }

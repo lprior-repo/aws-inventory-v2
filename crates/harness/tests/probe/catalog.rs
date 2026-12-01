@@ -1,6 +1,6 @@
 use catalog_tool::{classes::DenyList, endpoints, kind_map, overlay, runtime_catalog, smithy};
 use inventory_core::catalog::runtime::RuntimeCatalog;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     error::Error,
@@ -30,15 +30,6 @@ pub(super) fn apprunner_compare_catalog() -> TestResult<Vec<u8>> {
     )
 }
 
-pub(super) fn app_mesh_compare_catalog() -> TestResult<Vec<u8>> {
-    compile(
-        "app-mesh",
-        "app-mesh",
-        "2019-01-25",
-        &["ListMeshes", "DescribeMesh"],
-        |_, _| Ok(()),
-    )
-}
 pub(super) fn cognito_account_catalog() -> TestResult<Vec<u8>> {
     compile(
         "cognito-identity-provider",
@@ -161,91 +152,6 @@ fn configure_api_tags(plan: &mut overlay::OperationOverlay) -> TestResult<()> {
         },
     }
     .operation(overlay::Scope::Region, overlay::Paginator::None)?;
-    Ok(())
-}
-
-pub(super) fn cognito_sweep_catalog(skipped: bool) -> TestResult<Vec<u8>> {
-    let evidence = if skipped {
-        let bytes = compile_sweep_catalog(None)?;
-        let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-        let fingerprint = overlay::SkipEvidence::fingerprint(
-            &catalog,
-            "cognito-identity-provider",
-            "ListUserPools",
-            "DescribeUserPool",
-        )?;
-        Some(overlay::SkipEvidence::new(
-            "cognito-identity-provider",
-            "ListUserPools",
-            "DescribeUserPool",
-            &fingerprint,
-            "ListUserPools.UserPools == DescribeUserPool.UserPool; all modeled describe members and raw values",
-            1,
-            "2026-11-24",
-        )?)
-    } else {
-        None
-    };
-    compile_sweep_catalog(evidence.as_ref())
-}
-
-fn compile_sweep_catalog(evidence: Option<&overlay::SkipEvidence>) -> TestResult<Vec<u8>> {
-    let services = [
-        ("sts", "sts", "2011-06-15", &["GetCallerIdentity"][..]),
-        ("ec2", "ec2", "2016-11-15", &["DescribeRegions"][..]),
-        (
-            "cognito-identity-provider",
-            "cognito-identity-provider",
-            "2016-04-18",
-            &["ListUserPools", "DescribeUserPool"][..],
-        ),
-    ];
-    compile_services(&services, |service, operation, plan| {
-        if service != "cognito-identity-provider" {
-            return Ok(());
-        }
-        match operation {
-            "ListUserPools" => configure_user_pools(plan, evidence),
-            "DescribeUserPool" => configure_user_pool_description(plan),
-            _ => Err("unexpected Cognito sweep operation".into()),
-        }
-    })
-}
-
-fn configure_user_pools(
-    plan: &mut overlay::OperationOverlay,
-    evidence: Option<&overlay::SkipEvidence>,
-) -> TestResult<()> {
-    plan.class = Some(overlay::OverlayClass::Enumerate);
-    plan.defer_reason = None;
-    plan.items = Some(overlay::ItemSelector::parse("UserPools")?);
-    plan.identity = Some(overlay::Identity::Key(vec![overlay::MemberPath::new(
-        "Id",
-    )?]));
-    plan.scope = Some(overlay::Scope::Region);
-    if let Some(evidence) = evidence {
-        let child = overlay::OperationName::new("DescribeUserPool")?;
-        plan.skip.push(child.clone());
-        plan.skip_evidence.insert(child, evidence.clone());
-    }
-    Ok(())
-}
-
-fn configure_user_pool_description(plan: &mut overlay::OperationOverlay) -> TestResult<()> {
-    plan.class = Some(overlay::OverlayClass::Expand);
-    plan.defer_reason = None;
-    plan.items = Some(overlay::ItemSelector::parse("UserPool")?);
-    plan.identity = Some(overlay::Identity::Key(vec![overlay::MemberPath::new(
-        "Id",
-    )?]));
-    plan.scope = Some(overlay::Scope::Region);
-    plan.bind.insert(
-        overlay::MemberPath::new("UserPoolId")?,
-        overlay::Binding::From {
-            operation: overlay::OperationName::new("ListUserPools")?,
-            path: overlay::MemberPath::new("Id")?,
-        },
-    );
     Ok(())
 }
 

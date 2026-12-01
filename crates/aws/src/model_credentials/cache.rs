@@ -1,4 +1,4 @@
-use super::{error::Failure, CredentialCacheOptions, CredentialError};
+use super::{CredentialCacheOptions, CredentialError, error::Failure};
 use std::sync::RwLock;
 use std::time::{Duration, SystemTime};
 use tokio::time::Instant;
@@ -30,6 +30,9 @@ impl Cached {
         now: Now,
         options: CredentialCacheOptions,
     ) -> Result<Self, CredentialError> {
+        if !valid_identity(&raw) {
+            return Err(CredentialError::InvalidCredentials);
+        }
         let wall_refresh_at = raw
             .expiry()
             .map(|expiry| {
@@ -51,9 +54,6 @@ impl Cached {
             .monotonic
             .checked_add(ttl)
             .ok_or(CredentialError::Expired)?;
-        if raw.access_key_id().is_empty() || raw.secret_access_key().is_empty() {
-            return Err(CredentialError::InvalidCredentials);
-        }
         Ok(Self {
             raw,
             refresh_at,
@@ -64,6 +64,20 @@ impl Cached {
     fn fresh(&self, now: Now) -> bool {
         now.monotonic < self.refresh_at && self.wall_refresh_at.is_none_or(|at| now.wall < at)
     }
+}
+
+fn valid_identity(raw: &aws_credential_types::Credentials) -> bool {
+    let id = raw.access_key_id();
+    visible(id, 128)
+        && id.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        && visible(raw.secret_access_key(), 128)
+        && raw
+            .session_token()
+            .is_none_or(|token| visible(token, 16_384))
+}
+
+fn visible(value: &str, max: usize) -> bool {
+    !value.is_empty() && value.len() <= max && value.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
 #[derive(Default)]

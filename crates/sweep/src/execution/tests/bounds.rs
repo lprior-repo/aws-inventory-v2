@@ -132,44 +132,45 @@ fn page_size_at_either_bound_is_accepted() -> TestResult {
 }
 
 #[test]
-fn connection_capacity_uses_the_machine_limits() -> TestResult {
-    let transport = transport_config(&config(), Some(SoftLimit::Files(1_024)))?;
-    let expected = descriptors::machine_bound(
+fn default_idle_pool_size_respects_machine_capacity() -> TestResult {
+    let connections = descriptors::machine_bound(
         Some(SoftLimit::Files(1_024)),
         descriptors::local_port_range(),
     );
-    assert_eq!(transport.max_connections, expected);
-    assert_eq!(transport.idle_timeout, Duration::from_secs(1));
+    let (idle_timeout, pool_idle_per_host) = pool_settings(&config(), connections)?;
+    assert_eq!(idle_timeout, Duration::from_secs(1));
     assert_eq!(
-        transport.pool_idle_per_host,
-        expected.min(DEFAULT_POOL_IDLE_PER_HOST)
+        pool_idle_per_host,
+        connections.min(DEFAULT_POOL_IDLE_PER_HOST)
     );
     Ok(())
 }
 
 #[test]
-fn idle_pool_override_is_independent_of_connection_capacity() -> TestResult {
-    let requested = SweepConfig {
-        pool_idle_per_host: Some(1),
-        ..config()
-    };
-    let transport = transport_config(&requested, Some(SoftLimit::Files(1_024)))?;
-    assert_eq!(transport.max_connections, 768);
-    assert_eq!(transport.pool_idle_per_host, 1);
+fn explicit_idle_pool_size_is_not_bounded_by_unenforced_connections() -> TestResult {
+    let (idle_timeout, pool_idle_per_host) = pool_settings(
+        &SweepConfig {
+            pool_idle_per_host: Some(769),
+            ..config()
+        },
+        768,
+    )?;
+    assert_eq!(idle_timeout, Duration::from_secs(1));
+    assert_eq!(pool_idle_per_host, 769);
     Ok(())
 }
 
 #[test]
 fn given_transport_overrides_when_configured_then_the_pool_uses_them() -> TestResult {
-    let config = SweepConfig {
+    let requested = SweepConfig {
         idle_timeout: Some(Duration::from_secs(10)),
         pool_idle_per_host: Some(64),
         ..config()
     };
-    let transport = transport_config(&config, Some(SoftLimit::Unlimited))?;
-    assert_eq!(transport.idle_timeout, Duration::from_secs(10));
-    assert_eq!(transport.pool_idle_per_host, 64);
-    let _client = shared_http_client(transport)?;
+    assert_eq!(
+        pool_settings(&requested, usize::MAX)?,
+        (Duration::from_secs(10), 64)
+    );
     Ok(())
 }
 
@@ -180,7 +181,7 @@ fn invalid_idle_timeout_reports_its_value_and_range() {
             idle_timeout: Some(Duration::from_millis(milliseconds)),
             ..config()
         };
-        let result = transport_config(&requested, Some(SoftLimit::Unlimited));
+        let result = pool_settings(&requested, 4);
         assert_eq!(
             result.err().map(|error| error.to_string()),
             Some(format!(
@@ -192,21 +193,24 @@ fn invalid_idle_timeout_reports_its_value_and_range() {
 }
 
 #[test]
-fn invalid_pool_size_reports_the_descriptor_bound() {
-    let max =
-        descriptors::machine_bound(Some(SoftLimit::Files(272)), descriptors::local_port_range());
-    for given in [0, max.saturating_add(1)] {
-        let requested = SweepConfig {
-            pool_idle_per_host: Some(given),
-            ..config()
-        };
-        let result = transport_config(&requested, Some(SoftLimit::Files(272)));
-        assert_eq!(
-            result.err().map(|error| error.to_string()),
-            Some(format!(
-                "invalid sweep configuration: --pool-idle-per-host \
-                 (INVENTORY_SWEEP_POOL_IDLE_PER_HOST) was {given}; allowed range is 1..={max}"
-            ))
-        );
-    }
+fn pool_idle_size_rejects_zero_without_an_inactive_connection_cap() -> TestResult {
+    let requested = SweepConfig {
+        pool_idle_per_host: Some(0),
+        ..config()
+    };
+    assert!(matches!(
+        pool_settings(&requested, 4),
+        Err(SweepError::InvalidPoolIdlePerHost { given: 0, max: 1 })
+    ));
+    assert_eq!(
+        pool_settings(
+            &SweepConfig {
+                pool_idle_per_host: Some(5),
+                ..config()
+            },
+            4,
+        )?,
+        (Duration::from_secs(1), 5)
+    );
+    Ok(())
 }

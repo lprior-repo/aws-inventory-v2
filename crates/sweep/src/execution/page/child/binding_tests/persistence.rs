@@ -35,10 +35,7 @@ async fn seed(
     Ok(())
 }
 
-pub(super) fn request(
-    plan: &CallablePlan<'_>,
-    lease: &WorkLease,
-) -> TestResult<PageRequest> {
+pub(super) fn request(plan: &CallablePlan<'_>, lease: &WorkLease) -> TestResult<PageRequest> {
     let home = RegionId::parse("us-east-1")?;
     let region =
         routing::request_region(plan, lease.scope().region(), &home, lease.scope().branch())?;
@@ -60,26 +57,31 @@ pub(super) async fn wire(
     plan: &CallablePlan<'_>,
     request: &PageRequest,
 ) -> TestResult<http::Request<bytes::Bytes>> {
-    let replay = crate::sdk_test_support::SdkReplay::new([
-        crate::sdk_test_support::ReplayResponse::new(
+    let replay =
+        crate::sdk_test_support::SdkReplay::new([crate::sdk_test_support::ReplayResponse::new(
             http::StatusCode::OK,
             http::HeaderMap::new(),
             bytes::Bytes::new(),
-        ),
-    ])
-    .await?;
-    let context = replay
-        .context(request.region.as_str(), plan.service_name(), plan.operation_name())
+        )])
         .await?;
-    let _ = crate::sdk_test_support::invoke(
+    let context = replay
+        .context(
+            request.region.as_str(),
+            plan.service_name(),
+            plan.operation_name(),
+        )
+        .await?;
+    crate::sdk_test_support::invoke(
         &context,
         plan.service_name(),
         plan.operation_name(),
         crate::sdk_test_support::value_from_record(&request.record)?,
     )
-    .await;
+    .await?;
     let mut requests = replay.captured_requests()?.into_iter();
-    let captured = requests.next().ok_or("SDK issued no binding test request")?;
+    let captured = requests
+        .next()
+        .ok_or("SDK issued no binding test request")?;
     if requests.next().is_some() {
         return Err("SDK retried the binding test request".into());
     }

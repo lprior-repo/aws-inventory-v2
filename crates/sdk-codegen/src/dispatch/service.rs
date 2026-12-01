@@ -1,11 +1,11 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use crate::GeneratedFile;
 use crate::dispatch::manifest::accepted_operation_names;
-use crate::inputs::{emit_input_setters, InputSupportFile};
+use crate::inputs::{InputSupportFile, emit_input_setters};
 use crate::model::{CodegenError, OperationModel, ServiceModel};
 use crate::outputs::{emit_output_conversion, emit_service_output_helpers};
-use crate::GeneratedFile;
 
 pub(super) fn root_source(
     services: &[&ServiceModel],
@@ -154,7 +154,7 @@ fn shared_files(
 ) -> Result<Vec<GeneratedFile>, CodegenError> {
     let module_source = helpers
         .iter()
-        .map(|(module, _)| format!("pub(super) mod {module};\npub(super) use {module}::*;\n"))
+        .map(|(module, _)| format!("pub(super) mod {module};\n"))
         .collect::<String>();
     let module_file = if helpers.is_empty() {
         Vec::new()
@@ -206,11 +206,7 @@ fn service_source(service: &ServiceModel, has_helpers: bool) -> Result<String, C
         .collect::<Vec<_>>()
         .join("");
     let cache = client_cache_source(service);
-    let shared_module = if has_helpers {
-        "mod shared;\nuse shared::*;\n"
-    } else {
-        ""
-    };
+    let shared_module = if has_helpers { "mod shared;\n" } else { "" };
     Ok(format!(
         "use inventory_core::record::Value;\nuse inventory_sdk_runtime::{{Context, Page, SdkServiceError}};\n\n{shared_module}{operation_modules}\n{cache}\npub(crate) fn supports(operation: &str) -> bool {{\n    match operation {{\n{support_arms}        _ => false,\n    }}\n}}\n\npub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {{\n    match operation {{\n{arms}        _ => Err(SdkServiceError::invalid_input(format!(\"unsupported operation {{operation}} for {{}}\", {}))),\n    }}\n}}\n",
         rust_literal(&service.catalog_name)

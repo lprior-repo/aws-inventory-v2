@@ -23,7 +23,10 @@ use inventory_sweep::{
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::{AccountRunner, CredentialGate, GateStats, RunFailure, TransportReport};
+use crate::{
+    AccountRunner, CredentialRefreshStats, RunFailure, TransportReport,
+    admission::CredentialRefreshTracker,
+};
 
 #[derive(Clone, Debug)]
 pub struct RunnerOptions {
@@ -63,14 +66,14 @@ pub struct PgRunner<'a, 'catalog> {
     owner: FleetOwner,
     catalog_hash: [u8; 32],
     credentials: credentials::Sources,
-    gate: std::sync::Arc<CredentialGate>,
+    credential_refresh: std::sync::Arc<CredentialRefreshTracker>,
     quotas: quota::States,
     account_execution_workers: usize,
     aws_limits: Mutex<Vec<inventory_sweep::BucketLimit>>,
 }
 
 impl<'a, 'catalog> PgRunner<'a, 'catalog> {
-    pub fn new(
+    pub async fn new(
         plan: &'a FleetPlan,
         catalog: &'a RuntimeCatalog<'catalog>,
         store: &'a PgStore,
@@ -97,16 +100,12 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
                 ca_bundle: options.ca_bundle.clone(),
             },
         )
+        .await
         .map_err(|error| {
             tracing::error!(%error, "shared fleet initialization failed");
             RunFailure::failed("fleet_initialization")
         })?;
-        let gate = std::sync::Arc::new(CredentialGate::new(
-            spec.credential_resolutions,
-            budget
-                .per_shard_sts_milli_rps(options.shard)
-                .map_err(|_| RunFailure::failed("shard_sts_budget"))?,
-        )?);
+        let credential_refresh = std::sync::Arc::new(CredentialRefreshTracker::new());
         let owner = FleetOwner::parse(&uuid::Uuid::new_v4().to_string()).map_err(store_failure)?;
         let catalog_hash = *catalog.source_digest();
         let credentials = credentials::Sources::new(
@@ -123,7 +122,7 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
             owner,
             catalog_hash,
             credentials,
-            gate,
+            credential_refresh,
             quotas,
             account_execution_workers,
             aws_limits: Mutex::new(Vec::new()),
@@ -137,8 +136,8 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
         )
             .into()
     }
-    pub fn credential_statistics(&self) -> GateStats {
-        self.gate.statistics()
+    pub fn credential_refresh_statistics(&self) -> CredentialRefreshStats {
+        self.credential_refresh.statistics()
     }
 
     pub fn quota_statistics(&self) -> crate::QuotaReport {
@@ -176,7 +175,11 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
         let started = Instant::now();
         let credentials = self
             .credentials
-            .target(target, std::sync::Arc::clone(&self.gate), &cancel)
+            .target(
+                target,
+                std::sync::Arc::clone(&self.credential_refresh),
+                &cancel,
+            )
             .await?;
         let account = AccountId::parse(target.account())
             .map_err(|_| RunFailure::failed("account_identity"))?;

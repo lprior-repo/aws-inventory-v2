@@ -53,20 +53,31 @@ pub(super) async fn assert_resources(
     let type_field = catalog::committed_field("TrafficPolicyType")?;
     let mut actual = Vec::with_capacity(page.resources.len());
     for resource in &page.resources {
-        let id = text_field(resource.record.root(), id_field, "traffic-policy instance id")?;
-        let name = text_field(resource.record.root(), name_field, "traffic-policy instance name")?;
-        let kind = text_field(resource.record.root(), type_field, "traffic-policy instance type")?;
+        let id = text_field(
+            resource.record.root(),
+            id_field,
+            "traffic-policy instance id",
+        )?;
+        let name = text_field(
+            resource.record.root(),
+            name_field,
+            "traffic-policy instance name",
+        )?;
+        let kind = text_field(
+            resource.record.root(),
+            type_field,
+            "traffic-policy instance type",
+        )?;
+        assert_eq!(resource.key.id.as_str(), id);
         assert_eq!(resource.key.account.as_str(), ACCOUNT);
         assert_eq!(resource.key.region.as_str(), GLOBAL_REGION);
         assert_eq!(resource.key.kind.as_str(), KIND);
         actual.push((id.to_owned(), name.to_owned(), kind.to_owned()));
     }
-    let mut expected = expected
+    let expected = expected
         .iter()
         .map(|(id, name, kind)| ((*id).to_owned(), (*name).to_owned(), (*kind).to_owned()))
         .collect::<Vec<_>>();
-    actual.sort_unstable();
-    expected.sort_unstable();
     assert_eq!(actual, expected);
     Ok(())
 }
@@ -105,27 +116,9 @@ pub(super) async fn assert_nested_resources(database: &TestDatabase, owner: Fiel
     assert_eq!(
         actual,
         vec![
-            (
-                ACCOUNT,
-                REGION,
-                EC2_KIND,
-                "i-owned-one",
-                ACCOUNT
-            ),
-            (
-                ACCOUNT,
-                REGION,
-                EC2_KIND,
-                "i-owned-three",
-                ACCOUNT
-            ),
-            (
-                ACCOUNT,
-                REGION,
-                EC2_KIND,
-                "i-owned-two",
-                ACCOUNT
-            ),
+            (ACCOUNT, REGION, EC2_KIND, "i-owned-one", ACCOUNT),
+            (ACCOUNT, REGION, EC2_KIND, "i-owned-three", ACCOUNT),
+            (ACCOUNT, REGION, EC2_KIND, "i-owned-two", ACCOUNT),
         ]
     );
     assert_owned_tags(database).await

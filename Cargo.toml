@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/core", "crates/engine", "crates/aws", "crates/aws-wire", "crates/sdk-codegen", "crates/sdk-runtime", "crates/harness", "crates/catalog-tool", "crates/cmdb-bench", "crates/cmdb-ui", "crates/cmdb-view", "crates/sweep", "crates/graph-store", "crates/fleet-core", "crates/fleet", "crates/inventory-read", "crates/control", "crates/inventory-writer"]
+members = ["crates/core", "crates/engine", "crates/aws", "crates/sdk-codegen", "crates/sdk-runtime", "crates/harness", "crates/catalog-tool", "crates/cmdb-bench", "crates/cmdb-ui", "crates/cmdb-view", "crates/sweep", "crates/graph-store", "crates/fleet-core", "crates/fleet", "crates/inventory-read", "crates/control", "crates/inventory-writer"]
 resolver = "3"
 
 [workspace.package]

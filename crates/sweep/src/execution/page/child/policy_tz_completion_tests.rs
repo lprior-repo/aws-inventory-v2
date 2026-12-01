@@ -14,13 +14,13 @@ mod zero_collection;
 mod zero_influx;
 mod zero_influx_tags;
 
-use super::super::{assembly, consumer_index::ConsumerIndex, cursor, preparation, PageRequest};
+use super::super::{PageRequest, assembly, consumer_index::ConsumerIndex, cursor, preparation};
 use super::*;
 use crate::{execution::routing, record};
 use inventory_core::catalog::runtime::{PlanScope, RuntimeCatalog};
 use inventory_engine::inventory::{PageCommit, PgStore, SchemaRegistry, WorkLease};
 use inventory_harness::postgres::TestDatabase;
-use serde_json::{json, Value as Json};
+use serde_json::{Value as Json, json};
 use std::{collections::BTreeMap, error::Error, sync::LazyLock};
 use wire::decode_rpc_body;
 

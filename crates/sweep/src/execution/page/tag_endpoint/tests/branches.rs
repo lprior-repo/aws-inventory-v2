@@ -178,13 +178,13 @@ async fn durable_tag_route(
             plan.operation_name(),
         )
         .await?;
-    let _ = crate::sdk_test_support::invoke(
+    crate::sdk_test_support::invoke(
         &context,
         plan.service_name(),
         plan.operation_name(),
         value_from_record(&bindings)?,
     )
-    .await;
+    .await?;
     let mut requests = replay.captured_requests()?.into_iter();
     let wire = requests.next().ok_or("SDK issued no branch tag request")?;
     assert!(requests.next().is_none(), "SDK retried branch tag request");

@@ -15,14 +15,15 @@ pub(super) fn load(catalog: &Path, ca_bundle: &Path) -> Result<(Vec<u8>, Vec<u8>
 
 fn read_bounded(path: &Path, limit: u64, read_limit: u64) -> Result<Vec<u8>, ProbeError> {
     let file = File::open(path)?;
-    if file.metadata()?.len() > limit {
+    let length = file.metadata()?.len();
+    if length > limit {
         return Err(ProbeError::Invalid(
             "probe input exceeds its configured size",
         ));
     }
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(
-        usize::try_from(limit).map_err(|_| ProbeError::Invalid("probe input size is invalid"))?,
+        usize::try_from(length).map_err(|_| ProbeError::Invalid("probe input size is invalid"))?,
     )?;
     file.take(read_limit).read_to_end(&mut bytes)?;
     if u64::try_from(bytes.len()).map_err(|_| ProbeError::Invalid("probe input size is invalid"))?

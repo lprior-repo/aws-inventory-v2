@@ -443,10 +443,7 @@ struct Bound<'a, 'catalog> {
 }
 
 impl Bound<'_, '_> {
-    async fn send(
-        self,
-        probe: Probe<'_, '_>,
-    ) -> Result<ProbeAnswer, SweepError> {
+    async fn send(self, probe: Probe<'_, '_>) -> Result<ProbeAnswer, SweepError> {
         let endpoint = routing::resolve(self.plan, &self.request_region)?;
         probe
             .first_page(

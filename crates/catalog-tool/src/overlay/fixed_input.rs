@@ -462,3 +462,6 @@ fn string_traits(shape: &serde_json::Value, text: &str) -> bool {
         .build()
         .is_ok_and(|pattern| pattern.is_match(text))
 }
+
+#[cfg(test)]
+mod tests;

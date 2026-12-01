@@ -19,6 +19,14 @@ pub(super) struct Resources {
     resolved_endpoints: super::resolved_endpoints::ResolvedEndpoints,
     shutdown_grace: Duration,
 }
+pub(super) struct ResourcesOptions {
+    pub http_client: SharedHttpClient,
+    pub cancellation: tokio_util::sync::CancellationToken,
+    pub max_body_bytes: usize,
+    pub statistics: StatisticsHandle,
+    pub report_transport_statistics: bool,
+    pub executor: Option<ApiExecutor>,
+}
 
 impl Resources {
     pub(super) async fn new(
@@ -27,20 +35,19 @@ impl Resources {
         cancellation: tokio_util::sync::CancellationToken,
     ) -> Result<Self, SweepError> {
         config.validate()?;
-        let http_client = shared_http_client(transport_options(
-            config,
-            descriptors::soft_open_files(),
-        )?)
-        .map_err(SweepError::Api)?;
+        let http_options = transport_options(config, descriptors::soft_open_files()).await?;
+        let http_client = shared_http_client(http_options).map_err(SweepError::Api)?;
         Self::with_http_client(
             config,
             credentials,
-            http_client,
-            cancellation,
-            DEFAULT_RESPONSE_BODY_LIMIT,
-            StatisticsHandle::default(),
-            true,
-            None,
+            ResourcesOptions {
+                http_client,
+                cancellation,
+                max_body_bytes: DEFAULT_RESPONSE_BODY_LIMIT,
+                statistics: StatisticsHandle::default(),
+                report_transport_statistics: true,
+                executor: None,
+            },
         )
         .await
     }
@@ -48,35 +55,25 @@ impl Resources {
     pub(super) async fn with_http_client(
         config: &SweepConfig,
         credentials: &impl CredentialSource,
-        http_client: SharedHttpClient,
-        cancellation: tokio_util::sync::CancellationToken,
-        max_body_bytes: usize,
-        statistics: StatisticsHandle,
-        report_transport_statistics: bool,
+        options: ResourcesOptions,
     ) -> Result<Self, SweepError> {
         config.validate()?;
-        Self::build(
-            config,
-            credentials,
+        Self::build(config, credentials, options).await
+    }
+
+    async fn build(
+        config: &SweepConfig,
+        credentials: &impl CredentialSource,
+        options: ResourcesOptions,
+    ) -> Result<Self, SweepError> {
+        let ResourcesOptions {
             http_client,
             cancellation,
             max_body_bytes,
             statistics,
             report_transport_statistics,
-            None,
-        )
-    }
-
-    fn build(
-        config: &SweepConfig,
-        credentials: &impl CredentialSource,
-        http_client: SharedHttpClient,
-        cancellation: tokio_util::sync::CancellationToken,
-        max_body_bytes: usize,
-        statistics: StatisticsHandle,
-        report_transport_statistics: bool,
-        executor: Option<ApiExecutor>,
-    ) -> Result<Self, SweepError> {
+            executor,
+        } = options;
         let settings = executor_config();
         let lease_ms = lease_budget(settings)?;
         let executor = match executor {
@@ -85,10 +82,11 @@ impl Resources {
         };
         let home = RegionId::parse(credentials.region())
             .map_err(|_| SweepError::InvalidConfig("profile region is invalid"))?;
+        let endpoint_url = config.endpoint_override()?.map(str::to_owned);
         let statistics_baseline = statistics.snapshot();
         let context = Context::new(ContextOptions {
             region: aws_types::region::Region::new(credentials.region().to_owned()),
-            endpoint_url: config.endpoint_override()?.map(str::to_owned),
+            endpoint_url,
             credentials_provider: credentials.credentials_provider(),
             credential_scope: uuid::Uuid::new_v4().to_string(),
             timeout: Duration::from_secs(30),
@@ -148,18 +146,18 @@ impl Resources {
         &'a self,
         catalog: &'a RuntimeCatalog<'catalog>,
         config: &'a SweepConfig,
-        credentials: &'a C,
+        _credentials: &'a C,
     ) -> BootstrapContext<'a, 'catalog, C> {
         BootstrapContext {
             catalog,
             client: &self.context,
             executor: &self.executor,
-            credentials,
             home: &self.home,
             config,
             metrics: &self.metrics,
             resolved_endpoints: &self.resolved_endpoints,
             shutdown_grace: self.shutdown_grace,
+            _credential_source: std::marker::PhantomData,
         }
     }
 }

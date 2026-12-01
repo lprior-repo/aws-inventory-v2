@@ -13,7 +13,10 @@ mod values;
 use super::{
     ScenarioSeedOracle, SeedResourceIdentity, SeedResourcePair, TypedSeedOracle,
     config::{MutationPermit, SeedConfig, SeedError},
-    model::{PreparedInput, PreparedInputValue, PreparedRelationship, PreparedStep, SeedModels, SeedOperation},
+    model::{
+        PreparedInput, PreparedInputValue, PreparedRelationship, PreparedStep, SeedModels,
+        SeedOperation,
+    },
     scenario::{SeedScenario, default_scenario},
     sdk,
 };
@@ -25,7 +28,7 @@ use inventory_core::{
     record::{FieldId, Record, Value, ValueRef},
 };
 use inventory_sdk_runtime::{
-    shared_http_client, Context, ContextOptions, HttpClientOptions, DEFAULT_MAX_BODY_BYTES,
+    Context, ContextOptions, DEFAULT_MAX_BODY_BYTES, HttpClientOptions, shared_http_client,
 };
 use oracle::*;
 use std::time::Duration;
@@ -128,7 +131,6 @@ async fn execute_scenario(
     let context = SeedContext {
         models,
         sdk_context,
-        config,
         mutation_permit: config.mutation_permit(),
     };
     let (account, partition) = caller_account(&context).await?;
@@ -150,10 +152,8 @@ async fn execute_scenario(
 struct SeedContext<'c, 'm> {
     models: &'c SeedModels<'m>,
     sdk_context: &'c Context,
-    config: &'c SeedConfig,
     mutation_permit: &'c MutationPermit,
 }
-
 
 struct SeedOutput {
     step: super::scenario::StepId,
@@ -270,8 +270,13 @@ async fn call_step(
     let input = sdk::input_value(inputs.iter().cloned())?;
     match dispatch_target(step.operation)? {
         SeedDispatch::Mutation => {
-            sdk::call_mutation(context.mutation_permit, context.sdk_context, step.operation, input)
-                .await
+            sdk::call_mutation(
+                context.mutation_permit,
+                context.sdk_context,
+                step.operation,
+                input,
+            )
+            .await
         }
         SeedDispatch::ReadOnly => sdk::call(context.sdk_context, step.operation, input).await,
     }

@@ -27,10 +27,6 @@ mod tests;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::CredentialSource;
-use inventory_sdk_runtime::{
-    Context, ContextOptions, HttpClientOptions, SharedHttpClient, Statistics, StatisticsHandle,
-    shared_http_client,
-};
 use futures_util::{StreamExt, stream};
 use inventory_core::{
     catalog::runtime::{CallablePlan, PlanPurpose, PlanScope, RuntimeCatalog},
@@ -40,13 +36,20 @@ use inventory_engine::{
     inventory::{InventoryStore, ProjectionStore, SweepId, WorkSpec},
     limiter::{ApiExecutor, ExecutorConfig},
 };
+use inventory_sdk_runtime::{
+    Context, ContextOptions, HttpClientOptions, SharedHttpClient, Statistics, StatisticsHandle,
+    shared_http_client,
+};
 
 use super::{ScopeOutcomes, SweepConfig, SweepError, SweepSummary, call, input, record};
 
 const LEASE_MARGIN_MS: u64 = 30_000;
 const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(1);
+const IDLE_TIMEOUT_RANGE: std::ops::RangeInclusive<Duration> =
+    Duration::from_millis(1)..=Duration::from_secs(90);
 const DEFAULT_POOL_IDLE_PER_HOST: usize = 8;
 const DEFAULT_RESPONSE_BODY_LIMIT: usize = 8_388_608;
+const MAX_RESPONSE_BODY_LIMIT: usize = 64 * 1_048_576;
 /// Validate the field registry and generated SDK coverage before creating clients.
 pub fn validate_sdk_catalog(catalog: &RuntimeCatalog<'_>) -> Result<(), SweepError> {
     validate_sdk_plans(catalog, catalog.plans())
@@ -96,12 +99,12 @@ pub(super) struct BootstrapContext<'a, 'catalog, C: CredentialSource> {
     pub catalog: &'a RuntimeCatalog<'catalog>,
     pub client: &'a Context,
     pub executor: &'a ApiExecutor,
-    pub credentials: &'a C,
     pub home: &'a RegionId,
     pub config: &'a SweepConfig,
     pub metrics: &'a crate::metrics::Accumulators,
     pub resolved_endpoints: &'a resolved_endpoints::ResolvedEndpoints,
     pub shutdown_grace: Duration,
+    pub _credential_source: std::marker::PhantomData<&'a C>,
 }
 
 pub(super) struct RuntimeContext<'a, 'catalog, C: CredentialSource, S: InventoryStore> {
@@ -123,12 +126,8 @@ pub async fn run<S: InventoryStore + ProjectionStore>(
     control: crate::SweepControl,
 ) -> Result<SweepSummary, SweepError> {
     validate_sdk_catalog(catalog)?;
-    let mut runtime = collection::Resources::new(
-        &config,
-        credentials,
-        control.cancel.clone(),
-    )
-    .await?;
+    let mut runtime =
+        collection::Resources::new(&config, credentials, control.cancel.clone()).await?;
     runtime.executor = runtime.executor.with_cancellation_parent(&control.cancel);
     runtime.set_shutdown_grace(control.shutdown_grace);
     runtime.set_attempts(control.attempts);
@@ -188,28 +187,28 @@ impl SweepConfig {
     }
 }
 
-pub(super) fn transport_options(
+async fn transport_options(
     config: &SweepConfig,
     limit: Option<descriptors::SoftLimit>,
 ) -> Result<HttpClientOptions, SweepError> {
     let max_connections = descriptors::machine_bound(limit, descriptors::local_port_range());
     let (idle_timeout, max_idle_per_host) = pool_settings(config, max_connections)?;
-    http_client_options(
-        idle_timeout,
-        max_idle_per_host,
-        config.ca_bundle.as_deref(),
-    )
+    http_client_options(idle_timeout, max_idle_per_host, config.ca_bundle.as_deref()).await
 }
 
-pub(super) fn http_client_options(
+pub(super) async fn http_client_options(
     idle_timeout: Duration,
     max_idle_per_host: usize,
     ca_bundle: Option<&std::path::Path>,
 ) -> Result<HttpClientOptions, SweepError> {
-    let extra_ca_pem = ca_bundle
-        .map(std::fs::read)
-        .transpose()
-        .map_err(|_| SweepError::InvalidConfig("CA bundle could not be read"))?;
+    let extra_ca_pem = match ca_bundle {
+        Some(path) => Some(
+            tokio::fs::read(path)
+                .await
+                .map_err(|_| SweepError::InvalidConfig("CA bundle could not be read"))?,
+        ),
+        None => None,
+    };
     Ok(HttpClientOptions {
         pool_idle_timeout: Some(idle_timeout),
         max_idle_per_host,
@@ -222,24 +221,20 @@ fn pool_settings(
     config: &SweepConfig,
     max_connections: usize,
 ) -> Result<(Duration, usize), SweepError> {
-    let idle_range = Duration::from_millis(1)..=Duration::from_secs(90);
     let idle_timeout = match config.idle_timeout {
-        Some(idle) if !idle_range.contains(&idle) => {
+        Some(idle) if !IDLE_TIMEOUT_RANGE.contains(&idle) => {
             return Err(SweepError::InvalidIdleTimeout {
                 millis: idle.as_millis(),
-                min_ms: idle_range.start().as_millis(),
-                max_ms: idle_range.end().as_millis(),
+                min_ms: IDLE_TIMEOUT_RANGE.start().as_millis(),
+                max_ms: IDLE_TIMEOUT_RANGE.end().as_millis(),
             });
         }
         Some(idle) => idle,
         None => DEFAULT_IDLE_TIMEOUT,
     };
     let pool_idle_per_host = match config.pool_idle_per_host {
-        Some(given) if !(1..=max_connections).contains(&given) => {
-            return Err(SweepError::InvalidPoolIdlePerHost {
-                given,
-                max: max_connections,
-            });
+        Some(given) if given == 0 => {
+            return Err(SweepError::InvalidPoolIdlePerHost { given, max: 1 });
         }
         Some(given) => given,
         None => max_connections.min(DEFAULT_POOL_IDLE_PER_HOST),
@@ -312,7 +307,32 @@ async fn sweep_id(
     Ok(pending)
 }
 
-
+fn validate_shared_transport(
+    response_body_limit: usize,
+    idle_timeout: Duration,
+    idle_per_host: usize,
+    connections: usize,
+) -> Result<(), SweepError> {
+    if !(1..=MAX_RESPONSE_BODY_LIMIT).contains(&response_body_limit) {
+        return Err(SweepError::InvalidConfig(
+            "response body limit must be in 1..=64 MiB",
+        ));
+    }
+    if !IDLE_TIMEOUT_RANGE.contains(&idle_timeout) {
+        return Err(SweepError::InvalidIdleTimeout {
+            millis: idle_timeout.as_millis(),
+            min_ms: IDLE_TIMEOUT_RANGE.start().as_millis(),
+            max_ms: IDLE_TIMEOUT_RANGE.end().as_millis(),
+        });
+    }
+    if !(1..=connections).contains(&idle_per_host) {
+        return Err(SweepError::InvalidPoolIdlePerHost {
+            given: idle_per_host,
+            max: connections,
+        });
+    }
+    Ok(())
+}
 fn unique_purpose<'borrow, 'catalog>(
     catalog: &'borrow RuntimeCatalog<'catalog>,
     matches: impl Fn(&PlanPurpose) -> bool,

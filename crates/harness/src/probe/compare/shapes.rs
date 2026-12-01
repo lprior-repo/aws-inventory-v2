@@ -196,48 +196,13 @@ fn nested_item(
 }
 
 #[cfg(test)]
-#[path = "fixture_catalog.rs"]
-mod fixture_catalog;
-
-
-#[cfg(test)]
-#[path = "../../../../catalog-tool/tests/support/bindings.rs"]
-mod fixture;
-#[cfg(test)]
 mod tests {
     use super::*;
     use inventory_core::catalog::Catalog;
-    fn extra_member_catalog() -> Result<Vec<u8>, Box<dyn std::error::Error>> {
-        fixture::compiled_with_model(
-            1,
-            |_| {},
-            |_| {},
-            |shapes| {
-                shapes.insert(
-                    "n#ParentItem".into(),
-                    serde_json::json!({
-                        "type":"structure","members":{"Id":{"target":"smithy.api#String"}}
-                    }),
-                );
-                shapes.insert(
-                    "n#ParentItems".into(),
-                    serde_json::json!({
-                        "type":"list","member":{"target":"n#ParentItem"}
-                    }),
-                );
-                shapes.insert("n#ParentOutput".into(), serde_json::json!({
-                    "type":"structure","members":{"Items":{"target":"n#ParentItems"},"NextToken":{"target":"smithy.api#String"}}
-                }));
-                shapes.insert("n#ListParents0".into(), serde_json::json!({
-                    "type":"operation","input":{"target":"n#Input"},"output":{"target":"n#ParentOutput"}
-                }));
-            },
-        )
-    }
     #[test]
     fn given_extra_describe_member_when_selected_item_models_are_checked_then_missing_reports_member()
     -> Result<(), Box<dyn std::error::Error>> {
-        let bytes = extra_member_catalog()?;
+        let bytes = super::super::tests::extra_member_catalog()?;
         let catalog = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&bytes)?;
         let parent = catalog
             .lookup("bindings", "ListParents0")
@@ -258,7 +223,7 @@ mod tests {
             "n#Parent":{"type":"structure","members":{"Id":{"target":"smithy.api#String"}}},
             "n#Child":{"type":"structure","members":{"Id":{"target":"smithy.api#String"},"Extra":{"target":"smithy.api#String"}}}
         }});
-        let bytes = fixture_catalog::compile_service(&model, "n#Compare")?;
+        let bytes = super::super::tests::fixture::compile_service(&model, "n#Compare")?;
         let catalog = Catalog::borrow(&bytes)?;
         let service = catalog.service("Compare")?.ok_or("service missing")?;
         let operation = service.operations()?.next().ok_or("operation missing")??;

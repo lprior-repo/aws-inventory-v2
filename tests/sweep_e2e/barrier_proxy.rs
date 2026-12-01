@@ -8,7 +8,7 @@ use http_body_util::{BodyExt, Full};
 use hyper::client::conn::http1;
 use hyper_util::rt::TokioIo;
 use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair};
-use rustls_pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer, ServerName};
+use rustls_pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, pem::PemObject};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -145,9 +145,12 @@ impl Drop for BarrierProxy {
         }
     }
 }
+
 fn signal_shutdown(sender: oneshot::Sender<()>) {
     match sender.send(()) {
-        Ok(()) | Err(()) => {}
+        Ok(()) => {}
+        // A dropped receiver means the proxy task already returned, so there is nothing left to stop.
+        Err(()) => {}
     }
 }
 
@@ -261,18 +264,11 @@ async fn send_upstream(
         .await
         .context("connecting to emulator with its private CA")?;
     let (mut sender, connection) = http1::handshake::<_, Full<Bytes>>(TokioIo::new(tls)).await?;
-    let connection_task = tokio::spawn(connection);
-    let response = sender.send_request(request.map(Full::new)).await;
-    let (parts, mut body) = match response {
-        Ok(response) => response.into_parts(),
-        Err(error) => {
-            stop_connection(connection_task).await?;
-            return Err(error.into());
-        }
-    };
-    let collected = collect_response(&mut body).await;
-    stop_connection(connection_task).await?;
-    let body = collected?;
+    let connection_task = ConnectionTask(tokio::spawn(connection));
+    let response = sender.send_request(request.map(Full::new)).await?;
+    let (parts, mut incoming) = response.into_parts();
+    let body = collect_response(&mut incoming).await?;
+    connection_task.stop().await?;
     let mut response = http::Response::builder().status(parts.status);
     *response
         .headers_mut()
@@ -286,30 +282,46 @@ async fn collect_response(body: &mut hyper::body::Incoming) -> Result<Vec<u8>> {
         let Some(frame) = body.frame().await else {
             return Ok(bytes);
         };
-        if let Ok(data) = frame.context("reading emulator HTTP response")?.into_data() {
-            let total = bytes
-                .len()
-                .checked_add(data.len())
-                .context("emulator response size overflow")?;
-            ensure!(
-                total <= MAX_READ_BYTES,
-                "emulator response exceeds its configured limit"
-            );
-            bytes
-                .try_reserve(data.len())
-                .context("reserving bounded emulator response space")?;
-            bytes.extend_from_slice(&data);
-        }
+        let data = match frame.context("reading emulator HTTP response")?.into_data() {
+            Ok(data) => data,
+            // Trailers cannot survive the rebuild of the response for the SDK client, so fail instead of dropping them.
+            Err(_) => {
+                anyhow::bail!("emulator response carried trailers, which the proxy cannot forward")
+            }
+        };
+        let total = bytes
+            .len()
+            .checked_add(data.len())
+            .context("emulator response size overflow")?;
+        ensure!(
+            total <= MAX_READ_BYTES,
+            "emulator response exceeds its configured limit"
+        );
+        bytes
+            .try_reserve(data.len())
+            .context("reserving bounded emulator response space")?;
+        bytes.extend_from_slice(&data);
     }
     anyhow::bail!("emulator response exceeded its bounded frame budget")
 }
 
-async fn stop_connection(task: JoinHandle<hyper::Result<()>>) -> Result<()> {
-    task.abort();
-    match task.await {
-        Err(error) if error.is_cancelled() => Ok(()),
-        Err(error) => Err(error.into()),
-        Ok(()) => Ok(()),
+/// Owns the hyper connection driver. Dropping it, including when an outer deadline cancels the request, aborts the socket task.
+struct ConnectionTask(JoinHandle<hyper::Result<()>>);
+
+impl ConnectionTask {
+    async fn stop(mut self) -> Result<()> {
+        self.0.abort();
+        match (&mut self.0).await {
+            Err(error) if error.is_cancelled() => Ok(()),
+            Err(error) => Err(error.into()),
+            Ok(outcome) => Ok(outcome?),
+        }
+    }
+}
+
+impl Drop for ConnectionTask {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }
 
@@ -369,7 +381,7 @@ fn parse_request(bytes: &[u8]) -> Result<Option<(Request<Bytes>, Option<Continua
         headers.get(header::TRANSFER_ENCODING).is_none(),
         "proxy does not accept chunked AWS requests"
     );
-    let length = content_length(&headers)?;
+    let length = content_length(&method, &headers)?;
     ensure!(
         length <= MAX_REQUEST_BYTES,
         "proxy request body exceeds its configured limit"

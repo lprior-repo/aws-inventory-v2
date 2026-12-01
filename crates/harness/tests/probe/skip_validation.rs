@@ -1,4 +1,4 @@
-use super::{catalog, TestResult};
+use super::{TestResult, catalog};
 use catalog_tool::overlay::{Origin, ServiceOverlay};
 use catalog_tool::runtime_catalog::RuntimeCatalogCompileError;
 use catalog_tool::{kind_map, names, overlay};
@@ -227,8 +227,8 @@ fn receipt(catalog: &RuntimeCatalog<'_>) -> TestResult<overlay::SkipEvidence> {
 }
 
 #[test]
-fn given_hand_written_skip_without_evidence_when_parsed_then_evidence_error_is_returned(
-) -> TestResult {
+fn given_hand_written_skip_without_evidence_when_parsed_then_evidence_error_is_returned()
+-> TestResult {
     for (origin, reviewer) in [(Origin::Hand, "reviewer"), (Origin::Generated, "generated")] {
         let text =
             format!("format = 1\nreviewed = \"2026-11-24\"\nreviewer = \"{reviewer}\"\n{ENTRY}");
@@ -257,8 +257,8 @@ fn given_receipt_for_another_pair_when_compiled_then_no_skip_is_authorized() -> 
 }
 
 #[test]
-fn given_catalog_inputs_changed_when_compiled_then_the_old_receipt_cannot_authorize_skip(
-) -> TestResult {
+fn given_catalog_inputs_changed_when_compiled_then_the_old_receipt_cannot_authorize_skip()
+-> TestResult {
     let old = pools(None, CHILD_KIND, false, None, false, |_| {})?;
     let old_catalog = RuntimeCatalog::from_bytes(&old)?;
     let stale = receipt(&old_catalog)?;
@@ -357,8 +357,8 @@ fn given_cross_service_consumer_when_compiled_then_local_skip_keeps_its_identity
 }
 
 #[test]
-fn given_bootstrap_carrier_when_generating_catalog_then_skip_is_refused_before_encoding(
-) -> TestResult {
+fn given_bootstrap_carrier_when_generating_catalog_then_skip_is_refused_before_encoding()
+-> TestResult {
     use kind_map::BootstrapMapping;
     let base = pools(None, CHILD_KIND, false, None, false, |_| {})?;
     let catalog = RuntimeCatalog::from_bytes(&base)?;
@@ -403,11 +403,10 @@ fn given_different_kind_skip_when_compiled_then_kind_loss_is_refused() -> TestRe
     let error = pools(Some(&receipt), OTHER_KIND, false, None, false, |_| {})
         .err()
         .ok_or("child kind loss accepted")?;
-    assert!(
-        error
-            .to_string()
-            .contains("skip parent does not emit child kind"),
-        "{error}"
-    );
+    assert!(matches!(
+        error.downcast_ref::<RuntimeCatalogCompileError>(),
+        Some(RuntimeCatalogCompileError::CapabilityContext { operation, .. })
+            if operation == "skip"
+    ));
     Ok(())
 }

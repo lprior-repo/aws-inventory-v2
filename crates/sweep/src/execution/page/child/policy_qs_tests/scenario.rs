@@ -117,19 +117,15 @@ impl<'a, 'c> Scenario<'a, 'c> {
         )])
         .await?;
         let context = replay
-            .context(
-                region.as_str(),
-                plan.service_name(),
-                plan.operation_name(),
-            )
+            .context(region.as_str(), plan.service_name(), plan.operation_name())
             .await?;
-        let _ = crate::sdk_test_support::invoke(
+        crate::sdk_test_support::invoke(
             &context,
             plan.service_name(),
             plan.operation_name(),
             value_from_record(&request)?,
         )
-        .await;
+        .await?;
         let mut requests = replay.captured_requests()?.into_iter();
         let captured = requests.next().ok_or("SDK issued no native page request")?;
         if requests.next().is_some() {

@@ -1,4 +1,5 @@
 use std::{
+    cell::Cell,
     error::Error,
     future::pending,
     sync::{
@@ -229,5 +230,34 @@ async fn retry_after_cooldown_and_rejected_hint_path_are_preserved() -> TestResu
         Err(ApiError::RetryAfterRejected(_))
     ));
     sleep(Duration::from_millis(1)).await;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn retry_after_cooldown_admits_exactly_at_deadline() -> TestResult {
+    let executor = ApiExecutor::new(config(1))?;
+    let throttled = executor
+        .execute("cooldown", || async {
+            Err::<(), _>(ApiError::RetryAfter {
+                kind: RetryKind::Transient,
+                message: "wait".into(),
+                retry_after: RetryAfter::Delay(Duration::from_millis(20)),
+            })
+        })
+        .await;
+    assert!(matches!(throttled, Err(ApiError::Exhausted(_))));
+    let cooldown_end = Instant::now() + Duration::from_millis(20);
+    let admitted_at = Cell::new(None);
+    let fresh = executor.execute("cooldown", || async {
+        admitted_at.set(Some(Instant::now()));
+        Ok(())
+    });
+    let blocked_before_cooldown = async {
+        sleep(Duration::from_millis(19)).await;
+        assert_eq!(admitted_at.get(), None);
+    };
+    let (fresh, ()) = tokio::join!(fresh, blocked_before_cooldown);
+    fresh?;
+    assert_eq!(admitted_at.get(), Some(cooldown_end));
     Ok(())
 }

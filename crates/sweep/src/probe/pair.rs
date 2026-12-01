@@ -232,6 +232,7 @@ impl<'a, 'catalog> ProbeSession<'a, 'catalog> {
             plan,
             endpoint: &endpoint,
             endpoint_override: probe.scope.endpoint_override,
+            endpoint_url: None,
             base,
             fields: &fields,
             metrics: &metrics,

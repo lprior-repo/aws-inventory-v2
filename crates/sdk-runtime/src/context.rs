@@ -33,13 +33,13 @@ struct ClientFlightGuard {
 
 impl Drop for ClientFlightGuard {
     fn drop(&mut self) {
-        if let Ok(mut flights) = self.shared.sdk_client_flights.entries.lock() {
-            if matches!(
+        if let Ok(mut flights) = self.shared.sdk_client_flights.entries.lock()
+            && matches!(
                 flights.get(&self.key),
                 Some(flight) if Arc::ptr_eq(flight, &self.signal)
-            ) {
-                drop(flights.remove(&self.key));
-            }
+            )
+        {
+            drop(flights.remove(&self.key));
         }
         self.signal.send_replace(true);
     }
@@ -183,7 +183,7 @@ impl Context {
     pub fn endpoint_url(&self) -> Option<&str> {
         self.scoped_endpoint_url
             .as_deref()
-            .or_else(|| self.base_endpoint_url.as_deref())
+            .or(self.base_endpoint_url.as_deref())
     }
 
     pub fn timeout(&self) -> Duration {
@@ -509,24 +509,52 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn client_cache_is_context_local_and_body_limit_scoped() -> Result<(), Box<dyn Error>> {
+    async fn client_cache_is_context_local_and_body_limit_scoped() {
+        let first_options = options(credentials("first"), 64);
         let first = Context::new(options(credentials("first"), 64)?).await?;
         let second = Context::new(options(credentials("second"), 64)?).await?;
 
-        assert_eq!(first.sdk_client("test-service", 64, || 1_u8)?, 1);
-        assert_eq!(first.sdk_client("test-service", 64, || 2_u8)?, 1);
-        assert_eq!(second.sdk_client("test-service", 64, || 3_u8)?, 3);
+        let result = first.sdk_client("test-service", 64, || 1_u8);
+        assert!(result.is_ok(), "first sdk_client failed: {:?}", result);
+        assert_eq!(result.unwrap(), 1);
+        let result = first.sdk_client("test-service", 64, || 2_u8);
+        assert!(
+            result.is_ok(),
+            "first sdk_client (cached) failed: {:?}",
+            result
+        );
+        assert_eq!(result.unwrap(), 1);
+        let result = second.sdk_client("test-service", 64, || 3_u8);
+        assert!(result.is_ok(), "second sdk_client failed: {:?}", result);
+        assert_eq!(result.unwrap(), 3);
 
-        let exclusions = MemberExclusions::new([FieldId::new(7)?])?;
+        let field_id = FieldId::new(7);
+        assert!(field_id.is_ok(), "FieldId::new failed: {:?}", field_id);
+        let exclusions = MemberExclusions::new([field_id.unwrap()]);
+        assert!(
+            exclusions.is_ok(),
+            "MemberExclusions::new failed: {:?}",
+            exclusions
+        );
+        let exclusions = exclusions.unwrap();
         let excluded = first.with_exclusions(exclusions);
         assert_eq!(excluded.exclusions(), exclusions);
         assert_eq!(first.exclusions(), MemberExclusions::default());
-        assert_eq!(excluded.sdk_client("test-service", 64, || 9_u8)?, 1);
+        let result = excluded.sdk_client("test-service", 64, || 9_u8);
+        assert!(result.is_ok(), "excluded sdk_client failed: {:?}", result);
+        assert_eq!(result.unwrap(), 1);
 
-        let smaller = first.with_max_body_bytes(32)?;
-        assert_eq!(smaller.sdk_client("test-service", 32, || 4_u8)?, 4);
-        assert!(first.sdk_client("test-service", 32, || 5_u8).is_err());
-        Ok(())
+        let smaller = first.with_max_body_bytes(32);
+        assert!(smaller.is_ok(), "with_max_body_bytes failed: {:?}", smaller);
+        let smaller = smaller.unwrap();
+        let result = smaller.sdk_client("test-service", 32, || 4_u8);
+        assert!(result.is_ok(), "smaller sdk_client failed: {:?}", result);
+        assert_eq!(result.unwrap(), 4);
+        let result = first.sdk_client("test-service", 32, || 5_u8);
+        assert!(
+            result.is_err(),
+            "first sdk_client (small limit) should have failed"
+        );
     }
     #[tokio::test]
     async fn discovery_client_cache_is_region_scoped() -> Result<(), Box<dyn Error>> {
@@ -562,13 +590,10 @@ mod tests {
         let first_started = refresh_started.clone();
         let first = context
             .sdk_client_with_reloader("reload-service", 64, || async move {
-                Ok((
-                    1_u8,
-                    async move {
-                        first_count.fetch_add(1, Ordering::SeqCst);
-                        first_started.notify_one();
-                    },
-                ))
+                Ok((1_u8, async move {
+                    first_count.fetch_add(1, Ordering::SeqCst);
+                    first_started.notify_one();
+                }))
             })
             .await?;
         refresh_started.notified().await;

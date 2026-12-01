@@ -407,7 +407,7 @@ pub(crate) fn convert_shape_0080(value: &(), depth: usize, _exclusions: &invento
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
     }
-    let _ = value;
+    drop(value);
     Ok(inventory_core::record::Value::Null)
 }
 

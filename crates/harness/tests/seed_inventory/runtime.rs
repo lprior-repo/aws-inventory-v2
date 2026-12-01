@@ -168,7 +168,7 @@ fn credentials(path: &Path) -> TestResult<Credentials> {
     Ok(Credentials::new(
         id.ok_or("owned emulator credentials lack access key")?,
         secret.ok_or("owned emulator credentials lack secret key")?,
-        token,
+        token.map(str::to_owned),
         None,
         "native-seed-test",
     ))

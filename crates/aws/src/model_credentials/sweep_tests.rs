@@ -28,10 +28,11 @@ async fn given_profile_when_sweep_requests_provider_then_region_and_sdk_credenti
     assert_eq!(CredentialSource::region(&profile), "us-east-2");
     let provider = CredentialSource::credentials_provider(&profile);
     let credentials = provider.provide_credentials().await?;
-    assert_eq!(format!("{credentials:?}"), "Credentials([REDACTED])");
+    let debug = format!("{credentials:?}");
+    assert!(!debug.contains("private-test-secret"));
+    assert!(debug.contains("** redacted **"));
     Ok(())
 }
-
 
 #[tokio::test]
 async fn given_invalid_provider_credentials_when_sweep_resolves_provider_then_failure_is_redacted()
@@ -47,5 +48,3 @@ async fn given_invalid_provider_credentials_when_sweep_resolves_provider_then_fa
     assert!(!format!("{failure:?}").contains("private-test-secret"));
     Ok(())
 }
-
-

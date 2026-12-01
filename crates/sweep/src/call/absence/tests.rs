@@ -167,7 +167,7 @@ fn given_organizations_not_in_use_when_sdk_error_finishes_then_absence_retains_r
         Some("AWSOrganizationsNotInUseException"),
         "Organizations is not in use",
     );
-    let answer = validate_status(plan, error)?.decode(plan, false);
+    let answer = validate_status(plan, error)?.decode();
     assert!(
         matches!(answer, Err(SweepError::Absent(reason)) if reason == "Organizations is not in use")
     );

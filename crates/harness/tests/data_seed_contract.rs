@@ -233,7 +233,7 @@ async fn execute(
     let credentials = Credentials::new(
         "SEEDCONTRACT",
         "contract-secret",
-        Some("contract-token"),
+        Some("contract-token".to_owned()),
         None,
         "seed-contract-test",
     );
@@ -414,7 +414,7 @@ async fn run_report_with_topic_binding(
     let credentials = Credentials::new(
         "SEEDCONTRACT",
         "contract-secret",
-        Some("contract-token"),
+        Some("contract-token".to_owned()),
         None,
         "seed-contract-test",
     );

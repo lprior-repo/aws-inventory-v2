@@ -78,6 +78,7 @@ async fn execute(
         plan,
         endpoint: &endpoint,
         endpoint_override: context.config.endpoint_override()?,
+        endpoint_url: None,
         base: &base,
         fields: &[],
         metrics: context.metrics,

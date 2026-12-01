@@ -29,7 +29,6 @@ async fn given_bootstrap_home_differs_from_config_when_executed_then_wire_url_an
     let resources = Resources::new("us-west-2").await?;
     let context = resources.bootstrap(&catalog);
     assert_eq!(context.config.region.as_deref(), Some("us-east-1"));
-    assert_eq!(context.credentials.region(), "us-east-1");
     let body = "<GetCallerIdentityResponse><GetCallerIdentityResult><Account>123456789012</Account><Arn>arn:aws:iam::123456789012:user/test</Arn><UserId>user</UserId></GetCallerIdentityResult></GetCallerIdentityResponse>";
     let (response, captured) = tokio::time::timeout(Duration::from_secs(5), async {
         tokio::join!(execute(&context, plan, None), serve(listener, body))

@@ -69,12 +69,7 @@ fn given_partition_scoped_summary_arns_when_identity_is_derived_then_foreign_sco
                 ),
                 "not-an-arn".to_owned(),
             ] {
-                let body = page(
-                    items,
-                    vec![json!({(field):hostile})],
-                    None,
-                    "nextToken",
-                );
+                let body = page(items, vec![json!({(field):hostile})], None, "nextToken");
                 let response = crate::sdk_test_support::record_from_json(&fields, &body)?;
                 let selected = record::item_records(&response, plan.items())?;
                 let row = selected.first().ok_or("hostile row absent")?;

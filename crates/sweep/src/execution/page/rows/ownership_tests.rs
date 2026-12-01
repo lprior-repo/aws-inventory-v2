@@ -173,8 +173,8 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 #[test]
-fn given_fixture_page_when_rows_move_into_observations_then_pre_change_bytes_and_hashes_are_exact(
-) -> TestResult {
+fn given_fixture_page_when_rows_move_into_observations_then_pre_change_bytes_and_hashes_are_exact()
+-> TestResult {
     let catalog = fixture::catalog()?;
     let plan = fixture::plan(&catalog, "iottwinmaker", "ListWorkspaces")?;
     let rows = page_rows(plan)?;
@@ -302,8 +302,8 @@ fn assert_references_match(actual: &[UnresolvedReference], expected: &[Unresolve
 }
 
 #[test]
-fn given_scene_page_and_workspace_request_when_prepared_then_nonempty_references_match_legacy(
-) -> TestResult {
+fn given_scene_page_and_workspace_request_when_prepared_then_nonempty_references_match_legacy()
+-> TestResult {
     let bytes = crate::execution::test_catalog::compile(
         "iottwinmaker",
         "2021-11-29",

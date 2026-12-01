@@ -35,7 +35,8 @@ fn given_region_list_when_roots_are_routed_then_request_record_uses_actual_reque
         let Some(ValueRef::List(actual)) = request.root().get_field(match regions {
             Key::Field(field) => field,
             Key::Name(_) => return Err("region field must use its catalog ID".into()),
-        })? else {
+        })?
+        else {
             return Err("region list missing from request".into());
         };
         assert_eq!(actual.count()?, 1);

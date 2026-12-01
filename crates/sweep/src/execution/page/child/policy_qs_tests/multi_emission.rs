@@ -59,13 +59,8 @@ async fn sdk_response(
             .await?;
     let progress = crate::control::Progress::new(None);
     let context = resources.runtime(catalog, &scenario.store, &progress)?;
-    let prepared = page::preparation::prepare(
-        &context,
-        lease,
-        plan,
-        &cursor::Cursor::default(),
-    )
-    .await?;
+    let prepared =
+        page::preparation::prepare(&context, lease, plan, &cursor::Cursor::default()).await?;
     Ok(prepared.send(&context, plan).await?)
 }
 

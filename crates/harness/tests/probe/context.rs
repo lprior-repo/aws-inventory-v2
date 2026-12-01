@@ -6,8 +6,8 @@ use inventory_core::{
 };
 use inventory_engine::limiter::{ApiExecutor, ExecutorConfig};
 use inventory_sdk_runtime::{
-    shared_http_client, Context as SdkContext, ContextOptions, HttpClientOptions,
-    DEFAULT_MAX_BODY_BYTES,
+    Context as SdkContext, ContextOptions, DEFAULT_MAX_BODY_BYTES, HttpClientOptions,
+    shared_http_client,
 };
 use inventory_sweep::{ProbeAnswer, SweepError};
 use std::{path::PathBuf, time::Duration};
@@ -65,27 +65,28 @@ impl Context {
         service: &str,
         operation: &str,
         account: Option<&AccountId>,
-    ) -> Result<ProbeAnswer, SweepError> {
-        inventory_sweep::validate_sdk_catalog(catalog)?;
-        let plan = catalog
-            .lookup(service, operation)
-            .ok_or(SweepError::InvalidConfig("fixture plan missing"))?;
-        let context = self
-            .sdk_context()
+    ) -> TestResult<Result<ProbeAnswer, SweepError>> {
+        let context = self.sdk_context().await?;
+        let outcome: Result<ProbeAnswer, SweepError> = async {
+            inventory_sweep::validate_sdk_catalog(catalog)?;
+            let plan = catalog
+                .lookup(service, operation)
+                .ok_or(SweepError::InvalidConfig("fixture plan missing"))?;
+            inventory_sweep::call_once(
+                catalog,
+                &context,
+                &self.executor,
+                plan,
+                inventory_sweep::ProbeScope {
+                    region: &self.region,
+                    account,
+                    endpoint_override: Some(&self.endpoint),
+                },
+            )
             .await
-            .map_err(|_| SweepError::Operation("probe SDK context setup failed"))?;
-        inventory_sweep::call_once(
-            catalog,
-            &context,
-            &self.executor,
-            plan,
-            inventory_sweep::ProbeScope {
-                region: &self.region,
-                account,
-                endpoint_override: Some(&self.endpoint),
-            },
-        )
-        .await
+        }
+        .await;
+        Ok(outcome)
     }
 
     pub async fn sdk_context(&self) -> TestResult<SdkContext> {

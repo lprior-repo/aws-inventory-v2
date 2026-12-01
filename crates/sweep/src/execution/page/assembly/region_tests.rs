@@ -24,9 +24,7 @@ async fn given_non_home_workspace_arn_when_page_assembled_then_whole_key_uses_re
             ("workspaceId", Value::Text("one".to_owned())),
             (
                 "arn",
-                Value::Text(
-                    "arn:aws:iottwinmaker:us-west-2:123456789012:workspace/one".to_owned(),
-                ),
+                Value::Text("arn:aws:iottwinmaker:us-west-2:123456789012:workspace/one".to_owned()),
             ),
             ("creationDateTime", Value::Time(Time::new(0, 0)?)),
             ("updateDateTime", Value::Time(Time::new(1, 0)?)),
@@ -139,10 +137,7 @@ async fn given_global_role_lease_when_page_assembled_then_whole_key_remains_glob
                 "Arn",
                 Value::Text("arn:aws:iam::123456789012:role/worker".to_owned()),
             ),
-            (
-                "CreateDate",
-                Value::Time(Time::new(1_704_067_200, 0)?),
-            ),
+            ("CreateDate", Value::Time(Time::new(1_704_067_200, 0)?)),
         ])?],
     )?;
     let (parts, request_region) = prepare_page(&catalog, plan, record, Region::Global).await?;

@@ -17,6 +17,7 @@ use crate::{
     worker::{Completed, Worker},
 };
 use assertions::Image;
+pub(super) const CHANGED_INSTANCE_ID: &str = "i-00000000";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB; actual CLI with local TLS AWS protocol fixture"]
@@ -122,7 +123,7 @@ async fn changed_and_denied(
     let changed = worker
         .run(Phase::ChangedMissing.label(), session.fixture.root.path())
         .await?;
-    check_job(&changed, JobState::Complete, 23, 1)?;
+    check_job(&changed, JobState::Complete, 11, 1)?;
     let _sweeps = assertions::settled(session, true).await?;
     assertions::sql_state(session, Image::Changed).await?;
     ensure!(
@@ -140,7 +141,7 @@ async fn changed_and_denied(
     let denied = worker
         .run(Phase::DeniedMissing.label(), session.fixture.root.path())
         .await?;
-    check_job(&denied, JobState::Partial, 18, 0)?;
+    check_job(&denied, JobState::Partial, 9, 0)?;
     let _sweeps = assertions::settled(session, false).await?;
     assertions::sql_state(session, Image::Changed).await?;
     ensure!(
@@ -223,7 +224,9 @@ fn retries(script: &Script) -> Result<()> {
     let history = script.history()?;
     let items = history
         .iter()
-        .filter(|attempt| attempt.phase == Phase::InitialRetry && attempt.operation == "DescribeInstances")
+        .filter(|attempt| {
+            attempt.phase == Phase::InitialRetry && attempt.operation == "DescribeInstances"
+        })
         .collect::<Vec<_>>();
     ensure!(
         items.len() == 6,
@@ -258,7 +261,7 @@ fn one_change(before: &[Snapshot], after: &[Snapshot]) -> Result<()> {
             .iter()
             .find(|row| row.0 == old.0 && row.1 == old.1 && row.2 == old.2)
             .context("native resource disappeared")?;
-        if old.0 == FIRST && old.2 == "item-000000" {
+        if old.0 == FIRST && old.2 == CHANGED_INSTANCE_ID {
             ensure!(
                 new.3 != old.3 && new.4 == old.4 && new.5 > old.5,
                 "changed value did not retain first_seen and advance hash/last_changed"

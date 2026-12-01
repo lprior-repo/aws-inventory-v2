@@ -21,9 +21,8 @@ fn state() -> Result<SeedState, SeedError> {
 async fn given_unreviewed_mutation_when_scenario_runs_then_preflight_rejects_before_transport()
 -> TestResult {
     let bytes = std::fs::read(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(
-            "../../../../aws-inventory-v2/.local/runs/live-full.yusGyrKR/aws-api.catalog",
-        ),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../../aws-inventory-v2/.local/runs/live-full.yusGyrKR/aws-api.catalog"),
     )?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let scenario = SeedScenario::new(vec![SeedStep::auxiliary(
@@ -78,8 +77,8 @@ fn observed() -> Result<Record, SeedError> {
 }
 
 #[test]
-fn given_account_scope_when_response_identity_recorded_then_key_is_global_and_transport_region_stays(
-) -> TestResult {
+fn given_account_scope_when_response_identity_recorded_then_key_is_global_and_transport_region_stays()
+-> TestResult {
     let mut state = state()?;
     let spec = spec(
         PreparedIdentity::Response(vec![Selector::Field(FieldId::new(1)?)]),
@@ -120,8 +119,8 @@ fn given_account_scope_when_response_identity_recorded_then_key_is_global_and_tr
 }
 
 #[test]
-fn given_unit_response_when_request_identity_recorded_then_explicit_provenance_and_context_are_used(
-) -> TestResult {
+fn given_unit_response_when_request_identity_recorded_then_explicit_provenance_and_context_are_used()
+-> TestResult {
     let mut state = state()?;
     let spec = spec(
         PreparedIdentity::Request {
@@ -161,8 +160,8 @@ fn given_unit_response_when_request_identity_recorded_then_explicit_provenance_a
 }
 
 #[test]
-fn given_auxiliary_response_when_selected_then_map_names_and_list_indices_return_actual_values(
-) -> TestResult {
+fn given_auxiliary_response_when_selected_then_map_names_and_list_indices_return_actual_values()
+-> TestResult {
     let mut state = state()?;
     record_output(
         &mut state,
@@ -189,25 +188,25 @@ fn given_auxiliary_response_when_selected_then_map_names_and_list_indices_return
         materialize::output_value(&state, StepId::new(0), &list_path)?,
         Value::Text(String::from("observed-child"))
     );
-    assert!(materialize::output_value(
-        &state,
-        StepId::new(0),
-        &[Selector::Field(FieldId::new(9)?)]
-    )
-    .is_err());
-    assert!(materialize::output_value(
-        &state,
-        StepId::new(0),
-        &[Selector::Field(FieldId::new(2)?), Selector::Index(1)]
-    )
-    .is_err());
+    assert!(
+        materialize::output_value(&state, StepId::new(0), &[Selector::Field(FieldId::new(9)?)])
+            .is_err()
+    );
+    assert!(
+        materialize::output_value(
+            &state,
+            StepId::new(0),
+            &[Selector::Field(FieldId::new(2)?), Selector::Index(1)]
+        )
+        .is_err()
+    );
     assert!(state.generic_oracle(&[])?.resources.is_empty());
     Ok(())
 }
 
 #[test]
-fn given_nested_list_placeholder_when_materialized_then_encoded_request_contains_observed_output(
-) -> TestResult {
+fn given_nested_list_placeholder_when_materialized_then_encoded_request_contains_observed_output()
+-> TestResult {
     let mut state = state()?;
     record_output(
         &mut state,
@@ -248,8 +247,8 @@ fn given_nested_list_placeholder_when_materialized_then_encoded_request_contains
 }
 
 #[test]
-fn given_invalid_caller_context_when_parsed_then_account_or_partition_cannot_be_fabricated(
-) -> TestResult {
+fn given_invalid_caller_context_when_parsed_then_account_or_partition_cannot_be_fabricated()
+-> TestResult {
     assert_eq!(
         identity::caller_identity("123456789012", "arn:aws:iam::123456789012:user/test")?,
         (AccountId::parse("123456789012")?, String::from("aws"))
@@ -263,8 +262,8 @@ fn given_invalid_caller_context_when_parsed_then_account_or_partition_cannot_be_
 }
 
 #[test]
-fn given_invalid_request_identity_when_materialized_then_missing_or_nontext_values_are_rejected(
-) -> TestResult {
+fn given_invalid_request_identity_when_materialized_then_missing_or_nontext_values_are_rejected()
+-> TestResult {
     let state = state()?;
     let spec = spec(
         PreparedIdentity::Request {
@@ -275,13 +274,15 @@ fn given_invalid_request_identity_when_materialized_then_missing_or_nontext_valu
     )?;
     let record = sdk::input_record(std::iter::empty::<(Vec<FieldId>, Value)>())?;
     assert!(identity::resources(&state, StepId::new(0), &spec, &record, &[]).is_err());
-    assert!(identity::resources(
-        &state,
-        StepId::new(0),
-        &spec,
-        &record,
-        &[(vec![FieldId::new(2)?], Value::Int(7))]
-    )
-    .is_err());
+    assert!(
+        identity::resources(
+            &state,
+            StepId::new(0),
+            &spec,
+            &record,
+            &[(vec![FieldId::new(2)?], Value::Int(7))]
+        )
+        .is_err()
+    );
     Ok(())
 }

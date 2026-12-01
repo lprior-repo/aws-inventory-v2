@@ -161,6 +161,7 @@ fn reachable_shapes<'a>(
     let pending = input
         .fields
         .iter()
+        .filter(|field| field_uses_converter(field))
         .map(|field| field.shape.name.clone())
         .collect::<BTreeSet<_>>();
     let bound = input.fields.len().saturating_add(shapes.len());
@@ -177,6 +178,11 @@ fn reachable_shapes<'a>(
                             shape
                                 .members
                                 .iter()
+                                .filter(|field| match shape.kind.as_str() {
+                                    "structure" => field_uses_converter(field),
+                                    "union" => field.sdk_variant_payload_type.is_some(),
+                                    _ => false,
+                                })
                                 .map(|member| member.shape.name.clone())
                                 .chain(
                                     shape
@@ -211,6 +217,10 @@ fn field_ids(fields: &[FieldModel]) -> String {
         .map(|field| field.id.to_string())
         .collect::<Vec<_>>()
         .join(", ")
+}
+fn field_uses_converter(field: &FieldModel) -> bool {
+    field.sdk_name.is_some()
+        && !(field.shape.kind == "string" && has_datetime_storage(&field.sdk_storage_type))
 }
 
 fn emit_field_setter(field: &FieldModel, map: &str) -> Result<String, CodegenError> {
@@ -247,10 +257,16 @@ fn emit_field_setter(field: &FieldModel, map: &str) -> Result<String, CodegenErr
     } else {
         converted
     };
+    let missing = if field.required {
+        format!(
+            "None => return Err(input_value_error({:?})),",
+            format!("missing required field {}", field.name)
+        )
+    } else {
+        "None => builder,".to_owned()
+    };
     Ok(format!(
-        "let builder = match {lookup} {{ Some(field_value) => builder.set_{sdk_name}(Some({payload})), None if {} => return Err(input_value_error({:?})), None => builder, }};",
-        field.required,
-        format!("missing required field {}", field.name)
+        "let builder = match {lookup} {{ Some(field_value) => builder.set_{sdk_name}(Some({payload})), {missing} }};"
     ))
 }
 fn has_datetime_storage(storage: &str) -> bool {
@@ -328,7 +344,7 @@ fn float_body(shape: &ShapeModel) -> Result<String, CodegenError> {
             name = shape.name
         ),
         "f32" => format!(
-            "{{ let number = value.to_f64(); if number.is_finite() {{ let converted = number as f32; if converted.is_finite() {{ Ok(converted) }} else {{ Err(input_value_error({name:?})) }} }} else {{ Err(input_value_error({name:?})) }} }}",
+            "{{ let number = value.to_f64(); match number.to_string().parse::<f32>() {{ Ok(converted) if converted.is_finite() => Ok(converted), _ => Err(input_value_error({name:?})) }} }}",
             name = shape.name
         ),
         kind => return Err(unsupported(&shape.name, kind)),
@@ -344,12 +360,14 @@ fn list_body(shape: &ShapeModel) -> Result<String, CodegenError> {
         .member
         .as_ref()
         .ok_or_else(|| unsupported(&shape.name, "list member missing"))?;
-    let element = element_expression(
-        &format!("convert_{}", converter_name(&member.name)),
-        sparse_list(&shape.sdk_type),
-    );
+    let convert = format!("convert_{}", converter_name(&member.name));
+    let mapper = if sparse_list(&shape.sdk_type) {
+        format!("|value| {}", element_expression(&convert, true))
+    } else {
+        convert
+    };
     Ok(format!(
-        "match value {{ inventory_core::record::Value::List(values) => values.iter().map(|value| {element}).collect::<Result<{}, inventory_sdk_runtime::SdkServiceError>>(), _ => Err(input_value_error({:?})) }}",
+        "match value {{ inventory_core::record::Value::List(values) => values.iter().map({mapper}).collect::<Result<{}, inventory_sdk_runtime::SdkServiceError>>(), _ => Err(input_value_error({:?})) }}",
         shape.sdk_type, shape.name
     ))
 }
@@ -450,15 +468,11 @@ fn unsupported(name: &str, kind: &str) -> CodegenError {
 /// The byte encoding and trailing length preserve uniqueness after normalizing the readable prefix.
 fn converter_name(name: &str) -> String {
     let readable = name
-        .chars()
-        .map(|character| {
-            if character.is_ascii_alphanumeric() {
-                character.to_ascii_lowercase()
-            } else {
-                '_'
-            }
-        })
-        .collect::<String>();
+        .split(|character: char| !character.is_ascii_alphanumeric())
+        .filter(|part| !part.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect::<Vec<_>>()
+        .join("_");
     let encoded = name.bytes().fold(
         String::with_capacity(name.len().saturating_mul(2)),
         |mut encoded, byte| {
@@ -466,7 +480,11 @@ fn converter_name(name: &str) -> String {
             encoded
         },
     );
-    format!("{readable}_{encoded}_{}", name.len())
+    if readable.is_empty() {
+        format!("{encoded}_{}", name.len())
+    } else {
+        format!("{readable}_{encoded}_{}", name.len())
+    }
 }
 
 fn compact(ty: &str) -> String {

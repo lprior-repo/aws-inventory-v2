@@ -83,13 +83,13 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         let context = replay
             .context(region.as_str(), plan.service_name(), plan.operation_name())
             .await?;
-        let _ = crate::sdk_test_support::invoke(
+        crate::sdk_test_support::invoke(
             &context,
             plan.service_name(),
             plan.operation_name(),
             value_from_record(&request)?,
         )
-        .await;
+        .await?;
         let mut requests = replay.captured_requests()?.into_iter();
         let captured = requests.next().ok_or("SDK issued no native page request")?;
         if requests.next().is_some() {
@@ -112,7 +112,8 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
     ) -> TestResult {
         let fields = crate::sdk_test_support::production_fields()?;
         let response = crate::sdk_test_support::record_from_json(&fields, &body)?;
-        self.apply_record(catalog, plan, lease, request, response).await
+        self.apply_record(catalog, plan, lease, request, response)
+            .await
     }
 
     pub(super) async fn apply_record(
@@ -123,7 +124,6 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         request: &Record,
         response: Record,
     ) -> TestResult {
-
         let executor = inventory_engine::limiter::ApiExecutor::new(
             inventory_engine::limiter::ExecutorConfig::default(),
         )?;
@@ -160,14 +160,13 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         .await?;
         self.commit_parts(lease, parts).await
     }
-    async fn commit_parts(
-        &self,
-        lease: WorkLease,
-        parts: super::super::PageParts,
-    ) -> TestResult {
+    async fn commit_parts(&self, lease: WorkLease, parts: super::super::PageParts) -> TestResult {
         let done = parts.next.is_none();
         let (next_token, continuation_digest) = parts.next.map_or((None, None), |advance| {
-            (Some(advance.cursor.into_bytes()), advance.continuation_digest)
+            (
+                Some(advance.cursor.into_bytes()),
+                advance.continuation_digest,
+            )
         });
         self.store
             .commit_page(PageCommit {
@@ -185,5 +184,4 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             .await?;
         Ok(())
     }
-
 }

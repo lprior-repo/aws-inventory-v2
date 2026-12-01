@@ -16,7 +16,7 @@ fn given_login_profile_when_missing_or_denied_then_only_no_such_entity_is_empty(
             "profile absent",
         ),
     )?
-    .decode(plan, false);
+    .decode();
     assert!(matches!(absence, Err(SweepError::Absent(reason)) if reason == "profile absent"));
     assert!(matches!(
         validate_status(
@@ -25,14 +25,16 @@ fn given_login_profile_when_missing_or_denied_then_only_no_such_entity_is_empty(
         ),
         Err(ApiError::Denied(_))
     ));
-    assert!(validate_status(
-        plan,
-        service_error(
-            http::StatusCode::INTERNAL_SERVER_ERROR,
-            Some("ServiceFailure"),
-            "service failure",
-        ),
-    )
-    .is_err());
+    assert!(
+        validate_status(
+            plan,
+            service_error(
+                http::StatusCode::INTERNAL_SERVER_ERROR,
+                Some("ServiceFailure"),
+                "service failure",
+            ),
+        )
+        .is_err()
+    );
     Ok(())
 }

@@ -68,7 +68,7 @@ impl Image {
     }
 
     fn value(self, account: &str, id: &str) -> String {
-        if account == FIRST && id == "i-00000000" && !matches!(self, Self::Original) {
+        if account == FIRST && id == super::CHANGED_INSTANCE_ID && !matches!(self, Self::Original) {
             "t3.small".to_owned()
         } else {
             "t3.micro".to_owned()

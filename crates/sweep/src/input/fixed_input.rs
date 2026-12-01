@@ -4,6 +4,8 @@ use inventory_core::{
     record::{Key, Value},
 };
 use std::ops::ControlFlow;
+#[cfg(test)]
+mod tests;
 
 enum Work<'a> {
     Read(&'a BindingValue),

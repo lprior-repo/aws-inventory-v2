@@ -12,13 +12,6 @@ use inventory_core::{
 
 use crate::{SweepError, input, record};
 
-pub(crate) fn truncation_flag(
-    plan: &PagePlan,
-    response: &Record,
-) -> Result<Option<bool>, SweepError> {
-    tokens::truncated(plan, response)
-}
-
 const PAGES: u32 = 65_530;
 const CURRENT: u32 = 65_532;
 const PARTIAL: u32 = 65_533;

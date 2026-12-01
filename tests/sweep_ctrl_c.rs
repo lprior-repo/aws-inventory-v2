@@ -25,7 +25,6 @@ const DEADLINE: Duration = Duration::from_secs(20);
 const ACCOUNT: &str = "123456789012";
 const REGIONS: [&str; 2] = ["us-east-1", "us-west-2"];
 
-
 struct Fixture {
     root: tempfile::TempDir,
     catalog: PathBuf,
@@ -38,6 +37,11 @@ impl Fixture {
     async fn create() -> Result<Self> {
         let root = tempfile::tempdir()?;
         let catalog = Path::new(env!("CARGO_MANIFEST_DIR")).join("catalog/aws-api.catalog");
+        ensure!(
+            catalog.is_file(),
+            "missing {}; run `inventory-harness catalog bootstrap --root .` (see README.md Build) before running this ignored Ctrl-C test",
+            catalog.display()
+        );
         let credentials = root.path().join("credentials");
         let config = root.path().join("config");
         std::fs::write(
@@ -93,6 +97,7 @@ impl Fixture {
             .spawn()
             .context("launching public sweep binary")
     }
+
     async fn pending_work_and_instance_records(&self) -> Result<(i64, i64, i64)> {
         let pool = PgPoolOptions::new()
             .max_connections(1)
@@ -152,9 +157,7 @@ async fn assert_stalled_regions(arrivals: &mut mpsc::Receiver<String>) -> Result
         .context("second worker never reached DescribeInstances")?
         .context("peer stopped before the second regional request")?;
     ensure!(
-        REGIONS.contains(&first.as_str())
-            && REGIONS.contains(&second.as_str())
-            && first != second,
+        REGIONS.contains(&first.as_str()) && REGIONS.contains(&second.as_str()) && first != second,
         "stalled calls did not cover both discovered regions: {first}, {second}"
     );
     Ok(())
@@ -207,7 +210,6 @@ async fn assert_resume_completes(fixture: &Fixture) -> Result<()> {
     peer.stop().await
 }
 
-
 // Speaks the production STS AWS Query and EC2 Query protocols over TLS. Only
 // DescribeInstances is held open, leaving both regional operations in-flight.
 struct Peer {
@@ -251,7 +253,11 @@ impl Peer {
             Ok(served) => served??,
             Err(error) => {
                 task.abort();
-                task.await.context("joining stopped fixture peer")??;
+                match task.await {
+                    Ok(_) => {}
+                    Err(join) if join.is_cancelled() => {}
+                    Err(join) => return Err(join).context("joining aborted fixture peer"),
+                }
                 return Err(error).context("fixture peer did not stop");
             }
         }
@@ -393,7 +399,10 @@ async fn serve_connection(
             );
             match behavior {
                 PeerBehavior::Stall => {
-                    stalled.send(region.to_owned()).await.context("stall observer dropped")?;
+                    stalled
+                        .send(region.to_owned())
+                        .await
+                        .context("stall observer dropped")?;
                     std::future::pending::<Result<()>>().await
                 }
                 PeerBehavior::Respond => respond(&mut tls, empty_instances()).await,
@@ -465,7 +474,10 @@ fn parse_request(bytes: &[u8], header_end: usize) -> Result<Option<Request>> {
     if bytes.len() < request_end {
         return Ok(None);
     }
-    let request_line = headers.lines().next().context("missing HTTP request line")?;
+    let request_line = headers
+        .lines()
+        .next()
+        .context("missing HTTP request line")?;
     let mut fields = request_line.split_ascii_whitespace();
     let method = fields.next().context("HTTP method missing")?.to_owned();
     let target = fields.next().context("HTTP target missing")?.to_owned();

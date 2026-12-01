@@ -1,6 +1,6 @@
 use super::*;
-use crate::{ScopeOutcomes, SweepSummary, execution::page};
 use crate::sdk_test_support::{ReplayResponse, SdkReplay};
+use crate::{ScopeOutcomes, SweepSummary, execution::page};
 use sqlx::Row;
 
 pub(super) struct Driver;
@@ -64,8 +64,6 @@ impl Driver {
         Ok(paged.summary)
     }
 }
-
-
 
 pub(super) fn failed() -> SweepSummary {
     SweepSummary {

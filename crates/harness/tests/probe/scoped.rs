@@ -13,15 +13,16 @@ async fn probe(
     server: &Server,
     account: &AccountId,
 ) -> TestResult<(inventory_sweep::ProbeAnswer, Vec<String>)> {
+    let context = Context::new(server)?;
     let call = async {
-        context
+        Ok(context
             .once(
                 catalog,
                 "cognito-identity-provider",
                 "DescribeUserPool",
                 Some(account),
             )
-            .await
+            .await??)
     };
     server
         .capture_with(call, |_| {
@@ -59,8 +60,13 @@ async fn given_account_bound_root_without_account_when_probed_then_no_request_is
     let server = Server::new().await?;
     let context = Context::new(&server)?;
     let result = context
-        .once(&catalog, "cognito-identity-provider", "DescribeUserPool", None)
-        .await;
+        .once(
+            &catalog,
+            "cognito-identity-provider",
+            "DescribeUserPool",
+            None,
+        )
+        .await?;
     assert!(matches!(
         result,
         Err(inventory_sweep::SweepError::Operation(
