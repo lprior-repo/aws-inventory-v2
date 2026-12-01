@@ -1,4 +1,4 @@
-use super::{PageCommit, StoreError, MAX_BINDING_BYTES, MAX_TOKEN_BYTES};
+use super::{MAX_BINDING_BYTES, MAX_TOKEN_BYTES, PageCommit, StoreError};
 use inventory_core::inventory::{ResourceId, ResourceKey, ScopeKey};
 use std::sync::Arc;
 

@@ -184,7 +184,7 @@ fn write_value(out: &mut String, value: &Json, depth: usize) {
         Json::Bool(true) => out.push_str("true"),
         Json::Bool(false) => out.push_str("false"),
         Json::Number(raw) => out.push_str(raw),
-        Json::String(text) => write_string(out, text),
+        Json::String(text) => crate::json::write_string(out, text, true),
         Json::Array(items) if items.is_empty() => out.push_str("[]"),
         Json::Array(items) => write_array(out, items, depth),
         Json::Object(entries) if entries.is_empty() => out.push_str("{}"),
@@ -212,7 +212,7 @@ fn write_object(out: &mut String, entries: &[(String, Json)], depth: usize) {
             out.push(',');
         }
         newline(out, depth.saturating_add(1));
-        write_string(out, key);
+        crate::json::write_string(out, key, true);
         out.push_str(": ");
         write_value(out, item, depth.saturating_add(1));
     }
@@ -224,41 +224,5 @@ fn newline(out: &mut String, depth: usize) {
     out.push('\n');
     for _ in 0..depth {
         out.push_str("  ");
-    }
-}
-
-fn write_string(out: &mut String, text: &str) {
-    out.push('"');
-    for character in text.chars() {
-        match character {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{8}' => out.push_str("\\b"),
-            '\u{c}' => out.push_str("\\f"),
-            _ => {
-                let code = u32::from(character);
-                if !(0x20..=0x7e).contains(&code) {
-                    escape(out, code);
-                } else {
-                    out.push(character);
-                }
-            }
-        }
-    }
-    out.push('"');
-}
-
-fn escape(out: &mut String, code: u32) {
-    match u16::try_from(code) {
-        Ok(unit) => out.push_str(&format!("\\u{unit:04x}")),
-        Err(_) => {
-            let adjusted = code.saturating_sub(0x1_0000);
-            let high = 0xd800_u32.saturating_add(adjusted >> 10);
-            let low = 0xdc00_u32.saturating_add(adjusted & 0x3ff);
-            out.push_str(&format!("\\u{high:04x}\\u{low:04x}"));
-        }
     }
 }

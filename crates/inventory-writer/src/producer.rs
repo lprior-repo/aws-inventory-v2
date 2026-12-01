@@ -66,6 +66,10 @@ enum Reply {
 }
 
 impl Delivery {
+    pub(crate) fn kind(&self) -> Kind {
+        self.kind
+    }
+
     pub fn send(mut self, result: Result<WorkCommitResult, StoreError>, counters: &Counters) {
         let Some(sender) = self.sender.take() else {
             return;

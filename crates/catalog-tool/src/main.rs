@@ -8,7 +8,7 @@ use catalog_tool::{
     ReportMode, classes, coverage, endpoints, iam_policy, manifest, package, parent, plans, smithy,
 };
 
-const USAGE: &str = "usage:\n  catalog-tool parent-candidates [--root <dir>] [--write | --check]\n  catalog-tool package --destination <zip path> [--root <dir>]\n  catalog-tool manifest [--root <dir>] [--check | --write]\n  catalog-tool models <report|fields|compile|endpoints> [--source <dir>] [--root <dir>] [--check | --write]\n  catalog-tool classes [--source <dir>] [--root <dir>] [--check | --write]\n  catalog-tool plans [--source <dir>] [--root <dir>] [--check | --write]\n  catalog-tool overlay [--source <dir>] [--root <dir>] [--check | --write]\n  catalog-tool overlays generate [--service <name>]... [--source <dir>] [--root <dir>] [--check | --write]\n  catalog-tool kinds generate [--source <dir>] [--root <dir>] [--check | --write]\n  catalog-tool relations remap [--source <dir>] [--root <dir>] [--check | --write]\n  catalog-tool iam-policy --partition <aws-partition> --account <12-digit-account> [--root <dir>] [--check | --write]\n  catalog-tool iam-reference --date YYYY-MM-DD [--root <dir>]\n  catalog-tool coverage [--root <dir>] [--check | --write]";
+const USAGE: &str = "usage:\n  catalog-tool parent-candidates [--root <dir>] [--write | --check]\n  catalog-tool package --destination <zip path> [--root <dir>]\n  catalog-tool manifest [--root <dir>] [--check | --write]\n  catalog-tool models <report|fields|compile|endpoints> [--source <dir>] [--root <dir>] [--check | --write]\n  catalog-tool classes [--source <dir>] [--root <dir>] [--check | --write]\n  catalog-tool plans [--source <dir>] [--root <dir>] [--check | --write]\n  catalog-tool overlay [--source <dir>] [--root <dir>] [--check | --write]\n  catalog-tool overlays generate [--service <name>]... [--source <dir>] [--root <dir>] [--check | --write]\n  catalog-tool kinds generate [--source <dir>] [--root <dir>] [--check | --write]\n  catalog-tool relations remap [--source <dir>] [--root <dir>] [--check | --write]\n  catalog-tool iam-policy --partition <aws-partition> --account <12-digit-account> [--root <dir>] [--check | --write]\n  catalog-tool iam-reference --date YYYY-MM-DD [--root <dir>]\n  catalog-tool coverage [--root <dir>] [--check | --write]\n  catalog-tool availability --date YYYY-MM-DD [--profile <name>] [--source <dir>] [--root <dir>] [--check | --write]";
 
 fn main() -> ExitCode {
     match run(std::env::args().skip(1).collect()) {
@@ -35,6 +35,7 @@ fn run(arguments: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
         Some("relations") => relations_arguments(&mut arguments),
         Some("iam-policy") => iam_policy_arguments(&mut arguments),
         Some("iam-reference") => iam_reference_arguments(&mut arguments),
+        Some("availability") => availability_arguments(&mut arguments),
         Some("coverage") => coverage_arguments(&mut arguments),
         _ => Err(USAGE.into()),
     }
@@ -157,6 +158,89 @@ fn coverage_arguments(
         }
     }
     Ok(coverage::run(&root, mode)?)
+}
+
+fn availability_arguments(
+    arguments: &mut std::slice::Iter<'_, String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut options = AvailabilityOptions::default();
+    arguments
+        .try_for_each(|argument| parse_availability_argument(&mut options, argument.as_str()))?;
+    if options.pending.is_some() {
+        return Err(format!("availability flag requires a value; {USAGE}").into());
+    }
+    let root = options.root.map_or_else(default_root, PathBuf::from);
+    let source = options
+        .source
+        .map_or_else(|| root.join(".local/aws-models"), PathBuf::from);
+    let snapshot_date = options
+        .date
+        .ok_or_else(|| format!("availability requires --date; {USAGE}"))?;
+    let mode = match options.mode {
+        Some(mode) => mode,
+        None => ReportMode::Print,
+    };
+    Ok(catalog_tool::availability::run(
+        &root,
+        &source,
+        snapshot_date,
+        options.profile,
+        mode,
+    )?)
+}
+
+#[derive(Default)]
+struct AvailabilityOptions<'a> {
+    root: Option<&'a str>,
+    source: Option<&'a str>,
+    date: Option<&'a str>,
+    profile: Option<&'a str>,
+    mode: Option<ReportMode>,
+    pending: Option<PendingAvailabilityFlag>,
+}
+
+#[derive(Clone, Copy)]
+enum PendingAvailabilityFlag {
+    Root,
+    Source,
+    Date,
+    Profile,
+}
+
+fn parse_availability_argument<'a>(
+    options: &mut AvailabilityOptions<'a>,
+    argument: &'a str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if let Some(flag) = options.pending.take() {
+        if argument.starts_with("--") {
+            return Err(format!("availability flag requires a value; {USAGE}").into());
+        }
+        match flag {
+            PendingAvailabilityFlag::Root => options.root = Some(argument),
+            PendingAvailabilityFlag::Source => options.source = Some(argument),
+            PendingAvailabilityFlag::Date => options.date = Some(argument),
+            PendingAvailabilityFlag::Profile => options.profile = Some(argument),
+        }
+        return Ok(());
+    }
+    match argument {
+        "--root" if options.root.is_none() => {
+            options.pending = Some(PendingAvailabilityFlag::Root);
+        }
+        "--source" if options.source.is_none() => {
+            options.pending = Some(PendingAvailabilityFlag::Source);
+        }
+        "--date" if options.date.is_none() => {
+            options.pending = Some(PendingAvailabilityFlag::Date);
+        }
+        "--profile" if options.profile.is_none() => {
+            options.pending = Some(PendingAvailabilityFlag::Profile);
+        }
+        "--write" if options.mode.is_none() => options.mode = Some(ReportMode::Write),
+        "--check" if options.mode.is_none() => options.mode = Some(ReportMode::Check),
+        other => return Err(format!("unexpected or repeated {other}; {USAGE}").into()),
+    }
+    Ok(())
 }
 
 fn default_root() -> PathBuf {

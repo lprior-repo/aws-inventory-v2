@@ -1,4 +1,6 @@
 mod common;
+#[path = "falkor_live/probes.rs"]
+mod probes;
 
 use common::{TestResult, edge, key, row};
 use inventory_graph::falkor::FalkorDb;
@@ -59,6 +61,7 @@ async fn conformance<G: GraphBackend>(graph: &G) -> TestResult {
     let edges = [ab.clone(), parallel.clone(), bc.clone(), fc.clone()];
     check_edge_pages(graph, &edges).await?;
     check_traversals(graph, &a, &b, &c, &alone).await?;
+    probes::check(graph, &b, &c, &edges).await?;
     check_budgets(graph, &b, &alone).await?;
     graph
         .replace_edges(&b, &[ab.clone(), parallel.clone(), bc])

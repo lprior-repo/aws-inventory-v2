@@ -49,11 +49,7 @@ const GROUPS: &[Group] = &[
         ),
     },
     Group {
-        operations: &[
-            "GetNotificationsAccessForOrganization",
-            "ListManagedNotificationEvents",
-            "ListNotificationEvents",
-        ],
+        operations: &["GetNotificationsAccessForOrganization"],
         class: OverlayClass::Defer,
         reason: Some(
             "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
@@ -71,17 +67,24 @@ const GROUPS: &[Group] = &[
         ),
     },
     Group {
-        operations: &["ListManagedNotificationChannelAssociations"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (managedNotificationConfigurationArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
         operations: &["ListManagedNotificationChildEvents"],
         class: OverlayClass::Defer,
         reason: Some(
             "Expansion requires request context (aggregateManagedNotificationEventArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        ),
+    },
+    Group {
+        operations: &["ListManagedNotificationEvents"],
+        class: OverlayClass::Defer,
+        reason: Some(
+            "Managed notification events are event history, not durable notification configuration.",
+        ),
+    },
+    Group {
+        operations: &["ListNotificationEvents"],
+        class: OverlayClass::Defer,
+        reason: Some(
+            "Notification events are event history, not durable notification configuration.",
         ),
     },
 ];
@@ -131,6 +134,24 @@ const RESOURCES: &[Resource] = &[
         bindings: &[(
             "notificationConfigurationArn",
             "ListNotificationConfigurations",
+            "arn",
+        )],
+        fixed: &[],
+    },
+    Resource {
+        operation: "ListManagedNotificationChannelAssociations",
+        items: "channelAssociations",
+        id: Id::Correlated(
+            &["managedNotificationConfigurationArn"],
+            &["channelIdentifier"],
+        ),
+        scope: Scope::Region,
+        tokens: Some(("nextToken", "nextToken")),
+        query: &["channelIdentifier", "channelType"],
+        tags: None,
+        bindings: &[(
+            "managedNotificationConfigurationArn",
+            "ListManagedNotificationConfigurations",
             "arn",
         )],
         fixed: &[],

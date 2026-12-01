@@ -3,17 +3,18 @@ use inventory_core::{
     catalog::{Member, Shape, Target},
     record::{KeyRef, RecordBuilder},
 };
+use std::borrow::Cow;
 
-pub(super) fn member_target(
-    context: ResponseContext<'_>,
+pub(super) fn member_target<'a>(
+    context: ResponseContext<'a>,
     target: Option<Target>,
-    name: &str,
-) -> Result<(Option<Target>, Key), DecodeError> {
+    name: Cow<'a, str>,
+) -> Result<(Option<Target>, Key<'a>), DecodeError> {
     let Some(target) = target else {
         return Ok((None, Key::Ignore));
     };
     match target {
-        Target::Prelude("document") => Ok((Some(target), Key::Name(copy_name(name)?, None))),
+        Target::Prelude("document") => Ok((Some(target), Key::Name(name, None))),
         Target::Shape(index) => {
             let shape = context
                 .service
@@ -29,25 +30,22 @@ pub(super) fn member_target(
     }
 }
 
-fn named_member(shape: Shape<'_>, name: &str) -> Result<(Option<Target>, Key), DecodeError> {
+fn named_member<'a>(
+    shape: Shape<'_>,
+    name: Cow<'a, str>,
+) -> Result<(Option<Target>, Key<'a>), DecodeError> {
     match shape.kind()? {
-        "document" => Ok((
-            Some(Target::Prelude("document")),
-            Key::Name(copy_name(name)?, None),
-        )),
+        "document" => Ok((Some(Target::Prelude("document")), Key::Name(name, None))),
         "map" => Ok((
             shape.map_value()?,
-            Key::Name(
-                copy_name(name)?,
-                shape.map_value_wire()?.timestamp_format()?,
-            ),
+            Key::Name(name, shape.map_value_wire()?.timestamp_format()?),
         )),
-        "structure" | "union" => find_member(shape, name),
+        "structure" | "union" => find_member(shape, name.as_ref()),
         _ => Ok((None, Key::Ignore)),
     }
 }
 
-fn find_member(shape: Shape<'_>, name: &str) -> Result<(Option<Target>, Key), DecodeError> {
+fn find_member<'a>(shape: Shape<'_>, name: &str) -> Result<(Option<Target>, Key<'a>), DecodeError> {
     for item in shape.members()? {
         let member = item?;
         if member
@@ -62,7 +60,7 @@ fn find_member(shape: Shape<'_>, name: &str) -> Result<(Option<Target>, Key), De
     Ok((None, Key::Ignore))
 }
 
-fn member_key(member: Member<'_>) -> Result<(Option<Target>, Key), DecodeError> {
+fn member_key<'a>(member: Member<'_>) -> Result<(Option<Target>, Key<'a>), DecodeError> {
     let wire = member.wire()?;
     if !crate::response::defaults::is_document(wire.binding()?) {
         return Ok((None, Key::Ignore));
@@ -180,34 +178,107 @@ pub(super) fn nested_depth(
     }
     Ok(next)
 }
-
-pub(super) fn copy_name(name: &str) -> Result<String, DecodeError> {
-    let mut value = String::new();
-    value.try_reserve_exact(name.len())?;
-    value.push_str(name);
-    Ok(value)
+pub(super) fn borrow_name<'a>(
+    body: &'a [u8],
+    start: usize,
+    decoded: &str,
+) -> Result<Cow<'a, str>, DecodeError> {
+    let remaining = body.get(start..).ok_or(DecodeError::Invalid("JSON key"))?;
+    let opening = remaining
+        .iter()
+        .position(|byte| *byte == b'"')
+        .ok_or(DecodeError::Invalid("JSON key"))?;
+    let content_start = start
+        .checked_add(opening)
+        .and_then(|index| index.checked_add(1))
+        .ok_or(DecodeError::Invalid("JSON key"))?;
+    let content = body
+        .get(content_start..)
+        .ok_or(DecodeError::Invalid("JSON key"))?;
+    let mut escaped = false;
+    let closing = content
+        .iter()
+        .position(|byte| {
+            if escaped {
+                escaped = false;
+                false
+            } else if *byte == b'\\' {
+                escaped = true;
+                false
+            } else {
+                *byte == b'"'
+            }
+        })
+        .ok_or(DecodeError::Invalid("JSON key"))?;
+    let raw = content
+        .get(..closing)
+        .ok_or(DecodeError::Invalid("JSON key"))?;
+    if raw.contains(&b'\\') {
+        let mut owned = String::new();
+        owned.try_reserve_exact(decoded.len())?;
+        owned.push_str(decoded);
+        Ok(Cow::Owned(owned))
+    } else {
+        Ok(Cow::Borrowed(std::str::from_utf8(raw).map_err(syntax)?))
+    }
 }
 
 pub(super) fn syntax<E>(_: E) -> DecodeError {
     DecodeError::Invalid("JSON syntax")
 }
 
-pub(super) fn begin_map(builder: &mut RecordBuilder, key: Key) -> Result<(), DecodeError> {
+pub(super) fn begin_map(builder: &mut RecordBuilder, key: Key<'_>) -> Result<(), DecodeError> {
     match key {
         Key::Field(id, _, _) => builder.begin_map(Some(KeyRef::Field(id)))?,
-        Key::Name(name, _) => builder.begin_map(Some(KeyRef::Name(&name)))?,
+        Key::Name(name, _) => builder.begin_map(Some(KeyRef::Name(name.as_ref())))?,
         Key::List(_) => builder.begin_map(None)?,
         Key::Ignore => return Err(DecodeError::Invalid("map without key")),
     }
     Ok(())
 }
 
-pub(super) fn begin_list(builder: &mut RecordBuilder, key: Key) -> Result<(), DecodeError> {
+pub(super) fn begin_list(builder: &mut RecordBuilder, key: Key<'_>) -> Result<(), DecodeError> {
     match key {
         Key::Field(id, _, _) => builder.begin_list(Some(KeyRef::Field(id)))?,
-        Key::Name(name, _) => builder.begin_list(Some(KeyRef::Name(&name)))?,
+        Key::Name(name, _) => builder.begin_list(Some(KeyRef::Name(name.as_ref())))?,
         Key::List(_) => builder.begin_list(None)?,
         Key::Ignore => return Err(DecodeError::Invalid("list without key")),
     }
     Ok(())
+}
+#[cfg(test)]
+mod tests {
+    use super::{borrow_name, syntax};
+    use jiter::Jiter;
+    use std::borrow::Cow;
+
+    #[test]
+    fn unescaped_name_borrows_input_bytes() -> Result<(), super::DecodeError> {
+        let body = br#" {"plain-key":null}"#;
+        let mut parser = Jiter::new(body);
+        let start = parser.current_index();
+        let decoded = parser
+            .next_object()
+            .map_err(syntax)?
+            .ok_or(super::DecodeError::Invalid("missing JSON key"))?;
+        let name = borrow_name(body, start, decoded)?;
+        assert!(matches!(name, Cow::Borrowed(_)));
+        assert_eq!(name, "plain-key");
+        Ok(())
+    }
+
+    #[test]
+    fn escaped_name_owns_decoded_bytes() -> Result<(), super::DecodeError> {
+        let body = br#" {"escaped\u002dkey":null}"#;
+        let mut parser = Jiter::new(body);
+        let start = parser.current_index();
+        let decoded = parser
+            .next_object()
+            .map_err(syntax)?
+            .ok_or(super::DecodeError::Invalid("missing JSON key"))?;
+        let name = borrow_name(body, start, decoded)?;
+        assert!(matches!(name, Cow::Owned(_)));
+        assert_eq!(name, "escaped-key");
+        Ok(())
+    }
 }

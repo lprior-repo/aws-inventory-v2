@@ -7,7 +7,6 @@ mod twinmaker;
 use crate::execution::page::cursor;
 
 use fixture::{Scenario, TestResult, catalog, plan};
-use inventory_engine::inventory::InventoryStore;
 use serde_json::{Value as Json, json};
 
 fn arn(service: &str, resource: &str) -> String {

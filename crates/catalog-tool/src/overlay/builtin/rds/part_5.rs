@@ -1,6 +1,8 @@
-use super::super::empty;
+use super::super::{empty, path};
 use crate::classes::DenyReason;
-use crate::overlay::{NameError, OperationOverlay, OverlayClass};
+use crate::overlay::{
+    Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Paginator, Scope, TokenPair,
+};
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
@@ -17,9 +19,14 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         ..empty()
     }),
 ("DescribeTenantDatabases", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Secret)),
-        ..empty()
-    }),
+    class: Some(OverlayClass::Enumerate),
+    scope: Some(Scope::Region),
+    items: Some(ItemSelector::parse("TenantDatabases")?),
+    identity: Some(Identity::Arn(path("TenantDatabaseARN")?)),
+    exclude_response_members: vec![path("TenantDatabases.PendingModifiedValues.MasterUserPassword")?],
+    paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("Marker")?, optional: false })),
+    ..empty()
+}),
 ("DescribeValidDBInstanceModifications", OperationOverlay {
         class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
         ..empty()

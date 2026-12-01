@@ -1,5 +1,6 @@
 use super::support::{
-    arn, bound, inventory, key, queried, reviewed_with_model_deferrals, scoped, tagged, token,
+    arn, bound, excluded, inventory, key, queried, reviewed_with_model_deferrals, scoped, tagged,
+    token,
 };
 use crate::overlay::{NameError, Scope, ServiceOverlay};
 
@@ -158,20 +159,41 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ),
                 &["directConnectGatewayId", "virtualInterfaceId"],
             )?,
+            queried(
+                excluded(
+                    inventory(
+                        "DescribeVirtualInterfaces",
+                        "virtualInterfaces",
+                        key(&["virtualInterfaceId"])?,
+                        token("nextToken", "nextToken")?,
+                    )?,
+                    &[
+                        "virtualInterfaces.authKey",
+                        "virtualInterfaces.bgpPeers.authKey",
+                        "virtualInterfaces.customerRouterConfig",
+                    ],
+                )?,
+                &[
+                    "virtualInterfaceId",
+                    "connectionId",
+                    "virtualInterfaceName",
+                    "virtualInterfaceState",
+                    "virtualInterfaceType",
+                    "vlan",
+                    "location",
+                    "directConnectGatewayId",
+                ],
+            )?,
         ],
         &[
             super::s_direct_connect_decisions_0::ENTRIES,
             super::s_direct_connect_decisions_1::ENTRIES,
         ],
-        &[(
-            "DescribeVirtualInterfaces",
-            crate::classes::DenyReason::Secret,
-        )],
+        &[],
         MODEL_DEFERRALS,
     )
 }
 
-// Explicit deferrals; use the pinned model only to render their diagnostics.
 pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "AcceptDirectConnectGatewayAssociationProposal",
     "AllocateConnectionOnInterconnect",

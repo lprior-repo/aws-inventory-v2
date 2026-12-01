@@ -1,4 +1,4 @@
-relations live=527 pending=41 declared=120 reviewed=407
+relations live=565 pending=45 declared=122 reviewed=443
 declared thin=0
 AWS::ApiOnly::VoiceIDFraudster -> AWS::VoiceID::Domain (inactive source kind, parent)	source kind AWS::ApiOnly::VoiceIDFraudster is inactive
 AWS::ApiOnly::VoiceIDFraudsterRegistrationJob -> AWS::VoiceID::Domain (inactive source kind, parent)	source kind AWS::ApiOnly::VoiceIDFraudsterRegistrationJob is inactive
@@ -14,7 +14,7 @@ pending AWS::APS::Scraper destination.ampConfiguration.workspaceArn Workspace - 
 pending AWS::APS::Workspace arn Workspace - REFERENCES (target kind not callable)	target kind not callable
 pending AWS::ApiOnly::AppMeshVirtualRouterData meshName AWS::AppMesh::VirtualRouter - REFERENCES (target identity members cannot be bound)	target identity members cannot be bound
 pending AWS::ApiOnly::AppMeshVirtualServiceData meshName AWS::AppMesh::VirtualService - REFERENCES (target identity members cannot be bound)	target identity members cannot be bound
-pending AWS::ApiOnly::DSQLGetClusterOutput multiRegionProperties.clusters com.amazonaws.dsql#Cluster - REFERENCES (reference path traverses a container (requires E2.2 extraction))	reference path traverses a container (requires E2.2 extraction)
+pending AWS::ApiOnly::BedrockAgentCorePolicy policyEngineId com.amazonaws.bedrockagentcorecontrol#PolicyEngineResource - REFERENCES (target kind not callable)	target kind not callable
 pending AWS::ApiOnly::DeadlineVolume farmId AWS::ApiOnly::DeadlineVolume - REFERENCES (target identity members cannot be bound)	target identity members cannot be bound
 pending AWS::ApiOnly::GroundStationSatellite satelliteArn com.amazon.awsgsaascontrolplanelambda.r20190311#Satellite - REFERENCES (target kind not callable)	target kind not callable
 pending AWS::ApiOnly::MediaConnectRouterInput AssociatedDestinationEndpointArns com.amazonaws.mediaconnect#DestinationEndpointResource - REFERENCES (reference path traverses a container (requires E2.2 extraction))	reference path traverses a container (requires E2.2 extraction)
@@ -28,6 +28,7 @@ pending AWS::ApiOnly::ResilienceHubService associatedSystems.systemArn com.amazo
 pending AWS::ApiOnly::ResilienceHubService policyArn com.amazonaws.resiliencehubv2#IamPolicyResource - REFERENCES (target kind not callable)	target kind not callable
 pending AWS::ApiOnly::ResilienceHubService serviceArn com.amazonaws.resiliencehubv2#IamServiceResource - REFERENCES (target kind not callable)	target kind not callable
 pending AWS::ApiOnly::ResilienceHubSystem systemArn com.amazonaws.resiliencehubv2#IamSystemResource - REFERENCES (target kind not callable)	target kind not callable
+pending AWS::Braket::SpendingLimit deviceArn com.amazonaws.braket#DeviceResource - REFERENCES (target kind not callable)	target kind not callable
 pending AWS::GroundStation::Config configArn Config - REFERENCES (target kind not callable)	target kind not callable
 pending AWS::GroundStation::DataflowEndpointGroup dataflowEndpointGroupArn DataflowEndpointGroup - REFERENCES (target kind not callable)	target kind not callable
 pending AWS::GroundStation::MissionProfile dataflowEdges Config - REFERENCES (reference path traverses a container (requires E2.2 extraction))	reference path traverses a container (requires E2.2 extraction)
@@ -36,6 +37,9 @@ pending AWS::GroundStation::MissionProfile telemetrySinkConfigArn Config - REFER
 pending AWS::GroundStation::MissionProfile trackingConfigArn Config - REFERENCES (target kind not callable)	target kind not callable
 pending AWS::Lambda::Function Layers.Arn com.amazonaws.lambda#LayerVersion - REFERENCES (reference path traverses a container (requires E2.2 extraction))	reference path traverses a container (requires E2.2 extraction)
 pending AWS::Lambda::Version Layers.Arn com.amazonaws.lambda#LayerVersion - REFERENCES (reference path traverses a container (requires E2.2 extraction))	reference path traverses a container (requires E2.2 extraction)
+pending AWS::NetworkSecurityManager::Deployment associatedPolicyList.policyArn com.amazonaws.networksecuritymanager#Policy - REFERENCES (reference path traverses a container (requires E2.2 extraction))	reference path traverses a container (requires E2.2 extraction)
+pending AWS::NetworkSecurityManager::Deployment associatedScopeList.scopeArn com.amazonaws.networksecuritymanager#Scope - REFERENCES (reference path traverses a container (requires E2.2 extraction))	reference path traverses a container (requires E2.2 extraction)
+pending AWS::NetworkSecurityManager::Deployment warnings.policyArn com.amazonaws.networksecuritymanager#Policy - REFERENCES (reference path traverses a container (requires E2.2 extraction))	reference path traverses a container (requires E2.2 extraction)
 pending AWS::NotificationsContacts::EmailContact arn com.amazon.aws.services.notifications.contacts.orchestration.service#EmailContact - REFERENCES (target kind not callable)	target kind not callable
 pending AWS::SES::MailManagerAddressList AddressListArn com.amazon.pancetta.addresslist.management#AddressListResource - REFERENCES (target kind not callable)	target kind not callable
 pending AWS::Wisdom::AIPrompt aiPromptId AWS::Wisdom::AIPrompt - REFERENCES (target identity members cannot be bound)	target identity members cannot be bound

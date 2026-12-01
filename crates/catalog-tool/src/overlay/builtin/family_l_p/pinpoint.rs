@@ -2,12 +2,12 @@ use super::policy::{Group, Id, Resource, compile};
 use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "CreateApp",
             "CreateCampaign",
             "CreateEmailTemplate",
@@ -76,11 +76,10 @@ const GROUPS: &[Group] = &[
             "UpdateVoiceChannel",
             "UpdateVoiceTemplate",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::deny(
+        &[
             "GetAdmChannel",
             "GetApnsChannel",
             "GetApnsSandboxChannel",
@@ -89,11 +88,10 @@ const GROUPS: &[Group] = &[
             "GetBaiduChannel",
             "GetGcmChannel",
         ],
-        class: OverlayClass::Deny(DenyReason::Secret),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Secret,
+    ),
+    Group::defer(
+        &[
             "GetApplicationSettings",
             "GetCampaigns",
             "GetChannels",
@@ -106,45 +104,30 @@ const GROUPS: &[Group] = &[
             "GetVoiceChannel",
             "ListJourneys",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ApplicationId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetApplicationDateRangeKpi"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ApplicationId, KpiName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "Expansion requires request context (ApplicationId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetApplicationDateRangeKpi"],
+        "Expansion requires request context (ApplicationId, KpiName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "GetCampaign",
             "GetCampaignActivities",
             "GetCampaignVersions",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ApplicationId, CampaignId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetCampaignDateRangeKpi"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ApplicationId, CampaignId, KpiName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetCampaignVersion"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ApplicationId, CampaignId, Version); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "Expansion requires request context (ApplicationId, CampaignId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetCampaignDateRangeKpi"],
+        "Expansion requires request context (ApplicationId, CampaignId, KpiName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetCampaignVersion"],
+        "Expansion requires request context (ApplicationId, CampaignId, Version); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::deny(
+        &[
             "GetEmailTemplate",
             "GetEndpoint",
             "GetInAppMessages",
@@ -155,98 +138,61 @@ const GROUPS: &[Group] = &[
             "GetVoiceTemplate",
             "ListTemplates",
         ],
-        class: OverlayClass::Deny(DenyReason::Content),
-        reason: None,
-    },
-    Group {
-        operations: &["GetExportJob", "GetImportJob"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ApplicationId, JobId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetJourney", "GetJourneyExecutionMetrics", "GetJourneyRuns"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ApplicationId, JourneyId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetJourneyDateRangeKpi"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ApplicationId, JourneyId, KpiName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetJourneyExecutionActivityMetrics"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ApplicationId, JourneyActivityId, JourneyId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetJourneyRunExecutionActivityMetrics"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ApplicationId, JourneyActivityId, JourneyId, RunId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetJourneyRunExecutionMetrics"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ApplicationId, JourneyId, RunId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        DenyReason::Content,
+    ),
+    Group::defer(
+        &["GetExportJob", "GetImportJob"],
+        "Expansion requires request context (ApplicationId, JobId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetJourney", "GetJourneyExecutionMetrics", "GetJourneyRuns"],
+        "Expansion requires request context (ApplicationId, JourneyId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetJourneyDateRangeKpi"],
+        "Expansion requires request context (ApplicationId, JourneyId, KpiName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetJourneyExecutionActivityMetrics"],
+        "Expansion requires request context (ApplicationId, JourneyActivityId, JourneyId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetJourneyRunExecutionActivityMetrics"],
+        "Expansion requires request context (ApplicationId, JourneyActivityId, JourneyId, RunId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetJourneyRunExecutionMetrics"],
+        "Expansion requires request context (ApplicationId, JourneyId, RunId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "GetSegment",
             "GetSegmentExportJobs",
             "GetSegmentImportJobs",
             "GetSegmentVersions",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ApplicationId, SegmentId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetSegmentVersion"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ApplicationId, SegmentId, Version); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTemplateVersions"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (TemplateName, TemplateType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["PhoneNumberValidate"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (NumberValidateRequest); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["VerifyOTPMessage"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ApplicationId, VerifyOTPMessageRequestParameters); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        "Expansion requires request context (ApplicationId, SegmentId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetSegmentVersion"],
+        "Expansion requires request context (ApplicationId, SegmentId, Version); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListTagsForResource"],
+        "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListTemplateVersions"],
+        "Expansion requires request context (TemplateName, TemplateType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["PhoneNumberValidate"],
+        "Expansion requires request context (NumberValidateRequest); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["VerifyOTPMessage"],
+        "Expansion requires request context (ApplicationId, VerifyOTPMessageRequestParameters); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[

@@ -1,4 +1,4 @@
-relations mapped_live=103 mapped_held=58 unmapped=807 total=968
+relations mapped_live=115 mapped_held=63 unmapped=790 total=968
 type	AWS::ACMPCA::CertificateAuthority	mapped_live=0	mapped_held=0	unmapped=0
 type	AWS::AccessAnalyzer::Analyzer	mapped_live=0	mapped_held=0	unmapped=1
 unmapped	AWS::AccessAnalyzer::Analyzer	/AnalyzerConfiguration/InternalAccessConfiguration/InternalAccessAnalysisRule/Inclusions/*/ResourceArns/*	REFERENCES	aws_reference	arn	pointer segment AnalyzerConfiguration not in item shape
@@ -342,18 +342,14 @@ type	AWS::EC2::FlowLog	mapped_live=0	mapped_held=0	unmapped=1
 unmapped	AWS::EC2::FlowLog	/DeliverLogsPermissionArn	REFERENCES	aws_reference	arn	no enumerated kind has this identifier
 type	AWS::EC2::FpgaImage	mapped_live=0	mapped_held=0	unmapped=0
 type	AWS::EC2::Host	mapped_live=1	mapped_held=0	unmapped=0
-type	AWS::EC2::Instance	mapped_live=0	mapped_held=0	unmapped=11
+type	AWS::EC2::Instance	mapped_live=2	mapped_held=2	unmapped=7
 unmapped	AWS::EC2::Instance	/BlockDeviceMappings/*/Ebs/KmsKeyId	ENCRYPTED_BY	aws_kms_key	arn	pointer segment BlockDeviceMappings not in item shape
 unmapped	AWS::EC2::Instance	/BlockDeviceMappings/*/Ebs/SnapshotId	USES_SNAPSHOT	aws_ec2_snapshot	template	pointer segment BlockDeviceMappings not in item shape
 unmapped	AWS::EC2::Instance	/HostResourceGroupArn	REFERENCES	aws_reference	arn	pointer segment HostResourceGroupArn not in item shape
-unmapped	AWS::EC2::Instance	/ImageId	USES_IMAGE	aws_ec2_image	template	pointer segment ImageId not in item shape
+unmapped	AWS::EC2::Instance	/ImageId	USES_IMAGE	aws_ec2_image	template	unresolved legacy target name
 unmapped	AWS::EC2::Instance	/LicenseSpecifications/*/LicenseConfigurationArn	REFERENCES	aws_reference	arn	pointer segment LicenseSpecifications not in item shape
-unmapped	AWS::EC2::Instance	/NetworkInterfaces/*/NetworkInterfaceId	USES_NETWORK_INTERFACE	aws_ec2_network_interface	template	pointer segment NetworkInterfaces not in item shape
-unmapped	AWS::EC2::Instance	/NetworkInterfaces/*/SubnetId	IN_SUBNET	aws_vpc_subnet	template	pointer segment NetworkInterfaces not in item shape
 unmapped	AWS::EC2::Instance	/SecurityGroupIds/*	USES_SECURITY_GROUP	aws_vpc_security_group	template	pointer segment SecurityGroupIds not in item shape
-unmapped	AWS::EC2::Instance	/SubnetId	IN_SUBNET	aws_vpc_subnet	template	pointer segment SubnetId not in item shape
 unmapped	AWS::EC2::Instance	/Volumes/*/VolumeId	USES_VOLUME	aws_ebs_volume	template	pointer segment Volumes not in item shape
-unmapped	AWS::EC2::Instance	/VpcId	IN_VPC	aws_vpc	template	pointer segment VpcId not in item shape
 type	AWS::EC2::InstanceConnectEndpoint	mapped_live=2	mapped_held=1	unmapped=0
 type	AWS::EC2::InstanceEventWindow	mapped_live=0	mapped_held=0	unmapped=0
 type	AWS::EC2::InternetGateway	mapped_live=0	mapped_held=0	unmapped=0
@@ -562,10 +558,9 @@ unmapped	AWS::EC2::VPCGatewayAttachment	/InternetGatewayId	USES_INTERNET_GATEWAY
 unmapped	AWS::EC2::VPCGatewayAttachment	/VpcId	IN_VPC	aws_vpc	template	type not callable
 type	AWS::EC2::VPCPeeringConnection	mapped_live=0	mapped_held=0	unmapped=1
 unmapped	AWS::EC2::VPCPeeringConnection	/VpcId	IN_VPC	aws_vpc	template	pointer segment VpcId not in item shape
-type	AWS::EC2::VPNConnection	mapped_live=0	mapped_held=0	unmapped=3
-unmapped	AWS::EC2::VPNConnection	/TransitGatewayId	USES_TRANSIT_GATEWAY	aws_ec2_transit_gateway	template	type not callable
-unmapped	AWS::EC2::VPNConnection	/VpnTunnelOptionsSpecifications/*/LogOptions/CloudwatchLogOptions/BgpLogGroupArn	REFERENCES	aws_reference	arn	type not callable
-unmapped	AWS::EC2::VPNConnection	/VpnTunnelOptionsSpecifications/*/LogOptions/CloudwatchLogOptions/LogGroupArn	REFERENCES	aws_reference	arn	type not callable
+type	AWS::EC2::VPNConnection	mapped_live=1	mapped_held=0	unmapped=2
+unmapped	AWS::EC2::VPNConnection	/VpnTunnelOptionsSpecifications/*/LogOptions/CloudwatchLogOptions/BgpLogGroupArn	REFERENCES	aws_reference	arn	pointer segment VpnTunnelOptionsSpecifications not in item shape
+unmapped	AWS::EC2::VPNConnection	/VpnTunnelOptionsSpecifications/*/LogOptions/CloudwatchLogOptions/LogGroupArn	REFERENCES	aws_reference	arn	pointer segment VpnTunnelOptionsSpecifications not in item shape
 type	AWS::EC2::VPNConnectionRoute	mapped_live=0	mapped_held=0	unmapped=0
 type	AWS::EC2::VPNGateway	mapped_live=0	mapped_held=0	unmapped=0
 type	AWS::EC2::VerifiedAccessEndpoint	mapped_live=4	mapped_held=4	unmapped=3
@@ -574,8 +569,7 @@ unmapped	AWS::EC2::VerifiedAccessEndpoint	/RdsOptions/RdsDbInstanceArn	REFERENCE
 unmapped	AWS::EC2::VerifiedAccessEndpoint	/RdsOptions/RdsDbProxyArn	REFERENCES	aws_reference	arn	no enumerated kind has this identifier
 type	AWS::EC2::VerifiedAccessGroup	mapped_live=1	mapped_held=0	unmapped=0
 type	AWS::EC2::VerifiedAccessInstance	mapped_live=0	mapped_held=0	unmapped=0
-type	AWS::EC2::VerifiedAccessTrustProvider	mapped_live=0	mapped_held=0	unmapped=1
-unmapped	AWS::EC2::VerifiedAccessTrustProvider	/SseSpecification/KmsKeyArn	ENCRYPTED_BY	aws_kms_key	arn	type not callable
+type	AWS::EC2::VerifiedAccessTrustProvider	mapped_live=1	mapped_held=0	unmapped=0
 type	AWS::EC2::Volume	mapped_live=2	mapped_held=0	unmapped=0
 type	AWS::EC2::VolumeAttachment	mapped_live=0	mapped_held=0	unmapped=2
 unmapped	AWS::EC2::VolumeAttachment	/InstanceId	USES_INSTANCE	aws_ec2_instance	template	type not callable
@@ -612,18 +606,18 @@ unmapped	AWS::ECS::Service	/VpcLatticeConfigurations/*/AdvancedConfiguration/Alt
 unmapped	AWS::ECS::Service	/VpcLatticeConfigurations/*/RoleArn	ASSUMES_ROLE	aws_iam_role	arn	pointer segment VpcLatticeConfigurations not in item shape
 unmapped	AWS::ECS::Service	/VpcLatticeConfigurations/*/TargetGroupArn	USES_TARGET_GROUP	aws_vpc_lattice_target_group	arn	pointer segment VpcLatticeConfigurations not in item shape
 type	AWS::ECS::TaskDefinition	mapped_live=0	mapped_held=0	unmapped=4
-unmapped	AWS::ECS::TaskDefinition	/ExecutionRoleArn	USES_EXECUTION_ROLE	aws_iam_role	arn	type not callable
-unmapped	AWS::ECS::TaskDefinition	/TaskRoleArn	USES_TASK_ROLE	aws_iam_role	arn	type not callable
-unmapped	AWS::ECS::TaskDefinition	/Volumes/*/S3FilesVolumeConfiguration/AccessPointArn	REFERENCES	aws_reference	arn	type not callable
-unmapped	AWS::ECS::TaskDefinition	/Volumes/*/S3FilesVolumeConfiguration/FileSystemArn	REFERENCES	aws_reference	arn	type not callable
+unmapped	AWS::ECS::TaskDefinition	/ExecutionRoleArn	USES_EXECUTION_ROLE	aws_iam_role	arn	pointer segment ExecutionRoleArn not in item shape
+unmapped	AWS::ECS::TaskDefinition	/TaskRoleArn	USES_TASK_ROLE	aws_iam_role	arn	pointer segment TaskRoleArn not in item shape
+unmapped	AWS::ECS::TaskDefinition	/Volumes/*/S3FilesVolumeConfiguration/AccessPointArn	REFERENCES	aws_reference	arn	pointer segment Volumes not in item shape
+unmapped	AWS::ECS::TaskDefinition	/Volumes/*/S3FilesVolumeConfiguration/FileSystemArn	REFERENCES	aws_reference	arn	pointer segment Volumes not in item shape
 type	AWS::EFS::AccessPoint	mapped_live=0	mapped_held=0	unmapped=0
 type	AWS::EFS::FileSystem	mapped_live=1	mapped_held=0	unmapped=2
 unmapped	AWS::EFS::FileSystem	/ReplicationConfiguration/Destinations/*/FileSystemId	REFERENCES	aws_reference	arn	pointer segment ReplicationConfiguration not in item shape
 unmapped	AWS::EFS::FileSystem	/ReplicationConfiguration/Destinations/*/RoleArn	ASSUMES_ROLE	aws_iam_role	arn	pointer segment ReplicationConfiguration not in item shape
 type	AWS::EKS::AccessEntry	mapped_live=0	mapped_held=0	unmapped=1
-unmapped	AWS::EKS::AccessEntry	/AccessPolicies/*/PolicyArn	REFERENCES	aws_reference	arn	type not callable
+unmapped	AWS::EKS::AccessEntry	/AccessPolicies/*/PolicyArn	REFERENCES	aws_reference	arn	pointer segment AccessPolicies not in item shape
 type	AWS::EKS::Addon	mapped_live=0	mapped_held=0	unmapped=1
-unmapped	AWS::EKS::Addon	/ServiceAccountRoleArn	ASSUMES_ROLE	aws_iam_role	arn	type not callable
+unmapped	AWS::EKS::Addon	/ServiceAccountRoleArn	ASSUMES_ROLE	aws_iam_role	arn	pointer segment ServiceAccountRoleArn not in item shape
 type	AWS::EKS::Cluster	mapped_live=0	mapped_held=0	unmapped=6
 unmapped	AWS::EKS::Cluster	/ComputeConfig/NodeRoleArn	ASSUMES_ROLE	aws_iam_role	arn	pointer segment ComputeConfig not in item shape
 unmapped	AWS::EKS::Cluster	/EncryptionConfig/*/Provider/KeyArn	REFERENCES	aws_reference	arn	pointer segment EncryptionConfig not in item shape
@@ -632,11 +626,11 @@ unmapped	AWS::EKS::Cluster	/ResourcesVpcConfig/SecurityGroupIds/*	USES_SECURITY_
 unmapped	AWS::EKS::Cluster	/ResourcesVpcConfig/SubnetIds/*	USES_SUBNET	aws_vpc_subnet	template	pointer segment ResourcesVpcConfig not in item shape
 unmapped	AWS::EKS::Cluster	/RoleArn	ASSUMES_ROLE	aws_iam_role	arn	pointer segment RoleArn not in item shape
 type	AWS::EKS::FargateProfile	mapped_live=0	mapped_held=0	unmapped=2
-unmapped	AWS::EKS::FargateProfile	/PodExecutionRoleArn	USES_EXECUTION_ROLE	aws_iam_role	arn	type not callable
-unmapped	AWS::EKS::FargateProfile	/Subnets/*	USES_SUBNET	aws_vpc_subnet	template	type not callable
+unmapped	AWS::EKS::FargateProfile	/PodExecutionRoleArn	USES_EXECUTION_ROLE	aws_iam_role	arn	pointer segment PodExecutionRoleArn not in item shape
+unmapped	AWS::EKS::FargateProfile	/Subnets/*	USES_SUBNET	aws_vpc_subnet	template	pointer segment Subnets not in item shape
 type	AWS::EKS::Nodegroup	mapped_live=0	mapped_held=0	unmapped=2
-unmapped	AWS::EKS::Nodegroup	/NodeRole	ASSUMES_ROLE	aws_iam_role	arn	type not callable
-unmapped	AWS::EKS::Nodegroup	/Subnets/*	USES_SUBNET	aws_vpc_subnet	template	type not callable
+unmapped	AWS::EKS::Nodegroup	/NodeRole	ASSUMES_ROLE	aws_iam_role	arn	pointer segment NodeRole not in item shape
+unmapped	AWS::EKS::Nodegroup	/Subnets/*	USES_SUBNET	aws_vpc_subnet	template	pointer segment Subnets not in item shape
 type	AWS::EKS::PodIdentityAssociation	mapped_live=0	mapped_held=0	unmapped=2
 unmapped	AWS::EKS::PodIdentityAssociation	/RoleArn	ASSUMES_ROLE	aws_iam_role	arn	pointer segment RoleArn not in item shape
 unmapped	AWS::EKS::PodIdentityAssociation	/TargetRoleArn	ASSUMES_ROLE	aws_iam_role	arn	pointer segment TargetRoleArn not in item shape
@@ -683,13 +677,8 @@ type	AWS::ElasticBeanstalk::Application	mapped_live=0	mapped_held=0	unmapped=1
 unmapped	AWS::ElasticBeanstalk::Application	/ResourceLifecycleConfig/ServiceRole	ASSUMES_ROLE	aws_iam_role	arn	unresolved legacy target name
 type	AWS::ElasticBeanstalk::Environment	mapped_live=0	mapped_held=0	unmapped=1
 unmapped	AWS::ElasticBeanstalk::Environment	/PlatformArn	REFERENCES	aws_reference	arn	no enumerated kind has this identifier
-type	AWS::ElasticLoadBalancingV2::Listener	mapped_live=0	mapped_held=0	unmapped=6
-unmapped	AWS::ElasticLoadBalancingV2::Listener	/Certificates/*/CertificateArn	REFERENCES	aws_reference	arn	type not callable
-unmapped	AWS::ElasticLoadBalancingV2::Listener	/DefaultActions/*/AuthenticateCognitoConfig/UserPoolArn	REFERENCES	aws_reference	arn	type not callable
-unmapped	AWS::ElasticLoadBalancingV2::Listener	/DefaultActions/*/ForwardConfig/TargetGroups/*/TargetGroupArn	USES_TARGET_GROUP	aws_elbv2_target_group	arn	type not callable
-unmapped	AWS::ElasticLoadBalancingV2::Listener	/DefaultActions/*/TargetGroupArn	USES_TARGET_GROUP	aws_elbv2_target_group	arn	type not callable
-unmapped	AWS::ElasticLoadBalancingV2::Listener	/LoadBalancerArn	USES_LOAD_BALANCER	aws_elbv2_load_balancer	arn	type not callable
-unmapped	AWS::ElasticLoadBalancingV2::Listener	/MutualAuthentication/TrustStoreArn	REFERENCES	aws_reference	arn	type not callable
+type	AWS::ElasticLoadBalancingV2::Listener	mapped_live=2	mapped_held=3	unmapped=1
+unmapped	AWS::ElasticLoadBalancingV2::Listener	/DefaultActions/*/AuthenticateCognitoConfig/UserPoolArn	REFERENCES	aws_reference	arn	no enumerated kind has this identifier
 type	AWS::ElasticLoadBalancingV2::LoadBalancer	mapped_live=0	mapped_held=1	unmapped=3
 unmapped	AWS::ElasticLoadBalancingV2::LoadBalancer	/SubnetMappings/*/AllocationId	USES_ELASTIC_IP	aws_ec2_eip	template	pointer segment SubnetMappings not in item shape
 unmapped	AWS::ElasticLoadBalancingV2::LoadBalancer	/SubnetMappings/*/SubnetId	USES_SUBNET	aws_vpc_subnet	template	pointer segment SubnetMappings not in item shape
@@ -842,8 +831,8 @@ type	AWS::Logs::ScheduledQuery	mapped_live=0	mapped_held=0	unmapped=2
 unmapped	AWS::Logs::ScheduledQuery	/DestinationConfiguration/S3Configuration/RoleArn	ASSUMES_ROLE	aws_iam_role	arn	pointer segment DestinationConfiguration not in item shape
 unmapped	AWS::Logs::ScheduledQuery	/ExecutionRoleArn	USES_EXECUTION_ROLE	aws_iam_role	arn	pointer segment ExecutionRoleArn not in item shape
 type	AWS::Logs::SubscriptionFilter	mapped_live=0	mapped_held=0	unmapped=2
-unmapped	AWS::Logs::SubscriptionFilter	/DestinationArn	REFERENCES	aws_reference	arn	type not callable
-unmapped	AWS::Logs::SubscriptionFilter	/RoleArn	ASSUMES_ROLE	aws_iam_role	arn	type not callable
+unmapped	AWS::Logs::SubscriptionFilter	/DestinationArn	REFERENCES	aws_reference	arn	pointer segment DestinationArn not in item shape
+unmapped	AWS::Logs::SubscriptionFilter	/RoleArn	ASSUMES_ROLE	aws_iam_role	arn	pointer segment RoleArn not in item shape
 type	AWS::MSK::Cluster	mapped_live=0	mapped_held=0	unmapped=3
 unmapped	AWS::MSK::Cluster	/BrokerNodeGroupInfo/ClientSubnets/*	USES_SUBNET	aws_vpc_subnet	template	pointer segment BrokerNodeGroupInfo not in item shape
 unmapped	AWS::MSK::Cluster	/BrokerNodeGroupInfo/SecurityGroups/*	USES_SECURITY_GROUP	aws_vpc_security_group	template	pointer segment BrokerNodeGroupInfo not in item shape
@@ -924,23 +913,17 @@ type	AWS::RDS::ClusterSnapshot	mapped_live=1	mapped_held=0	unmapped=0
 type	AWS::RDS::CustomDBEngineVersion	mapped_live=0	mapped_held=0	unmapped=2
 unmapped	AWS::RDS::CustomDBEngineVersion	/ImageId	USES_IMAGE	aws_ec2_image	template	type not callable
 unmapped	AWS::RDS::CustomDBEngineVersion	/KMSKeyId	ENCRYPTED_BY	aws_kms_key	arn	type not callable
-type	AWS::RDS::DBCluster	mapped_live=0	mapped_held=0	unmapped=6
-unmapped	AWS::RDS::DBCluster	/AssociatedRoles/*/RoleArn	ASSUMES_ROLE	aws_iam_role	arn	type not callable
-unmapped	AWS::RDS::DBCluster	/KmsKeyId	ENCRYPTED_BY	aws_kms_key	arn	type not callable
-unmapped	AWS::RDS::DBCluster	/MasterUserSecret/KmsKeyId	ENCRYPTED_BY	aws_kms_key	arn	type not callable
-unmapped	AWS::RDS::DBCluster	/MasterUserSecret/SecretArn	USES_SECRET	aws_secrets_manager_secret	arn	type not callable
-unmapped	AWS::RDS::DBCluster	/MonitoringRoleArn	ASSUMES_ROLE	aws_iam_role	arn	type not callable
-unmapped	AWS::RDS::DBCluster	/VpcSecurityGroupIds/*	USES_SECURITY_GROUP	aws_vpc_security_group	template	type not callable
+type	AWS::RDS::DBCluster	mapped_live=3	mapped_held=0	unmapped=3
+unmapped	AWS::RDS::DBCluster	/AssociatedRoles/*/RoleArn	ASSUMES_ROLE	aws_iam_role	arn	unresolved legacy target name
+unmapped	AWS::RDS::DBCluster	/MonitoringRoleArn	ASSUMES_ROLE	aws_iam_role	arn	unresolved legacy target name
+unmapped	AWS::RDS::DBCluster	/VpcSecurityGroupIds/*	USES_SECURITY_GROUP	aws_vpc_security_group	template	pointer segment VpcSecurityGroupIds not in item shape
 type	AWS::RDS::DBClusterEndpoint	mapped_live=0	mapped_held=0	unmapped=0
 type	AWS::RDS::DBClusterParameterGroup	mapped_live=0	mapped_held=0	unmapped=0
-type	AWS::RDS::DBInstance	mapped_live=0	mapped_held=0	unmapped=7
-unmapped	AWS::RDS::DBInstance	/AssociatedRoles/*/RoleArn	ASSUMES_ROLE	aws_iam_role	arn	type not callable
-unmapped	AWS::RDS::DBInstance	/DomainAuthSecretArn	USES_SECRET	aws_secrets_manager_secret	arn	type not callable
-unmapped	AWS::RDS::DBInstance	/KmsKeyId	ENCRYPTED_BY	aws_kms_key	arn	type not callable
-unmapped	AWS::RDS::DBInstance	/MasterUserSecret/KmsKeyId	ENCRYPTED_BY	aws_kms_key	arn	type not callable
-unmapped	AWS::RDS::DBInstance	/MasterUserSecret/SecretArn	USES_SECRET	aws_secrets_manager_secret	arn	type not callable
-unmapped	AWS::RDS::DBInstance	/MonitoringRoleArn	ASSUMES_ROLE	aws_iam_role	arn	type not callable
-unmapped	AWS::RDS::DBInstance	/TdeCredentialArn	REFERENCES	aws_reference	arn	type not callable
+type	AWS::RDS::DBInstance	mapped_live=3	mapped_held=0	unmapped=4
+unmapped	AWS::RDS::DBInstance	/AssociatedRoles/*/RoleArn	ASSUMES_ROLE	aws_iam_role	arn	unresolved legacy target name
+unmapped	AWS::RDS::DBInstance	/DomainAuthSecretArn	USES_SECRET	aws_secrets_manager_secret	arn	pointer segment DomainAuthSecretArn not in item shape
+unmapped	AWS::RDS::DBInstance	/MonitoringRoleArn	ASSUMES_ROLE	aws_iam_role	arn	unresolved legacy target name
+unmapped	AWS::RDS::DBInstance	/TdeCredentialArn	REFERENCES	aws_reference	arn	no enumerated kind has this identifier
 type	AWS::RDS::DBParameterGroup	mapped_live=0	mapped_held=0	unmapped=0
 type	AWS::RDS::DBProxy	mapped_live=1	mapped_held=3	unmapped=1
 unmapped	AWS::RDS::DBProxy	/RoleArn	ASSUMES_ROLE	aws_iam_role	arn	unresolved legacy target name
@@ -1227,9 +1210,10 @@ type	AWS::VpcLattice::ServiceNetworkVpcAssociation	mapped_live=0	mapped_held=0	u
 unmapped	AWS::VpcLattice::ServiceNetworkVpcAssociation	/SecurityGroupIds/*	USES_SECURITY_GROUP	aws_vpc_security_group	template	pointer segment SecurityGroupIds not in item shape
 unmapped	AWS::VpcLattice::ServiceNetworkVpcAssociation	/VpcId	IN_VPC	aws_vpc	template	pointer segment VpcId not in item shape
 type	AWS::VpcLattice::TargetGroup	mapped_live=0	mapped_held=0	unmapped=0
-mapped, held: path crosses a list (needs E2.2) count=58
+mapped, held: path crosses a list (needs E2.2) count=63
 unmapped_reason	identifier matches multiple enumerated kinds	109
-unmapped_reason	no enumerated kind has this identifier	48
+unmapped_reason	no enumerated kind has this identifier	50
+unmapped_reason	pointer segment AccessPolicies not in item shape	1
 unmapped_reason	pointer segment ActionGroups not in item shape	1
 unmapped_reason	pointer segment AgentCollaborators not in item shape	1
 unmapped_reason	pointer segment AgentResourceRoleArn not in item shape	1
@@ -1271,10 +1255,12 @@ unmapped_reason	pointer segment DeliveryDestinationArn not in item shape	1
 unmapped_reason	pointer segment DeliveryStatusLogging not in item shape	2
 unmapped_reason	pointer segment DeliveryStreamEncryptionConfigurationInput not in item shape	1
 unmapped_reason	pointer segment DeploymentConfiguration not in item shape	2
+unmapped_reason	pointer segment DestinationArn not in item shape	1
 unmapped_reason	pointer segment DestinationConfiguration not in item shape	1
 unmapped_reason	pointer segment DestinationResourceArn not in item shape	1
 unmapped_reason	pointer segment DistributionConfigurationArn not in item shape	1
 unmapped_reason	pointer segment Distributions not in item shape	4
+unmapped_reason	pointer segment DomainAuthSecretArn not in item shape	1
 unmapped_reason	pointer segment DomainNameArn not in item shape	1
 unmapped_reason	pointer segment DomainSettings not in item shape	6
 unmapped_reason	pointer segment EksConfiguration not in item shape	1
@@ -1283,7 +1269,7 @@ unmapped_reason	pointer segment EncryptionConfig not in item shape	1
 unmapped_reason	pointer segment EncryptionConfiguration not in item shape	4
 unmapped_reason	pointer segment EncryptionKeyArn not in item shape	1
 unmapped_reason	pointer segment ExecutionRole not in item shape	1
-unmapped_reason	pointer segment ExecutionRoleArn not in item shape	4
+unmapped_reason	pointer segment ExecutionRoleArn not in item shape	5
 unmapped_reason	pointer segment ExtendedS3DestinationConfiguration not in item shape	7
 unmapped_reason	pointer segment FirewallArn not in item shape	1
 unmapped_reason	pointer segment FirewallPolicy not in item shape	3
@@ -1300,7 +1286,7 @@ unmapped_reason	pointer segment IAMRoleARN not in item shape	1
 unmapped_reason	pointer segment IamRoleArn not in item shape	1
 unmapped_reason	pointer segment IdcInstanceArn not in item shape	1
 unmapped_reason	pointer segment IdentityCenterConfiguration not in item shape	1
-unmapped_reason	pointer segment ImageId not in item shape	2
+unmapped_reason	pointer segment ImageId not in item shape	1
 unmapped_reason	pointer segment ImageRecipeArn not in item shape	1
 unmapped_reason	pointer segment ImageRoleArn not in item shape	1
 unmapped_reason	pointer segment InfrastructureConfigurationArn not in item shape	1
@@ -1335,7 +1321,7 @@ unmapped_reason	pointer segment Namespace not in item shape	4
 unmapped_reason	pointer segment NatGatewayMappings not in item shape	1
 unmapped_reason	pointer segment NetworkConfig not in item shape	8
 unmapped_reason	pointer segment NetworkConfiguration not in item shape	6
-unmapped_reason	pointer segment NetworkInterfaces not in item shape	2
+unmapped_reason	pointer segment NodeRole not in item shape	1
 unmapped_reason	pointer segment NotificationARNs not in item shape	1
 unmapped_reason	pointer segment NotificationConfiguration not in item shape	2
 unmapped_reason	pointer segment NotificationConfigurations not in item shape	2
@@ -1349,6 +1335,7 @@ unmapped_reason	pointer segment OutPostArn not in item shape	1
 unmapped_reason	pointer segment OutpostConfig not in item shape	1
 unmapped_reason	pointer segment OwnershipVerificationCertificateArn not in item shape	1
 unmapped_reason	pointer segment Placement not in item shape	1
+unmapped_reason	pointer segment PodExecutionRoleArn not in item shape	1
 unmapped_reason	pointer segment PrimaryContainer not in item shape	2
 unmapped_reason	pointer segment ProductionVariants not in item shape	2
 unmapped_reason	pointer segment ProviderARNs not in item shape	1
@@ -1364,7 +1351,7 @@ unmapped_reason	pointer segment ResourcesVpcConfig not in item shape	2
 unmapped_reason	pointer segment RetrievalRoleArn not in item shape	1
 unmapped_reason	pointer segment Role not in item shape	4
 unmapped_reason	pointer segment RoleARN not in item shape	2
-unmapped_reason	pointer segment RoleArn not in item shape	14
+unmapped_reason	pointer segment RoleArn not in item shape	15
 unmapped_reason	pointer segment RuntimeManagementConfig not in item shape	1
 unmapped_reason	pointer segment S3Encryptions not in item shape	1
 unmapped_reason	pointer segment S3KmsKeyArn not in item shape	1
@@ -1375,6 +1362,7 @@ unmapped_reason	pointer segment SecurityConfig not in item shape	2
 unmapped_reason	pointer segment SecurityGroupIds not in item shape	9
 unmapped_reason	pointer segment SecurityGroups not in item shape	1
 unmapped_reason	pointer segment SelfServiceSAMLProviderArn not in item shape	1
+unmapped_reason	pointer segment ServiceAccountRoleArn not in item shape	1
 unmapped_reason	pointer segment ServiceExecutionRole not in item shape	1
 unmapped_reason	pointer segment ServiceExecutionRoleArn not in item shape	1
 unmapped_reason	pointer segment ServiceRegistries not in item shape	1
@@ -1390,11 +1378,11 @@ unmapped_reason	pointer segment SplunkDestinationConfiguration not in item shape
 unmapped_reason	pointer segment Stages not in item shape	4
 unmapped_reason	pointer segment StorageConfiguration not in item shape	10
 unmapped_reason	pointer segment StreamARN not in item shape	1
-unmapped_reason	pointer segment SubnetId not in item shape	4
+unmapped_reason	pointer segment SubnetId not in item shape	3
 unmapped_reason	pointer segment SubnetIds not in item shape	12
 unmapped_reason	pointer segment SubnetMapping not in item shape	1
 unmapped_reason	pointer segment SubnetMappings not in item shape	3
-unmapped_reason	pointer segment Subnets not in item shape	1
+unmapped_reason	pointer segment Subnets not in item shape	3
 unmapped_reason	pointer segment SubscriptionRoleArn not in item shape	1
 unmapped_reason	pointer segment TLSInspectionConfiguration not in item shape	2
 unmapped_reason	pointer segment TargetArn not in item shape	1
@@ -1402,6 +1390,7 @@ unmapped_reason	pointer segment TargetArns not in item shape	1
 unmapped_reason	pointer segment TargetRoleArn not in item shape	1
 unmapped_reason	pointer segment Targets not in item shape	11
 unmapped_reason	pointer segment TaskDefinition not in item shape	1
+unmapped_reason	pointer segment TaskRoleArn not in item shape	1
 unmapped_reason	pointer segment TemplateProviderDetails not in item shape	1
 unmapped_reason	pointer segment TransformEncryption not in item shape	1
 unmapped_reason	pointer segment TransitGatewayId not in item shape	2
@@ -1409,20 +1398,21 @@ unmapped_reason	pointer segment Triggers not in item shape	1
 unmapped_reason	pointer segment UserRole not in item shape	1
 unmapped_reason	pointer segment VPCEndpointId not in item shape	1
 unmapped_reason	pointer segment ValidationSpecification not in item shape	2
-unmapped_reason	pointer segment Volumes not in item shape	1
+unmapped_reason	pointer segment Volumes not in item shape	3
 unmapped_reason	pointer segment VpcConfig not in item shape	7
 unmapped_reason	pointer segment VpcEncryptionControl not in item shape	1
 unmapped_reason	pointer segment VpcEndpoint not in item shape	2
-unmapped_reason	pointer segment VpcId not in item shape	9
+unmapped_reason	pointer segment VpcId not in item shape	8
 unmapped_reason	pointer segment VpcLatticeConfigurations not in item shape	3
-unmapped_reason	pointer segment VpcSecurityGroupIds not in item shape	4
+unmapped_reason	pointer segment VpcSecurityGroupIds not in item shape	5
+unmapped_reason	pointer segment VpnTunnelOptionsSpecifications not in item shape	2
 unmapped_reason	pointer segment WorkGroupConfiguration not in item shape	1
 unmapped_reason	pointer segment Workflows not in item shape	1
 unmapped_reason	pointer segment Workgroup not in item shape	7
 unmapped_reason	pointer segment instanceId not in item shape	5
 unmapped_reason	pointer segment vpcEndpoint not in item shape	3
-unmapped_reason	type not callable	167
-unmapped_reason	unresolved legacy target name	21
+unmapped_reason	type not callable	132
+unmapped_reason	unresolved legacy target name	26
 held	AWS::AmazonMQ::Broker	/SecurityGroups/*	SecurityGroups	AWS::EC2::SecurityGroup	GroupId
 held	AWS::AmazonMQ::Broker	/SubnetIds/*	SubnetIds	AWS::EC2::Subnet	SubnetId
 held	AWS::ApiGatewayV2::DomainName	/DomainNameConfigurations/*/CertificateArn	DomainNameConfigurations.CertificateArn	AWS::CertificateManager::Certificate	CertificateArn
@@ -1434,6 +1424,8 @@ held	AWS::AppRunner::VpcConnector	/Subnets/*	Subnets	AWS::EC2::Subnet	SubnetId
 held	AWS::DMS::MigrationProject	/SourceDataProviderDescriptors/*/DataProviderArn	SourceDataProviderDescriptors.DataProviderArn	AWS::DMS::DataProvider	DataProviderArn
 held	AWS::DMS::MigrationProject	/TargetDataProviderDescriptors/*/DataProviderArn	TargetDataProviderDescriptors.DataProviderArn	AWS::DMS::DataProvider	DataProviderArn
 held	AWS::EC2::ClientVpnEndpoint	/SecurityGroupIds/*	SecurityGroupIds	AWS::EC2::SecurityGroup	GroupId
+held	AWS::EC2::Instance	/NetworkInterfaces/*/NetworkInterfaceId	NetworkInterfaces.NetworkInterfaceId	AWS::EC2::NetworkInterface	NetworkInterfaceId
+held	AWS::EC2::Instance	/NetworkInterfaces/*/SubnetId	NetworkInterfaces.SubnetId	AWS::EC2::Subnet	SubnetId
 held	AWS::EC2::InstanceConnectEndpoint	/SecurityGroupIds/*	SecurityGroupIds	AWS::EC2::SecurityGroup	GroupId
 held	AWS::EC2::NetworkInsightsAnalysis	/Explanations/*/LoadBalancerArn	Explanations.LoadBalancerArn	AWS::ElasticLoadBalancingV2::LoadBalancer	LoadBalancerArn
 held	AWS::EC2::NetworkInsightsAnalysis	/Explanations/*/RouteTableRoute/NatGatewayId	Explanations.RouteTableRoute.NatGatewayId	AWS::EC2::NatGateway	NatGatewayId
@@ -1466,6 +1458,9 @@ held	AWS::EC2::VerifiedAccessEndpoint	/RdsOptions/SubnetIds/*	RdsOptions.SubnetI
 held	AWS::EC2::VerifiedAccessEndpoint	/SecurityGroupIds/*	SecurityGroupIds	AWS::EC2::SecurityGroup	GroupId
 held	AWS::ElastiCache::ServerlessCache	/SecurityGroupIds/*	SecurityGroupIds	AWS::EC2::SecurityGroup	GroupId
 held	AWS::ElastiCache::ServerlessCache	/SubnetIds/*	SubnetIds	AWS::EC2::Subnet	SubnetId
+held	AWS::ElasticLoadBalancingV2::Listener	/Certificates/*/CertificateArn	Certificates.CertificateArn	AWS::CertificateManager::Certificate	CertificateArn
+held	AWS::ElasticLoadBalancingV2::Listener	/DefaultActions/*/ForwardConfig/TargetGroups/*/TargetGroupArn	DefaultActions.ForwardConfig.TargetGroups.TargetGroupArn	AWS::ElasticLoadBalancingV2::TargetGroup	TargetGroupArn
+held	AWS::ElasticLoadBalancingV2::Listener	/DefaultActions/*/TargetGroupArn	DefaultActions.TargetGroupArn	AWS::ElasticLoadBalancingV2::TargetGroup	TargetGroupArn
 held	AWS::ElasticLoadBalancingV2::LoadBalancer	/SecurityGroups/*	SecurityGroups	AWS::EC2::SecurityGroup	GroupId
 held	AWS::ElasticLoadBalancingV2::TargetGroup	/LoadBalancerArns/*	LoadBalancerArns	AWS::ElasticLoadBalancingV2::LoadBalancer	LoadBalancerArn
 held	AWS::FSx::FileCache	/SubnetIds/*	SubnetIds	AWS::EC2::Subnet	SubnetId

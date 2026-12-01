@@ -66,7 +66,6 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-// Explicit deferrals; use the pinned model only to render their diagnostics.
 pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "CreateDevicePool",
     "CreateInstanceProfile",

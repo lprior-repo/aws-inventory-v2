@@ -15,11 +15,7 @@ pub(super) fn exit_violation(code: Option<i32>, stdout: &[u8]) -> TestResult<Opt
             .copied()
             .ok_or_else(|| format!("sweep summary lacks {name}"))
     };
-    for name in [
-        "partial",
-        "unobserved",
-        "work_remaining",
-    ] {
+    for name in ["partial", "unobserved", "work_remaining"] {
         if count(name)? != 0 {
             return Ok(Some(format!("{name} must be zero")));
         }

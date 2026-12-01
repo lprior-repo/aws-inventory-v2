@@ -2,6 +2,7 @@ pub(crate) mod model_source;
 pub use model_source::Error as ModelSourceError;
 pub(crate) mod report;
 pub use report::{ReportError, ReportMode};
+pub mod availability;
 pub mod classes;
 pub mod coverage;
 pub mod endpoints;

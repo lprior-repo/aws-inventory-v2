@@ -21,6 +21,10 @@ pub trait AccountRunner: Sync {
         target: &Target,
         cancel: CancellationToken,
     ) -> impl Future<Output = std::result::Result<AccountReport, RunFailure>> + Send;
+
+    fn transport_report(&self) -> Option<crate::TransportReport> {
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug, thiserror::Error)]
@@ -82,9 +86,10 @@ pub async fn run(
     if let Some(error) = failure {
         return Err(error);
     }
-    Ok(FleetReport::from_settled_accounts(
-        plan, shard, selected, started, totals, accounts,
-    ))
+    let mut report =
+        FleetReport::from_settled_accounts(plan, shard, selected, started, totals, accounts);
+    report.transport = runner.transport_report();
+    Ok(report)
 }
 
 pub(crate) async fn execute(

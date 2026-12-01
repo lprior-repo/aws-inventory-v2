@@ -24,11 +24,12 @@ fn class(error: &SweepError) -> &'static str {
     match error {
         SweepError::Decode(_) => "decode",
         SweepError::Encode(_) | SweepError::Signing(_) => "protocol",
-        SweepError::Transport(_)
-        | SweepError::Api(ApiError::Timeout)
-        | SweepError::Api(ApiError::Transient(_)) => "transport",
+        SweepError::Transport(_) | SweepError::Api(ApiError::Timeout | ApiError::Transient(_)) => {
+            "transport"
+        }
         SweepError::Api(ApiError::Denied(_)) => "denied",
         SweepError::Api(ApiError::UnsupportedType(_)) => "unsupported",
+        SweepError::Api(ApiError::EndpointAbsent) => "unobserved",
         SweepError::Api(ApiError::Throttled(_)) => "throttled",
         SweepError::Api(ApiError::RetryAfter { kind, .. }) => match kind {
             inventory_engine::limiter::RetryKind::Throttled => "throttled",

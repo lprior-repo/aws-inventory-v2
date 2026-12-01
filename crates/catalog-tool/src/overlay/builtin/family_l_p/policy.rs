@@ -1,4 +1,5 @@
 use super::super::{empty, lowering, path, service};
+use crate::classes::DenyReason;
 use crate::overlay::{
     FixedValue, Identity, IdentityChoice, IdentityLeaf, MemberPath, NameError, OperationOverlay,
     OverlayClass, Scope, ServiceOverlay,
@@ -22,6 +23,24 @@ pub(super) struct Group {
     pub operations: &'static [&'static str],
     pub class: OverlayClass,
     pub reason: Option<&'static str>,
+}
+
+impl Group {
+    pub(super) const fn deny(operations: &'static [&'static str], reason: DenyReason) -> Self {
+        Self {
+            operations,
+            class: OverlayClass::Deny(reason),
+            reason: None,
+        }
+    }
+
+    pub(super) const fn defer(operations: &'static [&'static str], reason: &'static str) -> Self {
+        Self {
+            operations,
+            class: OverlayClass::Defer,
+            reason: Some(reason),
+        }
+    }
 }
 
 pub(super) struct Resource {

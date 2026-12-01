@@ -22,8 +22,9 @@ fn given_catalog_deferred_ecs_capacity_provider_when_classified_then_reviewed_sa
         .reason("AWS::ECS::CapacityProvider")?
         .ok_or("missing deferral")?;
     assert!(reason.contains("ecs:DescribeCapacityProviders:"));
+    assert!(reason.contains("unfiltered API mixes customer providers"));
     assert!(reason.contains("built-in FARGATE/FARGATE_SPOT providers"));
-    assert!(reason.contains("No reviewed owned-provider filter exists"));
+    assert!(reason.contains("No reviewed owned-provider filter"));
     assert!(coverage.reason("AWS::ECS::TaskDefinition")?.is_none());
     assert!(coverage.reason("AWS::EC2::VPC")?.is_none());
     assert!(coverage.reason("AWS::Unknown::Resource").is_err());

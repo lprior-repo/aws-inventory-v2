@@ -1,103 +1,73 @@
-use super::super::service;
-use super::{defer, deny};
+use super::reviewed;
 use crate::{
     classes::DenyReason,
     overlay::{NameError, ServiceOverlay},
 };
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    service(
+    reviewed(
         "workdocs",
-        vec![
-            ("AbortDocumentVersionUpload", deny(DenyReason::Mutating)),
+        vec![],
+        &[
             (
-                "ActivateUser",
-                defer(
-                    "Administrative calls require an organization ID or user authentication token; this API has no account organization enumeration root.",
-                ),
-            ),
-            ("AddResourcePermissions", deny(DenyReason::Mutating)),
-            ("CreateComment", deny(DenyReason::Mutating)),
-            ("CreateCustomMetadata", deny(DenyReason::Mutating)),
-            ("CreateFolder", deny(DenyReason::Mutating)),
-            ("CreateLabels", deny(DenyReason::Mutating)),
-            ("CreateNotificationSubscription", deny(DenyReason::Mutating)),
-            ("CreateUser", deny(DenyReason::Mutating)),
-            (
-                "DeactivateUser",
-                defer(
-                    "Administrative calls require an organization ID or user authentication token; this API has no account organization enumeration root.",
-                ),
-            ),
-            ("DeleteComment", deny(DenyReason::Mutating)),
-            ("DeleteCustomMetadata", deny(DenyReason::Mutating)),
-            ("DeleteDocument", deny(DenyReason::Mutating)),
-            ("DeleteDocumentVersion", deny(DenyReason::Mutating)),
-            ("DeleteFolder", deny(DenyReason::Mutating)),
-            ("DeleteFolderContents", deny(DenyReason::Mutating)),
-            ("DeleteLabels", deny(DenyReason::Mutating)),
-            ("DeleteNotificationSubscription", deny(DenyReason::Mutating)),
-            ("DeleteUser", deny(DenyReason::Mutating)),
-            ("DescribeActivities", deny(DenyReason::Content)),
-            ("DescribeComments", deny(DenyReason::Content)),
-            ("DescribeDocumentVersions", deny(DenyReason::Content)),
-            ("DescribeFolderContents", deny(DenyReason::Content)),
-            (
-                "DescribeGroups",
-                defer(
-                    "Administrative calls require an organization ID or user authentication token; this API has no account organization enumeration root.",
-                ),
+                DenyReason::Mutating,
+                &[
+                    "AbortDocumentVersionUpload",
+                    "AddResourcePermissions",
+                    "CreateComment",
+                    "CreateCustomMetadata",
+                    "CreateFolder",
+                    "CreateLabels",
+                    "CreateNotificationSubscription",
+                    "CreateUser",
+                    "DeleteComment",
+                    "DeleteCustomMetadata",
+                    "DeleteDocument",
+                    "DeleteDocumentVersion",
+                    "DeleteFolder",
+                    "DeleteFolderContents",
+                    "DeleteLabels",
+                    "DeleteNotificationSubscription",
+                    "DeleteUser",
+                    "InitiateDocumentVersionUpload",
+                    "RemoveAllResourcePermissions",
+                    "RemoveResourcePermission",
+                    "RestoreDocumentVersions",
+                    "UpdateDocument",
+                    "UpdateDocumentVersion",
+                    "UpdateFolder",
+                    "UpdateUser",
+                ],
             ),
             (
-                "DescribeNotificationSubscriptions",
-                defer(
-                    "Administrative calls require an organization ID or user authentication token; this API has no account organization enumeration root.",
-                ),
+                DenyReason::Content,
+                &[
+                    "DescribeActivities",
+                    "DescribeComments",
+                    "DescribeDocumentVersions",
+                    "DescribeFolderContents",
+                    "GetDocument",
+                    "GetDocumentPath",
+                    "GetDocumentVersion",
+                    "GetFolderPath",
+                    "GetResources",
+                    "SearchResources",
+                ],
             ),
-            (
-                "DescribeResourcePermissions",
-                defer(
-                    "Administrative calls require an organization ID or user authentication token; this API has no account organization enumeration root.",
-                ),
-            ),
-            (
-                "DescribeRootFolders",
-                defer(
-                    "Administrative calls require an organization ID or user authentication token; this API has no account organization enumeration root.",
-                ),
-            ),
-            (
-                "DescribeUsers",
-                defer(
-                    "Administrative calls require an organization ID or user authentication token; this API has no account organization enumeration root.",
-                ),
-            ),
-            (
-                "GetCurrentUser",
-                defer(
-                    "Administrative calls require an organization ID or user authentication token; this API has no account organization enumeration root.",
-                ),
-            ),
-            ("GetDocument", deny(DenyReason::Content)),
-            ("GetDocumentPath", deny(DenyReason::Content)),
-            ("GetDocumentVersion", deny(DenyReason::Content)),
-            (
-                "GetFolder",
-                defer(
-                    "Administrative calls require an organization ID or user authentication token; this API has no account organization enumeration root.",
-                ),
-            ),
-            ("GetFolderPath", deny(DenyReason::Content)),
-            ("GetResources", deny(DenyReason::Content)),
-            ("InitiateDocumentVersionUpload", deny(DenyReason::Mutating)),
-            ("RemoveAllResourcePermissions", deny(DenyReason::Mutating)),
-            ("RemoveResourcePermission", deny(DenyReason::Mutating)),
-            ("RestoreDocumentVersions", deny(DenyReason::Mutating)),
-            ("SearchResources", deny(DenyReason::Content)),
-            ("UpdateDocument", deny(DenyReason::Mutating)),
-            ("UpdateDocumentVersion", deny(DenyReason::Mutating)),
-            ("UpdateFolder", deny(DenyReason::Mutating)),
-            ("UpdateUser", deny(DenyReason::Mutating)),
         ],
+        &[(
+            "Administrative calls require an organization ID or user authentication token; this API has no account organization enumeration root.",
+            &[
+                "ActivateUser",
+                "DeactivateUser",
+                "DescribeGroups",
+                "DescribeNotificationSubscriptions",
+                "DescribeResourcePermissions",
+                "DescribeRootFolders",
+                "DescribeUsers",
+                "GetCurrentUser",
+                "GetFolder",
+            ],
+        )],
     )
 }

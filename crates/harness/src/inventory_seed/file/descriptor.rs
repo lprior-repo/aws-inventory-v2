@@ -14,6 +14,7 @@ const STEP_KEYS: &[&str] = &[
     "input",
     "check",
     "scope",
+    "retry_on",
 ];
 
 pub(super) struct Document<'a> {
@@ -32,6 +33,7 @@ pub(super) struct RawStep<'a> {
     pub repeat: u16,
     pub inputs: &'a Table,
     pub checks: &'a Table,
+    pub retry_on: Option<&'a str>,
 }
 
 pub(super) struct RawRelationship<'a> {
@@ -86,7 +88,17 @@ impl<'a> RawStep<'a> {
             scope: scope(step)?,
             inputs: fields(step, "input")?,
             checks: fields(step, "check")?,
+            retry_on: retry_on(step)?,
         })
+    }
+}
+
+fn retry_on(value: &Table) -> Result<Option<&str>, SeedError> {
+    match optional_field(value, "retry_on")? {
+        Some(code) if code.is_empty() || code.len() > 128 => Err(SeedError::Invalid(
+            "seed retry_on must be an error code of 1 through 128 bytes",
+        )),
+        code => Ok(code),
     }
 }
 

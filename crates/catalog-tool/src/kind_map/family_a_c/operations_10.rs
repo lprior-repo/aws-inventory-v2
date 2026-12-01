@@ -1,104 +1,93 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "bedrock",
-        operation: "ListModelCopyJobs",
-        kind: "AWS::ApiOnly::BedrockModelCopyJob",
-    },
-    OperationMapping {
-        service: "bedrock",
-        operation: "ListModelCustomizationJobs",
-        kind: "AWS::ApiOnly::BedrockModelCustomizationJob",
-    },
-    OperationMapping {
-        service: "bedrock",
-        operation: "ListModelImportJobs",
-        kind: "AWS::ApiOnly::BedrockModelImportJob",
-    },
-    OperationMapping {
-        service: "bedrock",
-        operation: "ListModelInvocationJobs",
-        kind: "AWS::ApiOnly::BedrockModelInvocationJob",
-    },
-    OperationMapping {
-        service: "bedrock",
-        operation: "ListProvisionedModelThroughputs",
-        kind: "AWS::ApiOnly::BedrockProvisionedModelThroughput",
-    },
-    OperationMapping {
-        service: "billing",
-        operation: "ListBillingViews",
-        kind: "AWS::Billing::BillingView",
-    },
-    OperationMapping {
-        service: "billingconductor",
-        operation: "ListBillingGroups",
-        kind: "AWS::BillingConductor::BillingGroup",
-    },
-    OperationMapping {
-        service: "billingconductor",
-        operation: "ListCustomLineItems",
-        kind: "AWS::BillingConductor::CustomLineItem",
-    },
-    OperationMapping {
-        service: "billingconductor",
-        operation: "ListPricingPlans",
-        kind: "AWS::BillingConductor::PricingPlan",
-    },
-    OperationMapping {
-        service: "billingconductor",
-        operation: "ListPricingRules",
-        kind: "AWS::BillingConductor::PricingRule",
-    },
-    OperationMapping {
-        service: "budgets",
-        operation: "DescribeBudgets",
-        kind: "AWS::Budgets::Budget",
-    },
-    OperationMapping {
-        service: "chatbot",
-        operation: "DescribeChimeWebhookConfigurations",
-        kind: "AWS::ApiOnly::ChatbotChimeWebhookConfiguration",
-    },
-    OperationMapping {
-        service: "chatbot",
-        operation: "DescribeSlackChannelConfigurations",
-        kind: "AWS::Chatbot::SlackChannelConfiguration",
-    },
-    OperationMapping {
-        service: "chatbot",
-        operation: "ListCustomActions",
-        kind: "AWS::Chatbot::CustomAction",
-    },
-    OperationMapping {
-        service: "chatbot",
-        operation: "ListMicrosoftTeamsChannelConfigurations",
-        kind: "AWS::Chatbot::MicrosoftTeamsChannelConfiguration",
-    },
-    OperationMapping {
-        service: "chime-sdk-media-pipelines",
-        operation: "ListMediaInsightsPipelineConfigurations",
-        kind: "AWS::ApiOnly::ChimeSDKMediaPipelinesMediaInsightsPipelineConfiguration",
-    },
-    OperationMapping {
-        service: "chime-sdk-media-pipelines",
-        operation: "ListMediaPipelineKinesisVideoStreamPools",
-        kind: "AWS::ApiOnly::ChimeSDKMediaPipelinesMediaPipelineKinesisVideoStreamPool",
-    },
-    OperationMapping {
-        service: "chime-sdk-media-pipelines",
-        operation: "ListMediaPipelines",
-        kind: "AWS::ApiOnly::ChimeSDKMediaPipelinesMediaPipeline",
-    },
-    OperationMapping {
-        service: "chime-sdk-voice",
-        operation: "GetSipMediaApplication",
-        kind: "AWS::Chime::SipMediaApplication",
-    },
-    OperationMapping {
-        service: "chime-sdk-voice",
-        operation: "GetSipRule",
-        kind: "AWS::ApiOnly::ChimeSipRule",
-    },
+    operation(
+        "bedrock",
+        "ListModelCopyJobs",
+        "AWS::ApiOnly::BedrockModelCopyJob",
+    ),
+    operation(
+        "bedrock",
+        "ListModelCustomizationJobs",
+        "AWS::ApiOnly::BedrockModelCustomizationJob",
+    ),
+    operation(
+        "bedrock",
+        "ListModelImportJobs",
+        "AWS::ApiOnly::BedrockModelImportJob",
+    ),
+    operation(
+        "bedrock",
+        "ListModelInvocationJobs",
+        "AWS::ApiOnly::BedrockModelInvocationJob",
+    ),
+    operation(
+        "bedrock",
+        "ListProvisionedModelThroughputs",
+        "AWS::ApiOnly::BedrockProvisionedModelThroughput",
+    ),
+    operation("billing", "ListBillingViews", "AWS::Billing::BillingView"),
+    operation(
+        "billingconductor",
+        "ListBillingGroups",
+        "AWS::BillingConductor::BillingGroup",
+    ),
+    operation(
+        "billingconductor",
+        "ListCustomLineItems",
+        "AWS::BillingConductor::CustomLineItem",
+    ),
+    operation(
+        "billingconductor",
+        "ListPricingPlans",
+        "AWS::BillingConductor::PricingPlan",
+    ),
+    operation(
+        "billingconductor",
+        "ListPricingRules",
+        "AWS::BillingConductor::PricingRule",
+    ),
+    operation("budgets", "DescribeBudgets", "AWS::Budgets::Budget"),
+    operation(
+        "chatbot",
+        "DescribeChimeWebhookConfigurations",
+        "AWS::ApiOnly::ChatbotChimeWebhookConfiguration",
+    ),
+    operation(
+        "chatbot",
+        "DescribeSlackChannelConfigurations",
+        "AWS::Chatbot::SlackChannelConfiguration",
+    ),
+    operation("chatbot", "ListCustomActions", "AWS::Chatbot::CustomAction"),
+    operation(
+        "chatbot",
+        "ListMicrosoftTeamsChannelConfigurations",
+        "AWS::Chatbot::MicrosoftTeamsChannelConfiguration",
+    ),
+    operation(
+        "chime-sdk-media-pipelines",
+        "ListMediaInsightsPipelineConfigurations",
+        "AWS::ApiOnly::ChimeSDKMediaPipelinesMediaInsightsPipelineConfiguration",
+    ),
+    operation(
+        "chime-sdk-media-pipelines",
+        "ListMediaPipelineKinesisVideoStreamPools",
+        "AWS::ApiOnly::ChimeSDKMediaPipelinesMediaPipelineKinesisVideoStreamPool",
+    ),
+    operation(
+        "chime-sdk-media-pipelines",
+        "ListMediaPipelines",
+        "AWS::ApiOnly::ChimeSDKMediaPipelinesMediaPipeline",
+    ),
+    operation(
+        "chime-sdk-voice",
+        "GetSipMediaApplication",
+        "AWS::Chime::SipMediaApplication",
+    ),
+    operation(
+        "chime-sdk-voice",
+        "GetSipRule",
+        "AWS::ApiOnly::ChimeSipRule",
+    ),
 ];

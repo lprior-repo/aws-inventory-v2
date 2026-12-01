@@ -1,5 +1,6 @@
 use super::support::{
-    arn, excluded, inventory, key, queried, reviewed_with_model_deferrals, scoped, tagged, token,
+    arn, bound, correlated, excluded, inventory, key, queried, reviewed_with_model_deferrals,
+    scoped, tagged, token,
 };
 use crate::overlay::{
     ContextSource, FixedValue, MemberPath, NameError, RowOperand, RowPredicate, RowValueType,
@@ -150,6 +151,39 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                     "DatabaseName",
                 ],
             )?,
+            queried(
+                inventory(
+                    "DescribePendingMaintenanceActions",
+                    "PendingMaintenanceActions",
+                    key(&["ResourceIdentifier"])?,
+                    token("Marker", "Marker")?,
+                )?,
+                &["ResourceIdentifier"],
+            )?,
+            queried(
+                bound(
+                    inventory(
+                        "DescribeDBClusterParameters",
+                        "Parameters",
+                        correlated(&["DBClusterParameterGroupName"], &["ParameterName"])?,
+                        token("Marker", "Marker")?,
+                    )?,
+                    &[(
+                        "DBClusterParameterGroupName",
+                        "DescribeDBClusterParameterGroups",
+                        "DBClusterParameterGroupName",
+                    )],
+                )?,
+                &[
+                    "ParameterName",
+                    "ParameterValue",
+                    "Description",
+                    "ApplyType",
+                    "DataType",
+                    "IsModifiable",
+                    "ApplyMethod",
+                ],
+            )?,
         ],
         &[super::s_docdb_decisions_0::ENTRIES],
         &[],
@@ -178,7 +212,6 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "DeleteDBSubnetGroup",
     "DeleteEventSubscription",
     "DeleteGlobalCluster",
-    "DescribeDBClusterParameters",
     "DescribeDBClusterSnapshotAttributes",
     "DescribeEngineDefaultClusterParameters",
     "DescribeOrderableDBInstanceOptions",

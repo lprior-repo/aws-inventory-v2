@@ -1,6 +1,7 @@
 mod postgres_support;
 
-use inventory_engine::inventory::{SchemaRegistry, StoreError, postgres::schema};
+use inventory_core::{catalog::runtime::RuntimeCatalogError, inventory::InventoryError};
+use inventory_engine::inventory::{SchemaRegistry, postgres::schema};
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use postgres_support::{TestResult, registry};
 use sqlx::{PgPool, Row};
@@ -56,13 +57,12 @@ async fn check_identifier_boundaries(pool: &PgPool) -> TestResult {
         .fetch_one(pool)
         .await?;
     assert_eq!(actual, name);
-    sqlx::query("DROP SCHEMA inventory CASCADE")
-        .execute(pool)
-        .await?;
-    let (invalid, _) = registry(1, Some(&"t".repeat(64)))?;
+    let refused = registry(1, Some(&"t".repeat(64)))
+        .err()
+        .ok_or("64-byte table name was accepted")?;
     assert!(matches!(
-        schema::initialize(pool, &invalid).await,
-        Err(StoreError::Invalid("PostgreSQL identifier exceeds bounds"))
+        refused.downcast_ref::<RuntimeCatalogError>(),
+        Some(RuntimeCatalogError::Inventory(InventoryError::SqlName))
     ));
     Ok(())
 }

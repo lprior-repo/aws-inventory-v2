@@ -1,8 +1,10 @@
 use crate::ViewError;
 
+use inventory_core::inventory::ResourceKey;
 use inventory_read::model::{
     DatabaseCounts, EdgePage, EdgePageRequest, GraphNode, LodSummary, PageRequest, ResourceFilter,
-    ResourcePage, ResourceRowPage, ResourceRowSlice, ScopeFreshnessReport, StoredResource,
+    ResourcePage, ResourceRow, ResourceRowPage, ResourceRowSlice, ScopeFreshnessReport,
+    StoredResource,
 };
 use inventory_read::pg;
 
@@ -122,6 +124,17 @@ impl DatabaseSnapshot {
         request: PageRequest,
     ) -> Result<ResourceRowSlice, ViewError> {
         Ok(self.inner.page_row_slice(filter, request).await?)
+    }
+
+    /// Returns metadata and record sizes for the requested keys in input order.
+    ///
+    /// # Errors
+    /// Returns a read error for oversized requests, missing record headers, or query failures.
+    pub async fn rows_for_keys(
+        &mut self,
+        keys: &[ResourceKey],
+    ) -> Result<Vec<ResourceRow>, ViewError> {
+        Ok(self.inner.rows_for_keys(keys).await?)
     }
 
     pub async fn detail(&mut self, node: &GraphNode) -> Result<Option<StoredResource>, ViewError> {

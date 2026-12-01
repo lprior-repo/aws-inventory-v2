@@ -1,0 +1,176 @@
+mod postgres_support;
+
+use inventory_core::{
+    inventory::{
+        AccountId, Kind, MAX_TAG_KEY_CHARS, MAX_TAG_VALUE_CHARS, Observation, OperationId, Region,
+        ResourceId, ResourceKey, ScopeKey, ServiceId, Tag, TagCoverage, TagObservation,
+    },
+    record::{Exclusions, FieldId, Key, Record, Value},
+};
+use inventory_engine::inventory::{
+    DatabaseUrl, PageCommit, PgStore, PgWriteConfig, SweepId, WorkSpec,
+};
+use inventory_harness::postgres::{TestDatabase, admin_url};
+use postgres_support::{TestResult, registry};
+use sqlx::PgPool;
+
+struct Expected {
+    record: Vec<u8>,
+    tag: Tag,
+}
+
+async fn run(check: impl AsyncFn(&PgPool, &DatabaseUrl, &Expected) -> TestResult) -> TestResult {
+    let database = TestDatabase::create(&admin_url()?).await?;
+    let url = DatabaseUrl::parse(database.url())?;
+    let (registry, _) = registry(1, None)?;
+    let store = PgStore::create(&url, registry, PgWriteConfig::default()).await?;
+    let pool = PgPool::connect(database.url()).await?;
+    let seeded = seed(&store).await;
+    store.close().await;
+    let result = match seeded {
+        Ok(expected) => check(&pool, &url, &expected).await,
+        Err(error) => Err(error),
+    };
+    pool.close().await;
+    database.finish().await?;
+    result
+}
+
+async fn seed(store: &PgStore) -> TestResult<Expected> {
+    let account = AccountId::parse("123456789012")?;
+    let region = Region::parse("us-east-1")?;
+    let key = ResourceKey {
+        account: account.clone(),
+        region: region.clone(),
+        kind: Kind::parse("AWS::Example::Kind0")?,
+        id: ResourceId::parse("kept")?,
+    };
+    let scope = ScopeKey::new(
+        account,
+        region,
+        ServiceId::parse("example")?,
+        OperationId::parse("ListThings0")?,
+        None,
+    )?;
+    let sweep = SweepId::new("schema-upgrade".into())?;
+    store
+        .seed_works(&[WorkSpec::new(sweep.clone(), scope, None, Vec::new())?])
+        .await?;
+    let lease = store
+        .claim(&sweep, 1, 10_000)
+        .await?
+        .ok_or("missing fixture lease")?;
+    let record = Record::encode(&Value::Map(
+        [(Key::Field(FieldId::new(4)?), Value::Text("kept".into()))].into(),
+    ))?;
+    // Exercise the public writer's maximum valid UTF-8 tag payload while the
+    // production (tag_key, tag_value) index remains installed.
+    let tag = Tag::new(
+        "\u{1f680}".repeat(MAX_TAG_KEY_CHARS),
+        "\u{1f30d}".repeat(MAX_TAG_VALUE_CHARS),
+    )?;
+    let expected = Expected {
+        record: record.as_bytes().to_vec(),
+        tag: tag.clone(),
+    };
+    store
+        .commit_page(PageCommit {
+            lease,
+            observations: vec![Observation::new(
+                key.clone(),
+                record,
+                &Exclusions::none(),
+                None,
+            )?],
+            edges: Vec::new(),
+            unresolved: Vec::new(),
+            tags: vec![TagObservation::new(key, TagCoverage::Complete, vec![tag])?],
+            next_token: None,
+            continuation_digest: None,
+            children: Vec::new(),
+            done: true,
+            observed_at_ms: 2,
+        })
+        .await?;
+    Ok(expected)
+}
+
+async fn assert_preserved(pool: &PgPool, expected: &Expected) -> TestResult {
+    let (record, key, value): (Vec<u8>, String, String) = sqlx::query_as(
+        "SELECT k.record,t.tag_key,t.tag_value FROM inventory.kind_0 k JOIN inventory.tags t USING(account,region,id) WHERE k.id='kept' AND t.kind='AWS::Example::Kind0'",
+    )
+    .fetch_one(pool)
+    .await?;
+    assert_eq!(record, expected.record);
+    assert_eq!(key, expected.tag.key());
+    assert_eq!(value, expected.tag.value());
+    let compound_index: bool =
+        sqlx::query_scalar("SELECT to_regclass('inventory.tags_key_value') IS NOT NULL")
+            .fetch_one(pool)
+            .await?;
+    assert!(compound_index, "production tag index was removed");
+    Ok(())
+}
+
+async fn lookup_index(pool: &PgPool) -> TestResult<i64> {
+    let (oid, valid): (i64, bool) = sqlx::query_as(
+        "SELECT indexrelid::bigint,indisvalid FROM pg_index WHERE indexrelid='inventory.resources_kind'::regclass",
+    )
+    .fetch_one(pool)
+    .await?;
+    assert!(valid, "restored lookup index is invalid");
+    Ok(oid)
+}
+
+async fn reopen(url: &DatabaseUrl) -> TestResult {
+    PgStore::open(url, PgWriteConfig::default())
+        .await?
+        .close()
+        .await;
+    Ok(())
+}
+
+async fn assert_idempotent_reopen(
+    pool: &PgPool,
+    url: &DatabaseUrl,
+    expected: &Expected,
+) -> TestResult {
+    let before = lookup_index(pool).await?;
+    reopen(url).await?;
+    assert_eq!(lookup_index(pool).await?, before, "index was recreated");
+    assert_preserved(pool, expected).await
+}
+
+#[tokio::test]
+async fn missing_lookup_index_is_restored_without_changing_valid_data() -> TestResult {
+    run(async |pool, url, expected| {
+        sqlx::query("DROP INDEX inventory.resources_kind")
+            .execute(pool)
+            .await?;
+        reopen(url).await?;
+        assert_preserved(pool, expected).await?;
+        assert_idempotent_reopen(pool, url, expected).await
+    })
+    .await
+}
+
+#[tokio::test]
+async fn legacy_null_column_is_removed_without_changing_kind_rows() -> TestResult {
+    run(async |pool, url, expected| {
+        sqlx::query("ALTER TABLE inventory.kind_0 ADD COLUMN nested jsonb")
+            .execute(pool)
+            .await?;
+        let original_index = lookup_index(pool).await?;
+        reopen(url).await?;
+        let legacy_column: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='inventory' AND table_name='kind_0' AND column_name='nested')",
+        )
+        .fetch_one(pool)
+        .await?;
+        assert!(!legacy_column, "legacy NULL-only column remains");
+        assert_eq!(lookup_index(pool).await?, original_index);
+        assert_preserved(pool, expected).await?;
+        assert_idempotent_reopen(pool, url, expected).await
+    })
+    .await
+}

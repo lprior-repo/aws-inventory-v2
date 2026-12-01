@@ -38,6 +38,14 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         reason: "A CloudFormation resource-scan summary identifies an existing discovery execution, not a stack or resource type definition.",
     },
     ApiOnlyMapping {
+        kind: "AWS::ApiOnly::CloudExtensionsProfile",
+        reason: "Cloud Extensions profiles are customer-owned extension configuration collections; no exact CloudFormation profile resource type is available.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::CloudExtensionsProfileEntry",
+        reason: "Cloud Extensions profile entries bind released extensions and version policies into a customer profile; no exact CloudFormation entry resource type is available.",
+    },
+    ApiOnlyMapping {
         kind: "AWS::ApiOnly::CloudHSMClient",
         reason: "CloudHSM Classic Luna client metadata keyed by ClientArn is distinct from an HSM or cluster; no exact pinned CFN Classic client type.",
     },

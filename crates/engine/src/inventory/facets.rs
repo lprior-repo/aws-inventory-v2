@@ -13,4 +13,3 @@ pub(super) struct Aggregate {
         super::relation_permissions::ReferenceProvenance,
     )>,
 }
-
