@@ -37,6 +37,11 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         kind: "AWS::IoT::Dimension",
     },
     OperationMapping {
+        service: "iot",
+        operation: "ListAttachedPolicies",
+        kind: "AWS::ApiOnly::IoTPolicyAttachment",
+    },
+    OperationMapping {
         service: "iot-managed-integrations",
         operation: "ListManagedThings",
         kind: "AWS::ApiOnly::IoTManagedIntegrationsManagedThing",

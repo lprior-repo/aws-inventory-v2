@@ -25,6 +25,30 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is recommendationSummaries; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists all recommendations in the account, with optional filtering by status.",
             ),
         ),
+        (
+            "GetAgentInsight",
+            deferred(
+                "Runtime AgentInsight detail operation on bedrock-agentcore data-plane service. Returns the full Agent Insight including sample sessions and root causes; not an inventory resource.",
+            ),
+        ),
+        (
+            "GetDatasetGeneration",
+            deferred(
+                "Runtime DatasetGeneration detail operation on bedrock-agentcore data-plane service. Returns generation progress counts and request details for a dataset generation; not an inventory resource.",
+            ),
+        ),
+        (
+            "ListAgentInsights",
+            deferred(
+                "Runtime AgentInsight list operation on bedrock-agentcore data-plane service. Lists detected Agent Insights across sessions; not an inventory resource.",
+            ),
+        ),
+        (
+            "ListDatasetGenerations",
+            deferred(
+                "Runtime DatasetGeneration list operation on bedrock-agentcore data-plane service. Lists dataset generations for a dataset; not an inventory resource.",
+            ),
+        ),
     ])
 }
 

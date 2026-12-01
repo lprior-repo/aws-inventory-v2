@@ -2,10 +2,34 @@ use super::support::*;
 use crate::overlay::IdentityField;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![(
-        "ExportApi",
-        deferred_missing_binding(&["ApiId", "OutputType", "Specification"], ""),
-    )])
+    Ok(vec![
+        (
+            "ExportApi",
+            deferred_missing_binding(&["ApiId", "OutputType", "Specification"], ""),
+        ),
+        (
+            "ListProductPages",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("PortalProductId")?,
+                    Binding::From {
+                        operation: name("ListPortalProducts")?,
+                        path: path("PortalProductId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                queryable: vec![path("ProductPageId")?],
+                ..read(
+                    "Items",
+                    Identity::Arn(path("ProductPageArn")?),
+                    Scope::Region,
+                    token("NextToken", "NextToken")?,
+                )?
+            },
+        ),
+    ])
 }
 
 pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -175,7 +199,7 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListPortalProducts",
             OperationOverlay {
                 tags: Some(path("Tags")?),
-                queryable: vec![path("PortalProductArn")?],
+                queryable: vec![path("PortalProductArn")?, path("PortalProductId")?],
                 ..read(
                     "Items",
                     Identity::Arn(path("PortalProductArn")?),
@@ -201,9 +225,55 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
 }
 
 pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![])
+    Ok(vec![(
+        "ListProductRestEndpointPages",
+        OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: [(
+                path("PortalProductId")?,
+                Binding::From {
+                    operation: name("ListPortalProducts")?,
+                    path: path("PortalProductId")?,
+                },
+            )]
+            .into_iter()
+            .collect(),
+            exclude_response_members: vec![path("Items.Endpoint")?, path("Items.StatusException")?],
+            queryable: vec![path("ProductRestEndpointPageId")?],
+            ..read(
+                "Items",
+                Identity::Arn(path("ProductRestEndpointPageArn")?),
+                Scope::Region,
+                token("NextToken", "NextToken")?,
+            )?
+        },
+    )])
 }
 
+pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
+    Ok(vec![(
+        "ListRoutingRules",
+        OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: [(
+                path("DomainName")?,
+                Binding::From {
+                    operation: name("GetDomainNames")?,
+                    path: path("DomainName")?,
+                },
+            )]
+            .into_iter()
+            .collect(),
+            queryable: vec![path("RoutingRuleArn")?, path("RoutingRuleId")?],
+            ..read(
+                "RoutingRules",
+                Identity::Arn(path("RoutingRuleArn")?),
+                Scope::Region,
+                token("NextToken", "NextToken")?,
+            )?
+        },
+    )])
+}
 // Explicit review decisions; Smithy supplies diagnostic text only.
 pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "CreateApi",
@@ -271,9 +341,6 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "GetStages",
     "GetTags",
     "ImportApi",
-    "ListProductPages",
-    "ListProductRestEndpointPages",
-    "ListRoutingRules",
     "PreviewPortal",
     "PublishPortal",
     "PutPortalProductSharingPolicy",

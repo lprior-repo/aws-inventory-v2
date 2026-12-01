@@ -25,6 +25,13 @@ const GROUPS: &[Group] = &[
             "Product and offer catalog is reference data, not caller-owned resource inventory.",
         ),
     },
+    Group {
+        operations: &["ListListingAttributes"],
+        class: OverlayClass::Defer,
+        reason: Some(
+            "Returns product reference attributes rather than caller-owned inventory resources.",
+        ),
+    },
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {

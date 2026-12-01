@@ -60,10 +60,6 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
         "Requires resourceArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists the tags for an Amazon EVS resource.",
     ),
     (
-        "ListVmEntitlements",
-        "Requires environmentId, connectorId, entitlementType; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists the Windows Server License entitlements for virtual machines in an Amazon EVS environment.",
-    ),
-    (
         "PutAccountSettings",
         "Requires settings; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Creates or updates account-level EVS settings for your Amazon Web Services account in the specified Amazon Web Services Region.",
     ),

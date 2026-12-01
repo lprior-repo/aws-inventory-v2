@@ -65,7 +65,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "DescribeTags",
-        "Requires FileSystemId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: DEPRECATED - The DescribeTags action is deprecated and not maintained.",
+        "Requires FileSystemId, which can bind from DescribeFileSystems, but DescribeTags is deprecated and duplicates the parent operation's already-tagged inventory rather than representing a standalone resource. Pinned operation: DEPRECATED - The DescribeTags action is deprecated and not maintained.",
     ),
     (
         "ListTagsForResource",

@@ -207,12 +207,6 @@ pub(super) const DECISIONS: &[(&str, Decision)] = &[
         ),
     ),
     (
-        "ListTagsForResource",
-        Decision::Deferred(
-            "Tag-only observation must join the originating resource identity with complete-snapshot semantics, not be persisted as a separate resource. Required request members: ResourceArn. Pinned purpose: Lists the tags that you associated with the specified resource.",
-        ),
-    ),
-    (
         "PutFirewallRuleGroupPolicy",
         Decision::Denied(DenyReason::Mutating),
     ),

@@ -137,8 +137,6 @@ mod tests {
         ));
     }
 
-
-
     #[tokio::test]
     async fn selected_cancellation_drain_keeps_the_inner_cleanup_diagnostic() {
         use inventory_fleet_core::Outcome;

@@ -41,6 +41,7 @@ const GROUPS: &[Group] = &[
             "RebootDbNode",
             "RestoreAutonomousDatabase",
             "ShrinkAutonomousDatabase",
+            "StartAutonomousDatabaseRefresh",
             "StartAutonomousDatabase",
             "StartDbNode",
             "StopAutonomousDatabase",
@@ -74,6 +75,11 @@ const GROUPS: &[Group] = &[
         reason: Some(
             "Expansion requires request context (autonomousDatabaseId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
         ),
+    },
+    Group {
+        operations: &["ListAutonomousDatabaseRefreshableClones"],
+        class: OverlayClass::Defer,
+        reason: Some("No ARN member or modeled identifiers provide a reviewed inventory identity."),
     },
     Group {
         operations: &["GetAutonomousDatabaseBackup"],

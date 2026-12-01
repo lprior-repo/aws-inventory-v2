@@ -89,6 +89,7 @@ fn readiness(service: &mut ServiceOverlay) -> Result<(), NameError> {
             Some(("NextToken", "NextToken")),
             "us-west-2",
         )?;
+        enumerator.page_size = Some(100);
         enumerator.tags = Some(path("Tags")?);
         service.operations.insert(name(list)?, enumerator);
         let mut detail = plan("$", Identity::Arn(path(arn)?), None, "us-west-2")?;

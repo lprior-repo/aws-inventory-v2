@@ -6,6 +6,10 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         reason: "An existing Audit Manager assessment-report metadata object is not the assessment definition; no report document is downloaded.",
     },
     ApiOnlyMapping {
+        kind: "AWS::ApiOnly::AutoScalingNotificationConfiguration",
+        reason: "Auto Scaling notification rules are customer-owned group-to-SNS subscriptions; the pinned CloudFormation types have no standalone notification-configuration resource.",
+    },
+    ApiOnlyMapping {
         kind: "AWS::ApiOnly::BackupAccessPoint",
         reason: "Backup access-point metadata identifies an access point over recovery data, not an S3 access point or backup vault; no exact pinned Backup access-point type.",
     },

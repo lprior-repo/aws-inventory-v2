@@ -1,4 +1,4 @@
-use super::support::{arn, inventory, key, queried, reviewed, token};
+use super::support::{arn, bound, correlated, inventory, key, queried, reviewed, token};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
@@ -28,6 +28,41 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                     token("nextToken", "nextToken")?,
                 )?,
                 &["jobId", "brandProfileId", "status", "operationType"],
+            )?,
+            queried(
+                bound(
+                    inventory(
+                        "ListBrandProfileAttributes",
+                        "brandProfileAttributes",
+                        correlated(&["brandProfileId"], &["attributeName"])?,
+                        token("nextToken", "nextToken")?,
+                    )?,
+                    &[("brandProfileId", "ListBrandProfiles", "brandProfileId")],
+                )?,
+                &[
+                    "attributeName",
+                    "attributeType",
+                    "category",
+                    "createdAt",
+                    "updatedAt",
+                ],
+            )?,
+            queried(
+                bound(
+                    inventory(
+                        "ListRegistrationsFromBrandProfile",
+                        "registrationAssociations",
+                        correlated(&["brandProfileId"], &["registrationId"])?,
+                        token("nextToken", "nextToken")?,
+                    )?,
+                    &[("brandProfileId", "ListBrandProfiles", "brandProfileId")],
+                )?,
+                &[
+                    "registrationId",
+                    "registrationType",
+                    "createdAt",
+                    "smartMatchUsed",
+                ],
             )?,
         ],
         &[super::s_endusermessaging_decisions_0::ENTRIES],

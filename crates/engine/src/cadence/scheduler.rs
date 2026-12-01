@@ -201,7 +201,7 @@ impl Scheduler {
     }
 }
 
-fn interval_millis(interval: Duration) -> Result<u64, CadenceError> {
+pub(super) fn interval_millis(interval: Duration) -> Result<u64, CadenceError> {
     match u64::try_from(interval.as_millis()) {
         Ok(0) => Err(CadenceError::ZeroInterval),
         Ok(millis) => Ok(millis),
@@ -209,7 +209,7 @@ fn interval_millis(interval: Duration) -> Result<u64, CadenceError> {
     }
 }
 
-fn check_profiles(profiles: usize) -> Result<(), CadenceError> {
+pub(super) fn check_profiles(profiles: usize) -> Result<(), CadenceError> {
     match profiles {
         0 => Err(CadenceError::NoProfiles),
         n if n > MAX_PROFILES => Err(CadenceError::TooManyProfiles),

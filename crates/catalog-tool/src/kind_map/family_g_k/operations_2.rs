@@ -42,6 +42,11 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         kind: "AWS::ImageBuilder::LifecyclePolicy",
     },
     OperationMapping {
+        service: "imagebuilder",
+        operation: "ListImagePackages",
+        kind: "AWS::ApiOnly::ImageBuilderImagePackage",
+    },
+    OperationMapping {
         service: "inspector",
         operation: "ListAssessmentTargets",
         kind: "AWS::Inspector::AssessmentTarget",

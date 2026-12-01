@@ -97,6 +97,11 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         kind: "AWS::ApplicationSignals::ServiceLevelObjective",
     },
     OperationMapping {
+        service: "application-signals",
+        operation: "ListGroupingAttributeDefinitions",
+        kind: "AWS::ApiOnly::ApplicationSignalsGroupingAttributeDefinition",
+    },
+    OperationMapping {
         service: "applicationcostprofiler",
         operation: "GetReportDefinition",
         kind: "AWS::ApiOnly::ApplicationCostProfilerReportDefinition",

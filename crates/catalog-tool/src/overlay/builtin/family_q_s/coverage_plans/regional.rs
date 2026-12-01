@@ -107,7 +107,20 @@ fn ssm(service: &mut ServiceOverlay) -> Result<(), NameError> {
         "DescribeMaintenanceWindows",
         "WindowId",
     )?;
-    put(service, "DescribeMaintenanceWindowTargets", targets)
+    put(service, "DescribeMaintenanceWindowTargets", targets)?;
+    let mut tasks = qualified(
+        "Tasks",
+        &["WindowId"],
+        &["WindowTaskId"],
+        Some(("NextToken", "NextToken")),
+    )?;
+    parent(
+        &mut tasks,
+        "WindowId",
+        "DescribeMaintenanceWindows",
+        "WindowId",
+    )?;
+    put(service, "DescribeMaintenanceWindowTasks", tasks)
 }
 
 fn globalresolver(service: &mut ServiceOverlay) -> Result<(), NameError> {

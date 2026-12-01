@@ -192,7 +192,7 @@ async fn prepare_output(
         .iter()
         .map(|input| materialize_input(state, input))
         .collect::<Result<Vec<_>, _>>()?;
-    let response = call_step(step, context, &inputs).await?;
+    let response = call_until_ready(step, context, &inputs).await?;
     validate_response(&response, step, &inputs)?;
     let resources = match &step.resource {
         Some(resource) => identity::resources(state, step.id, resource, &response, &inputs)?,
@@ -203,6 +203,28 @@ async fn prepare_output(
         resources,
         record: response,
     })
+}
+
+const READY_ATTEMPTS: u32 = 50;
+const READY_DELAY: std::time::Duration = std::time::Duration::from_millis(100);
+
+async fn call_until_ready(
+    step: &PreparedStep<'_>,
+    context: &SeedContext<'_, '_>,
+    inputs: &[(Vec<FieldId>, Value)],
+) -> Result<Record, SeedError> {
+    let mut attempt = 1;
+    loop {
+        match call_step(step, context, inputs).await {
+            Err(SeedError::Rejected { code, .. })
+                if attempt < READY_ATTEMPTS && step.retry_on.as_deref() == Some(code.as_str()) =>
+            {
+                attempt = attempt.saturating_add(1);
+                tokio::time::sleep(READY_DELAY).await;
+            }
+            result => return result,
+        }
+    }
 }
 
 async fn call_step(

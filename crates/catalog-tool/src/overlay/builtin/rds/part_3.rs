@@ -1,8 +1,9 @@
-use super::super::{empty, path};
+use super::super::{empty, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
-    ContextSource, FixedValue, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass,
-    Paginator, RowOperand, RowPolicy, RowPredicate, RowValueType, Scope, TokenPair,
+    Binding, ContextSource, FixedValue, Identity, IdentityField, ItemSelector, NameError,
+    OperationOverlay, OverlayClass, Paginator, RowOperand, RowPolicy, RowPredicate, RowValueType,
+    Scope, TokenPair,
 };
 
 fn owned_rds_engine() -> Result<RowPolicy, NameError> {
@@ -64,7 +65,25 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         ..empty()
     }),
 ("DescribeDBClusterParameters", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Secret)),
+        class: Some(OverlayClass::Expand),
+        bind: [(
+            path("DBClusterParameterGroupName")?,
+            Binding::From {
+                operation: name("DescribeDBClusterParameterGroups")?,
+                path: path("DBClusterParameterGroupName")?,
+            },
+        )]
+        .into_iter()
+        .collect(),
+        exclude_response_members: vec![path("Parameters.ParameterValue")?],
+        scope: Some(Scope::Region),
+        items: Some(ItemSelector::parse("Parameters")?),
+        page_size: Some(100),
+        paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("Marker")?, optional: false })),
+        identity: Some(Identity::CorrelatedKey(vec![
+            IdentityField::Request(path("DBClusterParameterGroupName")?),
+            IdentityField::Selected(path("ParameterName")?),
+        ])),
         ..empty()
     }),
 ("DescribeDBClusterSnapshotAttributes", OperationOverlay {
@@ -140,7 +159,25 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         ..empty()
     }),
 ("DescribeDBParameters", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Secret)),
+        class: Some(OverlayClass::Expand),
+        bind: [(
+            path("DBParameterGroupName")?,
+            Binding::From {
+                operation: name("DescribeDBParameterGroups")?,
+                path: path("DBParameterGroupName")?,
+            },
+        )]
+        .into_iter()
+        .collect(),
+        exclude_response_members: vec![path("Parameters.ParameterValue")?],
+        scope: Some(Scope::Region),
+        items: Some(ItemSelector::parse("Parameters")?),
+        page_size: Some(100),
+        paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("Marker")?, optional: false })),
+        identity: Some(Identity::CorrelatedKey(vec![
+            IdentityField::Request(path("DBParameterGroupName")?),
+            IdentityField::Selected(path("ParameterName")?),
+        ])),
         ..empty()
     }),
 ("DescribeDBProxies", OperationOverlay {

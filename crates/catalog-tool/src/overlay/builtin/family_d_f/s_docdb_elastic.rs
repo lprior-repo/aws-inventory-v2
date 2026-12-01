@@ -1,4 +1,4 @@
-use super::support::{arn, bound, inventory, queried, reviewed, token};
+use super::support::{arn, bound, inventory, key, queried, reviewed, token};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
@@ -25,6 +25,15 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                     &[("clusterArn", "ListClusters", "clusterArn")],
                 )?,
                 &["snapshotArn", "snapshotName", "status"],
+            )?,
+            queried(
+                inventory(
+                    "ListPendingMaintenanceActions",
+                    "resourcePendingMaintenanceActions",
+                    key(&["resourceArn"])?,
+                    token("nextToken", "nextToken")?,
+                )?,
+                &["resourceArn"],
             )?,
         ],
         &[super::s_docdb_elastic_decisions_0::ENTRIES],

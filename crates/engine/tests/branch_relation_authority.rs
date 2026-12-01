@@ -186,17 +186,17 @@ async fn assert_rejected_completion(fixture: &BranchFixture, lease: WorkLease) -
 
 async fn assert_exact_edge(store: &PgStore, source: &str) -> TestResult {
     assert!(
-        projection_reads::projection_resource(&store, &resource("source")?)
+        projection_reads::projection_resource(store, &resource("source")?)
             .await?
             .is_some()
     );
     assert!(
-        projection_reads::projection_resource(&store, &resource("target")?)
+        projection_reads::projection_resource(store, &resource("target")?)
             .await?
             .is_some()
     );
     assert_eq!(
-        projection_reads::projection_edges_for(&store, &resource("source")?, None, 10).await?,
+        projection_reads::projection_edges_for(store, &resource("source")?, None, 10).await?,
         ProjectionEdgePage {
             edges: vec![ProjectionEdgeHeader {
                 from: resource("source")?,

@@ -98,6 +98,41 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
     },
     OperationMapping {
         service: "devops-agent",
+        operation: "ListAssets",
+        kind: "AWS::ApiOnly::DevOpsAgentAsset",
+    },
+    OperationMapping {
+        service: "devops-agent",
+        operation: "ListAssetFiles",
+        kind: "AWS::ApiOnly::DevOpsAgentAssetFile",
+    },
+    OperationMapping {
+        service: "devops-agent",
+        operation: "ListAssetVersions",
+        kind: "AWS::ApiOnly::DevOpsAgentAssetVersion",
+    },
+    OperationMapping {
+        service: "devops-agent",
+        operation: "ListAssociations",
+        kind: "AWS::ApiOnly::DevOpsAgentAssociation",
+    },
+    OperationMapping {
+        service: "devops-agent",
+        operation: "ListBacklogTasks",
+        kind: "AWS::ApiOnly::DevOpsAgentBacklogTask",
+    },
+    OperationMapping {
+        service: "devops-agent",
+        operation: "ListGoals",
+        kind: "AWS::ApiOnly::DevOpsAgentGoal",
+    },
+    OperationMapping {
+        service: "devops-agent",
+        operation: "ListTriggers",
+        kind: "AWS::ApiOnly::DevOpsAgentTrigger",
+    },
+    OperationMapping {
+        service: "devops-agent",
         operation: "ListPrivateConnections",
         kind: "AWS::ApiOnly::DevOpsAgentPrivateConnection",
     },

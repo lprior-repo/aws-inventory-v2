@@ -7,6 +7,11 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         kind: "AWS::Omics::RunCache",
     },
     OperationMapping {
+        service: "omics",
+        operation: "ListConfigurations",
+        kind: "AWS::ApiOnly::OmicsConfiguration",
+    },
+    OperationMapping {
         service: "opensearch",
         operation: "ListDomainNames",
         kind: "AWS::OpenSearchService::Domain",

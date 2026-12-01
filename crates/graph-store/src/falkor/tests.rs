@@ -1,5 +1,6 @@
 mod boundary;
 mod cycle;
+mod live_plan;
 mod paged;
 mod peer;
 mod transport;
@@ -238,6 +239,60 @@ async fn tag_affiliations_return_the_exact_scoped_rows_and_provenance() -> TestR
     );
     drop(graph);
     assert_eq!(peer.finish().await?.len(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn neighborhood_and_root_tags_use_the_same_read_connection() -> TestResult {
+    let root = owner()?;
+    let key = std::slice::from_ref(&root);
+    let expected = [
+        cypher::layer(key, &[], 4, Direction::Both)?,
+        cypher::induced(key, 4)?,
+        cypher::tag_affiliations(&root, 2)?,
+    ];
+    let tag_query = expected.last().ok_or("missing tag query")?.clone();
+    // Peer accepts only one connection. A second session cannot serve the tag read.
+    let peer = peer::Peer::start(move |query| {
+        if query == tag_query {
+            return Ok(peer::rows(&[vec![
+                "123456789012".into(),
+                "us-east-1".into(),
+                "team".into(),
+                "platform".into(),
+                "inventory.tags".into(),
+            ]]));
+        }
+        Ok(peer::empty())
+    })?;
+    let graph = FalkorDb::connect(&peer.endpoint, "neighbors_and_tags")?;
+    let (neighborhood, tags) = graph
+        .neighbors_with_tags(&root, GraphLimits::new(1, 3, 3)?, 1)
+        .await?;
+    assert_eq!(
+        neighborhood,
+        GraphNeighborhood {
+            edges: Vec::new(),
+            truncation: crate::Truncation::Complete
+        }
+    );
+    assert_eq!(
+        tags,
+        crate::TagAffiliations {
+            affiliations: vec![crate::TagAffiliation {
+                tag: crate::ScopedTag {
+                    account: "123456789012".into(),
+                    region: "us-east-1".into(),
+                    key: "team".into(),
+                    value: "platform".into(),
+                },
+                provenance: "inventory.tags".into(),
+            }],
+            truncated: false,
+        }
+    );
+    drop(graph);
+    assert_eq!(peer.finish().await?, expected);
     Ok(())
 }
 

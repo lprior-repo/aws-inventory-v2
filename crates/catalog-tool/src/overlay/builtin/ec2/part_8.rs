@@ -176,6 +176,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("VpcBlockPublicAccessExclusions")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("ExclusionId")?])),
+        fixed: [(path("MaxResults")?, FixedValue::Integer(100))].into_iter().collect(),
         paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
         ..empty()
     })

@@ -60,3 +60,20 @@ pub enum WorkCommitResult {
     },
     Finish(ChangeStats),
 }
+
+/// Owns rejected work items so bounded retries can reuse their payloads.
+pub struct WorkBatchFailure {
+    items: Vec<WorkCommit>,
+    error: StoreError,
+}
+
+impl WorkBatchFailure {
+    /// Packages a backend error with its original owned work items.
+    pub fn new(items: Vec<WorkCommit>, error: StoreError) -> Self {
+        Self { items, error }
+    }
+
+    pub fn into_parts(self) -> (Vec<WorkCommit>, StoreError) {
+        (self.items, self.error)
+    }
+}

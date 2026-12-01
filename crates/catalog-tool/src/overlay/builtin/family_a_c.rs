@@ -25,6 +25,7 @@ mod application_discovery_service_0;
 mod application_insights_0;
 mod application_signals_0;
 mod applicationcostprofiler_0;
+mod appmonetization_0;
 mod apprunner_0;
 mod appstream_0;
 mod appsync_0;
@@ -70,6 +71,7 @@ mod cleanroomsml_0;
 mod cloud9_0;
 mod cloudcontrol_0;
 mod clouddirectory_0;
+mod cloudextensions_0;
 mod cloudformation_0;
 mod cloudformation_1;
 mod cloudformation_2;
@@ -217,4 +219,6 @@ pub(in crate::overlay) const MODEL_DEFERRALS: &[(&str, &[&str])] = &[
     ("bedrock-agent", bedrock_agent_0::MODEL_DEFERRALS),
     ("config-service", config_service_0::MODEL_DEFERRALS),
     ("appstream", appstream_0::MODEL_DEFERRALS),
+    ("appmonetization", appmonetization_0::MODEL_DEFERRALS),
+    ("cloudextensions", cloudextensions_0::MODEL_DEFERRALS),
 ];

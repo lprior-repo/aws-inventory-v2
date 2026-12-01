@@ -70,6 +70,41 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         ("GetPrompt", denied(DenyReason::Content)),
         (
+            "GetResourcePolicy",
+            deferred_missing_binding(
+                &["resourceArn"],
+                "Retrieves the resource policy associated with a knowledge base.",
+            ),
+        ),
+        (
+            "ListAgentActionGroups",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("agentId")?,
+                    Binding::From {
+                        operation: name("ListAgents")?,
+                        path: path("agentId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                fixed: [(path("agentVersion")?, FixedValue::String("DRAFT".into()))]
+                    .into_iter()
+                    .collect(),
+                queryable: vec![path("actionGroupId")?],
+                ..read(
+                    "actionGroupSummaries",
+                    Identity::CorrelatedKey(vec![
+                        IdentityField::Request(path("agentId")?),
+                        IdentityField::Selected(path("actionGroupId")?),
+                    ]),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
+        (
             "ListAgentAliases",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
@@ -88,6 +123,65 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     Identity::CorrelatedKey(vec![
                         IdentityField::Request(path("agentId")?),
                         IdentityField::Selected(path("agentAliasId")?),
+                    ]),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
+        (
+            "ListAgentCollaborators",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("agentId")?,
+                    Binding::From {
+                        operation: name("ListAgents")?,
+                        path: path("agentId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                fixed: [(path("agentVersion")?, FixedValue::String("DRAFT".into()))]
+                    .into_iter()
+                    .collect(),
+                exclude_response_members: vec![path(
+                    "agentCollaboratorSummaries.collaborationInstruction",
+                )?],
+                queryable: vec![path("collaboratorId")?],
+                ..read(
+                    "agentCollaboratorSummaries",
+                    Identity::CorrelatedKey(vec![
+                        IdentityField::Request(path("agentId")?),
+                        IdentityField::Selected(path("collaboratorId")?),
+                    ]),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
+        (
+            "ListAgentKnowledgeBases",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("agentId")?,
+                    Binding::From {
+                        operation: name("ListAgents")?,
+                        path: path("agentId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                fixed: [(path("agentVersion")?, FixedValue::String("DRAFT".into()))]
+                    .into_iter()
+                    .collect(),
+                queryable: vec![path("knowledgeBaseId")?],
+                ..read(
+                    "agentKnowledgeBaseSummaries",
+                    Identity::CorrelatedKey(vec![
+                        IdentityField::Request(path("agentId")?),
+                        IdentityField::Selected(path("knowledgeBaseId")?),
                     ]),
                     Scope::Region,
                     token("nextToken", "nextToken")?,
@@ -123,6 +217,28 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 ..read(
                     "dataSourceSummaries",
                     Identity::Key(vec![path("knowledgeBaseId")?, path("dataSourceId")?]),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
+        (
+            "ListFlowAliases",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("flowIdentifier")?,
+                    Binding::From {
+                        operation: name("ListFlows")?,
+                        path: path("arn")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                queryable: vec![path("id")?],
+                ..read(
+                    "flowAliasSummaries",
+                    Identity::Arn(path("arn")?),
                     Scope::Region,
                     token("nextToken", "nextToken")?,
                 )?
@@ -176,6 +292,38 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 ..read(
                     "retrievalInstructionSummaries",
                     Identity::Arn(path("retrievalInstructionArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
+        (
+            "ListTagsForResource",
+            deferred_missing_binding(
+                &["resourceArn"],
+                "List all the tags for the resource you specify.",
+            ),
+        ),
+        (
+            "ListVpcConfigurations",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("knowledgeBaseId")?,
+                    Binding::From {
+                        operation: name("ListKnowledgeBases")?,
+                        path: path("knowledgeBaseId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                queryable: vec![path("vpcConfigurationId")?, path("vpcId")?, path("name")?],
+                ..read(
+                    "items",
+                    Identity::CorrelatedKey(vec![
+                        IdentityField::Request(path("knowledgeBaseId")?),
+                        IdentityField::Selected(path("vpcConfigurationId")?),
+                    ]),
                     Scope::Region,
                     token("nextToken", "nextToken")?,
                 )?
@@ -246,9 +394,7 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "GetRetrievalInstruction",
     "GetVpcConfiguration",
     "IngestKnowledgeBaseDocuments",
-    "ListAgentActionGroups",
     "ListAgentCollaborators",
-    "ListAgentKnowledgeBases",
     "ListAgentVersions",
     "ListFlowAliases",
     "ListFlowVersions",
@@ -256,7 +402,6 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "ListKnowledgeBaseDocuments",
     "ListRetrievalInstructionVersions",
     "ListTagsForResource",
-    "ListVpcConfigurations",
     "PrepareAgent",
     "PrepareFlow",
     "StartIngestionJob",

@@ -184,9 +184,10 @@ async fn assert_persisted(reader: &sqlx::PgPool) -> TestResult {
     let edges: Vec<StoredEdge> = sqlx::query_as("SELECT from_kind,from_id,to_kind,to_id,relation FROM inventory.edges ORDER BY from_kind,from_id,to_kind,to_id,relation").fetch_all(reader).await?;
     assert_eq!(nodes.into_iter().collect::<BTreeSet<_>>(), expected_nodes);
     assert_eq!(edges.into_iter().collect::<BTreeSet<_>>(), expected_edges);
-    let regions: Vec<String> = sqlx::query_scalar("SELECT DISTINCT region FROM inventory.resources")
-        .fetch_all(reader)
-        .await?;
+    let regions: Vec<String> =
+        sqlx::query_scalar("SELECT DISTINCT region FROM inventory.resources")
+            .fetch_all(reader)
+            .await?;
     assert_eq!(regions, vec![Region::Global.as_str().to_owned()]);
     Ok(())
 }

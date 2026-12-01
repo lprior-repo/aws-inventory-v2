@@ -321,11 +321,31 @@ fn iot_metric_and_dimension_names_are_complete_regional_scalar_roots_without_nam
         assert!(plan.bind.is_empty());
         assert!(plan.fixed.is_empty());
     }
-    for name in ["DescribeCustomMetric", "DescribeDimension"] {
+    for (name, input, parent, parent_path, arn) in [
+        (
+            "DescribeCustomMetric",
+            "metricName",
+            "ListCustomMetrics",
+            "$",
+            "metricArn",
+        ),
+        ("DescribeDimension", "name", "ListDimensions", "$", "arn"),
+    ] {
+        let plan = operation(&policies, "iot", name)?;
+        assert_eq!(plan.class, Some(OverlayClass::Expand));
+        assert_eq!(plan.scope, Some(Scope::Region));
         assert_eq!(
-            operation(&policies, "iot", name)?.class,
-            Some(OverlayClass::Defer)
+            plan.identity,
+            Some(Identity::Arn(MemberPath::selected(arn)?))
         );
+        assert_eq!(
+            plan.bind.get(&MemberPath::selected(input)?),
+            Some(&Binding::From {
+                operation: OperationName::new(parent)?,
+                path: MemberPath::selected(parent_path)?,
+            })
+        );
+        assert_eq!(plan.paginator, Some(Paginator::None));
     }
     Ok(())
 }

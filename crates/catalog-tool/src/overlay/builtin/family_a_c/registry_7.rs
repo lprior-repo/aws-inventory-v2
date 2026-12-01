@@ -20,6 +20,11 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .flatten()
                 .collect(),
         )?,
+        super::support::model_deferred_service(
+            "cloudextensions",
+            [super::cloudextensions_0::part_0()?],
+            super::cloudextensions_0::MODEL_DEFERRALS,
+        )?,
         service(
             "cloudhsm",
             [super::cloudhsm_0::part_0()?, super::cloudhsm_0::part_1()?]
