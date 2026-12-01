@@ -5,7 +5,6 @@ use crate::inventory::{PageCommit, StoreError};
 use inventory_core::inventory::ResourceKey;
 use sqlx::{Postgres, QueryBuilder, Transaction};
 use std::collections::BTreeMap;
-use std::num::NonZeroUsize;
 
 const CREATE_STAGE: &str = "CREATE TEMPORARY TABLE IF NOT EXISTS stg_resources (LIKE inventory.resources, is_new boolean NOT NULL) ON COMMIT DELETE ROWS";
 const COPY_STAGE: &str = "COPY pg_temp.stg_resources FROM STDIN (FORMAT binary)";
@@ -22,7 +21,7 @@ pub(super) async fn persist(
     states: &BTreeMap<&ResourceKey, State<'_>>,
     page: &PageCommit,
     scope: &[u8],
-    copy_min_rows: Option<NonZeroUsize>,
+    copy_min_rows: usize,
 ) -> Result<(), StoreError> {
     let mut changed = Vec::new();
     for row in states.values().filter_map(|state| state.prepared.as_ref()) {
@@ -33,7 +32,7 @@ pub(super) async fn persist(
     if changed.is_empty() {
         return Ok(());
     }
-    let input = if copy_min_rows.is_some_and(|min| changed.len() >= min.get()) {
+    let input = if changed.len() >= copy_min_rows {
         copy::load(tx, CREATE_STAGE, COPY_STAGE, &changed, |buffer, row| {
             encode(buffer, row, true)
         })

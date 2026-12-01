@@ -50,6 +50,11 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         "AWS::ApiOnly::ConnectHealthDomain",
     ),
     operation(
+        "connecthealth",
+        "ListDatasets",
+        "AWS::ApiOnly::ConnectHealthDataset",
+    ),
+    operation(
         "continuum",
         "ListCollectors",
         "AWS::ApiOnly::ContinuumCollector",
@@ -155,5 +160,15 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         "codebuild",
         "ListSourceCredentials",
         "AWS::CodeBuild::SourceCredential",
+    ),
+    operation(
+        "cloudfront",
+        "GetDistribution",
+        "AWS::CloudFront::Distribution",
+    ),
+    operation(
+        "cloudfront",
+        "ListDistributions",
+        "AWS::CloudFront::Distribution",
     ),
 ];

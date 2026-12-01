@@ -137,6 +137,9 @@ pub(super) async fn collect(
     resources: &Resources,
     progress: &Progress,
 ) -> Result<SweepSummary, SweepError> {
+    resources.client.register_successful_api_latency_services(
+        catalog.plans().iter().map(|plan| plan.service_name()),
+    );
     let bootstrap = resources.bootstrap(catalog, config, credentials);
     store.validate_runtime_catalog(catalog).await?;
     let started = Instant::now();

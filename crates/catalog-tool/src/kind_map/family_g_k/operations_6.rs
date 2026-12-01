@@ -2,8 +2,24 @@ use crate::kind_map::OperationMapping;
 use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
+    operation(
+        "greengrassv2",
+        "ListClientDevicesAssociatedWithCoreDevice",
+        "AWS::ApiOnly::GreengrassCoreClientDeviceAssociation",
+    ),
+    operation(
+        "guardduty",
+        "ListCustomDetectionRules",
+        "AWS::ApiOnly::GuardDutyCustomDetectionRule",
+    ),
+    operation(
+        "guardduty",
+        "ListCustomDetectionRuleAssociations",
+        "AWS::ApiOnly::GuardDutyCustomDetectionRuleAssociation",
+    ),
     operation("iam", "ListRoles", "AWS::IAM::Role"),
     operation("iam", "GetRole", "AWS::IAM::Role"),
+    operation("iam", "GetGroup", "AWS::IAM::Group"),
     operation("iot", "ListSecurityProfiles", "AWS::IoT::SecurityProfile"),
     operation("iottwinmaker", "ListEntities", "AWS::IoTTwinMaker::Entity"),
     operation(

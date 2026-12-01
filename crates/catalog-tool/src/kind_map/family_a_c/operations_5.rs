@@ -3,6 +3,21 @@ use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
     operation(
+        "appmonetization",
+        "ListApps",
+        "AWS::ApiOnly::AppMonetizationApp",
+    ),
+    operation(
+        "appmonetization",
+        "ListOneTimePrices",
+        "AWS::ApiOnly::AppMonetizationOneTimePrice",
+    ),
+    operation(
+        "appmonetization",
+        "ListPlans",
+        "AWS::ApiOnly::AppMonetizationPlan",
+    ),
+    operation(
         "appstream",
         "ListExportImageTasks",
         "AWS::ApiOnly::AppStreamExportImageTask",
@@ -62,6 +77,16 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
     ),
     operation(
         "auto-scaling",
+        "DescribeAutoScalingInstances",
+        "AWS::EC2::Instance",
+    ),
+    operation(
+        "auto-scaling",
+        "DescribeNotificationConfigurations",
+        "AWS::ApiOnly::AutoScalingNotificationConfiguration",
+    ),
+    operation(
+        "auto-scaling",
         "DescribePolicies",
         "AWS::AutoScaling::ScalingPolicy",
     ),
@@ -70,4 +95,5 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         "DescribeScheduledActions",
         "AWS::AutoScaling::ScheduledAction",
     ),
+    operation("auto-scaling", "DescribeWarmPool", "AWS::EC2::Instance"),
 ];

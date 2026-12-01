@@ -8,6 +8,16 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         "AWS::NetworkSecurityManager::Deployment",
     ),
     operation(
+        "network-security-manager",
+        "GetDeployment",
+        "AWS::NetworkSecurityManager::Deployment",
+    ),
+    operation(
+        "network-security-manager",
+        "GetPolicy",
+        "AWS::NetworkSecurityManager::Policy",
+    ),
+    operation(
         "networkflowmonitor",
         "ListMonitors",
         "AWS::NetworkFlowMonitor::Monitor",
@@ -73,6 +83,11 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         "notifications",
         "ListNotificationHubs",
         "AWS::Notifications::NotificationHub",
+    ),
+    operation(
+        "notifications",
+        "ListManagedNotificationChannelAssociations",
+        "AWS::ApiOnly::ManagedNotificationChannelAssociation",
     ),
     operation(
         "notificationscontacts",

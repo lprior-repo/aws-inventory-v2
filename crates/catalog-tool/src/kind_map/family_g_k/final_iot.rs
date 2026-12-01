@@ -42,9 +42,16 @@ pub(super) const OPERATIONS: &[OperationMapping<'static>] = &[
     operation("iot", "ListAuthorizers", "AWS::IoT::Authorizer"),
     operation("iot", "ListCACertificates", "AWS::IoT::CACertificate"),
     operation("iot", "ListCertificates", "AWS::IoT::Certificate"),
+    operation("iot", "ListCertificatesByCA", "AWS::IoT::Certificate"),
+    operation("iot", "ListOutgoingCertificates", "AWS::IoT::Certificate"),
     operation(
         "iot",
         "ListCertificateProviders",
+        "AWS::IoT::CertificateProvider",
+    ),
+    operation(
+        "iot",
+        "DescribeCertificateProvider",
         "AWS::IoT::CertificateProvider",
     ),
     operation("iot", "ListCommands", "AWS::IoT::Command"),
@@ -82,6 +89,29 @@ pub(super) const OPERATIONS: &[OperationMapping<'static>] = &[
         "ListAuditSuppressions",
         "AWS::ApiOnly::IoTAuditSuppression",
     ),
+    operation("iot", "DescribeAuthorizer", "AWS::IoT::Authorizer"),
+    operation("iot", "DescribeBillingGroup", "AWS::IoT::BillingGroup"),
+    operation("iot", "DescribeDefaultAuthorizer", "AWS::IoT::Authorizer"),
+    operation("iot", "DescribeDimension", "AWS::IoT::Dimension"),
+    operation(
+        "iot",
+        "DescribeDomainConfiguration",
+        "AWS::IoT::DomainConfiguration",
+    ),
+    operation("iot", "DescribeFleetMetric", "AWS::IoT::FleetMetric"),
+    operation(
+        "iot",
+        "DescribeMitigationAction",
+        "AWS::IoT::MitigationAction",
+    ),
+    operation("iot", "DescribeRoleAlias", "AWS::IoT::RoleAlias"),
+    operation("iot", "DescribeScheduledAudit", "AWS::IoT::ScheduledAudit"),
+    operation(
+        "iot",
+        "DescribeSecurityProfile",
+        "AWS::IoT::SecurityProfile",
+    ),
+    operation("iot", "DescribeThingGroup", "AWS::IoT::ThingGroup"),
 ];
 
 pub(super) const REQUEST_RELATIONS: &[RelationMapping<'static>] = &[

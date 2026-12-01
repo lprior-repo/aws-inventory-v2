@@ -16,14 +16,14 @@ pub(super) async fn accepted_hint_boundary_and_retry_exhaustion_remain_bounded()
     assert!(
         matches!(result, Err(ApiError::Exhausted(message)) if message.contains("timeout") && message.contains("fixture server delay"))
     );
-    assert_eq!(recorded(&starts)?.len(), 3);
+    assert_eq!(recorded(&starts)?.len(), 2);
     spaced(
         &recorded(&starts)?,
         Duration::from_millis(MAX_RETRY_AFTER_MS),
     );
-    assert_eq!(executor.stats().attempts, 3);
-    assert_eq!(executor.stats().retries, 2);
-    assert_eq!(executor.stats().timeouts, 3);
-    assert_eq!(executor.stats().server_delays, 3);
+    assert_eq!(executor.stats().attempts, 2);
+    assert_eq!(executor.stats().retries, 1);
+    assert_eq!(executor.stats().timeouts, 2);
+    assert_eq!(executor.stats().server_delays, 2);
     Ok(())
 }

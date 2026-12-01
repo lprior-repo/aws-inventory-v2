@@ -63,4 +63,49 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         "AWS::FSx::StorageVirtualMachine",
     ),
     operation("fsx", "DescribeVolumes", "AWS::FSx::Volume"),
+    operation(
+        "fsx",
+        "DescribeClusterPeers",
+        "AWS::ApiOnly::FSxClusterPeer",
+    ),
+    operation(
+        "fsx",
+        "DescribeSnapmirrorPolicies",
+        "AWS::ApiOnly::FSxSnapmirrorPolicy",
+    ),
+    operation(
+        "fsx",
+        "DescribeSnapmirrorRelationships",
+        "AWS::ApiOnly::FSxSnapmirrorRelationship",
+    ),
+    operation(
+        "fsx",
+        "DescribeSnapshotPolicies",
+        "AWS::ApiOnly::FSxSnapshotPolicy",
+    ),
+    operation(
+        "fsx",
+        "DescribeStorageVirtualMachinePeers",
+        "AWS::ApiOnly::FSxStorageVirtualMachinePeer",
+    ),
+    operation(
+        "ec2",
+        "GetAssociatedIpv6PoolCidrs",
+        "AWS::ApiOnly::Ec2Ipv6PoolCidrAssociation",
+    ),
+    operation(
+        "ec2",
+        "GetGroupsForCapacityReservation",
+        "AWS::ApiOnly::Ec2CapacityReservationGroupAssociation",
+    ),
+    operation(
+        "ec2",
+        "GetTransitGatewayAttachmentPropagations",
+        "AWS::EC2::TransitGatewayRouteTablePropagation",
+    ),
+    operation(
+        "ec2",
+        "GetTransitGatewayRouteTableAssociations",
+        "AWS::EC2::TransitGatewayRouteTableAssociation",
+    ),
 ];

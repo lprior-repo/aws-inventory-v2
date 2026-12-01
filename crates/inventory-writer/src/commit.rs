@@ -13,7 +13,7 @@ use crate::{
 
 pub(crate) async fn commit<B: Backend>(
     backend: &B,
-    batch: Batch,
+    mut batch: Batch,
     shared: &Arc<Shared>,
 ) -> Result<(), &'static str> {
     let pages = batch
@@ -28,15 +28,23 @@ pub(crate) async fn commit<B: Backend>(
     if batch.items.len() == 1 {
         stats::add(&shared.counters.singletons, 1);
     }
-    let result = Box::pin(backend.commit(&batch.items)).await;
+    let result = Box::pin(backend.commit(std::mem::take(&mut batch.items))).await;
+    let result = match result {
+        Ok(results) => Ok(results),
+        Err(failure) => {
+            let (items, error) = failure.into_parts();
+            batch.items = items;
+            Err(error)
+        }
+    };
     match result {
         Ok(results)
-            if results.len() == batch.items.len()
+            if results.len() == batch.deliveries.len()
                 && batch
-                    .items
+                    .deliveries
                     .iter()
                     .zip(&results)
-                    .all(|(item, result)| matches_kind(Kind::of(item), result)) =>
+                    .all(|(delivery, result)| matches_kind(delivery.kind(), result)) =>
         {
             stats::add(&shared.counters.batches, 1);
             success(batch, results, shared);
@@ -49,7 +57,7 @@ pub(crate) async fn commit<B: Backend>(
             Err("backend returned a mismatched acknowledgement count or kind")
         }
         Err(error) if error::definitely_rejected(&error) => {
-            if batch.items.len() == 1 {
+            if batch.deliveries.len() == 1 {
                 reject_single(batch, error, shared);
                 Ok(())
             } else {
@@ -57,7 +65,7 @@ pub(crate) async fn commit<B: Backend>(
             }
         }
         Err(error) => {
-            report(&error, batch.items.len());
+            report(&error, batch.deliveries.len());
             ambiguous(batch, shared);
             Ok(())
         }
@@ -65,28 +73,24 @@ pub(crate) async fn commit<B: Backend>(
 }
 
 fn success(batch: Batch, results: Vec<WorkCommitResult>, shared: &Shared) {
-    for ((item, delivery), result) in batch.items.into_iter().zip(batch.deliveries).zip(results) {
-        let kind = Kind::of(&item);
-        drop(item);
+    for (delivery, result) in batch.deliveries.into_iter().zip(results) {
+        let kind = delivery.kind();
         stats::add(&shared.counters.outcomes(kind).committed, 1);
         delivery.send(Ok(result), &shared.counters);
     }
 }
 
 fn reject_single(batch: Batch, error: StoreError, shared: &Shared) {
-    let mut pending = batch.items.into_iter().zip(batch.deliveries);
-    if let Some((item, delivery)) = pending.next() {
-        let kind = Kind::of(&item);
-        drop(item);
+    if let Some(delivery) = batch.deliveries.into_iter().next() {
+        let kind = delivery.kind();
         stats::add(&shared.counters.outcomes(kind).rejected, 1);
         delivery.send(Err(error), &shared.counters);
     }
 }
 
 fn ambiguous(batch: Batch, shared: &Shared) {
-    for (item, delivery) in batch.items.into_iter().zip(batch.deliveries) {
-        let kind = Kind::of(&item);
-        drop(item);
+    for delivery in batch.deliveries {
+        let kind = delivery.kind();
         stats::add(&shared.counters.outcomes(kind).ambiguous, 1);
         delivery.send(Err(error::unknown()), &shared.counters);
     }
@@ -111,9 +115,16 @@ async fn isolate_one<B: Backend>(
 ) -> Result<(), &'static str> {
     stats::add(&shared.counters.attempts, 1);
     stats::add(&shared.counters.singletons, 1);
-    let result = Box::pin(backend.commit(std::slice::from_ref(&item))).await;
-    let kind = Kind::of(&item);
-    drop(item);
+    let kind = delivery.kind();
+    let result = Box::pin(backend.commit(vec![item])).await;
+    let result = match result {
+        Ok(results) => Ok(results),
+        Err(failure) => {
+            let (items, error) = failure.into_parts();
+            drop(items);
+            Err(error)
+        }
+    };
     match result {
         Ok(mut results)
             if results.len() == 1

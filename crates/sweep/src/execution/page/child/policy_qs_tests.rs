@@ -12,7 +12,7 @@ use super::*;
 use crate::execution::routing;
 use inventory_core::catalog::runtime::{BindingSource, PlanScope, RuntimeCatalog};
 use inventory_engine::{
-    inventory::{PgStore, PageCommit, SchemaRegistry, WorkLease},
+    inventory::{PageCommit, PgStore, SchemaRegistry, WorkLease},
     limiter::{ApiExecutor, ExecutorConfig},
 };
 use inventory_harness::postgres::TestDatabase;

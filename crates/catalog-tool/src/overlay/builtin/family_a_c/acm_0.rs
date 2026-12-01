@@ -138,6 +138,16 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         (
+            "GetInventoryConfiguration",
+            deferred(
+                "No reviewed inventory identity or safe configuration read binding is available.",
+            ),
+        ),
+        (
+            "GetInventoryInsights",
+            deferred("No reviewed inventory root or endpoint contract is available."),
+        ),
+        (
             "ImportCertificate",
             deferred_missing_binding(
                 &["Certificate", "PrivateKey"],
@@ -217,6 +227,24 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             deferred_missing_binding(
                 &["CertificateArn"],
                 "Returns per-domain validation summaries for an ACM certificate. Each summary includes the domain name, the active validation configuration, and the requested validation configuration when a validation method migration is in…",
+            ),
+        ),
+        (
+            "ListInventoryFindings",
+            deferred(
+                "Requires CertificateIdentifier, but no reviewed inventory-root producer or stable finding identity is available.",
+            ),
+        ),
+        (
+            "ListInventoryRelatedResources",
+            deferred(
+                "Requires CertificateIdentifier, but no reviewed inventory-root producer or stable related-resource identity is available.",
+            ),
+        ),
+        (
+            "ListInventoryUsages",
+            deferred(
+                "Requires CertificateIdentifier, but no reviewed inventory-root producer or stable usage identity is available.",
             ),
         ),
         (
@@ -341,6 +369,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             deferred(
                 "No safe resource collection plan is approved for this modeled operation. Its output is Results; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves a list of certificates matching search criteria. You can filter certificates by X.509 attributes and ACM specific properties like certificate status, type and renewal eligibility. This operation provides more flexible…",
             ),
+        ),
+        (
+            "SearchInventory",
+            deferred("No reviewed inventory root or stable search-result identity is available."),
         ),
         (
             "TagResource",

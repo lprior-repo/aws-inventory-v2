@@ -4,7 +4,7 @@ use super::*;
 pub(super) async fn timed_out_attempts_are_cancelled_retried_and_bounded() -> TestResult {
     let executor = ApiExecutor::with_seed(
         ExecutorConfig {
-            max_attempts: 2,
+            max_attempts: 5,
             attempt_timeout_ms: 10,
             requests_per_second: 1_000,
             ..config()

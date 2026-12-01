@@ -69,7 +69,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "ListEvents",
-        "Requires Filters; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns a list of the events emitted by the resources that are evaluated by DevOps Guru.",
+        "Returns DevOps Guru emitted events, which are event records rather than owned resource inventory. Pinned operation: Returns a list of the events emitted by the resources that are evaluated by DevOps Guru.",
     ),
     (
         "ListInsights",
@@ -85,7 +85,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "ListRecommendations",
-        "Requires InsightId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns a list of a specified insight's recommendations.",
+        "Requires InsightId, but the candidate parent ListInsights itself requires StatusFilter and has no callable parent or account-independent fixed filter; recommendation results are therefore not expandable. Pinned operation: Returns a list of a specified insight's recommendations.",
     ),
     (
         "PutFeedback",

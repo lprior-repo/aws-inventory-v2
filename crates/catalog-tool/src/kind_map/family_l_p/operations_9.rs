@@ -4,6 +4,11 @@ use crate::kind_map::source::operation;
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
     operation("omics", "ListRunCaches", "AWS::Omics::RunCache"),
     operation(
+        "omics",
+        "ListConfigurations",
+        "AWS::ApiOnly::OmicsConfiguration",
+    ),
+    operation(
         "opensearch",
         "ListDomainNames",
         "AWS::OpenSearchService::Domain",

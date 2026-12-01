@@ -23,6 +23,16 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
     operation("kafka", "ListReplicators", "AWS::MSK::Replicator"),
     operation("kafka", "ListVpcConnections", "AWS::MSK::VpcConnection"),
     operation(
+        "kafka",
+        "ListClientVpcConnections",
+        "AWS::MSK::VpcConnection",
+    ),
+    operation(
+        "kafka",
+        "ListClusterOperationsV2",
+        "AWS::ApiOnly::MSKClusterOperation",
+    ),
+    operation(
         "kafkaconnect",
         "ListConnectors",
         "AWS::KafkaConnect::Connector",

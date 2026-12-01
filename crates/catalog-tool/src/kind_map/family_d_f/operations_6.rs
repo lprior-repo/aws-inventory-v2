@@ -113,4 +113,14 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         "DescribeEndpoint",
         "AWS::ApiOnly::EventBridgeEndpoint",
     ),
+    operation(
+        "eventbridgev2",
+        "ListResourcePolicies",
+        "AWS::ApiOnly::EventBridgeV2ResourcePolicy",
+    ),
+    operation(
+        "evs",
+        "ListVmEntitlements",
+        "AWS::ApiOnly::EVSVmEntitlement",
+    ),
 ];

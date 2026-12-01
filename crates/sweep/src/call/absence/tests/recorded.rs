@@ -265,3 +265,58 @@ fn given_get_index_not_found_header_when_body_has_no_readable_code_then_scope_is
     }
     Ok(())
 }
+
+#[test]
+fn given_chime_voice_connector_groups_not_permitted_when_decoded_then_operation_is_unsupported()
+-> TestResult {
+    let compiled = fixture::compile(
+        "chime-sdk-voice",
+        "2022-08-03",
+        &["ListVoiceConnectorGroups"],
+    )?;
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    let plan = catalog
+        .lookup("chime-sdk-voice", "ListVoiceConnectorGroups")
+        .ok_or("plan absent")?;
+    let not_permitted = wire(
+        403,
+        "application/json",
+        br#"{"__type":"ForbiddenException","message":"Request is not permitted"}"#,
+    )?;
+    assert!(matches!(
+        validate_status(plan, not_permitted),
+        Err(ApiError::UnsupportedType(_))
+    ));
+    let other_message = wire(
+        403,
+        "application/json",
+        br#"{"__type":"ForbiddenException","message":"Caller lacks chime:ListVoiceConnectorGroups"}"#,
+    )?;
+    assert!(matches!(
+        validate_status(plan, other_message),
+        Err(ApiError::Denied(_))
+    ));
+    Ok(())
+}
+
+#[test]
+fn given_agent_registry_unknown_route_bare_xml_when_decoded_then_operation_is_unsupported()
+-> TestResult {
+    let operations = ["ListPublishers", "ListPublisherAssociations"];
+    let compiled = fixture::compile("agent-registry-control", "2025-12-01", &operations)?;
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    for operation in operations {
+        let plan = catalog
+            .lookup("agent-registry-control", operation)
+            .ok_or("plan absent")?;
+        let unknown = wire(404, "text/xml", b"<UnknownOperationException/>\n")?;
+        assert!(
+            matches!(
+                validate_status(plan, unknown),
+                Err(ApiError::UnsupportedType(_))
+            ),
+            "{operation}: bare XML unknown route was not classified unsupported"
+        );
+    }
+    Ok(())
+}

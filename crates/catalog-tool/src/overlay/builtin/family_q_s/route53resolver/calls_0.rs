@@ -1,4 +1,4 @@
-use super::super::construction::{Inventory, ResourceIdentity};
+use super::super::construction::{Input, Inventory, ResourceIdentity};
 use crate::overlay::Scope;
 
 pub(super) const CALLS: &[Inventory] = &[
@@ -11,6 +11,16 @@ pub(super) const CALLS: &[Inventory] = &[
         input: &[],
         tags: None,
         queryable: &["Id"],
+    },
+    Inventory {
+        operation: "ListTagsForResource",
+        items: "Tags",
+        identity: ResourceIdentity::Key(&["Key"]),
+        token: Some(("NextToken", "NextToken")),
+        scope: Scope::Region,
+        input: &[Input::Parent("ResourceArn", "ListResolverEndpoints", "Arn")],
+        tags: None,
+        queryable: &[],
     },
     Inventory {
         operation: "ListResolverRules",

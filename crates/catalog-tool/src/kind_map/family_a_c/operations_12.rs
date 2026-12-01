@@ -13,6 +13,16 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         "AWS::ApiOnly::CloudDirectorySchema",
     ),
     operation(
+        "cloudextensions",
+        "ListProfiles",
+        "AWS::ApiOnly::CloudExtensionsProfile",
+    ),
+    operation(
+        "cloudextensions",
+        "ListProfileEntries",
+        "AWS::ApiOnly::CloudExtensionsProfileEntry",
+    ),
+    operation(
         "cloudformation",
         "ListGeneratedTemplates",
         "AWS::ApiOnly::CloudFormationGeneratedTemplate",
@@ -55,6 +65,7 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         "AWS::CloudTrail::EventDataStore",
     ),
     operation("cloudtrail", "GetTrail", "AWS::CloudTrail::Trail"),
+    operation("cloudtrail", "ListTrails", "AWS::CloudTrail::Trail"),
     operation("cloudtrail", "ListChannels", "AWS::CloudTrail::Channel"),
     operation("cloudtrail", "ListDashboards", "AWS::CloudTrail::Dashboard"),
 ];

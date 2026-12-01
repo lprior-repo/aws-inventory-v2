@@ -60,9 +60,19 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         "AWS::ApiOnly::DocDBElasticClusterSnapshot",
     ),
     operation(
+        "docdb-elastic",
+        "ListPendingMaintenanceActions",
+        "AWS::ApiOnly::DocDBElasticPendingMaintenanceAction",
+    ),
+    operation(
         "docdb",
         "DescribeDBClusterParameterGroups",
         "AWS::DocDB::DBClusterParameterGroup",
+    ),
+    operation(
+        "docdb",
+        "DescribeDBClusterParameters",
+        "AWS::ApiOnly::DocDBClusterParameter",
     ),
     operation(
         "docdb",
@@ -89,6 +99,11 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         "docdb",
         "DescribeGlobalClusters",
         "AWS::DocDB::GlobalCluster",
+    ),
+    operation(
+        "docdb",
+        "DescribePendingMaintenanceActions",
+        "AWS::ApiOnly::DocDBPendingMaintenanceAction",
     ),
     operation("drs", "DescribeJobs", "AWS::ApiOnly::DRSJob"),
 ];

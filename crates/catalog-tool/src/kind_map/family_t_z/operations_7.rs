@@ -31,6 +31,11 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         "AWS::ApiOnly::WorkSpacesThinClientDevice",
     ),
     operation(
+        "workspaces-thin-client",
+        "GetEnvironment",
+        "AWS::ApiOnly::WorkSpacesThinClientEnvironment",
+    ),
+    operation(
         "workspaces-web",
         "GetBrowserSettings",
         "AWS::WorkSpacesWeb::BrowserSettings",

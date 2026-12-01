@@ -1,6 +1,6 @@
 use super::*;
 
-impl Engine<'_, '_> {
+impl<'a, 'b> Engine<'a, 'b> {
     pub(super) fn array(&mut self, mut array: Array) -> Result<(), DecodeError> {
         let next = match array.position {
             Position::First => self.parser.next_array(),
@@ -19,7 +19,7 @@ impl Engine<'_, '_> {
         self.push(Task::Value(value))
     }
 
-    fn array_child(&self, array: &Array, next: Peek) -> Result<Value, DecodeError> {
+    fn array_child(&self, array: &Array, next: Peek) -> Result<Value<'a>, DecodeError> {
         let target = if next == Peek::Null
             && !self.context.limits.raw_values
             && !schema::preserves_null(self.context, array.target)?

@@ -14,6 +14,11 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
     operation("iot", "DescribeCustomMetric", "AWS::IoT::CustomMetric"),
     operation("iot", "ListDimensions", "AWS::IoT::Dimension"),
     operation(
+        "iot",
+        "ListAttachedPolicies",
+        "AWS::ApiOnly::IoTPolicyAttachment",
+    ),
+    operation(
         "iot-managed-integrations",
         "ListManagedThings",
         "AWS::ApiOnly::IoTManagedIntegrationsManagedThing",

@@ -9,7 +9,9 @@ const GROUPS: &[Group] = &[
         operations: &[
             "AcceptChannelHandshake",
             "CancelChannelHandshake",
+            "CancelChannelContract",
             "CreateChannelHandshake",
+            "CreateChannelContract",
             "CreateProgramManagementAccount",
             "CreateRelationship",
             "DeleteProgramManagementAccount",
@@ -34,6 +36,13 @@ const GROUPS: &[Group] = &[
         class: OverlayClass::Defer,
         reason: Some(
             "Relationship listing requires catalog selection not enumerated by the pinned model; do not guess a production or sandbox catalog.",
+        ),
+    },
+    Group {
+        operations: &["GetChannelContract", "ListChannelContracts"],
+        class: OverlayClass::Defer,
+        reason: Some(
+            "Channel-contract responses are secret-bearing and have no reviewed metadata-only inventory projection.",
         ),
     },
 ];

@@ -82,4 +82,9 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         "ListBillEstimates",
         "AWS::ApiOnly::BCMPricingCalculatorBillEstimate",
     ),
+    operation(
+        "braket",
+        "SearchSpendingLimits",
+        "AWS::Braket::SpendingLimit",
+    ),
 ];

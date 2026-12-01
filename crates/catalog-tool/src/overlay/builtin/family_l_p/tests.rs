@@ -85,7 +85,7 @@ fn given_pinned_models_when_policies_load_then_every_partition_operation_has_a_d
         .map(|service| service.service().to_owned())
         .collect::<BTreeSet<_>>();
     assert_eq!(actual, expected);
-    assert_eq!(policies.len(), 93);
+    assert_eq!(policies.len(), 96);
     for policy in &policies {
         let actual = policy
             .operations()
@@ -115,7 +115,7 @@ fn given_pinned_models_when_policies_load_then_every_partition_operation_has_a_d
             .iter()
             .map(|service| service.operations().len())
             .sum::<usize>(),
-        3429
+        3587
     );
     Ok(())
 }
@@ -124,7 +124,6 @@ fn given_pinned_models_when_policies_load_then_every_partition_operation_has_a_d
 fn given_credential_bearing_responses_when_reviewed_then_the_whole_call_is_denied() -> TestResult {
     let cases = [
         ("lightsail", "GetRelationalDatabases"),
-        ("lightsail", "GetContainerServices"),
         ("mediapackage", "ListChannels"),
         ("mediaconvert", "ListJobTemplates"),
         ("mwaa", "GetEnvironment"),

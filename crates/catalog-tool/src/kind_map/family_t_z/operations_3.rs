@@ -92,6 +92,26 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         "ListAccountLinks",
         "AWS::ApiOnly::WorkSpacesAccountLink",
     ),
+    operation(
+        "workspaces",
+        "ListAccountModels",
+        "AWS::ApiOnly::WorkSpacesAccountModel",
+    ),
+    operation(
+        "workspaces",
+        "ListAgenticConnectors",
+        "AWS::ApiOnly::WorkSpacesAgenticConnector",
+    ),
+    operation(
+        "workspaces",
+        "ListAgenticContexts",
+        "AWS::ApiOnly::WorkSpacesAgenticContext",
+    ),
+    operation(
+        "workspaces",
+        "ListAgenticPersonaConfigurations",
+        "AWS::ApiOnly::WorkSpacesAgenticPersonaConfiguration",
+    ),
     operation("xray", "GetGroups", "AWS::XRay::Group"),
     operation("xray", "GetSamplingRules", "AWS::XRay::SamplingRule"),
 ];

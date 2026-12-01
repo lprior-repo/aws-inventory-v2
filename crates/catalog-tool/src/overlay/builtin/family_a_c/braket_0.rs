@@ -10,9 +10,14 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "SearchSpendingLimits",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is spendingLimits; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Searches and lists spending limits based on specified filters. This operation supports pagination and allows filtering by various criteria to find specific spending limits. We recommend using pagination to ensure that the…",
-            ),
+            OperationOverlay {
+                ..read(
+                    "spendingLimits",
+                    Identity::Arn(path("spendingLimitArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
         ),
     ])
 }

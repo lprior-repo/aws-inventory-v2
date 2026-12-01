@@ -105,4 +105,28 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         kind: "AWS::ApiOnly::SAPComponent",
         reason: "Distinct API-managed SAPComponent resource identified by @Arn in ssm-sap ListComponents Components. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
     },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::SageMakerCapacityReservation",
+        reason: "Distinct API-managed SageMakerCapacityReservation resource identified by @SMCapacityReservationArn in sagemaker ListCapacityReservations CapacityReservationSummaries. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::SageMakerGlobalInferenceGateway",
+        reason: "Distinct API-managed SageMakerGlobalInferenceGateway resource identified by @Arn in sagemaker ListGlobalInferenceGateways GlobalInferenceGatewaySummaries. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::SageMakerInferenceRouter",
+        reason: "Distinct API-managed SageMakerInferenceRouter resource identified by @InferenceRouterArn in sagemaker ListInferenceRouters InferenceRouters. It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::SageMakerClusterNode",
+        reason: "Distinct API-managed SageMakerClusterNode resource identified by ClusterName plus InstanceId in sagemaker ListClusterNodes ClusterNodeSummaries. It is not the containing cluster, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::SageMakerModelCardVersion",
+        reason: "Distinct API-managed SageMakerModelCardVersion resource identified by ModelCardName plus ModelCardVersion in sagemaker ListModelCardVersions ModelCardVersionSummaryList. It is not the containing model card, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::SageMakerGlobalInferenceGatewayMember",
+        reason: "Distinct API-managed SageMakerGlobalInferenceGatewayMember resource identified by ClusterArn, Namespace and Name in sagemaker ListInferenceGateways InferenceGatewaySummaries under one global inference gateway. It is not the containing global gateway, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.",
+    },
 ];

@@ -61,9 +61,25 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         "AWS::ECR::RepositoryCreationTemplate",
     ),
     operation(
+        "drs",
+        "DescribeRecoverySnapshots",
+        "AWS::ApiOnly::DRSRecoverySnapshot",
+    ),
+    operation(
+        "ecr",
+        "DescribeReplicationBackfillResults",
+        "AWS::ApiOnly::ECRReplicationBackfillResult",
+    ),
+    operation("ecr", "ListImages", "AWS::ApiOnly::ECRImage"),
+    operation(
         "ecr",
         "ListReplicationBackfills",
         "AWS::ApiOnly::ECRReplicationBackfill",
+    ),
+    operation(
+        "ecr-public",
+        "DescribeImageTags",
+        "AWS::ApiOnly::ECRPublicImageTag",
     ),
     operation("efs", "DescribeFileSystems", "AWS::EFS::FileSystem"),
     operation("efs", "DescribeAccessPoints", "AWS::EFS::AccessPoint"),

@@ -35,10 +35,17 @@ async fn given_engine_inventory_when_reading_then_kind_is_filtered_and_writes_ar
         .await?;
         let mut reader = Reader::connect(database.url()).await?;
         assert_eq!(
-            reader.identities("AWS::SNS::Topic", "us-east-1", None).await?,
+            reader
+                .identities("AWS::SNS::Topic", "us-east-1", None)
+                .await?,
             BTreeSet::from(["topic".to_owned()])
         );
-        assert!(reader.identities("AWS::EC2::VPC", "us-east-1", None).await?.is_empty());
+        assert!(
+            reader
+                .identities("AWS::EC2::VPC", "us-east-1", None)
+                .await?
+                .is_empty()
+        );
         let setting = sqlx::query_scalar::<_, String>("SHOW transaction_read_only")
             .fetch_one(&mut reader.connection)
             .await?;
@@ -48,7 +55,10 @@ async fn given_engine_inventory_when_reading_then_kind_is_filtered_and_writes_ar
             .err()
             .ok_or("expected a read-only write error")?;
         assert_eq!(
-            error.as_database_error().and_then(|error| error.code()).as_deref(),
+            error
+                .as_database_error()
+                .and_then(|error| error.code())
+                .as_deref(),
             Some("25006")
         );
         reader.close().await?;

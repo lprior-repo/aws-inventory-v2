@@ -74,4 +74,19 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         "AWS::IVS::PlaybackRestrictionPolicy",
     ),
     operation("ivs-realtime", "ListStages", "AWS::IVS::Stage"),
+    operation(
+        "iotsitewise",
+        "ListAssetModelCompositeModels",
+        "AWS::ApiOnly::IoTSiteWiseAssetModelCompositeModel",
+    ),
+    operation(
+        "iotsitewise",
+        "ListAssetModelProperties",
+        "AWS::ApiOnly::IoTSiteWiseAssetModelProperty",
+    ),
+    operation(
+        "iotsitewise",
+        "ListAssetProperties",
+        "AWS::ApiOnly::IoTSiteWiseAssetProperty",
+    ),
 ];

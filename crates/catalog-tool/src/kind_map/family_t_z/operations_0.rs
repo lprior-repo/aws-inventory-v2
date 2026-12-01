@@ -8,6 +8,7 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         "ListAdapterVersions",
         "AWS::ApiOnly::TextractAdapterVersion",
     ),
+    operation("textract", "ListProjects", "AWS::ApiOnly::TextractProject"),
     operation(
         "timestream-influxdb",
         "ListDbBackups",

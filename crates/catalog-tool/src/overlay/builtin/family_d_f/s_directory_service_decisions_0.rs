@@ -105,7 +105,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "DescribeClientAuthenticationSettings",
-        "Requires DirectoryId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Retrieves information about the type of client authentication for the specified directory, if the type is specified.",
+        "Requires DirectoryId; the only candidate parent DescribeDirectories is denied as Secret, so the directory ID cannot be bound. Pinned operation: Retrieves information about the type of client authentication for the specified directory, if the type is specified.",
     ),
     (
         "DescribeConditionalForwarders",
@@ -125,11 +125,11 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "DescribeLDAPSSettings",
-        "Requires DirectoryId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Describes the status of LDAP security for the specified directory.",
+        "Requires DirectoryId; the only candidate parent DescribeDirectories is denied as Secret, so the directory ID cannot be bound. Pinned operation: Describes the status of LDAP security for the specified directory.",
     ),
     (
         "DescribeRegions",
-        "Requires DirectoryId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Provides information about the Regions that are configured for multi-Region replication.",
+        "Requires DirectoryId; the only candidate parent DescribeDirectories is denied as Secret, so the directory ID cannot be bound. Pinned operation: Provides information about the Regions that are configured for multi-Region replication.",
     ),
     (
         "DescribeSettings",
