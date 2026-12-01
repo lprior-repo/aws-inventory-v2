@@ -1,4 +1,6 @@
-use super::validation::{row_error, valid_kind, valid_label, valid_path};
+use super::validation::{
+    require_known_relation_kinds, row_error, valid_kind, valid_label, valid_path,
+};
 use super::{KindMapError, RelationPath, RelationSource, RelationTargetsMapping, ReviewedRelation};
 use std::collections::BTreeSet;
 
@@ -39,14 +41,7 @@ pub(super) fn fold(
                 "reference target group requires one unguarded relation",
             ));
         }
-        for target in row.target_kinds {
-            if !known.contains(target) {
-                return Err(KindMapError::UnknownRelationKind {
-                    relation: row.relation.to_owned(),
-                    kind: (*target).to_owned(),
-                });
-            }
-        }
+        require_known_relation_kinds(known, row.relation, row.target_kinds.iter().copied())?;
         relation.target_kinds.expand(row.target_kinds, index)?;
     }
     Ok(())
