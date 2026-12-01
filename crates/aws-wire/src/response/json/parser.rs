@@ -91,7 +91,7 @@ pub(super) fn decode_object(
             context.limits,
         );
     }
-    let root = Object::new(Some(target), 0, MapRole::Root, context)?;
+    let root = Object::new(Some(target), 1, MapRole::Root, context)?;
     Engine::new(context, builder, 1).run(Task::Object(root))
 }
 
