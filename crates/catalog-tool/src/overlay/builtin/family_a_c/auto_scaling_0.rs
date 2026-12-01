@@ -54,11 +54,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             OperationOverlay {
                 tags: Some(path("Tags")?),
                 queryable: vec![path("AutoScalingGroupARN")?],
-                ..read(
+                ..super::regional_arn(
                     "AutoScalingGroups",
-                    Identity::Arn(path("AutoScalingGroupARN")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "AutoScalingGroupARN",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -129,11 +128,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "DescribePolicies",
             OperationOverlay {
                 queryable: vec![path("PolicyARN")?],
-                ..read(
+                ..super::regional_arn(
                     "ScalingPolicies",
-                    Identity::Arn(path("PolicyARN")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "PolicyARN",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -153,11 +151,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "DescribeScheduledActions",
             OperationOverlay {
                 queryable: vec![path("ScheduledActionARN")?],
-                ..read(
+                ..super::regional_arn(
                     "ScheduledUpdateGroupActions",
-                    Identity::Arn(path("ScheduledActionARN")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "ScheduledActionARN",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),

@@ -23,12 +23,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("ApiDestinationArn")?],
-                ..read(
-                    "$",
-                    Identity::Arn(path("ApiDestinationArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("$", "ApiDestinationArn", None)?
             },
         ),
         (
@@ -81,12 +76,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                         "AuthParameters.OAuthParameters.OAuthHttpParameters.QueryStringParameters.Value",
                     )?,
                 ],
-                ..read(
-                    "$",
-                    Identity::Arn(path("ConnectionArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("$", "ConnectionArn", None)?
             },
         ),
         (
@@ -103,12 +93,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("Arn")?],
-                ..read(
-                    "$",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("$", "Arn", None)?
             },
         ),
         (
@@ -127,11 +112,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListApiDestinations",
             OperationOverlay {
                 queryable: vec![path("ApiDestinationArn")?],
-                ..read(
+                ..super::regional_arn(
                     "ApiDestinations",
-                    Identity::Arn(path("ApiDestinationArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "ApiDestinationArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -151,11 +135,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListConnections",
             OperationOverlay {
                 queryable: vec![path("ConnectionArn")?],
-                ..read(
+                ..super::regional_arn(
                     "Connections",
-                    Identity::Arn(path("ConnectionArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "ConnectionArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -163,24 +146,14 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListEventBuses",
             OperationOverlay {
                 queryable: vec![path("Arn")?],
-                ..read(
-                    "EventBuses",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("EventBuses", "Arn", Some(("NextToken", "NextToken")))?
             },
         ),
         (
             "ListEventSources",
             OperationOverlay {
                 queryable: vec![path("Arn")?],
-                ..read(
-                    "EventSources",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("EventSources", "Arn", Some(("NextToken", "NextToken")))?
             },
         ),
         (
@@ -209,12 +182,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("Arn")?],
-                ..read(
-                    "Rules",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("Rules", "Arn", Some(("NextToken", "NextToken")))?
             },
         ),
     ])

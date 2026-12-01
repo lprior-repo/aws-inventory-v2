@@ -35,12 +35,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .collect(),
                 tags: Some(path("Tags")?),
                 queryable: vec![path("Arn")?],
-                ..read(
-                    "$",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("$", "Arn", None)?
             },
         ),
         (
@@ -53,12 +48,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListNotificationRules",
             OperationOverlay {
                 queryable: vec![path("Arn")?],
-                ..read(
-                    "NotificationRules",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("NotificationRules", "Arn", Some(("NextToken", "NextToken")))?
             },
         ),
         (

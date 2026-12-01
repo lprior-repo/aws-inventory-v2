@@ -1,7 +1,5 @@
 use crate::kind_map::source::operation;
-use crate::kind_map::{
-    CfnMapping, MappingSource, RelationMapping, RelationPath, RelationSource, RelationTarget,
-};
+use crate::kind_map::{CfnMapping, MappingSource, RelationMapping};
 
 pub(super) const SOURCE: MappingSource<'static> = MappingSource {
     cfn: &[
@@ -29,24 +27,20 @@ pub(super) const SOURCE: MappingSource<'static> = MappingSource {
         ),
     ],
     relations: &[
-        RelationMapping {
-            source_kind: "AWS::ApiOnly::LambdaFunctionEventInvokeConfig",
-            source: RelationSource::SelectedOutput(RelationPath::Fields("FunctionArn")),
-            target_kind: "AWS::Lambda::Function",
-            target: RelationTarget::SelectedOutput(RelationPath::Fields("FunctionArn")),
-            relation: "CONFIGURES",
-            scope: "account_region",
-            guard: None,
-        },
-        RelationMapping {
-            source_kind: "AWS::ApiOnly::LambdaProvisionedConcurrencyConfig",
-            source: RelationSource::SelectedOutput(RelationPath::Fields("FunctionArn")),
-            target_kind: "AWS::Lambda::Function",
-            target: RelationTarget::SelectedOutput(RelationPath::Fields("FunctionArn")),
-            relation: "CONFIGURES",
-            scope: "account_region",
-            guard: None,
-        },
+        RelationMapping::selected_account_region(
+            "AWS::ApiOnly::LambdaFunctionEventInvokeConfig",
+            "FunctionArn",
+            "AWS::Lambda::Function",
+            "FunctionArn",
+            "CONFIGURES",
+        ),
+        RelationMapping::selected_account_region(
+            "AWS::ApiOnly::LambdaProvisionedConcurrencyConfig",
+            "FunctionArn",
+            "AWS::Lambda::Function",
+            "FunctionArn",
+            "CONFIGURES",
+        ),
     ],
     ..super::super::EMPTY
 };

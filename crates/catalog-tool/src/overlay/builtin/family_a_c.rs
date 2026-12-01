@@ -142,7 +142,7 @@ mod consumer_tests;
 #[cfg(test)]
 use crate as fixture_catalog;
 
-use crate::overlay::{NameError, ServiceOverlay};
+use crate::overlay::{NameError, OperationOverlay, Scope, ServiceOverlay};
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     Ok([
@@ -246,3 +246,13 @@ pub(in crate::overlay) const MODEL_DEFERRALS: &[(&str, &[&str])] = &[
     ("appmonetization", appmonetization_0::MODEL_DEFERRALS),
     ("cloudextensions", cloudextensions_0::MODEL_DEFERRALS),
 ];
+
+fn regional_arn(
+    items: &str,
+    member: &str,
+    tokens: Option<(&str, &str)>,
+) -> Result<OperationOverlay, NameError> {
+    let identity = super::lowering::identity_arn(super::path, member)?;
+    let paginator = super::lowering::paginator(super::path, tokens)?;
+    support::read(items, identity, Scope::Region, paginator)
+}

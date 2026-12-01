@@ -16,12 +16,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("ConnectionArn")?],
-                ..read(
-                    "Connection",
-                    Identity::Arn(path("ConnectionArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("Connection", "ConnectionArn", None)?
             },
         ),
         (
@@ -44,23 +39,17 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("RepositoryLinkArn")?],
-                ..read(
-                    "RepositoryLinkInfo",
-                    Identity::Arn(path("RepositoryLinkArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("RepositoryLinkInfo", "RepositoryLinkArn", None)?
             },
         ),
         (
             "ListConnections",
             OperationOverlay {
                 queryable: vec![path("ConnectionArn")?],
-                ..read(
+                ..super::regional_arn(
                     "Connections",
-                    Identity::Arn(path("ConnectionArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "ConnectionArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -68,23 +57,17 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListHosts",
             OperationOverlay {
                 queryable: vec![path("HostArn")?],
-                ..read(
-                    "Hosts",
-                    Identity::Arn(path("HostArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("Hosts", "HostArn", Some(("NextToken", "NextToken")))?
             },
         ),
         (
             "ListRepositoryLinks",
             OperationOverlay {
                 queryable: vec![path("RepositoryLinkArn")?],
-                ..read(
+                ..super::regional_arn(
                     "RepositoryLinks",
-                    Identity::Arn(path("RepositoryLinkArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "RepositoryLinkArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),

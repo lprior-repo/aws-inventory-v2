@@ -1,8 +1,5 @@
 use crate::kind_map::source::operation;
-use crate::kind_map::{
-    ApiOnlyMapping, CfnMapping, OperationMapping, RelationMapping, RelationPath, RelationSource,
-    RelationTarget,
-};
+use crate::kind_map::{ApiOnlyMapping, CfnMapping, OperationMapping, RelationMapping};
 
 pub(super) const CFN: &[CfnMapping<'static>] = &[
     CfnMapping::canonical("AWS::GameLift::Script"),
@@ -150,12 +147,11 @@ pub(super) const OPERATIONS: &[OperationMapping<'static>] = &[
     ),
 ];
 
-pub(super) const RELATIONS: &[RelationMapping<'static>] = &[RelationMapping {
-    source_kind: "AWS::InspectorV2::Connector",
-    source: RelationSource::SelectedOutput(RelationPath::Fields("awsConfigConnectorArn")),
-    target_kind: "AWS::ApiOnly::Inspector2ConnectorScanConfiguration",
-    target: RelationTarget::SelectedOutput(RelationPath::Fields("awsConfigConnectorArn")),
-    relation: "USES_SCAN_CONFIGURATION",
-    scope: "account_region",
-    guard: None,
-}];
+pub(super) const RELATIONS: &[RelationMapping<'static>] =
+    &[RelationMapping::selected_account_region(
+        "AWS::InspectorV2::Connector",
+        "awsConfigConnectorArn",
+        "AWS::ApiOnly::Inspector2ConnectorScanConfiguration",
+        "awsConfigConnectorArn",
+        "USES_SCAN_CONFIGURATION",
+    )];

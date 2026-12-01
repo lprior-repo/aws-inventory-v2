@@ -75,12 +75,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListDevelopmentSchemaArns",
             OperationOverlay {
                 queryable: vec![path("$")?],
-                ..read(
-                    "SchemaArns",
-                    Identity::Arn(path("$")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("SchemaArns", "$", Some(("NextToken", "NextToken")))?
             },
         ),
     ])
@@ -92,11 +87,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListDirectories",
             OperationOverlay {
                 queryable: vec![path("DirectoryArn")?],
-                ..read(
+                ..super::regional_arn(
                     "Directories",
-                    Identity::Arn(path("DirectoryArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "DirectoryArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -132,12 +126,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListPublishedSchemaArns",
             OperationOverlay {
                 queryable: vec![path("$")?],
-                ..read(
-                    "SchemaArns",
-                    Identity::Arn(path("$")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("SchemaArns", "$", Some(("NextToken", "NextToken")))?
             },
         ),
         (

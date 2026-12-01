@@ -82,12 +82,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("modelArn")?],
-                ..read(
-                    "$",
-                    Identity::Arn(path("modelArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("$", "modelArn", None)?
             },
         ),
         (
@@ -104,12 +99,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("modelArn")?],
-                ..read(
-                    "$",
-                    Identity::Arn(path("modelArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("$", "modelArn", None)?
             },
         ),
         (
@@ -160,12 +150,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("provisionedModelArn")?],
-                ..read(
-                    "$",
-                    Identity::Arn(path("provisionedModelArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("$", "provisionedModelArn", None)?
             },
         ),
         (
@@ -183,23 +168,17 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListAdvancedPromptOptimizationJobs",
             OperationOverlay {
                 queryable: vec![path("jobArn")?],
-                ..read(
-                    "jobSummaries",
-                    Identity::Arn(path("jobArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("jobSummaries", "jobArn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
             "ListAutomatedReasoningPolicies",
             OperationOverlay {
                 queryable: vec![path("policyArn")?],
-                ..read(
+                ..super::regional_arn(
                     "automatedReasoningPolicySummaries",
-                    Identity::Arn(path("policyArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "policyArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -207,11 +186,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListCustomModelDeployments",
             OperationOverlay {
                 queryable: vec![path("customModelDeploymentArn")?],
-                ..read(
+                ..super::regional_arn(
                     "modelDeploymentSummaries",
-                    Identity::Arn(path("customModelDeploymentArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "customModelDeploymentArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -222,11 +200,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 fixed: [(path("isOwned")?, FixedValue::Boolean(true))]
                     .into_iter()
                     .collect(),
-                ..read(
+                ..super::regional_arn(
                     "modelSummaries",
-                    Identity::Arn(path("modelArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "modelArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -240,12 +217,7 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListEvaluationJobs",
             OperationOverlay {
                 queryable: vec![path("jobArn")?],
-                ..read(
-                    "jobSummaries",
-                    Identity::Arn(path("jobArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("jobSummaries", "jobArn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
@@ -258,23 +230,17 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListGuardrails",
             OperationOverlay {
                 queryable: vec![path("arn")?],
-                ..read(
-                    "guardrails",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("guardrails", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
             "ListImportedModels",
             OperationOverlay {
                 queryable: vec![path("modelArn")?],
-                ..read(
+                ..super::regional_arn(
                     "modelSummaries",
-                    Identity::Arn(path("modelArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "modelArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -288,11 +254,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("inferenceProfileArn")?],
-                ..read(
+                ..super::regional_arn(
                     "inferenceProfileSummaries",
-                    Identity::Arn(path("inferenceProfileArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "inferenceProfileArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -305,11 +270,10 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListMarketplaceModelEndpoints",
             OperationOverlay {
                 queryable: vec![path("endpointArn")?],
-                ..read(
+                ..super::regional_arn(
                     "marketplaceModelEndpoints",
-                    Identity::Arn(path("endpointArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "endpointArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -317,11 +281,10 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListModelCopyJobs",
             OperationOverlay {
                 queryable: vec![path("jobArn")?],
-                ..read(
+                ..super::regional_arn(
                     "modelCopyJobSummaries",
-                    Identity::Arn(path("jobArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "jobArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -329,11 +292,10 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListModelCustomizationJobs",
             OperationOverlay {
                 queryable: vec![path("jobArn")?],
-                ..read(
+                ..super::regional_arn(
                     "modelCustomizationJobSummaries",
-                    Identity::Arn(path("jobArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "jobArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -341,11 +303,10 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListModelImportJobs",
             OperationOverlay {
                 queryable: vec![path("jobArn")?],
-                ..read(
+                ..super::regional_arn(
                     "modelImportJobSummaries",
-                    Identity::Arn(path("jobArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "jobArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -353,11 +314,10 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListModelInvocationJobs",
             OperationOverlay {
                 queryable: vec![path("jobArn")?],
-                ..read(
+                ..super::regional_arn(
                     "invocationJobSummaries",
-                    Identity::Arn(path("jobArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "jobArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -367,11 +327,10 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 fixed: [(path("type")?, FixedValue::String("custom".to_owned()))]
                     .into_iter()
                     .collect(),
-                ..read(
+                ..super::regional_arn(
                     "promptRouterSummaries",
-                    Identity::Arn(path("promptRouterArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "promptRouterArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -379,11 +338,10 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListProvisionedModelThroughputs",
             OperationOverlay {
                 queryable: vec![path("provisionedModelArn")?],
-                ..read(
+                ..super::regional_arn(
                     "provisionedModelSummaries",
-                    Identity::Arn(path("provisionedModelArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "provisionedModelArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -524,12 +482,7 @@ pub(super) fn part_5() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListProjects",
             OperationOverlay {
                 queryable: vec![path("arn")?],
-                ..read(
-                    "projectSummaries",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("projectSummaries", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
@@ -546,12 +499,7 @@ pub(super) fn part_5() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("arn")?],
-                ..read(
-                    "$",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("$", "arn", None)?
             },
         ),
         (

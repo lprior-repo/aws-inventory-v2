@@ -23,12 +23,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("arn")?],
-                ..read(
-                    "appBundle",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("appBundle", "arn", None)?
             },
         ),
         (
@@ -45,11 +40,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("appAuthorizationArn")?],
-                ..read(
+                ..super::regional_arn(
                     "appAuthorizationSummaryList",
-                    Identity::Arn(path("appAuthorizationArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "appAuthorizationArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -57,11 +51,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListAppBundles",
             OperationOverlay {
                 queryable: vec![path("arn")?],
-                ..read(
+                ..super::regional_arn(
                     "appBundleSummaryList",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "arn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -89,11 +82,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("arn")?],
-                ..read(
+                ..super::regional_arn(
                     "ingestionDestinations",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "arn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -111,12 +103,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("arn")?],
-                ..read(
-                    "ingestions",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("ingestions", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
     ])

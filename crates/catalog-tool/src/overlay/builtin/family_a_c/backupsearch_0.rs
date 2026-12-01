@@ -34,11 +34,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListSearchJobs",
             OperationOverlay {
                 queryable: vec![path("SearchJobArn")?],
-                ..read(
+                ..super::regional_arn(
                     "SearchJobs",
-                    Identity::Arn(path("SearchJobArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "SearchJobArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),

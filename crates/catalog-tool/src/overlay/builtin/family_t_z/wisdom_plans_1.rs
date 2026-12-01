@@ -1,13 +1,8 @@
-use super::{bind, inventory, path, paths, token};
+use super::{bind, inventory, path, paths, regional_arn, token};
 use crate::overlay::{Identity, NameError, OperationOverlay, Paginator, Scope};
 
 pub(super) fn get_assistant() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "assistant",
-        Identity::Arn(path("assistantArn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("assistant", "assistantArn")?;
     operation.queryable = paths(&[
         "assistantId",
         "assistantArn",
@@ -58,12 +53,7 @@ pub(super) fn get_assistant_association() -> Result<OperationOverlay, NameError>
 }
 
 pub(super) fn get_knowledge_base() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "knowledgeBase",
-        Identity::Arn(path("knowledgeBaseArn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("knowledgeBase", "knowledgeBaseArn")?;
     operation.queryable = paths(&[
         "knowledgeBaseId",
         "knowledgeBaseArn",

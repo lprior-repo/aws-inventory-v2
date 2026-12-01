@@ -6,24 +6,14 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListPlans",
             OperationOverlay {
                 queryable: vec![path("arn")?],
-                ..read(
-                    "plans",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("plans", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
             "ListPlansInRegion",
             OperationOverlay {
                 queryable: vec![path("arn")?],
-                ..read(
-                    "plans",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("plans", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         (

@@ -15,12 +15,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     .into_iter()
                     .collect(),
                 queryable: vec![path("TrailARN")?],
-                ..read(
-                    "trailList",
-                    Identity::Arn(path("TrailARN")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("trailList", "TrailARN", None)?
             },
         ),
         (
@@ -37,12 +32,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("ChannelArn")?],
-                ..read(
-                    "$",
-                    Identity::Arn(path("ChannelArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("$", "ChannelArn", None)?
             },
         ),
         (
@@ -65,12 +55,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("EventDataStoreArn")?],
-                ..read(
-                    "$",
-                    Identity::Arn(path("EventDataStoreArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("$", "EventDataStoreArn", None)?
             },
         ),
         (
@@ -98,24 +83,14 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("TrailARN")?],
-                ..read(
-                    "Trail",
-                    Identity::Arn(path("TrailARN")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("Trail", "TrailARN", None)?
             },
         ),
         (
             "ListChannels",
             OperationOverlay {
                 queryable: vec![path("ChannelArn")?],
-                ..read(
-                    "Channels",
-                    Identity::Arn(path("ChannelArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("Channels", "ChannelArn", Some(("NextToken", "NextToken")))?
             },
         ),
         (
@@ -125,11 +100,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 fixed: [(path("Type")?, FixedValue::String("CUSTOM".to_owned()))]
                     .into_iter()
                     .collect(),
-                ..read(
+                ..super::regional_arn(
                     "Dashboards",
-                    Identity::Arn(path("DashboardArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "DashboardArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -137,11 +111,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListEventDataStores",
             OperationOverlay {
                 queryable: vec![path("EventDataStoreArn")?],
-                ..read(
+                ..super::regional_arn(
                     "EventDataStores",
-                    Identity::Arn(path("EventDataStoreArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "EventDataStoreArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),

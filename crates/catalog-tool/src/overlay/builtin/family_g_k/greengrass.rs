@@ -5,12 +5,11 @@ use crate::overlay::{
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        policy::regional_query(
+        policy::regional_arn_query(
             "ListGroups",
             "Groups",
-            policy::arn("Arn")?,
+            "Arn",
             Some(("NextToken", "NextToken")),
-            &["Arn"],
         )?,
         (
             "ListCoreDefinitions",
@@ -139,12 +138,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             versions("SubscriptionDefinitionId", "ListSubscriptionDefinitions")?,
         ),
         ("ListGroupVersions", versions("GroupId", "ListGroups")?),
-        policy::regional_query(
+        policy::regional_arn_query(
             "ListBulkDeployments",
             "BulkDeployments",
-            policy::arn("BulkDeploymentArn")?,
+            "BulkDeploymentArn",
             Some(("NextToken", "NextToken")),
-            &["BulkDeploymentArn"],
         )?,
     ];
     policy::finish(

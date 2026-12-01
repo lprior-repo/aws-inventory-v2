@@ -27,12 +27,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             missing: MissingSelected::AllowAbsent,
         });
     let approved = vec![
-        policy::regional_query(
+        policy::regional_arn_query(
             "ListIdentityStores",
             "IdentityStores",
-            policy::arn("IdentityStoreArn")?,
+            "IdentityStoreArn",
             Some(("NextToken", "NextToken")),
-            &["IdentityStoreArn"],
         )?,
         (
             "DescribeIdentityStore",

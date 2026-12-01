@@ -31,19 +31,17 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 &["scanConfigurationArn"],
             )?,
         ),
-        policy::regional_query(
+        policy::regional_arn_query(
             "ListCodeSecurityScanConfigurations",
             "configurations",
-            policy::arn("scanConfigurationArn")?,
+            "scanConfigurationArn",
             Some(("nextToken", "nextToken")),
-            &["scanConfigurationArn"],
         )?,
-        policy::regional_query(
+        policy::regional_arn_query(
             "ListCodeSecurityIntegrations",
             "integrations",
-            policy::arn("integrationArn")?,
+            "integrationArn",
             Some(("nextToken", "nextToken")),
-            &["integrationArn"],
         )?,
         (
             "ListConnectors",

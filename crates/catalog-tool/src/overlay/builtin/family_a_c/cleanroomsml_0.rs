@@ -273,11 +273,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListAudienceGenerationJobs",
             OperationOverlay {
                 queryable: vec![path("audienceGenerationJobArn")?],
-                ..read(
+                ..super::regional_arn(
                     "audienceGenerationJobs",
-                    Identity::Arn(path("audienceGenerationJobArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "audienceGenerationJobArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -290,11 +289,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListAudienceModels",
             OperationOverlay {
                 queryable: vec![path("audienceModelArn")?],
-                ..read(
+                ..super::regional_arn(
                     "audienceModels",
-                    Identity::Arn(path("audienceModelArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "audienceModelArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -337,11 +335,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListConfiguredAudienceModels",
             OperationOverlay {
                 queryable: vec![path("configuredAudienceModelArn")?],
-                ..read(
+                ..super::regional_arn(
                     "configuredAudienceModels",
-                    Identity::Arn(path("configuredAudienceModelArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "configuredAudienceModelArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -355,11 +352,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListConfiguredModelAlgorithms",
             OperationOverlay {
                 queryable: vec![path("configuredModelAlgorithmArn")?],
-                ..read(
+                ..super::regional_arn(
                     "configuredModelAlgorithms",
-                    Identity::Arn(path("configuredModelAlgorithmArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "configuredModelAlgorithmArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -400,11 +396,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListTrainingDatasets",
             OperationOverlay {
                 queryable: vec![path("trainingDatasetArn")?],
-                ..read(
+                ..super::regional_arn(
                     "trainingDatasets",
-                    Identity::Arn(path("trainingDatasetArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "trainingDatasetArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
