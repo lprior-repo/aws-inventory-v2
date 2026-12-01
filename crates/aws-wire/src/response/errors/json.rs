@@ -1,5 +1,6 @@
 use super::super::{DecodeError, DecodeLimits};
 use super::Field;
+use super::{depth_check, nodes_add, nodes_check};
 use jiter::{Jiter, Peek};
 
 enum Frame {
@@ -195,29 +196,6 @@ fn push_frame(frames: &mut Vec<Frame>, frame: Frame) -> Result<(), DecodeError> 
     frames.try_reserve(1)?;
     frames.push(frame);
     Ok(())
-}
-
-fn nodes_add(nodes: &mut usize, limits: DecodeLimits) -> Result<(), DecodeError> {
-    *nodes = nodes
-        .checked_add(1)
-        .ok_or(DecodeError::Limit("response nodes"))?;
-    nodes_check(*nodes, limits)
-}
-
-fn nodes_check(nodes: usize, limits: DecodeLimits) -> Result<(), DecodeError> {
-    if nodes > limits.nodes() {
-        Err(DecodeError::Limit("response nodes"))
-    } else {
-        Ok(())
-    }
-}
-
-fn depth_check(depth: usize, limits: DecodeLimits) -> Result<(), DecodeError> {
-    if depth >= limits.depth() {
-        Err(DecodeError::Limit("response depth"))
-    } else {
-        Ok(())
-    }
 }
 
 fn syntax<E>(_: E) -> DecodeError {
