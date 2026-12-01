@@ -11,9 +11,9 @@ use inventory_core::inventory::ResourceKey;
 use sqlx::postgres::PgConnectOptions;
 use tokio::time::{Instant, timeout_at};
 
-use crate::pg;
 use crate::error::StoreError;
 use crate::model::StoredResource;
+use crate::pg;
 
 #[derive(Debug, thiserror::Error)]
 pub enum NativeReadError {
@@ -66,12 +66,9 @@ impl NativeReader {
             PgConnectOptions::from_str(target).map_err(|_| NativeReadError::Backend)?;
         let endpoint_host = connection.get_host().to_owned();
         let endpoint_port = connection.get_port();
-        let database = pg::Database::open_configured(
-            target,
-            options.max_connections,
-            options.acquire_timeout,
-        )
-        .await?;
+        let database =
+            pg::Database::open_configured(target, options.max_connections, options.acquire_timeout)
+                .await?;
         Ok(Self {
             database,
             options,

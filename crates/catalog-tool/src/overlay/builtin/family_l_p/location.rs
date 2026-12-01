@@ -2,12 +2,12 @@ use super::policy::{Group, Id, Resource, compile};
 use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "AssociateTrackerConsumer",
             "BatchDeleteDevicePositionHistory",
             "BatchDeleteGeofence",
@@ -40,11 +40,10 @@ const GROUPS: &[Group] = &[
             "UpdateRouteCalculator",
             "UpdateTracker",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::deny(
+        &[
             "CalculateRoute",
             "CalculateRouteMatrix",
             "ForecastGeofenceEvents",
@@ -53,51 +52,31 @@ const GROUPS: &[Group] = &[
             "SearchPlaceIndexForSuggestions",
             "SearchPlaceIndexForText",
         ],
-        class: OverlayClass::Deny(DenyReason::Paid),
-        reason: None,
-    },
-    Group {
-        operations: &["DescribeGeofenceCollection"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (CollectionName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeKey"],
-        class: OverlayClass::Deny(DenyReason::Secret),
-        reason: None,
-    },
-    Group {
-        operations: &["DescribeMap"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (MapName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribePlaceIndex"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (IndexName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeRouteCalculator"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (CalculatorName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeTracker", "ListTrackerConsumers"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (TrackerName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        DenyReason::Paid,
+    ),
+    Group::defer(
+        &["DescribeGeofenceCollection"],
+        "Expansion requires request context (CollectionName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::deny(&["DescribeKey"], DenyReason::Secret),
+    Group::defer(
+        &["DescribeMap"],
+        "Expansion requires request context (MapName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribePlaceIndex"],
+        "Expansion requires request context (IndexName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeRouteCalculator"],
+        "Expansion requires request context (CalculatorName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeTracker", "ListTrackerConsumers"],
+        "Expansion requires request context (TrackerName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::deny(
+        &[
             "GetDevicePosition",
             "GetDevicePositionHistory",
             "GetGeofence",
@@ -108,37 +87,24 @@ const GROUPS: &[Group] = &[
             "ListDevicePositions",
             "ListGeofences",
         ],
-        class: OverlayClass::Deny(DenyReason::Content),
-        reason: None,
-    },
-    Group {
-        operations: &["GetJob"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (JobId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListJobs", "ListKeys"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["VerifyDevicePosition"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (TrackerName, DeviceState); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        DenyReason::Content,
+    ),
+    Group::defer(
+        &["GetJob"],
+        "Expansion requires request context (JobId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListJobs", "ListKeys"],
+        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
+    ),
+    Group::defer(
+        &["ListTagsForResource"],
+        "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["VerifyDevicePosition"],
+        "Expansion requires request context (TrackerName, DeviceState); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[

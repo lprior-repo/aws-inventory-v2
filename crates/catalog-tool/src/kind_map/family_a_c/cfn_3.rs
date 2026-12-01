@@ -20,5 +20,6 @@ pub(super) const ENTRIES: &[CfnMapping<'static>] = &[
     CfnMapping::canonical("AWS::Batch::JobQueue"),
     CfnMapping::canonical("AWS::Batch::SchedulingPolicy"),
     CfnMapping::canonical("AWS::Batch::ServiceEnvironment"),
+    CfnMapping::canonical("AWS::Braket::SpendingLimit"),
     CfnMapping::canonical("AWS::Bedrock::Agent"),
 ];

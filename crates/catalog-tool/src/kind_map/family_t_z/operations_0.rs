@@ -1,109 +1,75 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "textract",
-        operation: "ListAdapters",
-        kind: "AWS::Textract::Adapter",
-    },
-    OperationMapping {
-        service: "textract",
-        operation: "ListAdapterVersions",
-        kind: "AWS::ApiOnly::TextractAdapterVersion",
-    },
-    OperationMapping {
-        service: "timestream-influxdb",
-        operation: "ListDbBackups",
-        kind: "AWS::Timestream::InfluxDBBackup",
-    },
-    OperationMapping {
-        service: "timestream-influxdb",
-        operation: "ListDbClusters",
-        kind: "AWS::Timestream::InfluxDBCluster",
-    },
-    OperationMapping {
-        service: "timestream-influxdb",
-        operation: "ListDbInstances",
-        kind: "AWS::Timestream::InfluxDBInstance",
-    },
-    OperationMapping {
-        service: "timestream-influxdb",
-        operation: "ListDbParameterGroups",
-        kind: "AWS::ApiOnly::TimestreamInfluxDBParameterGroup",
-    },
-    OperationMapping {
-        service: "transcribe",
-        operation: "ListVocabularies",
-        kind: "AWS::Transcribe::Vocabulary",
-    },
-    OperationMapping {
-        service: "transcribe",
-        operation: "ListMedicalVocabularies",
-        kind: "AWS::Transcribe::MedicalVocabulary",
-    },
-    OperationMapping {
-        service: "transcribe",
-        operation: "ListVocabularyFilters",
-        kind: "AWS::Transcribe::VocabularyFilter",
-    },
-    OperationMapping {
-        service: "transfer",
-        operation: "DescribeAgreement",
-        kind: "AWS::Transfer::Agreement",
-    },
-    OperationMapping {
-        service: "transfer",
-        operation: "ListCertificates",
-        kind: "AWS::Transfer::Certificate",
-    },
-    OperationMapping {
-        service: "transfer",
-        operation: "ListConnectors",
-        kind: "AWS::Transfer::Connector",
-    },
-    OperationMapping {
-        service: "transfer",
-        operation: "ListProfiles",
-        kind: "AWS::Transfer::Profile",
-    },
-    OperationMapping {
-        service: "transfer",
-        operation: "ListServers",
-        kind: "AWS::Transfer::Server",
-    },
-    OperationMapping {
-        service: "transfer",
-        operation: "ListWebApps",
-        kind: "AWS::Transfer::WebApp",
-    },
-    OperationMapping {
-        service: "transfer",
-        operation: "ListWorkflows",
-        kind: "AWS::Transfer::Workflow",
-    },
-    OperationMapping {
-        service: "translate",
-        operation: "ListParallelData",
-        kind: "AWS::Translate::ParallelData",
-    },
-    OperationMapping {
-        service: "translate",
-        operation: "ListTerminologies",
-        kind: "AWS::Translate::Terminology",
-    },
-    OperationMapping {
-        service: "verifiedpermissions",
-        operation: "ListPolicyStores",
-        kind: "AWS::VerifiedPermissions::PolicyStore",
-    },
-    OperationMapping {
-        service: "verifiedpermissions",
-        operation: "ListPolicyStoreAliases",
-        kind: "AWS::VerifiedPermissions::PolicyStoreAlias",
-    },
-    OperationMapping {
-        service: "voice-id",
-        operation: "ListDomains",
-        kind: "AWS::VoiceID::Domain",
-    },
+    operation("textract", "ListAdapters", "AWS::Textract::Adapter"),
+    operation(
+        "textract",
+        "ListAdapterVersions",
+        "AWS::ApiOnly::TextractAdapterVersion",
+    ),
+    operation("textract", "ListProjects", "AWS::ApiOnly::TextractProject"),
+    operation(
+        "timestream-influxdb",
+        "ListDbBackups",
+        "AWS::Timestream::InfluxDBBackup",
+    ),
+    operation(
+        "timestream-influxdb",
+        "ListDbClusters",
+        "AWS::Timestream::InfluxDBCluster",
+    ),
+    operation(
+        "timestream-influxdb",
+        "ListDbInstances",
+        "AWS::Timestream::InfluxDBInstance",
+    ),
+    operation(
+        "timestream-influxdb",
+        "ListDbParameterGroups",
+        "AWS::ApiOnly::TimestreamInfluxDBParameterGroup",
+    ),
+    operation(
+        "transcribe",
+        "ListVocabularies",
+        "AWS::Transcribe::Vocabulary",
+    ),
+    operation(
+        "transcribe",
+        "ListMedicalVocabularies",
+        "AWS::Transcribe::MedicalVocabulary",
+    ),
+    operation(
+        "transcribe",
+        "ListVocabularyFilters",
+        "AWS::Transcribe::VocabularyFilter",
+    ),
+    operation("transfer", "DescribeAgreement", "AWS::Transfer::Agreement"),
+    operation("transfer", "ListCertificates", "AWS::Transfer::Certificate"),
+    operation("transfer", "ListConnectors", "AWS::Transfer::Connector"),
+    operation("transfer", "ListProfiles", "AWS::Transfer::Profile"),
+    operation("transfer", "ListServers", "AWS::Transfer::Server"),
+    operation("transfer", "ListWebApps", "AWS::Transfer::WebApp"),
+    operation("transfer", "ListWorkflows", "AWS::Transfer::Workflow"),
+    operation(
+        "translate",
+        "ListParallelData",
+        "AWS::Translate::ParallelData",
+    ),
+    operation(
+        "translate",
+        "ListTerminologies",
+        "AWS::Translate::Terminology",
+    ),
+    operation(
+        "verifiedpermissions",
+        "ListPolicyStores",
+        "AWS::VerifiedPermissions::PolicyStore",
+    ),
+    operation(
+        "verifiedpermissions",
+        "ListPolicyStoreAliases",
+        "AWS::VerifiedPermissions::PolicyStoreAlias",
+    ),
+    operation("voice-id", "ListDomains", "AWS::VoiceID::Domain"),
 ];

@@ -35,6 +35,7 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 super::apigatewayv2_0::part_1()?,
                 super::apigatewayv2_0::part_2()?,
                 super::apigatewayv2_0::part_3()?,
+                super::apigatewayv2_0::part_4()?,
             ],
             super::apigatewayv2_0::MODEL_DEFERRALS,
         )?,

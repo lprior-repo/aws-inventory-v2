@@ -24,6 +24,84 @@ fn config(concurrency: usize) -> SweepConfig {
 }
 
 #[test]
+fn malformed_requested_regions_are_rejected_during_configuration_validation() {
+    for region in [
+        "".to_owned(),
+        "global".to_owned(),
+        "us-east".to_owned(),
+        "US-east-1".to_owned(),
+        "us-east-1/".to_owned(),
+        " us-east-1".to_owned(),
+        "eu-é-1".to_owned(),
+        format!("{}-1", "a".repeat(63)),
+    ] {
+        let config = SweepConfig {
+            region: Some(region),
+            ..config(1)
+        };
+        assert!(matches!(
+            config.validate(),
+            Err(SweepError::InvalidConfig("region is invalid"))
+        ));
+    }
+}
+
+#[test]
+fn absent_and_bounded_requested_regions_remain_valid() -> TestResult {
+    config(1).validate()?;
+    for region in [
+        "us-east-1".to_owned(),
+        "us-gov-west-1".to_owned(),
+        "cn-north-1".to_owned(),
+        format!("{}-1", "a".repeat(62)),
+    ] {
+        SweepConfig {
+            region: Some(region),
+            ..config(1)
+        }
+        .validate()?;
+    }
+    Ok(())
+}
+
+#[test]
+fn invalid_requested_region_is_rejected_before_consulting_credentials() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct Credentials(AtomicUsize);
+    impl CredentialSource for Credentials {
+        fn region(&self) -> &str {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            "us-east-1"
+        }
+
+        fn resolve(
+            &self,
+        ) -> impl Future<Output = Result<aws_wire::sign::Credentials, crate::CredentialFailure>> + Send
+        {
+            std::future::ready(Err(crate::CredentialFailure {
+                retryable: false,
+                message: "credentials must not be resolved".to_owned(),
+            }))
+        }
+    }
+
+    let credentials = Credentials(AtomicUsize::new(0));
+    let invalid = SweepConfig {
+        region: Some("invalid region".to_owned()),
+        ..config(1)
+    };
+    let result = collection::Resources::new(&invalid, &credentials);
+    assert_eq!(credentials.0.load(Ordering::Relaxed), 0);
+    assert!(matches!(
+        result,
+        Err(SweepError::InvalidConfig("region is invalid"))
+    ));
+    assert!(collection::Resources::new(&config(1), &credentials).is_ok());
+    assert_eq!(credentials.0.load(Ordering::Relaxed), 1);
+}
+
+#[test]
 fn given_concurrency_outside_the_limiter_range_when_validated_then_it_is_rejected() {
     for concurrency in [0, 4_097] {
         let result = config(concurrency).validate();

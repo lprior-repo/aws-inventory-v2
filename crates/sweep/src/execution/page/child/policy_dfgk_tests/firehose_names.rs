@@ -28,6 +28,7 @@ static CATALOG: LazyLock<Result<Vec<u8>, String>> =
     LazyLock::new(|| compile().map_err(|error| error.to_string()));
 
 type ScopedKey = (String, String, String, String);
+type ContentRow = (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Option<String>, i64);
 type ResourceRow = (
     String,
     String,
@@ -42,7 +43,7 @@ type ResourceRow = (
 struct FacetRow {
     key: ScopedKey,
     source: (String, String, Vec<u8>, Option<Vec<u8>>, i64),
-    content: (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Option<String>, i64),
+    content: ContentRow,
 }
 type OwnedKey = (
     String,

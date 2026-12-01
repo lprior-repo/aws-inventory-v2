@@ -9,6 +9,6 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "ListDevices",
-        "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Gets information about unique device types.",
+        "Returns the public Device Farm device catalog, which is managed reference data rather than account-owned inventory. Pinned operation: Gets information about unique device types.",
     ),
 ];

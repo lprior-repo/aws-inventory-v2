@@ -52,9 +52,11 @@ async fn given_matching_arn_when_command_runs_then_success_and_read_only_invento
     )
     .await?;
     let pool = sqlx::PgPool::connect(fixture.database.url()).await?;
-    let snapshot = || sqlx::query_scalar::<_, String>(
+    let snapshot = || {
+        sqlx::query_scalar::<_, String>(
         "SELECT row_to_json(r)::text FROM inventory.resources r ORDER BY account,region,kind,id",
-    ).fetch_all(&pool);
+    ).fetch_all(&pool)
+    };
     let before = snapshot().await?;
     let (output, requests) = execute(&fixture, &[(200, TOPIC)], None).await?;
     assert_eq!(
@@ -298,8 +300,8 @@ async fn given_repeated_page_token_when_command_runs_then_fails_instead_of_compa
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn given_oracle_as_report_path_when_command_runs_then_rejected_before_network()
--> TestResult {
+async fn given_oracle_as_report_path_when_command_runs_then_rejected_before_network() -> TestResult
+{
     let mut fixture = Fixture::new(&["topic"], "list", SEEDED).await?;
     let oracle = fixture.oracle.clone().ok_or("missing fixture oracle")?;
     fixture.report = oracle.clone();

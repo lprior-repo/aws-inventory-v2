@@ -6,6 +6,7 @@ use generate::generate;
 use measure::measure;
 use pipeline::BenchDatabase;
 use std::error::Error;
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
 mod compare;
@@ -22,12 +23,14 @@ mod pipeline_oracle;
 #[cfg(test)]
 mod tests;
 
-const USAGE: &str = "usage: cmdb-bench generate <postgres-url> <catalog> <accounts> <resources-per-account> | measure <postgres-url> | pipeline <postgres-url> <compiled-catalog> <pages-per-scope> <rows-per-page:0..1000> <concurrency:1..64> [<loopback-redis-url> <fresh-cmdb_bench_graph>] | sweep --collector <path> --profile thin|full|proxy [--runs <1..100>] [--proxy latency_ms=<n>,rps=<n>] [--concurrency <n>] [--idle-timeout-ms <1..90000>] [--pool-idle-per-host <n>] [--max-rps <n|decimal>] [--out <file>] [--catalog <file>] [--work <empty-dir>] [--service <recipe>]... [--server container|native|managed] [--volume named|bind|native-disk] [--build release|debug] | layout <target-nodes:1..4000000> | open --catalog <file> | compare <before> <after>";
+const USAGE: &str = "usage: cmdb-bench generate <postgres-url> <catalog> <accounts> <resources-per-account> | measure <postgres-url> | pipeline <postgres-url> <compiled-catalog> <pages-per-scope> <rows-per-page:0..1000> <concurrency:1..64> [<loopback-redis-url> <fresh-cmdb_bench_graph>] | sql-batch <postgres-url> <compiled-catalog> <rows-per-page:1..97> <batches-per-size> <copy-min-rows> | sql-trickle <postgres-url> <compiled-catalog> <rows-per-page:1..97> <pages:1..256> <batch-pages:1..256> <arrival-us:1..1000000> <flush-us:1..1000000> | sweep --collector <path> --profile thin|full|proxy [--runs <1..100>] [--proxy latency_ms=<n>,rps=<n>] [--concurrency <n>] [--idle-timeout-ms <1..90000>] [--pool-idle-per-host <n>] [--max-rps <n|decimal>] [--out <file>] [--catalog <file>] [--work <empty-dir>] [--service <recipe>]... [--server container|native|managed] [--volume named|bind|native-disk] [--build release|debug] | layout <target-nodes:1..4000000> | open --catalog <file> | compare <before> <after>";
 const MAX_RESOURCES: usize = 10_000_000;
 
 #[derive(Debug)]
 enum Command {
     Pipeline(pipeline::Workload),
+    SqlBatch(pipeline::BatchWorkload),
+    SqlTrickle(pipeline::TrickleWorkload),
     Sweep(sweep::args::SweepArgs),
     Open(open::OpenArgs),
     Compare(compare::CompareArgs),
@@ -60,6 +63,8 @@ fn parse_command(mut args: impl Iterator<Item = String>) -> Result<Command, Box<
         "generate" => parse_generate(&mut args),
         "measure" => parse_measure(&mut args),
         "pipeline" => parse_pipeline(&mut args),
+        "sql-batch" => parse_sql_batch(&mut args),
+        "sql-trickle" => parse_sql_trickle(&mut args),
         "sweep" => Ok(Command::Sweep(sweep::args::parse(&mut args)?)),
         "layout" => Ok(Command::Layout(layout::parse(&mut args)?)),
         "open" => Ok(Command::Open(open::parse(&mut args)?)),
@@ -129,6 +134,50 @@ fn parse_pipeline(args: &mut impl Iterator<Item = String>) -> Result<Command, Bo
     Ok(Command::Pipeline(workload))
 }
 
+fn parse_sql_batch(args: &mut impl Iterator<Item = String>) -> Result<Command, Box<dyn Error>> {
+    let database = BenchDatabase::parse(&required(args)?)?;
+    let catalog = PathBuf::from(required(args)?);
+    let rows = parse_count(&required(args)?)?;
+    let batches = parse_count(&required(args)?)?;
+    let copy_min_rows = NonZeroUsize::new(parse_count(&required(args)?)?).ok_or(USAGE)?;
+    if args.next().is_some() {
+        return Err(USAGE.into());
+    }
+    let workload = pipeline::BatchWorkload {
+        database,
+        catalog,
+        rows,
+        batches,
+        copy_min_rows,
+    };
+    workload.validate().map_err(|error| error.to_string())?;
+    Ok(Command::SqlBatch(workload))
+}
+
+fn parse_sql_trickle(args: &mut impl Iterator<Item = String>) -> Result<Command, Box<dyn Error>> {
+    let database = BenchDatabase::parse(&required(args)?)?;
+    let catalog = PathBuf::from(required(args)?);
+    let rows = parse_count(&required(args)?)?;
+    let pages = parse_count(&required(args)?)?;
+    let batch_pages = parse_count(&required(args)?)?;
+    let arrival_us = parse_count(&required(args)?)?.try_into()?;
+    let flush_us = parse_count(&required(args)?)?.try_into()?;
+    if args.next().is_some() {
+        return Err(USAGE.into());
+    }
+    let workload = pipeline::TrickleWorkload {
+        database,
+        catalog,
+        rows,
+        pages,
+        batch_pages,
+        arrival_us,
+        flush_us,
+    };
+    workload.validate().map_err(|error| error.to_string())?;
+    Ok(Command::SqlTrickle(workload))
+}
+
 #[tokio::main]
 async fn main() -> Result<std::process::ExitCode, Box<dyn Error>> {
     let mut args = std::env::args().skip(1).peekable();
@@ -155,6 +204,12 @@ async fn main() -> Result<std::process::ExitCode, Box<dyn Error>> {
             });
         }
         Command::Pipeline(workload) => pipeline::run(workload)
+            .await
+            .map_err(|error| -> Box<dyn Error> { error }),
+        Command::SqlBatch(workload) => pipeline::run_batch(&workload)
+            .await
+            .map_err(|error| -> Box<dyn Error> { error }),
+        Command::SqlTrickle(workload) => pipeline::run_trickle(&workload)
             .await
             .map_err(|error| -> Box<dyn Error> { error }),
         Command::Generate {

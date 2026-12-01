@@ -1,8 +1,5 @@
 use super::{Entries, Items, Key, Model, Task, Value, schema};
-use crate::response::{
-    DecodeError,
-    xml::{index::Document, scalar},
-};
+use crate::response::{DecodeError, xml::index::Document};
 use inventory_core::catalog::{Shape, Target, TimestampFormat, WireTraits};
 use std::borrow::Cow;
 
@@ -34,7 +31,7 @@ impl<'a, 'd> Model<'a, 'd, '_> {
         self.push(Task::End)?;
         for node in items.nodes.into_iter().rev() {
             self.push(Task::Value(Value {
-                node,
+                node: Some(node),
                 target: items.target,
                 key: Key::List,
                 timestamp: items.timestamp,
@@ -72,7 +69,7 @@ impl<'a, 'd> Model<'a, 'd, '_> {
     fn map_entry(&mut self, entry: usize, spec: &MapSpec<'a>) -> Result<(), DecodeError> {
         let (name, node) = spec.entry(self.document, entry)?;
         self.push(Task::Value(Value {
-            node,
+            node: Some(node),
             target: spec.target,
             key: Key::Name(name),
             timestamp: spec.timestamp,
@@ -112,14 +109,14 @@ impl<'a> MapSpec<'a> {
         })
     }
 
-    fn entry<'d>(
+    fn entry(
         &self,
-        document: &'d Document<'_>,
+        document: &Document<'a>,
         entry: usize,
-    ) -> Result<(Cow<'d, str>, usize), DecodeError> {
+    ) -> Result<(Cow<'a, str>, usize), DecodeError> {
         let key = self.child(document, entry, self.key, "key")?;
         let value = self.child(document, entry, self.value, "value")?;
-        Ok((scalar::text(document, key)?, value))
+        Ok((document.text(key)?, value))
     }
 
     fn child(
@@ -131,7 +128,7 @@ impl<'a> MapSpec<'a> {
     ) -> Result<usize, DecodeError> {
         let nodes = schema::matching_children(
             document,
-            entry,
+            Some(entry),
             wire.xml_name()?.map_or(fallback, |name| name),
         )?;
         if nodes.len() != 1 {

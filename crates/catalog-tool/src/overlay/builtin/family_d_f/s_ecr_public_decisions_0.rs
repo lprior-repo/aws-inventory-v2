@@ -24,10 +24,6 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
         "Requires repositoryName; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Deletes the repository policy that's associated with the specified repository.",
     ),
     (
-        "DescribeImageTags",
-        "Requires repositoryName; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns the image tag details for a repository in a public registry.",
-    ),
-    (
         "GetRegistryCatalogData",
         "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Retrieves catalog metadata for a public registry.",
     ),

@@ -89,10 +89,8 @@ fn given_superseded_refresh_after_admission_when_runner_completes_then_next_expa
         ))?;
         let native = runtime.block_on(NativeGraph::new(std::slice::from_ref(&link)))?;
         let result: TestResult = (|| {
-            let (mut state, _) = runtime.block_on(setup(
-                fixture.url().to_owned(),
-                config(&fixture, &native),
-            ))?;
+            let (mut state, _) =
+                runtime.block_on(setup(fixture.url().to_owned(), config(&fixture, &native)))?;
             let after = runtime.block_on(fixture.commit(
                 "after",
                 ACCOUNT,
@@ -193,10 +191,8 @@ fn given_obsolete_selection_queued_before_latest_refresh_when_real_runner_drains
         let obsolete = edge(&b, &b_leaf, "obsolete", "reviewed-rule");
         let native = runtime.block_on(NativeGraph::new(&[selected.clone(), obsolete]))?;
         let result: TestResult = (|| {
-            let (mut state, _) = runtime.block_on(setup(
-                fixture.url().to_owned(),
-                config(&fixture, &native),
-            ))?;
+            let (mut state, _) =
+                runtime.block_on(setup(fixture.url().to_owned(), config(&fixture, &native)))?;
             let established = runtime.block_on(query_graph(&mut state, Some(a)));
             let WorkerEvent::Graph { graph, error } = established else {
                 return Err("expected established graph".into());
@@ -275,10 +271,8 @@ fn given_selection_superseded_after_admission_when_native_query_completes_then_p
         let link = edge(&a, &b, "references", "model");
         let native = runtime.block_on(NativeGraph::new(&[link]))?;
         let result: TestResult = (|| {
-            let (mut state, _) = runtime.block_on(setup(
-                fixture.url().to_owned(),
-                config(&fixture, &native),
-            ))?;
+            let (mut state, _) =
+                runtime.block_on(setup(fixture.url().to_owned(), config(&fixture, &native)))?;
             let (worker, mut runner) = context(1);
             let command = protocol_expansion(&worker, a)?;
             worker.commands.try_send(protocol_expansion(&worker, b)?)?;
@@ -317,8 +311,7 @@ fn given_full_queue_when_refresh_is_rejected_then_real_runner_commits_accepted_s
             graph_limits: DEFAULT_GRAPH_LIMITS,
             ..WorkerConfig::default()
         };
-        let (mut state, _) =
-            runtime.block_on(setup(fixture.url().to_owned(), config))?;
+        let (mut state, _) = runtime.block_on(setup(fixture.url().to_owned(), config))?;
         let expected = runtime.block_on(fixture.commit(
             "after",
             ACCOUNT,
@@ -380,10 +373,8 @@ fn given_full_queue_when_expansion_is_rejected_then_real_graph_is_delivered_unti
         let link = edge(&a, &b, "references", "model");
         let native = runtime.block_on(NativeGraph::new(std::slice::from_ref(&link)))?;
         let result: TestResult = (|| {
-            let (mut state, _) = runtime.block_on(setup(
-                fixture.url().to_owned(),
-                config(&fixture, &native),
-            ))?;
+            let (mut state, _) =
+                runtime.block_on(setup(fixture.url().to_owned(), config(&fixture, &native)))?;
             let (worker, mut runner) = context(1);
             worker.expand(a.clone())?;
             assert_eq!(

@@ -3,39 +3,27 @@ use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        (
+        policy::regional_query(
             "ListConnectors",
-            policy::query(
-                policy::enumerate(
-                    "connectors",
-                    policy::arn("connectorArn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["connectorArn"],
-            )?,
-        ),
-        (
+            "connectors",
+            policy::arn("connectorArn")?,
+            Some(("nextToken", "nextToken")),
+            &["connectorArn"],
+        )?,
+        policy::regional_query(
             "ListCustomPlugins",
-            policy::query(
-                policy::enumerate(
-                    "customPlugins",
-                    policy::arn("customPluginArn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["customPluginArn"],
-            )?,
-        ),
-        (
+            "customPlugins",
+            policy::arn("customPluginArn")?,
+            Some(("nextToken", "nextToken")),
+            &["customPluginArn"],
+        )?,
+        policy::regional_query(
             "ListWorkerConfigurations",
-            policy::query(
-                policy::enumerate(
-                    "workerConfigurations",
-                    policy::arn("workerConfigurationArn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["workerConfigurationArn"],
-            )?,
-        ),
+            "workerConfigurations",
+            policy::arn("workerConfigurationArn")?,
+            Some(("nextToken", "nextToken")),
+            &["workerConfigurationArn"],
+        )?,
         (
             "DescribeCustomPlugin",
             policy::query(

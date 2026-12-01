@@ -3,35 +3,30 @@ use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        (
+        policy::regional_query(
             "ListApplications",
-            policy::query(
-                policy::enumerate(
-                    "Items",
-                    policy::arn("Arn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["Arn"],
-            )?,
-        ),
-        (
+            "Items",
+            policy::arn("Arn")?,
+            Some(("NextToken", "NextToken")),
+            &["Arn"],
+        )?,
+        policy::regional_query(
             "ListStreamGroups",
-            policy::query(
-                policy::enumerate(
-                    "Items",
-                    policy::arn("Arn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["Arn"],
-            )?,
-        ),
+            "Items",
+            policy::arn("Arn")?,
+            Some(("NextToken", "NextToken")),
+            &["Arn"],
+        )?,
     ];
     policy::finish(
         "gameliftstreams",
         approved,
         DEFERRED,
-        "Applications and stream-group summaries are metadata. Stream-session URLs and session details need an independent capability/content review; collection is limited to the two approved resource types.",
-        &[(policy::DenyReason::Mutating, MUTATING)],
+        "Applications and stream-group summaries are account-owned metadata. ListStreamSessions and ListStreamSessionsByAccount return transient session/usage records, not durable inventory resources; ListStreamUrls is denied because it returns bearer stream-access URLs.",
+        &[
+            (policy::DenyReason::Mutating, MUTATING),
+            (policy::DenyReason::Secret, SECRET),
+        ],
     )
 }
 
@@ -43,9 +38,9 @@ const DEFERRED: &[&str] = &[
     "ListApplicationShaderCaches",
     "ListStreamSessions",
     "ListStreamSessionsByAccount",
-    "ListStreamUrls",
     "ListTagsForResource",
 ];
+const SECRET: &[&str] = &["ListStreamUrls"];
 
 const MUTATING: &[&str] = &[
     "AddStreamGroupLocations",

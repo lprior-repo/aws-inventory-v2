@@ -1,3 +1,4 @@
+mod config;
 mod graph_failures;
 pub(crate) mod isolation;
 mod postgres;
@@ -453,11 +454,7 @@ fn resp_command(
         .collect()
 }
 
-fn serve_graph_connection(
-    socket: std::net::TcpStream,
-    fail: bool,
-    neighborhood: bool,
-) -> Result<(), String> {
+fn serve_graph_connection(socket: std::net::TcpStream, fail: bool) -> Result<(), String> {
     use std::io::Write;
     socket
         .set_read_timeout(Some(Duration::from_secs(5)))
@@ -474,7 +471,7 @@ fn serve_graph_connection(
             Some("GRAPH.RO_QUERY") if fail => "-ERR temporarily unavailable\r\n".to_owned(),
             Some("GRAPH.RO_QUERY") => {
                 queries = queries.saturating_add(1);
-                graph_reply(neighborhood && matches!(queries, 1 | 3))
+                graph_reply(matches!(queries, 1 | 3))
             }
             other => return Err(format!("unexpected command {other:?}")),
         };
@@ -482,9 +479,7 @@ fn serve_graph_connection(
             .get_mut()
             .write_all(response.as_bytes())
             .map_err(|error| error.to_string())?;
-        if (fail && command.first().is_some_and(|name| name == "GRAPH.RO_QUERY"))
-            || queries == if neighborhood { 3 } else { 1 }
-        {
+        if (fail && command.first().is_some_and(|name| name == "GRAPH.RO_QUERY")) || queries == 4 {
             return Ok(());
         }
     }
@@ -497,9 +492,9 @@ async fn given_graph_query_failure_when_refreshing_then_recovered_neighborhood_i
     let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
     let endpoint = format!("redis://{}", listener.local_addr()?);
     let server = thread::spawn(move || {
-        for (fail, neighborhood) in [(true, true), (false, true), (false, false)] {
+        for fail in [true, false] {
             let (socket, _) = listener.accept().map_err(|error| error.to_string())?;
-            serve_graph_connection(socket, fail, neighborhood)?;
+            serve_graph_connection(socket, fail)?;
         }
         Ok::<_, String>(())
     });

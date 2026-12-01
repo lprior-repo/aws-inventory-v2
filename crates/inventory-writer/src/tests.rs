@@ -106,7 +106,7 @@ fn options_json_has_defaults_and_rejects_unknown_fields() -> Result<(), Box<dyn 
     let defaults: WriterOptions = serde_json::from_str("{}")?;
     assert_eq!(defaults.lanes, 2);
     assert_eq!(defaults.max_batch_pages, 32);
-    assert_eq!(defaults.flush_interval_us, 1_000);
+    assert_eq!(defaults.flush_interval_us, 5_000);
     assert!(serde_json::from_str::<WriterOptions>("{\"unbounded\":true}").is_err());
     defaults.validate()?;
     Ok(())

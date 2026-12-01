@@ -1,5 +1,8 @@
-use super::super::empty;
-use crate::overlay::{NameError, OperationOverlay, OverlayClass};
+use super::super::{empty, path};
+use crate::overlay::{
+    FixedValue, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Paginator,
+    Scope, TokenPair,
+};
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
@@ -59,8 +62,25 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         ..empty()
     }),
 ("ListConnectionFunctions", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("ConnectionFunctionSummary is safe metadata, but optional Stage lacks documented unfiltered/default semantics. Need evidence that omission includes DEVELOPMENT and LIVE, or generic fixed-input variants with stage-aware identity.".to_owned()),
+        class: Some(OverlayClass::Enumerate),
+        scope: Some(Scope::Account),
+        items: Some(ItemSelector::parse("ConnectionFunctions")?),
+        fixed: [
+            (path("MaxItems")?, FixedValue::Integer(100)),
+            (
+                path("Stage")?,
+                FixedValue::String("DEVELOPMENT".to_owned()),
+            ),
+        ]
+        .into_iter()
+        .collect(),
+        identity: Some(Identity::Key(vec![path("Id")?])),
+        exclude_from_hash: vec![path("LastModifiedTime")?],
+        paginator: Some(Paginator::Token(TokenPair {
+            input: path("Marker")?,
+            output: path("NextMarker")?,
+            optional: false,
+        })),
         ..empty()
     }),
 ("ListDistributionTenantsByCustomization", OperationOverlay {

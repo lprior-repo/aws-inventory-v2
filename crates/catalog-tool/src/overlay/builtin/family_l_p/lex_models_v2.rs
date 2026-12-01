@@ -2,12 +2,12 @@ use super::policy::{Group, Id, Resource, compile};
 use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "BatchCreateCustomVocabularyItem",
             "BatchDeleteCustomVocabularyItem",
             "BatchUpdateCustomVocabularyItem",
@@ -63,32 +63,22 @@ const GROUPS: &[Group] = &[
             "UpdateSlotType",
             "UpdateTestSet",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["DescribeBot", "ListBotAnalyzerHistory", "ListBotReplicas"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (botId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeBotAlias"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (botAliasId, botId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeBotAnalyzerRecommendation"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (botId, botAnalyzerRequestId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &["DescribeBot", "ListBotAnalyzerHistory", "ListBotReplicas"],
+        "Expansion requires request context (botId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeBotAlias"],
+        "Expansion requires request context (botAliasId, botId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeBotAnalyzerRecommendation"],
+        "Expansion requires request context (botId, botAnalyzerRequestId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "DescribeBotLocale",
             "DescribeCustomVocabularyMetadata",
             "ListBotRecommendations",
@@ -97,193 +87,118 @@ const GROUPS: &[Group] = &[
             "ListIntents",
             "ListSlotTypes",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (botId, botVersion, localeId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeBotRecommendation", "ListRecommendedIntents"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (botId, botVersion, localeId, botRecommendationId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "Expansion requires request context (botId, botVersion, localeId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeBotRecommendation", "ListRecommendedIntents"],
+        "Expansion requires request context (botId, botVersion, localeId, botRecommendationId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "DescribeBotReplica",
             "ListBotAliasReplicas",
             "ListBotVersionReplicas",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (botId, replicaRegion); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeBotResourceGeneration"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (botId, botVersion, localeId, generationId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeBotVersion", "ListBotLocales"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (botId, botVersion); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeExport"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (exportId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeImport"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (importId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeIntent"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (intentId, botId, botVersion, localeId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeResourcePolicy"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeSlot"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (slotId, botId, botVersion, localeId, intentId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeSlotType"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (slotTypeId, botId, botVersion, localeId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeTestExecution", "GetTestExecutionArtifactsUrl"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (testExecutionId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeTestSet", "ListTestSetRecords"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (testSetId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeTestSetDiscrepancyReport"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (testSetDiscrepancyReportId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeTestSetGeneration"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (testSetGenerationId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListAggregatedUtterances"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (botId, localeId, aggregationDuration); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListBuiltInIntents", "ListBuiltInSlotTypes"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (localeId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "Expansion requires request context (botId, replicaRegion); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeBotResourceGeneration"],
+        "Expansion requires request context (botId, botVersion, localeId, generationId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeBotVersion", "ListBotLocales"],
+        "Expansion requires request context (botId, botVersion); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeExport"],
+        "Expansion requires request context (exportId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeImport"],
+        "Expansion requires request context (importId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeIntent"],
+        "Expansion requires request context (intentId, botId, botVersion, localeId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeResourcePolicy"],
+        "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeSlot"],
+        "Expansion requires request context (slotId, botId, botVersion, localeId, intentId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeSlotType"],
+        "Expansion requires request context (slotTypeId, botId, botVersion, localeId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeTestExecution", "GetTestExecutionArtifactsUrl"],
+        "Expansion requires request context (testExecutionId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeTestSet", "ListTestSetRecords"],
+        "Expansion requires request context (testSetId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeTestSetDiscrepancyReport"],
+        "Expansion requires request context (testSetDiscrepancyReportId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeTestSetGeneration"],
+        "Expansion requires request context (testSetGenerationId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListAggregatedUtterances"],
+        "Expansion requires request context (botId, localeId, aggregationDuration); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListBuiltInIntents", "ListBuiltInSlotTypes"],
+        "Expansion requires request context (localeId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "ListExports",
             "ListImports",
             "ListTestExecutions",
             "ListTestSets",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &[
+        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
+    ),
+    Group::defer(
+        &[
             "ListIntentMetrics",
             "ListIntentStageMetrics",
             "ListSessionMetrics",
             "ListUtteranceMetrics",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (botId, startDateTime, endDateTime, metrics); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListIntentPaths"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (botId, startDateTime, endDateTime, intentPath); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListSessionAnalyticsData", "ListUtteranceAnalyticsData"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (botId, startDateTime, endDateTime); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListSlots"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (botId, botVersion, localeId, intentId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (resourceARN); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTestExecutionResultItems"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (testExecutionId, resultFilterBy); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["SearchAssociatedTranscripts"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (botId, botVersion, localeId, botRecommendationId, filters); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        "Expansion requires request context (botId, startDateTime, endDateTime, metrics); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListIntentPaths"],
+        "Expansion requires request context (botId, startDateTime, endDateTime, intentPath); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListSessionAnalyticsData", "ListUtteranceAnalyticsData"],
+        "Expansion requires request context (botId, startDateTime, endDateTime); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListSlots"],
+        "Expansion requires request context (botId, botVersion, localeId, intentId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListTagsForResource"],
+        "Expansion requires request context (resourceARN); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListTestExecutionResultItems"],
+        "Expansion requires request context (testExecutionId, resultFilterBy); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["SearchAssociatedTranscripts"],
+        "Expansion requires request context (botId, botVersion, localeId, botRecommendationId, filters); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[

@@ -161,6 +161,7 @@ pub(super) const SOURCES: &[MappingSource<'static>] = &[
     },
     MappingSource {
         cfn: final_gamelift_fleets::CFN,
+        api_only: final_gamelift_fleets::API_ONLY,
         operations: final_gamelift_fleets::OPERATIONS,
         ..super::EMPTY
     },

@@ -82,6 +82,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             ("StartMedicalTranscriptionJob", deny(DenyReason::Mutating)),
             ("StartTranscriptionJob", deny(DenyReason::Mutating)),
             ("TagResource", deny(DenyReason::Mutating)),
+            ("TranscribeAudio", deny(DenyReason::Content)),
             ("UntagResource", deny(DenyReason::Mutating)),
             ("UpdateCallAnalyticsCategory", deny(DenyReason::Mutating)),
             ("UpdateLanguageModel", deny(DenyReason::Mutating)),

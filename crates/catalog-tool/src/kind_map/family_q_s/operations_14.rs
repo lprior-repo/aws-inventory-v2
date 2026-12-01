@@ -1,189 +1,209 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "sso-admin",
-        operation: "ListTrustedTokenIssuers",
-        kind: "AWS::ApiOnly::SSOTrustedTokenIssuer",
-    },
-    OperationMapping {
-        service: "storage-gateway",
-        operation: "ListGateways",
-        kind: "AWS::ApiOnly::StorageGateway",
-    },
-    OperationMapping {
-        service: "storage-gateway",
-        operation: "ListFileShares",
-        kind: "AWS::ApiOnly::StorageGatewayFileShare",
-    },
-    OperationMapping {
-        service: "storage-gateway",
-        operation: "ListFileSystemAssociations",
-        kind: "AWS::ApiOnly::StorageGatewayFileSystemAssociation",
-    },
-    OperationMapping {
-        service: "storage-gateway",
-        operation: "ListTapePools",
-        kind: "AWS::ApiOnly::StorageGatewayTapePool",
-    },
-    OperationMapping {
-        service: "storage-gateway",
-        operation: "ListTapes",
-        kind: "AWS::ApiOnly::StorageGatewayTape",
-    },
-    OperationMapping {
-        service: "storage-gateway",
-        operation: "ListVolumes",
-        kind: "AWS::ApiOnly::StorageGatewayVolume",
-    },
-    OperationMapping {
-        service: "storage-gateway",
-        operation: "DescribeTapeArchives",
-        kind: "AWS::ApiOnly::StorageGatewayTape",
-    },
-    OperationMapping {
-        service: "storage-gateway",
-        operation: "ListAutomaticTapeCreationPolicies",
-        kind: "AWS::ApiOnly::StorageGatewayAutomaticTapePolicy",
-    },
-    OperationMapping {
-        service: "storage-gateway",
-        operation: "ListCacheReports",
-        kind: "AWS::ApiOnly::StorageGatewayCacheReport",
-    },
-    OperationMapping {
-        service: "supplychain",
-        operation: "ListInstances",
-        kind: "AWS::ApiOnly::SupplyChainInstance",
-    },
-    OperationMapping {
-        service: "supplychain",
-        operation: "ListDataLakeNamespaces",
-        kind: "AWS::ApiOnly::SupplyChainDataLakeNamespace",
-    },
-    OperationMapping {
-        service: "supplychain",
-        operation: "ListDataLakeDatasets",
-        kind: "AWS::ApiOnly::SupplyChainDataLakeDataset",
-    },
-    OperationMapping {
-        service: "support-app",
-        operation: "ListSlackChannelConfigurations",
-        kind: "AWS::SupportApp::SlackChannelConfiguration",
-    },
-    OperationMapping {
-        service: "support-app",
-        operation: "ListSlackWorkspaceConfigurations",
-        kind: "AWS::SupportApp::SlackWorkspaceConfiguration",
-    },
-    OperationMapping {
-        service: "synthetics",
-        operation: "ListGroups",
-        kind: "AWS::Synthetics::Group",
-    },
-    OperationMapping {
-        service: "route-53-domains",
-        operation: "ListDomains",
-        kind: "AWS::ApiOnly::Route53Domain",
-    },
-    OperationMapping {
-        service: "route53-recovery-readiness",
-        operation: "ListCells",
-        kind: "AWS::Route53RecoveryReadiness::Cell",
-    },
-    OperationMapping {
-        service: "route53-recovery-readiness",
-        operation: "GetCell",
-        kind: "AWS::Route53RecoveryReadiness::Cell",
-    },
-    OperationMapping {
-        service: "route53-recovery-readiness",
-        operation: "ListReadinessChecks",
-        kind: "AWS::Route53RecoveryReadiness::ReadinessCheck",
-    },
-    OperationMapping {
-        service: "route53-recovery-readiness",
-        operation: "GetReadinessCheck",
-        kind: "AWS::Route53RecoveryReadiness::ReadinessCheck",
-    },
-    OperationMapping {
-        service: "route53-recovery-readiness",
-        operation: "ListRecoveryGroups",
-        kind: "AWS::Route53RecoveryReadiness::RecoveryGroup",
-    },
-    OperationMapping {
-        service: "route53-recovery-readiness",
-        operation: "GetRecoveryGroup",
-        kind: "AWS::Route53RecoveryReadiness::RecoveryGroup",
-    },
-    OperationMapping {
-        service: "route53-recovery-readiness",
-        operation: "ListResourceSets",
-        kind: "AWS::Route53RecoveryReadiness::ResourceSet",
-    },
-    OperationMapping {
-        service: "route53-recovery-readiness",
-        operation: "GetResourceSet",
-        kind: "AWS::Route53RecoveryReadiness::ResourceSet",
-    },
-    OperationMapping {
-        service: "s3-control",
-        operation: "ListMultiRegionAccessPoints",
-        kind: "AWS::S3::MultiRegionAccessPoint",
-    },
-    OperationMapping {
-        service: "s3-control",
-        operation: "ListAccessPointsForDirectoryBuckets",
-        kind: "AWS::S3::AccessPoint",
-    },
-    OperationMapping {
-        service: "sqs",
-        operation: "ListQueues",
-        kind: "AWS::SQS::Queue",
-    },
-    OperationMapping {
-        service: "sqs",
-        operation: "GetQueueAttributes",
-        kind: "AWS::SQS::Queue",
-    },
-    OperationMapping {
-        service: "sns",
-        operation: "ListSubscriptions",
-        kind: "AWS::SNS::Subscription",
-    },
-    OperationMapping {
-        service: "sns",
-        operation: "ListSubscriptionsByTopic",
-        kind: "AWS::SNS::Subscription",
-    },
-    OperationMapping {
-        service: "sns",
-        operation: "GetSubscriptionAttributes",
-        kind: "AWS::SNS::Subscription",
-    },
-    OperationMapping {
-        service: "sns",
-        operation: "GetTopicAttributes",
-        kind: "AWS::SNS::Topic",
-    },
-    OperationMapping {
-        service: "sns",
-        operation: "GetDataProtectionPolicy",
-        kind: "AWS::SNS::Topic",
-    },
-    OperationMapping {
-        service: "route-53",
-        operation: "GetHostedZone",
-        kind: "AWS::Route53::HostedZone",
-    },
-    OperationMapping {
-        service: "route-53",
-        operation: "GetReusableDelegationSet",
-        kind: "AWS::Route53::DelegationSet",
-    },
-    OperationMapping {
-        service: "route-53",
-        operation: "ListTrafficPolicyInstancesByHostedZone",
-        kind: "AWS::Route53::TrafficPolicyInstance",
-    },
+    operation(
+        "sso-admin",
+        "ListTrustedTokenIssuers",
+        "AWS::ApiOnly::SSOTrustedTokenIssuer",
+    ),
+    operation(
+        "storage-gateway",
+        "ListGateways",
+        "AWS::ApiOnly::StorageGateway",
+    ),
+    operation(
+        "storage-gateway",
+        "ListFileShares",
+        "AWS::ApiOnly::StorageGatewayFileShare",
+    ),
+    operation(
+        "storage-gateway",
+        "ListFileSystemAssociations",
+        "AWS::ApiOnly::StorageGatewayFileSystemAssociation",
+    ),
+    operation(
+        "storage-gateway",
+        "ListTapePools",
+        "AWS::ApiOnly::StorageGatewayTapePool",
+    ),
+    operation(
+        "storage-gateway",
+        "ListTapes",
+        "AWS::ApiOnly::StorageGatewayTape",
+    ),
+    operation(
+        "storage-gateway",
+        "ListVolumes",
+        "AWS::ApiOnly::StorageGatewayVolume",
+    ),
+    operation(
+        "storage-gateway",
+        "DescribeTapeArchives",
+        "AWS::ApiOnly::StorageGatewayTape",
+    ),
+    operation(
+        "storage-gateway",
+        "ListAutomaticTapeCreationPolicies",
+        "AWS::ApiOnly::StorageGatewayAutomaticTapePolicy",
+    ),
+    operation(
+        "storage-gateway",
+        "ListCacheReports",
+        "AWS::ApiOnly::StorageGatewayCacheReport",
+    ),
+    operation(
+        "supplychain",
+        "ListInstances",
+        "AWS::ApiOnly::SupplyChainInstance",
+    ),
+    operation(
+        "supplychain",
+        "ListDataLakeNamespaces",
+        "AWS::ApiOnly::SupplyChainDataLakeNamespace",
+    ),
+    operation(
+        "supplychain",
+        "ListDataLakeDatasets",
+        "AWS::ApiOnly::SupplyChainDataLakeDataset",
+    ),
+    operation(
+        "support-app",
+        "ListSlackChannelConfigurations",
+        "AWS::SupportApp::SlackChannelConfiguration",
+    ),
+    operation(
+        "support-app",
+        "ListSlackWorkspaceConfigurations",
+        "AWS::SupportApp::SlackWorkspaceConfiguration",
+    ),
+    operation("synthetics", "ListGroups", "AWS::Synthetics::Group"),
+    operation(
+        "route-53-domains",
+        "ListDomains",
+        "AWS::ApiOnly::Route53Domain",
+    ),
+    operation(
+        "route53-recovery-readiness",
+        "ListCells",
+        "AWS::Route53RecoveryReadiness::Cell",
+    ),
+    operation(
+        "route53-recovery-readiness",
+        "GetCell",
+        "AWS::Route53RecoveryReadiness::Cell",
+    ),
+    operation(
+        "route53-recovery-readiness",
+        "ListReadinessChecks",
+        "AWS::Route53RecoveryReadiness::ReadinessCheck",
+    ),
+    operation(
+        "route53-recovery-readiness",
+        "GetReadinessCheck",
+        "AWS::Route53RecoveryReadiness::ReadinessCheck",
+    ),
+    operation(
+        "route53-recovery-readiness",
+        "ListRecoveryGroups",
+        "AWS::Route53RecoveryReadiness::RecoveryGroup",
+    ),
+    operation(
+        "route53-recovery-readiness",
+        "GetRecoveryGroup",
+        "AWS::Route53RecoveryReadiness::RecoveryGroup",
+    ),
+    operation(
+        "route53-recovery-readiness",
+        "ListResourceSets",
+        "AWS::Route53RecoveryReadiness::ResourceSet",
+    ),
+    operation(
+        "route53-recovery-readiness",
+        "GetResourceSet",
+        "AWS::Route53RecoveryReadiness::ResourceSet",
+    ),
+    operation(
+        "s3-control",
+        "ListMultiRegionAccessPoints",
+        "AWS::S3::MultiRegionAccessPoint",
+    ),
+    operation(
+        "s3-control",
+        "ListAccessPointsForDirectoryBuckets",
+        "AWS::S3::AccessPoint",
+    ),
+    operation("sqs", "ListQueues", "AWS::SQS::Queue"),
+    operation("sqs", "GetQueueAttributes", "AWS::SQS::Queue"),
+    operation("sns", "ListSubscriptions", "AWS::SNS::Subscription"),
+    operation("sns", "ListSubscriptionsByTopic", "AWS::SNS::Subscription"),
+    operation("sns", "GetSubscriptionAttributes", "AWS::SNS::Subscription"),
+    operation("sns", "GetTopicAttributes", "AWS::SNS::Topic"),
+    operation("sns", "GetDataProtectionPolicy", "AWS::SNS::Topic"),
+    operation("route-53", "GetHostedZone", "AWS::Route53::HostedZone"),
+    operation(
+        "route-53",
+        "GetReusableDelegationSet",
+        "AWS::Route53::DelegationSet",
+    ),
+    operation(
+        "route-53",
+        "ListTrafficPolicyInstancesByHostedZone",
+        "AWS::Route53::TrafficPolicyInstance",
+    ),
+    operation(
+        "sso-admin",
+        "ListAccountsForProvisionedPermissionSet",
+        "AWS::ApiOnly::SSOProvisionedAccount",
+    ),
+    operation(
+        "sso-admin",
+        "ListApplicationAssignments",
+        "AWS::ApiOnly::SSOApplicationAssignment",
+    ),
+    operation(
+        "sso-admin",
+        "ListApplicationAccessScopes",
+        "AWS::ApiOnly::SSOApplicationAccessScope",
+    ),
+    operation(
+        "resiliencehubv2",
+        "ListTests",
+        "AWS::ApiOnly::ResilienceHubV2Test",
+    ),
+    operation(
+        "resiliencehubv2",
+        "ListInputSources",
+        "AWS::ApiOnly::ResilienceHubV2InputSource",
+    ),
+    operation(
+        "sso-admin",
+        "ListAccountAssignments",
+        "AWS::ApiOnly::SSOAccountAssignment",
+    ),
+    operation(
+        "sso-admin",
+        "ListApplicationAuthenticationMethods",
+        "AWS::ApiOnly::SSOApplicationAuthenticationMethod",
+    ),
+    operation(
+        "ssm",
+        "ListAssociationVersions",
+        "AWS::ApiOnly::SSMAssociationVersion",
+    ),
+    operation(
+        "route-53",
+        "ListCidrLocations",
+        "AWS::ApiOnly::Route53CidrLocation",
+    ),
+    operation(
+        "rds",
+        "DescribeDBParameters",
+        "AWS::ApiOnly::RdsDBParameter",
+    ),
+    operation(
+        "rds",
+        "DescribeDBClusterParameters",
+        "AWS::ApiOnly::RdsDBClusterParameter",
+    ),
 ];

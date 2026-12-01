@@ -1,89 +1,111 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "firehose",
-        operation: "ListDeliveryStreams",
-        kind: "AWS::KinesisFirehose::DeliveryStream",
-    },
-    OperationMapping {
-        service: "forecast",
-        operation: "ListWhatIfForecasts",
-        kind: "AWS::ApiOnly::ForecastWhatIfForecast",
-    },
-    OperationMapping {
-        service: "frauddetector",
-        operation: "GetDetectors",
-        kind: "AWS::FraudDetector::Detector",
-    },
-    OperationMapping {
-        service: "frauddetector",
-        operation: "GetEntityTypes",
-        kind: "AWS::FraudDetector::EntityType",
-    },
-    OperationMapping {
-        service: "frauddetector",
-        operation: "GetEventTypes",
-        kind: "AWS::FraudDetector::EventType",
-    },
-    OperationMapping {
-        service: "frauddetector",
-        operation: "GetLabels",
-        kind: "AWS::FraudDetector::Label",
-    },
-    OperationMapping {
-        service: "frauddetector",
-        operation: "GetModels",
-        kind: "AWS::ApiOnly::FraudDetectorModel",
-    },
-    OperationMapping {
-        service: "frauddetector",
-        operation: "GetOutcomes",
-        kind: "AWS::FraudDetector::Outcome",
-    },
-    OperationMapping {
-        service: "frauddetector",
-        operation: "GetListsMetadata",
-        kind: "AWS::FraudDetector::List",
-    },
-    OperationMapping {
-        service: "fsx",
-        operation: "DescribeBackups",
-        kind: "AWS::ApiOnly::FSxBackup",
-    },
-    OperationMapping {
-        service: "fsx",
-        operation: "DescribeDataRepositoryAssociations",
-        kind: "AWS::FSx::DataRepositoryAssociation",
-    },
-    OperationMapping {
-        service: "fsx",
-        operation: "DescribeFileCaches",
-        kind: "AWS::FSx::FileCache",
-    },
-    OperationMapping {
-        service: "fsx",
-        operation: "DescribeFileSystems",
-        kind: "AWS::FSx::FileSystem",
-    },
-    OperationMapping {
-        service: "fsx",
-        operation: "DescribeS3AccessPointAttachments",
-        kind: "AWS::FSx::S3AccessPointAttachment",
-    },
-    OperationMapping {
-        service: "fsx",
-        operation: "DescribeSnapshots",
-        kind: "AWS::FSx::Snapshot",
-    },
-    OperationMapping {
-        service: "fsx",
-        operation: "DescribeStorageVirtualMachines",
-        kind: "AWS::FSx::StorageVirtualMachine",
-    },
-    OperationMapping {
-        service: "fsx",
-        operation: "DescribeVolumes",
-        kind: "AWS::FSx::Volume",
-    },
+    operation(
+        "firehose",
+        "ListDeliveryStreams",
+        "AWS::KinesisFirehose::DeliveryStream",
+    ),
+    operation(
+        "forecast",
+        "ListWhatIfForecasts",
+        "AWS::ApiOnly::ForecastWhatIfForecast",
+    ),
+    operation(
+        "frauddetector",
+        "GetDetectors",
+        "AWS::FraudDetector::Detector",
+    ),
+    operation(
+        "frauddetector",
+        "GetEntityTypes",
+        "AWS::FraudDetector::EntityType",
+    ),
+    operation(
+        "frauddetector",
+        "GetEventTypes",
+        "AWS::FraudDetector::EventType",
+    ),
+    operation("frauddetector", "GetLabels", "AWS::FraudDetector::Label"),
+    operation(
+        "frauddetector",
+        "GetModels",
+        "AWS::ApiOnly::FraudDetectorModel",
+    ),
+    operation(
+        "frauddetector",
+        "GetOutcomes",
+        "AWS::FraudDetector::Outcome",
+    ),
+    operation(
+        "frauddetector",
+        "GetListsMetadata",
+        "AWS::FraudDetector::List",
+    ),
+    operation("fsx", "DescribeBackups", "AWS::ApiOnly::FSxBackup"),
+    operation(
+        "fsx",
+        "DescribeDataRepositoryAssociations",
+        "AWS::FSx::DataRepositoryAssociation",
+    ),
+    operation("fsx", "DescribeFileCaches", "AWS::FSx::FileCache"),
+    operation("fsx", "DescribeFileSystems", "AWS::FSx::FileSystem"),
+    operation(
+        "fsx",
+        "DescribeS3AccessPointAttachments",
+        "AWS::FSx::S3AccessPointAttachment",
+    ),
+    operation("fsx", "DescribeSnapshots", "AWS::FSx::Snapshot"),
+    operation(
+        "fsx",
+        "DescribeStorageVirtualMachines",
+        "AWS::FSx::StorageVirtualMachine",
+    ),
+    operation("fsx", "DescribeVolumes", "AWS::FSx::Volume"),
+    operation(
+        "fsx",
+        "DescribeClusterPeers",
+        "AWS::ApiOnly::FSxClusterPeer",
+    ),
+    operation(
+        "fsx",
+        "DescribeSnapmirrorPolicies",
+        "AWS::ApiOnly::FSxSnapmirrorPolicy",
+    ),
+    operation(
+        "fsx",
+        "DescribeSnapmirrorRelationships",
+        "AWS::ApiOnly::FSxSnapmirrorRelationship",
+    ),
+    operation(
+        "fsx",
+        "DescribeSnapshotPolicies",
+        "AWS::ApiOnly::FSxSnapshotPolicy",
+    ),
+    operation(
+        "fsx",
+        "DescribeStorageVirtualMachinePeers",
+        "AWS::ApiOnly::FSxStorageVirtualMachinePeer",
+    ),
+    operation(
+        "ec2",
+        "GetAssociatedIpv6PoolCidrs",
+        "AWS::ApiOnly::Ec2Ipv6PoolCidrAssociation",
+    ),
+    operation(
+        "ec2",
+        "GetGroupsForCapacityReservation",
+        "AWS::ApiOnly::Ec2CapacityReservationGroupAssociation",
+    ),
+    operation(
+        "ec2",
+        "GetTransitGatewayAttachmentPropagations",
+        "AWS::EC2::TransitGatewayRouteTablePropagation",
+    ),
+    operation(
+        "ec2",
+        "GetTransitGatewayRouteTableAssociations",
+        "AWS::EC2::TransitGatewayRouteTableAssociation",
+    ),
 ];

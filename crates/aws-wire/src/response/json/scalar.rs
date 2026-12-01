@@ -10,7 +10,7 @@ use jiter::{Jiter, Peek};
 pub(super) fn write(
     parser: &mut Jiter<'_>,
     target: Option<Target>,
-    key: Key,
+    key: Key<'_>,
     context: ResponseContext<'_>,
     builder: &mut RecordBuilder,
 ) -> Result<(), DecodeError> {
@@ -27,15 +27,15 @@ pub(super) fn write(
     .write(parser)
 }
 
-struct Writer<'a, 'b> {
+struct Writer<'a, 'b, 'c> {
     context: ResponseContext<'a>,
     builder: &'b mut RecordBuilder,
     target: Target,
-    key: Key,
+    key: Key<'c>,
     kind: &'static str,
 }
 
-impl Writer<'_, '_> {
+impl Writer<'_, '_, '_> {
     fn write(self, parser: &mut Jiter<'_>) -> Result<(), DecodeError> {
         match parser.peek().map_err(syntax)? {
             Peek::Null => {
@@ -112,7 +112,11 @@ fn document_number(text: &str) -> Result<ValueRef<'_>, DecodeError> {
         ))),
     }
 }
-fn write_nonfinite(text: &str, key: Key, builder: &mut RecordBuilder) -> Result<(), DecodeError> {
+fn write_nonfinite(
+    text: &str,
+    key: Key<'_>,
+    builder: &mut RecordBuilder,
+) -> Result<(), DecodeError> {
     let value = match text {
         "NaN" => f64::NAN,
         "Infinity" => f64::INFINITY,
@@ -122,7 +126,7 @@ fn write_nonfinite(text: &str, key: Key, builder: &mut RecordBuilder) -> Result<
     scalar(builder, key, ValueRef::Float(Float::new(value)))
 }
 
-fn write_blob(text: &str, key: Key, builder: &mut RecordBuilder) -> Result<(), DecodeError> {
+fn write_blob(text: &str, key: Key<'_>, builder: &mut RecordBuilder) -> Result<(), DecodeError> {
     let capacity = base64::decoded_len_estimate(text.len());
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(capacity)?;
@@ -136,7 +140,7 @@ fn write_blob(text: &str, key: Key, builder: &mut RecordBuilder) -> Result<(), D
 pub(super) fn write_raw_payload(
     context: ResponseContext<'_>,
     target: Target,
-    key: Key,
+    key: Key<'_>,
     builder: &mut RecordBuilder,
 ) -> Result<bool, DecodeError> {
     match target_kind(context, target)? {
@@ -181,7 +185,11 @@ fn timestamp_format(
     }
 }
 
-fn scalar(builder: &mut RecordBuilder, key: Key, value: ValueRef<'_>) -> Result<(), DecodeError> {
+fn scalar(
+    builder: &mut RecordBuilder,
+    key: Key<'_>,
+    value: ValueRef<'_>,
+) -> Result<(), DecodeError> {
     match key {
         Key::Ignore => Ok(()),
         Key::Field(id, _, _) => {
@@ -189,7 +197,7 @@ fn scalar(builder: &mut RecordBuilder, key: Key, value: ValueRef<'_>) -> Result<
             Ok(())
         }
         Key::Name(name, _) => {
-            builder.scalar(Some(KeyRef::Name(&name)), value)?;
+            builder.scalar(Some(KeyRef::Name(name.as_ref())), value)?;
             Ok(())
         }
         Key::List(_) => {
@@ -199,7 +207,7 @@ fn scalar(builder: &mut RecordBuilder, key: Key, value: ValueRef<'_>) -> Result<
     }
 }
 
-impl Key {
+impl Key<'_> {
     fn timestamp_format(&self) -> Option<TimestampFormat> {
         match self {
             Self::Field(_, format, _) | Self::Name(_, format) | Self::List(format) => *format,

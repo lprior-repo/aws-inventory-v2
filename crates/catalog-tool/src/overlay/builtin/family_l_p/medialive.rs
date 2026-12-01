@@ -1,12 +1,12 @@
 use super::policy::{Group, compile};
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "AcceptInputDeviceTransfer",
             "BatchDelete",
             "BatchStart",
@@ -85,157 +85,99 @@ const GROUPS: &[Group] = &[
             "UpdateReservation",
             "UpdateSdiSource",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &[
             "DescribeAccountConfiguration",
             "ListOfferings",
             "ListReservations",
             "ListVersions",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &["DescribeChannel", "DescribeSchedule", "ListAlerts"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ChannelId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeChannelPlacementGroup"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ChannelPlacementGroupId, ClusterId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeCluster", "ListClusterAlerts"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ClusterId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeInput"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (InputId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeInputDevice"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (InputDeviceId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeInputDeviceThumbnail"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (InputDeviceId, Accept); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeInputSecurityGroup"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (InputSecurityGroupId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
+    ),
+    Group::defer(
+        &["DescribeChannel", "DescribeSchedule", "ListAlerts"],
+        "Expansion requires request context (ChannelId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeChannelPlacementGroup"],
+        "Expansion requires request context (ChannelPlacementGroupId, ClusterId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeCluster", "ListClusterAlerts"],
+        "Expansion requires request context (ClusterId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeInput"],
+        "Expansion requires request context (InputId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeInputDevice"],
+        "Expansion requires request context (InputDeviceId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeInputDeviceThumbnail"],
+        "Expansion requires request context (InputDeviceId, Accept); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeInputSecurityGroup"],
+        "Expansion requires request context (InputSecurityGroupId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "DescribeMultiplex",
             "ListMultiplexAlerts",
             "ListMultiplexPrograms",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (MultiplexId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeMultiplexProgram"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (MultiplexId, ProgramName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeNetwork"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (NetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeNode"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ClusterId, NodeId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeOffering"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (OfferingId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeReservation"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ReservationId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeSdiSource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (SdiSourceId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeThumbnails"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ChannelId, PipelineId, ThumbnailType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "Expansion requires request context (MultiplexId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeMultiplexProgram"],
+        "Expansion requires request context (MultiplexId, ProgramName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeNetwork"],
+        "Expansion requires request context (NetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeNode"],
+        "Expansion requires request context (ClusterId, NodeId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeOffering"],
+        "Expansion requires request context (OfferingId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeReservation"],
+        "Expansion requires request context (ReservationId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeSdiSource"],
+        "Expansion requires request context (SdiSourceId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeThumbnails"],
+        "Expansion requires request context (ChannelId, PipelineId, ThumbnailType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "GetCloudWatchAlarmTemplate",
             "GetCloudWatchAlarmTemplateGroup",
             "GetEventBridgeRuleTemplate",
             "GetEventBridgeRuleTemplateGroup",
             "GetSignalMap",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (Identifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListInputDeviceTransfers"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (TransferType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        "Expansion requires request context (Identifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListInputDeviceTransfers"],
+        "Expansion requires request context (TransferType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListTagsForResource"],
+        "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
 ];
 
 #[path = "medialive_resources.rs"]

@@ -1,4 +1,5 @@
 use super::support::*;
+use crate::overlay::IdentityField;
 pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
         (
@@ -66,6 +67,38 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             deferred(
                 "No safe resource collection plan is approved for this modeled operation. Its output is StackRefactorSummaries; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists all account stack refactor operations and their statuses.",
             ),
+        ),
+        (
+            "ListStackResources",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("StackName")?,
+                    Binding::From {
+                        operation: name("ListStacks")?,
+                        path: path("StackName")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                exclude_response_members: vec![path(
+                    "StackResourceSummaries.ResourceStatusReason",
+                )?],
+                queryable: vec![
+                    path("LogicalResourceId")?,
+                    path("PhysicalResourceId")?,
+                    path("ResourceType")?,
+                ],
+                ..read(
+                    "StackResourceSummaries",
+                    Identity::CorrelatedKey(vec![
+                        IdentityField::Request(path("StackName")?),
+                        IdentityField::Selected(path("LogicalResourceId")?),
+                    ]),
+                    Scope::Region,
+                    token("NextToken", "NextToken")?,
+                )?
+            },
         ),
         (
             "ListStackSets",

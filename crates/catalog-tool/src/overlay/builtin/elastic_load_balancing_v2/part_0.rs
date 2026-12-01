@@ -1,8 +1,8 @@
 use super::super::{empty, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
-    Binding, FixedValue, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass,
-    Paginator, Scope, TokenPair,
+    Binding, FixedValue, Identity, IdentityField, ItemSelector, NameError, OperationOverlay,
+    OverlayClass, Paginator, Scope, TokenPair,
 };
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -54,8 +54,12 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         ..empty()
     }),
 ("DescribeListenerCertificates", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("Requires HTTPS/TLS listener selection; Certificates lacks ListenerArn, and the same CertificateArn can occur twice with different IsDefault values or on multiple listeners, requiring parent-scoped association identity.".to_owned()),
+        class: Some(OverlayClass::Expand),
+        scope: Some(Scope::Region),
+        items: Some(ItemSelector::parse("Certificates")?),
+        bind: [(path("ListenerArn")?, Binding::From { operation: name("DescribeListeners")?, path: path("ListenerArn")? })].into_iter().collect(),
+        identity: Some(Identity::CorrelatedKey(vec![IdentityField::Request(path("ListenerArn")?), IdentityField::Selected(path("CertificateArn")?), IdentityField::Selected(path("IsDefault")?)])),
+        paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("NextMarker")?, optional: false })),
         ..empty()
     }),
 ("DescribeListeners", OperationOverlay {
@@ -103,13 +107,23 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         ..empty()
     }),
 ("DescribeTrustStoreAssociations", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("TrustStoreAssociations returns only ResourceArn; requires request TrustStoreArn in association identity and relationship provenance, since ResourceArn identifies the associated resource rather than its trust-store association.".to_owned()),
+        class: Some(OverlayClass::Expand),
+        scope: Some(Scope::Region),
+        items: Some(ItemSelector::parse("TrustStoreAssociations")?),
+        page_size: Some(400),
+        bind: [(path("TrustStoreArn")?, Binding::From { operation: name("DescribeTrustStores")?, path: path("TrustStoreArn")? })].into_iter().collect(),
+        identity: Some(Identity::CorrelatedKey(vec![IdentityField::Request(path("TrustStoreArn")?), IdentityField::Selected(path("ResourceArn")?)])),
+        paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("NextMarker")?, optional: false })),
         ..empty()
     }),
 ("DescribeTrustStoreRevocations", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("TrustStoreRevocations items contain TrustStoreArn and RevocationId, but RevocationId is modeled long; identity validation accepts string/integer/boolean only. Requires 64-bit scalar identity support for the composite TrustStoreArn and RevocationId key; content retrieval must remain denied.".to_owned()),
+        class: Some(OverlayClass::Expand),
+        scope: Some(Scope::Region),
+        items: Some(ItemSelector::parse("TrustStoreRevocations")?),
+        page_size: Some(400),
+        bind: [(path("TrustStoreArn")?, Binding::From { operation: name("DescribeTrustStores")?, path: path("TrustStoreArn")? })].into_iter().collect(),
+        identity: Some(Identity::CorrelatedKey(vec![IdentityField::Request(path("TrustStoreArn")?), IdentityField::SelectedInteger { path: path("RevocationId")?, minimum: 0, maximum: i64::MAX }])),
+        paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("NextMarker")?, optional: false })),
         ..empty()
     }),
 ("GetResourcePolicy", OperationOverlay {

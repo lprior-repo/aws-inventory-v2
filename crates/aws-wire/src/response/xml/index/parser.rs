@@ -1,4 +1,4 @@
-use super::{DecodeError, Document, ResponseContext, Token, validation::*};
+use super::{DecodeError, Document, Elem, ResponseContext, validation::*};
 use quick_xml::{
     Reader,
     events::{BytesStart, Event},
@@ -12,16 +12,22 @@ pub(super) fn parse(context: ResponseContext<'_>) -> Result<Document<'_>, Decode
     reader.config_mut().trim_text(false);
     let mut state = State::new(context);
     loop {
+        let before = offset(&reader)?;
         let event = reader
             .read_event()
             .map_err(|_| DecodeError::Invalid("XML document"))?;
+        let after = offset(&reader)?;
         if matches!(event, Event::Eof) {
             break;
         }
         count_node(&mut state.count, context)?;
-        state.event(event)?;
+        state.event(event, before, after)?;
     }
     state.finish()
+}
+
+fn offset(reader: &Reader<&[u8]>) -> Result<usize, DecodeError> {
+    usize::try_from(reader.buffer_position()).map_err(|_| DecodeError::Invalid("XML document"))
 }
 
 struct State<'a> {
@@ -29,115 +35,123 @@ struct State<'a> {
     stack: Vec<usize>,
     context: ResponseContext<'a>,
     count: usize,
+    /// First content error seen outside the root; reported once the document
+    /// is known to be well formed, matching the order of the earlier decoder.
+    outside: Option<&'static str>,
 }
 
 impl<'a> State<'a> {
     fn new(context: ResponseContext<'a>) -> Self {
         Self {
             document: Document {
-                tokens: Vec::new(),
-                parents: Vec::new(),
-                mates: Vec::new(),
-                root: 0,
-                has_root: false,
+                body: context.body,
+                elems: Vec::new(),
+                root: None,
             },
             stack: Vec::new(),
             context,
             count: 0,
+            outside: None,
         }
     }
 
-    fn event(&mut self, event: Event<'a>) -> Result<(), DecodeError> {
+    /// `before` and `after` bound the raw bytes of `event` in the body.
+    fn event(&mut self, event: Event<'a>, before: usize, after: usize) -> Result<(), DecodeError> {
         match event {
             Event::DocType(_) => Err(DecodeError::Invalid("XML DTD")),
-            Event::Start(start) => self.start(start),
-            Event::Empty(start) => self.empty(start),
-            Event::End(_) => self.end(),
-            Event::Text(text) => self.leaf(Token::Text(text)),
-            Event::CData(text) => self.leaf(Token::CData(text)),
-            Event::GeneralRef(value) => self.leaf(Token::Reference(reference(value)?)),
-            _ => self.leaf(Token::Other),
+            Event::Start(start) => {
+                let index = self.open(&start, before, after)?;
+                self.stack.try_reserve(1)?;
+                self.stack.push(index);
+                Ok(())
+            }
+            Event::Empty(start) => self.open(&start, before, after).map(|_| ()),
+            Event::End(_) => self.close(before),
+            Event::Text(text) => {
+                if self.stack.is_empty() && !text.bytes().all(|byte| byte.is_ascii_whitespace()) {
+                    self.outside = self.outside.or(Some("XML text outside root"));
+                }
+                Ok(())
+            }
+            Event::CData(_) => {
+                if self.stack.is_empty() {
+                    self.outside = self.outside.or(Some("XML content outside root"));
+                }
+                Ok(())
+            }
+            Event::GeneralRef(value) => {
+                reference(value)?;
+                if self.stack.is_empty() {
+                    self.outside = self.outside.or(Some("XML content outside root"));
+                }
+                Ok(())
+            }
+            _ => Ok(()),
         }
     }
 
-    fn prepare(&mut self, start: &BytesStart<'_>) -> Result<(), DecodeError> {
+    fn open(
+        &mut self,
+        start: &BytesStart<'_>,
+        tag: usize,
+        tag_end: usize,
+    ) -> Result<usize, DecodeError> {
         count_attributes(start, &mut self.count, self.context)?;
         if self.stack.len() >= self.context.limits.depth() {
             return Err(DecodeError::Limit("response depth"));
         }
-        if self.stack.is_empty() {
-            if self.document.has_root {
+        let index = self.document.elems.len();
+        let parent = self.stack.last().copied();
+        if parent.is_none() {
+            if self.document.root.is_some() {
                 return Err(DecodeError::Invalid("XML document root"));
             }
-            self.document.has_root = true;
-            self.document.root = self.document.tokens.len();
+            self.document.root = Some(index);
         }
-        Ok(())
+        self.document.elems.try_reserve(1)?;
+        self.document.elems.push(Elem {
+            tag,
+            tag_end,
+            close: tag_end,
+            end: index.saturating_add(1),
+            parent,
+            name_len: start.name().as_ref().len(),
+        });
+        Ok(index)
     }
 
-    fn start(&mut self, start: BytesStart<'a>) -> Result<(), DecodeError> {
-        self.prepare(&start)?;
-        let index = self.document.tokens.len();
-        self.stack.try_reserve(1)?;
-        self.leaf(Token::Start(start))?;
-        self.stack.push(index);
-        Ok(())
-    }
-
-    fn empty(&mut self, start: BytesStart<'a>) -> Result<(), DecodeError> {
-        self.prepare(&start)?;
-        self.leaf(Token::Empty(start))
-    }
-
-    fn end(&mut self) -> Result<(), DecodeError> {
-        let index = self.document.tokens.len();
-        let open = self
+    fn close(&mut self, close: usize) -> Result<(), DecodeError> {
+        let index = self
             .stack
             .pop()
             .ok_or(DecodeError::Invalid("XML nesting"))?;
-        self.leaf(Token::Other)?;
-        *self
+        let end = self.document.elems.len();
+        let elem = self
             .document
-            .mates
+            .elems
             .get_mut(index)
-            .ok_or(DecodeError::Invalid("XML nesting"))? = open;
-        *self
-            .document
-            .mates
-            .get_mut(open)
-            .ok_or(DecodeError::Invalid("XML nesting"))? = index;
+            .ok_or(DecodeError::Invalid("XML nesting"))?;
+        elem.close = close;
+        elem.end = end;
         Ok(())
     }
 
-    fn leaf(&mut self, token: Token<'a>) -> Result<(), DecodeError> {
-        let document = &mut self.document;
-        push_leaf(
-            token,
-            &mut document.tokens,
-            &mut document.parents,
-            &mut document.mates,
-            &self.stack,
-        )
-    }
-
     fn finish(self) -> Result<Document<'a>, DecodeError> {
-        if !self.stack.is_empty()
-            || !self.document.has_root
-                && self
-                    .context
-                    .body
-                    .iter()
-                    .any(|byte| !byte.is_ascii_whitespace())
+        if !self.stack.is_empty() {
+            return Err(DecodeError::Invalid("XML document root"));
+        }
+        if self.document.root.is_none()
+            && self
+                .context
+                .body
+                .iter()
+                .any(|byte| !byte.is_ascii_whitespace())
         {
             return Err(DecodeError::Invalid("XML document root"));
         }
-        if self.document.has_root {
-            validate_outside_text(
-                &self.document.tokens,
-                &self.document.parents,
-                self.document.root,
-            )?;
+        match self.outside {
+            Some(message) => Err(DecodeError::Invalid(message)),
+            None => Ok(self.document),
         }
-        Ok(self.document)
     }
 }

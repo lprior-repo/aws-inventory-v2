@@ -1,7 +1,7 @@
 mod batch;
 pub use batch::{
-    BatchCommit, BatchCounts, MAX_COMMIT_BATCH_BYTES, MAX_COMMIT_BATCH_PAGES, ScopeFinish,
-    WorkCommit, WorkCommitResult,
+    BatchCommit, BatchCounts, BatchFailure, MAX_COMMIT_BATCH_BYTES, MAX_COMMIT_BATCH_PAGES,
+    ScopeFinish, WorkBatchFailure, WorkCommit, WorkCommitResult,
 };
 mod commit;
 mod facets;

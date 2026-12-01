@@ -267,7 +267,10 @@ async fn deferred_profile(store: &PgStore, _: &DatabaseUrl) -> TestResult {
         Millis::new(3_000),
     )?;
     while let Action::Run { profile } = scheduler.next_action(Millis::new(3_000)) {
-        let outcome = match plan_run(store, &accounts[profile]).await? {
+        let account = accounts
+            .get(profile)
+            .ok_or("scheduler returned an invalid account profile")?;
+        let outcome = match plan_run(store, account).await? {
             RunStart::Blocked(blocked) => {
                 assert_eq!(blocked, sweep);
                 RunOutcome::NotOwner

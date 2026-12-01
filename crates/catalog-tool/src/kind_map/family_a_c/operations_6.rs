@@ -1,104 +1,53 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "b2bi",
-        operation: "GetPartnership",
-        kind: "AWS::B2BI::Partnership",
-    },
-    OperationMapping {
-        service: "b2bi",
-        operation: "GetProfile",
-        kind: "AWS::B2BI::Profile",
-    },
-    OperationMapping {
-        service: "b2bi",
-        operation: "ListCapabilities",
-        kind: "AWS::B2BI::Capability",
-    },
-    OperationMapping {
-        service: "b2bi",
-        operation: "ListPartnerships",
-        kind: "AWS::B2BI::Partnership",
-    },
-    OperationMapping {
-        service: "b2bi",
-        operation: "ListProfiles",
-        kind: "AWS::B2BI::Profile",
-    },
-    OperationMapping {
-        service: "backup-gateway",
-        operation: "GetGateway",
-        kind: "AWS::ApiOnly::BackupGatewayGateway",
-    },
-    OperationMapping {
-        service: "backup-gateway",
-        operation: "GetHypervisor",
-        kind: "AWS::BackupGateway::Hypervisor",
-    },
-    OperationMapping {
-        service: "backup-gateway",
-        operation: "GetVirtualMachine",
-        kind: "AWS::ApiOnly::BackupGatewayVirtualMachine",
-    },
-    OperationMapping {
-        service: "backup-gateway",
-        operation: "ListGateways",
-        kind: "AWS::ApiOnly::BackupGatewayGateway",
-    },
-    OperationMapping {
-        service: "backup-gateway",
-        operation: "ListHypervisors",
-        kind: "AWS::BackupGateway::Hypervisor",
-    },
-    OperationMapping {
-        service: "backup-gateway",
-        operation: "ListVirtualMachines",
-        kind: "AWS::ApiOnly::BackupGatewayVirtualMachine",
-    },
-    OperationMapping {
-        service: "backup",
-        operation: "DescribeBackupVault",
-        kind: "AWS::Backup::BackupVault",
-    },
-    OperationMapping {
-        service: "backup",
-        operation: "DescribeFramework",
-        kind: "AWS::Backup::Framework",
-    },
-    OperationMapping {
-        service: "backup",
-        operation: "DescribeReportPlan",
-        kind: "AWS::Backup::ReportPlan",
-    },
-    OperationMapping {
-        service: "backup",
-        operation: "ListBackupAccessPoints",
-        kind: "AWS::ApiOnly::BackupAccessPoint",
-    },
-    OperationMapping {
-        service: "backup",
-        operation: "ListBackupJobs",
-        kind: "AWS::ApiOnly::BackupBackupJob",
-    },
-    OperationMapping {
-        service: "backup",
-        operation: "ListBackupPlans",
-        kind: "AWS::Backup::BackupPlan",
-    },
-    OperationMapping {
-        service: "backup",
-        operation: "ListBackupVaults",
-        kind: "AWS::Backup::BackupVault",
-    },
-    OperationMapping {
-        service: "backup",
-        operation: "ListCopyJobs",
-        kind: "AWS::ApiOnly::BackupCopyJob",
-    },
-    OperationMapping {
-        service: "backup",
-        operation: "ListFrameworks",
-        kind: "AWS::Backup::Framework",
-    },
+    operation("b2bi", "GetPartnership", "AWS::B2BI::Partnership"),
+    operation("b2bi", "GetProfile", "AWS::B2BI::Profile"),
+    operation("b2bi", "ListCapabilities", "AWS::B2BI::Capability"),
+    operation("b2bi", "ListPartnerships", "AWS::B2BI::Partnership"),
+    operation("b2bi", "ListProfiles", "AWS::B2BI::Profile"),
+    operation(
+        "backup-gateway",
+        "GetGateway",
+        "AWS::ApiOnly::BackupGatewayGateway",
+    ),
+    operation(
+        "backup-gateway",
+        "GetHypervisor",
+        "AWS::BackupGateway::Hypervisor",
+    ),
+    operation(
+        "backup-gateway",
+        "GetVirtualMachine",
+        "AWS::ApiOnly::BackupGatewayVirtualMachine",
+    ),
+    operation(
+        "backup-gateway",
+        "ListGateways",
+        "AWS::ApiOnly::BackupGatewayGateway",
+    ),
+    operation(
+        "backup-gateway",
+        "ListHypervisors",
+        "AWS::BackupGateway::Hypervisor",
+    ),
+    operation(
+        "backup-gateway",
+        "ListVirtualMachines",
+        "AWS::ApiOnly::BackupGatewayVirtualMachine",
+    ),
+    operation("backup", "DescribeBackupVault", "AWS::Backup::BackupVault"),
+    operation("backup", "DescribeFramework", "AWS::Backup::Framework"),
+    operation("backup", "DescribeReportPlan", "AWS::Backup::ReportPlan"),
+    operation(
+        "backup",
+        "ListBackupAccessPoints",
+        "AWS::ApiOnly::BackupAccessPoint",
+    ),
+    operation("backup", "ListBackupJobs", "AWS::ApiOnly::BackupBackupJob"),
+    operation("backup", "ListBackupPlans", "AWS::Backup::BackupPlan"),
+    operation("backup", "ListBackupVaults", "AWS::Backup::BackupVault"),
+    operation("backup", "ListCopyJobs", "AWS::ApiOnly::BackupCopyJob"),
+    operation("backup", "ListFrameworks", "AWS::Backup::Framework"),
 ];

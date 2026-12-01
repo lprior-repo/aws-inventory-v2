@@ -214,14 +214,7 @@ fn command_parser_rejects_zero_and_extra_arguments() {
 
 #[test]
 fn command_parser_rejects_non_postgres_targets() {
-    assert!(
-        parse_command(
-            ["measure", "benchmark.db"]
-                .map(str::to_owned)
-                .into_iter()
-        )
-        .is_err()
-    );
+    assert!(parse_command(["measure", "benchmark.db"].map(str::to_owned).into_iter()).is_err());
 }
 
 #[test]
@@ -245,6 +238,70 @@ fn parser_preserves_explicit_workload_parameters() -> TestResult {
             ..
         }
     ));
+    Ok(())
+}
+
+#[test]
+fn sql_batch_and_trickle_cli_preserve_bounded_parameters() -> TestResult {
+    let batch = parse_command(
+        [
+            "sql-batch",
+            "postgresql://localhost/bench",
+            "catalog.bin",
+            "64",
+            "8",
+            "64",
+        ]
+        .map(str::to_owned)
+        .into_iter(),
+    )?;
+    assert!(matches!(
+        batch,
+        Command::SqlBatch(workload)
+            if workload.rows == 64
+                && workload.batches == 8
+                && workload.copy_min_rows.get() == 64
+    ));
+    let trickle = parse_command(
+        [
+            "sql-trickle",
+            "postgresql://localhost/bench",
+            "catalog.bin",
+            "64",
+            "128",
+            "256",
+            "2000",
+            "10000",
+        ]
+        .map(str::to_owned)
+        .into_iter(),
+    )?;
+    assert!(matches!(
+        trickle,
+        Command::SqlTrickle(workload)
+            if workload.rows == 64
+                && workload.pages == 128
+                && workload.batch_pages == 256
+                && workload.arrival_us == 2000
+                && workload.flush_us == 10_000
+    ));
+    assert!(
+        parse_command(
+            [
+                "sql-trickle",
+                "postgresql://localhost/bench",
+                "catalog.bin",
+                "98",
+                "128",
+                "256",
+                "2000",
+                "10000",
+            ]
+            .map(str::to_owned)
+            .into_iter()
+        )
+        .is_err()
+    );
     Ok(())
 }
 

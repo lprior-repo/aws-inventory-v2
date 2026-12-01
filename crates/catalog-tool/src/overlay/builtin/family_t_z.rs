@@ -36,9 +36,6 @@ mod vpc_lattice_plans_3;
 mod waf;
 mod waf_plans_1;
 mod waf_plans_2;
-mod waf_regional;
-mod waf_regional_plans_1;
-mod waf_regional_plans_2;
 mod wafv2;
 mod wellarchitected;
 mod wellarchitected_plans_1;
@@ -87,7 +84,7 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             voice_id::overlay()?,
             vpc_lattice::overlay()?,
             waf::overlay()?,
-            waf_regional::overlay()?,
+            waf::regional_overlay()?,
             wafv2::overlay()?,
             wellarchitected::overlay()?,
             wickr::overlay()?,
@@ -131,4 +128,22 @@ fn bind(
     let (input, binding) = lowering::from_entry(path, path, input, parent, field)?;
     operation.bind.insert(input, binding);
     Ok(())
+}
+fn reviewed(
+    key: &str,
+    mut operations: Vec<(&'static str, OperationOverlay)>,
+    denied: &[(crate::classes::DenyReason, &[&'static str])],
+    deferred: &[(&str, &[&'static str])],
+) -> Result<ServiceOverlay, NameError> {
+    operations.extend(
+        denied
+            .iter()
+            .flat_map(|(reason, names)| names.iter().map(|name| (*name, deny(*reason)))),
+    );
+    operations.extend(
+        deferred
+            .iter()
+            .flat_map(|(reason, names)| names.iter().map(|name| (*name, defer(reason)))),
+    );
+    super::service(key, operations)
 }

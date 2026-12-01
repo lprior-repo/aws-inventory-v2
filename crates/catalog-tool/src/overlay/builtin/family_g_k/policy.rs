@@ -56,6 +56,19 @@ pub(super) fn enumerate(
     )
 }
 
+pub(super) fn regional_query(
+    operation: &'static str,
+    items: &str,
+    identity: Identity,
+    token: Option<(&str, &str)>,
+    members: &[&str],
+) -> Result<NamedOperation, NameError> {
+    Ok((
+        operation,
+        query(enumerate(items, identity, token)?, members)?,
+    ))
+}
+
 pub(super) fn bind(
     mut value: OperationOverlay,
     input: &str,

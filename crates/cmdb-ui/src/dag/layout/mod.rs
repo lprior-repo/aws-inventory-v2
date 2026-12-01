@@ -2,6 +2,8 @@ mod adjacency;
 mod order;
 mod place;
 
+use std::ops::Range;
+
 use crate::dag::graph::DagGraph;
 
 pub const MAX_LAYOUT_NODES: usize = 2_000;
@@ -37,14 +39,18 @@ impl LayoutRect {
     }
 
     pub fn contains(self, x: f32, y: f32) -> bool {
-        x >= self.x && x <= self.right() && y >= self.y && y <= self.y + self.height
+        x >= self.x && x <= self.right() && y >= self.y && y <= self.bottom()
+    }
+
+    fn bottom(self) -> f32 {
+        self.y + self.height
     }
 
     pub fn intersects(self, other: Self) -> bool {
         self.x <= other.right()
             && other.x <= self.right()
-            && self.y <= other.y + other.height
-            && other.y <= self.y + self.height
+            && self.y <= other.bottom()
+            && other.y <= self.bottom()
     }
 }
 
@@ -61,6 +67,7 @@ pub struct DagLayout {
     rects: Vec<Option<LayoutRect>>,
     edges: Vec<LayoutEdge>,
     order: Vec<usize>,
+    columns: Vec<place::Column>,
     layers: Vec<usize>,
     back_edges: usize,
     dropped_nodes: usize,
@@ -89,17 +96,18 @@ impl DagLayout {
         let layer_of = order::assign_layers(&out, &broken);
         let adj = adjacency::Adjacency::between_layers(&out, &layer_of);
         let layers = order::order_layers(node_count, &layer_of, &adj);
-        let (rects, width, height, order) = place::place(&layers, node_count);
+        let placement = place::place(&layers, node_count);
         Self {
-            rects,
+            rects: placement.rects,
             edges,
-            order,
+            order: placement.order,
+            columns: placement.columns,
             layers: layer_of,
             back_edges: broken.back,
             dropped_nodes,
             dropped_edges,
-            width,
-            height,
+            width: placement.width,
+            height: placement.height,
         }
     }
 
@@ -145,11 +153,47 @@ impl DagLayout {
     }
 
     pub fn hit_test(&self, x: f32, y: f32) -> Option<usize> {
-        self.order
-            .iter()
-            .rev()
-            .copied()
-            .find(|&index| self.rect(index).is_some_and(|rect| rect.contains(x, y)))
+        let column = self.columns.partition_point(|column| column.x <= x);
+        let column = self.columns.get(column.checked_sub(1)?)?;
+        let nodes = self.order.get(column.slots.clone())?;
+        let row = nodes.partition_point(|&node| self.rect(node).is_some_and(|rect| rect.y <= y));
+        let &node = nodes.get(row.checked_sub(1)?)?;
+        self.rect(node)?.contains(x, y).then_some(node)
+    }
+
+    pub(in crate::dag) fn visible_columns(&self, bounds: LayoutRect) -> Range<usize> {
+        let start = self
+            .columns
+            .partition_point(|column| column.x + NODE_W < bounds.x);
+        let end = self
+            .columns
+            .partition_point(|column| column.x <= bounds.right());
+        start..end
+    }
+
+    pub(in crate::dag) fn visible_rows(&self, column: usize, bounds: LayoutRect) -> Range<usize> {
+        let Some(column) = self.columns.get(column) else {
+            return 0..0;
+        };
+        let Some(nodes) = self.order.get(column.slots.clone()) else {
+            return 0..0;
+        };
+        let bottom = bounds.bottom();
+        let head = nodes.first().and_then(|&node| self.rect(node));
+        let tail = nodes.last().and_then(|&node| self.rect(node));
+        if let Some((head, tail)) = head.zip(tail) {
+            if tail.bottom() < bounds.y || bottom < head.y {
+                return 0..0;
+            }
+            if head.bottom() >= bounds.y && tail.y <= bottom {
+                return column.slots.clone();
+            }
+        }
+        let start = nodes
+            .partition_point(|&node| self.rect(node).is_some_and(|rect| rect.bottom() < bounds.y));
+        let end =
+            nodes.partition_point(|&node| self.rect(node).is_some_and(|rect| rect.y <= bottom));
+        column.slots.start.saturating_add(start)..column.slots.start.saturating_add(end)
     }
 }
 

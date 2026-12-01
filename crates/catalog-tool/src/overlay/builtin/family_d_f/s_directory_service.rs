@@ -1,11 +1,26 @@
-use super::support::{inventory, key, queried, reviewed_with_model_deferrals, token};
-use crate::classes::DenyReason;
+use super::support::{excluded, inventory, key, queried, reviewed_with_model_deferrals, token};
 use crate::overlay::{NameError, Paginator, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "directory-service",
         vec![
+            queried(
+                excluded(
+                    inventory(
+                        "DescribeDirectories",
+                        "DirectoryDescriptions",
+                        key(&["DirectoryId"])?,
+                        token("NextToken", "NextToken")?,
+                    )?,
+                    &[
+                        "DirectoryDescriptions.ShareNotes",
+                        "DirectoryDescriptions.RadiusSettings.SharedSecret",
+                        "DirectoryDescriptions.OwnerDirectoryDescription.RadiusSettings.SharedSecret",
+                    ],
+                )?,
+                &["DirectoryId", "Name", "Type", "Stage", "ShortName"],
+            )?,
             queried(
                 inventory(
                     "DescribeSnapshots",
@@ -66,13 +81,16 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 &["DirectoryId", "TopicName", "TopicArn", "Status"],
             )?,
         ],
-        &[super::s_directory_service_decisions_1::ENTRIES],
-        &[("DescribeDirectories", DenyReason::Secret)],
+        &[
+            super::s_directory_service_decisions_0::ENTRIES,
+            super::s_directory_service_decisions_1::ENTRIES,
+            super::s_directory_service_decisions_2::ENTRIES,
+        ],
+        &[],
         MODEL_DEFERRALS,
     )
 }
 
-// Explicit deferrals; use the pinned model only to render their diagnostics.
 pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "AcceptSharedDirectory",
     "AddIpRoutes",

@@ -16,7 +16,7 @@ use inventory_core::{
     inventory::{DiscoveryContext, ScopeOutcome as StoredOutcome},
     record::Record,
 };
-use inventory_engine::inventory::{InventoryStore, PageCommit, StoreError, WorkLease};
+use inventory_engine::inventory::{InventoryStore, PageCommit, StoreError, WorkLease, WorkSpec};
 use settlement::{finalize, finish_error, summary};
 
 use super::{RuntimeContext, now_ms};
@@ -103,7 +103,7 @@ async fn process_lease(
                 store,
                 lease,
                 StoredOutcome::Unobserved,
-                Some(inventory_engine::inventory::WorkSpec::REGION_UNAVAILABLE_DETAIL),
+                Some(WorkSpec::REGION_UNAVAILABLE_DETAIL),
             )
             .await,
         );

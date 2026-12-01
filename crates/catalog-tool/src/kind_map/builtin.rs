@@ -7,6 +7,8 @@ use super::{
 mod api;
 #[path = "builtin_cfn.rs"]
 mod cfn;
+#[path = "ec2_new_operations.rs"]
+mod ec2_new_operations;
 #[path = "family_a_c.rs"]
 mod family_a_c;
 #[path = "family_d_f.rs"]
@@ -88,6 +90,21 @@ pub(super) const SOURCE: MappingSource<'static> = MappingSource {
         },
     ],
 };
+const EC2_NEW_OPERATIONS: MappingSource<'static> = MappingSource {
+    version: 1,
+    reviewer: "Automated new-model resource review; no human approval",
+    reviewed: "2026-11-30",
+    default_unmapped_reason: None,
+    cfn: &[],
+    api_only: &[],
+    operations: ec2_new_operations::ENTRIES,
+    relations: &[],
+    parent_relations: &[],
+    compound_relations: &[],
+    additional_emissions: &[],
+    relation_targets: &[],
+    bootstraps: &[],
+};
 
 pub fn embedded(cfn_source: &[u8]) -> Result<KindMap, KindMapError> {
     super::merge::compile(sources(), cfn_source)
@@ -99,6 +116,7 @@ pub(super) fn reviewed() -> Result<KindMap, KindMapError> {
 
 fn sources() -> impl Iterator<Item = super::MappingSource<'static>> + Clone {
     std::iter::once(SOURCE)
+        .chain(std::iter::once(EC2_NEW_OPERATIONS))
         .chain(family_a_c::SOURCES.iter().copied())
         .chain(family_d_f::SOURCES.iter().copied())
         .chain(family_g_k::SOURCES.iter().copied())

@@ -3,17 +3,13 @@ use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        (
+        policy::regional_query(
             "ListWorkspaces",
-            policy::query(
-                policy::enumerate(
-                    "workspaceSummaries",
-                    policy::arn("arn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["arn"],
-            )?,
-        ),
+            "workspaceSummaries",
+            policy::arn("arn")?,
+            Some(("nextToken", "nextToken")),
+            &["arn"],
+        )?,
         (
             "GetWorkspace",
             policy::query(

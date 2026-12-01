@@ -1,11 +1,14 @@
-use super::super::construction::Decision;
+use super::super::construction::Decisions;
 use crate::classes::DenyReason;
 
-pub(super) const DECISIONS: &[(&str, Decision)] = &[
-    ("InvokeEndpoint", Decision::Denied(DenyReason::Paid)),
-    ("InvokeEndpointAsync", Decision::Denied(DenyReason::Paid)),
-    (
-        "InvokeEndpointWithResponseStream",
-        Decision::Denied(DenyReason::Paid),
-    ),
-];
+pub(super) const DECISIONS: Decisions = Decisions {
+    deferred: &[],
+    denied: &[(
+        DenyReason::Paid,
+        &[
+            "InvokeEndpoint",
+            "InvokeEndpointAsync",
+            "InvokeEndpointWithResponseStream",
+        ],
+    )],
+};
