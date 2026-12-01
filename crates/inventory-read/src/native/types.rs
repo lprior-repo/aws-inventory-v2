@@ -27,8 +27,7 @@ impl Default for NativeReadOptions {
 
 impl NativeReadOptions {
     pub fn validate(self) -> Result<Self, NativeReadError> {
-        if !(1..=32).contains(&self.max_connections)
-            || !duration(self.acquire_timeout, 60)
+        if !crate::pg::valid_pool_options(self.max_connections, self.acquire_timeout)
             || !duration(self.statement_timeout, 300)
             || !duration(self.max_snapshot_age, 3_600)
         {
