@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 use sha2::Digest;
 
 use super::{
-    FALKOR_VERSION, Layout, MAX_DOWNLOAD, ModuleAsset, REDIS_SHA256, REDIS_URL, REDIS_VERSION,
-    build, complete, executable, open_regular, read_bounded,
+    FALKOR_VERSION, HashWriter, Layout, MAX_DOWNLOAD, ModuleAsset, REDIS_SHA256, REDIS_URL,
+    REDIS_VERSION, build, complete, executable, open_regular, read_bounded,
 };
 use crate::HarnessError;
 
@@ -398,19 +398,6 @@ pub(super) fn digest_file(file: &File) -> Result<String, HarnessError> {
         ));
     }
     Ok(format!("{:x}", base16ct::HexDisplay(&writer.0.finalize())))
-}
-
-struct HashWriter(sha2::Sha256);
-
-impl Write for HashWriter {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.update(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
 }
 
 #[cfg(test)]
