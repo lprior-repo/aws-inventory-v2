@@ -58,6 +58,50 @@ async fn full_batches_preserve_page_and_acknowledgement_order() -> TestResult {
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn arrivals_inside_the_flush_window_share_one_durable_commit() -> TestResult {
+    tokio::time::pause();
+    let mut pages = items(3).await?.into_iter();
+    let (owner, backend) = actor(
+        Mode::Success,
+        0,
+        WriterOptions {
+            lanes: 1,
+            max_batch_pages: 4,
+            flush_interval_us: 10_000,
+            ..WriterOptions::default()
+        },
+    )?;
+    let producer = owner.producer.clone();
+    let first = producer
+        .enqueue(pages.next().ok_or("missing first fixture page")?)
+        .await?;
+    tokio::task::yield_now().await;
+    tokio::time::advance(Duration::from_millis(2)).await;
+    let second = producer
+        .enqueue(pages.next().ok_or("missing second fixture page")?)
+        .await?;
+    tokio::time::advance(Duration::from_millis(2)).await;
+    let third = producer
+        .enqueue(pages.next().ok_or("missing third fixture page")?)
+        .await?;
+    tokio::time::advance(Duration::from_millis(6)).await;
+    backend.started(1).await?;
+    assert_eq!(
+        backend.calls()?.first().ok_or("missing commit")?.sequences,
+        vec![1, 2, 3]
+    );
+    assert_eq!(producer.statistics().committed_pages, 0);
+    backend.release(1);
+    assert_eq!(
+        acknowledged(vec![first, second, third]).await?,
+        vec![1, 2, 3]
+    );
+    assert_eq!(owner.drain(GRACE).await?.successful_batches, 1);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn individual_keep_intervals_survive_grouping() -> TestResult {
     let pages = items(3).await?;
     let (owner, backend) = actor(Mode::Success, 1, options(3))?;

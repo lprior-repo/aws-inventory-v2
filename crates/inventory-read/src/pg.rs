@@ -16,6 +16,7 @@ use inventory_core::record::{ContentHash, Record};
 use sqlx::postgres::{PgPoolOptions, PgRow};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 pub struct Database {
     pool: PgPool,
@@ -36,6 +37,9 @@ impl Database {
         max_connections: u32,
         acquire_timeout: std::time::Duration,
     ) -> Result<Self, StoreError> {
+        if !valid_pool_options(max_connections, acquire_timeout) {
+            return Err(StoreError::PostgresOptions);
+        }
         let pool = PgPoolOptions::new()
             .max_connections(max_connections)
             .acquire_timeout(acquire_timeout)
@@ -92,6 +96,11 @@ impl Database {
             tables: BTreeMap::new(),
         })
     }
+}
+
+pub(crate) fn valid_pool_options(max_connections: u32, acquire_timeout: Duration) -> bool {
+    (1..=32).contains(&max_connections)
+        && (Duration::from_millis(1)..=Duration::from_secs(60)).contains(&acquire_timeout)
 }
 
 fn open_error(error: sqlx::Error) -> StoreError {

@@ -44,6 +44,12 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
+        (
+            "GetUsageLinesEstimatedCost",
+            deferred(
+                "Estimates the cost of usage lines; a cost estimate is not a resource, so this operation is not inventory collection. Model: Retrieves the estimated cost of a list of usage lines.",
+            ),
+        ),
     ])
 }
 

@@ -60,4 +60,78 @@ pub(super) const DECISIONS: &[(&str, Decision)] = &[
     ("UpdateUserProfile", Decision::Denied(DenyReason::Mutating)),
     ("UpdateWorkforce", Decision::Denied(DenyReason::Mutating)),
     ("UpdateWorkteam", Decision::Denied(DenyReason::Mutating)),
+    (
+        "DescribeCapacityReservation",
+        Decision::Deferred(
+            "Requires a capacity-reservation ARN not emitted by a reviewed SageMaker inventory enumeration.",
+        ),
+    ),
+    (
+        "DescribeGlobalInferenceGateway",
+        Decision::Deferred(
+            "Requires a gateway identifier not produced by a reviewed inventory binding.",
+        ),
+    ),
+    (
+        "DescribeInferenceRouter",
+        Decision::Deferred(
+            "Requires an inference-router name not produced by a reviewed inventory binding.",
+        ),
+    ),
+    (
+        "DescribeResourceAssociations",
+        Decision::Deferred(
+            "Requires a capacity-reservation ARN and returns association data without an approved complete resource identity.",
+        ),
+    ),
+    (
+        "GetCapacityReservationUsage",
+        Decision::Deferred(
+            "Returns usage data for a capacity reservation without a reviewed inventory-owned ARN binding.",
+        ),
+    ),
+    (
+        "GetEndpointPolicy",
+        Decision::Deferred(
+            "Requires a SageMaker endpoint identifier and returns policy content; no complete safe resource binding is reviewed.",
+        ),
+    ),
+    (
+        "AddInferenceGateway",
+        Decision::Denied(DenyReason::Mutating),
+    ),
+    (
+        "CreateGlobalInferenceGateway",
+        Decision::Denied(DenyReason::Mutating),
+    ),
+    (
+        "CreateInferenceRouter",
+        Decision::Denied(DenyReason::Mutating),
+    ),
+    (
+        "DeleteEndpointPolicy",
+        Decision::Denied(DenyReason::Mutating),
+    ),
+    (
+        "DeleteGlobalInferenceGateway",
+        Decision::Denied(DenyReason::Mutating),
+    ),
+    (
+        "DeleteInferenceRouter",
+        Decision::Denied(DenyReason::Mutating),
+    ),
+    ("MoveClusterNodes", Decision::Denied(DenyReason::Mutating)),
+    ("PutEndpointPolicy", Decision::Denied(DenyReason::Mutating)),
+    (
+        "RemoveInferenceGateway",
+        Decision::Denied(DenyReason::Mutating),
+    ),
+    (
+        "UpdateGlobalInferenceGateway",
+        Decision::Denied(DenyReason::Mutating),
+    ),
+    (
+        "UpdateInferenceRouter",
+        Decision::Denied(DenyReason::Mutating),
+    ),
 ];

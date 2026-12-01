@@ -11,8 +11,231 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "thingGroups",
             policy::arn("groupArn")?,
             Some(("nextToken", "nextToken")),
-            &["groupArn"],
+            &["groupArn", "groupName"],
         )?,
+        (
+            "ListAttachedPolicies",
+            policy::query(
+                policy::bind(
+                    policy::enumerate(
+                        "policies",
+                        qualified("target", "policyArn")?,
+                        Some(("marker", "nextMarker")),
+                    )?,
+                    "target",
+                    "ListThingGroups",
+                    "groupArn",
+                )?,
+                &["policyArn", "policyName"],
+            )?,
+        ),
+        (
+            "DescribeCertificateProvider",
+            bound_config(
+                "certificateProviderName",
+                "ListCertificateProviders",
+                "certificateProviderName",
+                policy::arn("certificateProviderArn")?,
+                &[
+                    "certificateProviderArn",
+                    "certificateProviderName",
+                    "lambdaFunctionArn",
+                    "accountDefaultForOperations",
+                    "creationDate",
+                    "lastModifiedDate",
+                ],
+                &[],
+            )?,
+        ),
+        (
+            "DescribeAuthorizer",
+            bound_config(
+                "authorizerName",
+                "ListAuthorizers",
+                "authorizerName",
+                policy::arn("authorizerDescription.authorizerArn")?,
+                &[
+                    "authorizerDescription.authorizerArn",
+                    "authorizerDescription.authorizerName",
+                    "authorizerDescription.status",
+                ],
+                &["authorizerDescription.tokenSigningPublicKeys"],
+            )?,
+        ),
+        (
+            "DescribeBillingGroup",
+            bound_config(
+                "billingGroupName",
+                "ListBillingGroups",
+                "groupName",
+                policy::arn("billingGroupArn")?,
+                &[
+                    "billingGroupArn",
+                    "billingGroupName",
+                    "billingGroupMetadata",
+                ],
+                &[],
+            )?,
+        ),
+        (
+            "DescribeCustomMetric",
+            bound_config(
+                "metricName",
+                "ListCustomMetrics",
+                "$",
+                policy::arn("metricArn")?,
+                &["metricArn", "metricName", "metricType", "displayName"],
+                &[],
+            )?,
+        ),
+        (
+            "DescribeDefaultAuthorizer",
+            query_config(
+                policy::enumerate(
+                    "$",
+                    policy::arn("authorizerDescription.authorizerArn")?,
+                    None,
+                )?,
+                &[
+                    "authorizerDescription.authorizerArn",
+                    "authorizerDescription.authorizerName",
+                    "authorizerDescription.status",
+                ],
+                &["authorizerDescription.tokenSigningPublicKeys"],
+            )?,
+        ),
+        (
+            "DescribeDimension",
+            bound_config(
+                "name",
+                "ListDimensions",
+                "$",
+                policy::arn("arn")?,
+                &["arn", "name", "type", "stringValues"],
+                &[],
+            )?,
+        ),
+        (
+            "DescribeDomainConfiguration",
+            bound_config(
+                "domainConfigurationName",
+                "ListDomainConfigurations",
+                "domainConfigurationName",
+                policy::arn("domainConfigurationArn")?,
+                &[
+                    "domainConfigurationArn",
+                    "domainConfigurationName",
+                    "domainConfigurationStatus",
+                    "domainName",
+                    "domainType",
+                    "serviceType",
+                    "authenticationType",
+                    "applicationProtocol",
+                ],
+                &[],
+            )?,
+        ),
+        (
+            "DescribeFleetMetric",
+            bound_config(
+                "metricName",
+                "ListFleetMetrics",
+                "metricName",
+                policy::arn("metricArn")?,
+                &[
+                    "metricArn",
+                    "metricName",
+                    "aggregationField",
+                    "aggregationType",
+                    "indexName",
+                    "period",
+                    "queryVersion",
+                    "unit",
+                    "version",
+                ],
+                &[],
+            )?,
+        ),
+        (
+            "DescribeMitigationAction",
+            bound_config(
+                "actionName",
+                "ListMitigationActions",
+                "actionName",
+                policy::arn("actionArn")?,
+                &["actionArn", "actionName", "actionType", "roleArn"],
+                &["actionParams"],
+            )?,
+        ),
+        (
+            "DescribeRoleAlias",
+            bound_config(
+                "roleAlias",
+                "ListRoleAliases",
+                "$",
+                policy::arn("roleAliasDescription.roleAliasArn")?,
+                &[
+                    "roleAliasDescription.roleAlias",
+                    "roleAliasDescription.roleAliasArn",
+                    "roleAliasDescription.roleArn",
+                    "roleAliasDescription.credentialDurationSeconds",
+                ],
+                &[],
+            )?,
+        ),
+        (
+            "DescribeScheduledAudit",
+            bound_config(
+                "scheduledAuditName",
+                "ListScheduledAudits",
+                "scheduledAuditName",
+                policy::arn("scheduledAuditArn")?,
+                &[
+                    "scheduledAuditArn",
+                    "scheduledAuditName",
+                    "frequency",
+                    "dayOfMonth",
+                    "dayOfWeek",
+                    "targetCheckNames",
+                ],
+                &[],
+            )?,
+        ),
+        (
+            "DescribeSecurityProfile",
+            bound_config(
+                "securityProfileName",
+                "ListSecurityProfiles",
+                "name",
+                policy::arn("securityProfileArn")?,
+                &[
+                    "securityProfileArn",
+                    "securityProfileName",
+                    "securityProfileDescription",
+                    "creationDate",
+                    "lastModifiedDate",
+                    "version",
+                ],
+                &[],
+            )?,
+        ),
+        (
+            "DescribeThingGroup",
+            bound_config(
+                "thingGroupName",
+                "ListThingGroups",
+                "groupName",
+                policy::arn("thingGroupArn")?,
+                &[
+                    "thingGroupArn",
+                    "thingGroupName",
+                    "thingGroupId",
+                    "thingGroupMetadata",
+                    "thingGroupProperties",
+                ],
+                &[],
+            )?,
+        ),
         policy::regional_query(
             "ListThingTypes",
             "thingTypes",
@@ -32,25 +255,21 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "billingGroups",
             policy::arn("groupArn")?,
             Some(("nextToken", "nextToken")),
-            &["groupArn"],
+            &["groupArn", "groupName"],
         )?,
-        (
+        policy::regional_query(
             "ListRoleAliases",
-            policy::query(
-                policy::enumerate(
-                    "roleAliases",
-                    policy::key("$")?,
-                    Some(("marker", "nextMarker")),
-                )?,
-                &["$"],
-            )?,
-        ),
+            "roleAliases",
+            Identity::Template("arn:{partition}:iot:{region}:{account}:rolealias/{$}".to_owned()),
+            Some(("marker", "nextMarker")),
+            &["$"],
+        )?,
         policy::regional_query(
             "ListDomainConfigurations",
             "domainConfigurations",
             policy::arn("domainConfigurationArn")?,
             Some(("marker", "nextMarker")),
-            &["domainConfigurationArn"],
+            &["domainConfigurationArn", "domainConfigurationName"],
         )?,
         policy::regional_query(
             "ListSecurityProfiles",
@@ -59,32 +278,22 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             Some(("nextToken", "nextToken")),
             &["arn", "name"],
         )?,
-        (
+        policy::regional_query(
             "ListCustomMetrics",
-            policy::query(
-                policy::enumerate(
-                    "metricNames",
-                    Identity::Template(
-                        "arn:{partition}:iot:{region}:{account}:custommetric/{$}".to_owned(),
-                    ),
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["$"],
-            )?,
-        ),
-        (
+            "metricNames",
+            Identity::Template(
+                "arn:{partition}:iot:{region}:{account}:custommetric/{$}".to_owned(),
+            ),
+            Some(("nextToken", "nextToken")),
+            &["$"],
+        )?,
+        policy::regional_query(
             "ListDimensions",
-            policy::query(
-                policy::enumerate(
-                    "dimensionNames",
-                    Identity::Template(
-                        "arn:{partition}:iot:{region}:{account}:dimension/{$}".to_owned(),
-                    ),
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["$"],
-            )?,
-        ),
+            "dimensionNames",
+            Identity::Template("arn:{partition}:iot:{region}:{account}:dimension/{$}".to_owned()),
+            Some(("nextToken", "nextToken")),
+            &["$"],
+        )?,
         policy::regional_query(
             "ListAuthorizers",
             "authorizers",
@@ -106,6 +315,27 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             Some(("marker", "nextMarker")),
             &["certificateArn", "certificateId"],
         )?,
+        (
+            "ListCertificatesByCA",
+            policy::query(
+                policy::bind(
+                    policy::enumerate(
+                        "certificates",
+                        policy::arn("certificateArn")?,
+                        Some(("marker", "nextMarker")),
+                    )?,
+                    "caCertificateId",
+                    "ListCACertificates",
+                    "certificateId",
+                )?,
+                &[
+                    "certificateArn",
+                    "certificateId",
+                    "status",
+                    "certificateMode",
+                ],
+            )?,
+        ),
         policy::regional_query(
             "ListCertificateProviders",
             "certificateProviders",
@@ -113,6 +343,24 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             Some(("nextToken", "nextToken")),
             &["certificateProviderArn", "certificateProviderName"],
         )?,
+        (
+            "ListOutgoingCertificates",
+            query_config(
+                policy::enumerate(
+                    "outgoingCertificates",
+                    policy::arn("certificateArn")?,
+                    Some(("marker", "nextMarker")),
+                )?,
+                &[
+                    "certificateArn",
+                    "certificateId",
+                    "creationDate",
+                    "transferDate",
+                    "transferredTo",
+                ],
+                &["outgoingCertificates.transferMessage"],
+            )?,
+        ),
         policy::regional_query(
             "ListCommands",
             "commands",
@@ -232,22 +480,18 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 &["versionId"],
             )?,
         ),
-        (
+        policy::regional_query(
             "ListAuditSuppressions",
-            policy::query(
-                policy::enumerate(
-                    "suppressions",
-                    Identity::CorrelatedKey(vec![
-                        IdentityField::Selected(crate::overlay::MemberPath::selected("checkName")?),
-                        IdentityField::SelectedDigest(crate::overlay::MemberPath::selected(
-                            "resourceIdentifier",
-                        )?),
-                    ]),
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["checkName"],
-            )?,
-        ),
+            "suppressions",
+            Identity::CorrelatedKey(vec![
+                IdentityField::Selected(crate::overlay::MemberPath::selected("checkName")?),
+                IdentityField::SelectedDigest(crate::overlay::MemberPath::selected(
+                    "resourceIdentifier",
+                )?),
+            ]),
+            Some(("nextToken", "nextToken")),
+            &["checkName"],
+        )?,
     ];
     policy::finish(
         "iot",
@@ -295,6 +539,34 @@ fn qualified(parent: &str, member: &str) -> Result<Identity, NameError> {
         IdentityField::Selected(crate::overlay::MemberPath::selected(member)?),
     ]))
 }
+fn bound_config(
+    input: &str,
+    parent: &str,
+    parent_member: &str,
+    identity: Identity,
+    members: &[&str],
+    exclusions: &[&str],
+) -> Result<OperationOverlay, NameError> {
+    let operation = policy::bind(
+        policy::enumerate("$", identity, None)?,
+        input,
+        parent,
+        parent_member,
+    )?;
+    query_config(operation, members, exclusions)
+}
+
+fn query_config(
+    mut operation: OperationOverlay,
+    members: &[&str],
+    exclusions: &[&str],
+) -> Result<OperationOverlay, NameError> {
+    operation.exclude_response_members = exclusions
+        .iter()
+        .map(|path| MemberPath::selected(path))
+        .collect::<Result<Vec<_>, _>>()?;
+    policy::query(operation, members)
+}
 
 const DEFERRED: &[&str] = &[
     "DescribeAccountAuditConfiguration",
@@ -302,28 +574,15 @@ const DEFERRED: &[&str] = &[
     "DescribeAuditMitigationActionsTask",
     "DescribeAuditSuppression",
     "DescribeAuditTask",
-    "DescribeAuthorizer",
-    "DescribeBillingGroup",
     "DescribeCertificate",
-    "DescribeCertificateProvider",
-    "DescribeCustomMetric",
-    "DescribeDefaultAuthorizer",
     "DescribeDetectMitigationActionsTask",
-    "DescribeDimension",
-    "DescribeDomainConfiguration",
     "DescribeEncryptionConfiguration",
     "DescribeEventConfigurations",
-    "DescribeFleetMetric",
     "DescribeIndex",
     "DescribeJob",
     "DescribeJobExecution",
-    "DescribeMitigationAction",
-    "DescribeRoleAlias",
-    "DescribeScheduledAudit",
-    "DescribeSecurityProfile",
     "DescribeStream",
     "DescribeThing",
-    "DescribeThingGroup",
     "DescribeThingType",
     "GetBehaviorModelTrainingSummaries",
     "GetBucketsAggregation",
@@ -344,12 +603,10 @@ const DEFERRED: &[&str] = &[
     "GetTopicRuleDestination",
     "GetV2LoggingOptions",
     "ListActiveViolations",
-    "ListAttachedPolicies",
     "ListAuditFindings",
     "ListAuditMitigationActionsExecutions",
     "ListAuditMitigationActionsTasks",
     "ListAuditTasks",
-    "ListCertificatesByCA",
     "ListCommandExecutions",
     "ListDetectMitigationActionsExecutions",
     "ListDetectMitigationActionsTasks",
@@ -358,7 +615,6 @@ const DEFERRED: &[&str] = &[
     "ListJobExecutionsForThing",
     "ListManagedJobTemplates",
     "ListMetricValues",
-    "ListOutgoingCertificates",
     "ListPolicyPrincipals",
     "ListPrincipalPolicies",
     "ListPrincipalThings",

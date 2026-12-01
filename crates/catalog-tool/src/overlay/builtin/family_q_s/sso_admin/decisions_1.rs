@@ -11,7 +11,7 @@ pub(super) const DECISIONS: &[(&str, Decision)] = &[
     (
         "ListPermissionSetsProvisionedToAccount",
         Decision::Deferred(
-            "Required selectors InstanceArn, AccountId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members NextToken, PermissionSets. Pinned purpose: Lists all the permission sets that are provisioned to a specified Amazon Web Services account.",
+            "Required AccountId has no callable in-service parent: account IDs come from Organizations, not an sso-admin list op, so no owned parent binding exists.",
         ),
     ),
     (

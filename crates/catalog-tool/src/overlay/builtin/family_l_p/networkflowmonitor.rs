@@ -9,18 +9,23 @@ const GROUPS: &[Group] = &[
     Group {
         operations: &[
             "CreateMonitor",
+            "CreatePerformanceMonitor",
             "CreateScope",
             "DeleteMonitor",
+            "DeletePerformanceMonitor",
             "DeleteScope",
             "StartQueryMonitorTopContributors",
+            "StartQueryPerformanceMonitor",
             "StartQueryWorkloadInsightsTopContributors",
             "StartQueryWorkloadInsightsTopContributorsData",
             "StopQueryMonitorTopContributors",
+            "StopQueryPerformanceMonitor",
             "StopQueryWorkloadInsightsTopContributors",
             "StopQueryWorkloadInsightsTopContributorsData",
             "TagResource",
             "UntagResource",
             "UpdateMonitor",
+            "UpdatePerformanceMonitor",
             "UpdateScope",
         ],
         class: OverlayClass::Deny(DenyReason::Mutating),
@@ -69,6 +74,18 @@ const GROUPS: &[Group] = &[
             "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
         ),
     },
+    Group {
+        operations: &[
+            "GetMonitorScopeSuggestions",
+            "GetPerformanceMonitor",
+            "GetQueryResultsPerformanceMonitor",
+            "GetQueryStatusPerformanceMonitor",
+        ],
+        class: OverlayClass::Defer,
+        reason: Some(
+            "The modeled performance-monitor operation has no reviewed resource identity and response projection.",
+        ),
+    },
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -90,6 +107,17 @@ const RESOURCES: &[Resource] = &[
         scope: Scope::Region,
         tokens: Some(("nextToken", "nextToken")),
         query: &["scopeArn", "scopeId", "status"],
+        tags: None,
+        bindings: &[],
+        fixed: &[],
+    },
+    Resource {
+        operation: "ListPerformanceMonitors",
+        items: "monitors",
+        id: Id::Key(&["monitorName"]),
+        scope: Scope::Region,
+        tokens: Some(("nextToken", "nextToken")),
+        query: &["monitorName"],
         tags: None,
         bindings: &[],
         fixed: &[],

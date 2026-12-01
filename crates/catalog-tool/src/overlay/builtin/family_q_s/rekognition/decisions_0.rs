@@ -155,30 +155,15 @@ pub(super) const DECISIONS: &[(&str, Decision)] = &[
             "Required selectors DatasetArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members DatasetLabelDescriptions, NextToken. Pinned purpose: This operation applies only to Amazon Rekognition Custom Labels. Lists the labels in a dataset. Amazon Rekognition Custom Labels uses labels to describe images. For more information, see Labeling images . Lists the labels in a dataset. Amazon Rekogni",
         ),
     ),
-    (
-        "ListFaces",
-        Decision::Deferred(
-            "Required selectors CollectionId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Faces, NextToken, FaceModelVersion. Pinned purpose: Returns metadata for faces in the specified collection. This metadata includes information such as the bounding box coordinates, the confidence (that the bounding box contains a face), and face ID. For an example, see Listing Faces in a Collection in",
-        ),
-    ),
-    (
-        "ListProjectPolicies",
-        Decision::Deferred(
-            "Required selectors ProjectArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ProjectPolicies, NextToken. Pinned purpose: This operation applies only to Amazon Rekognition Custom Labels. Gets a list of the project policies attached to a project. To attach a project policy to a project, call PutProjectPolicy . To remove a project policy from a project, call DeleteProject",
-        ),
-    ),
+    ("ListFaces", Decision::Denied(DenyReason::Content)),
+    ("ListProjectPolicies", Decision::Denied(DenyReason::Content)),
     (
         "ListTagsForResource",
         Decision::Deferred(
             "Tag-only observation must join the originating resource identity with complete-snapshot semantics, not be persisted as a separate resource. Required request members: ResourceArn. Pinned purpose: Returns a list of tags in an Amazon Rekognition collection, stream processor, or Custom Labels model. This operation requires permissions to perform the rekognition:ListTagsForResource action.",
         ),
     ),
-    (
-        "ListUsers",
-        Decision::Deferred(
-            "Required selectors CollectionId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Users, NextToken. Pinned purpose: Returns metadata of the User such as UserID in the specified collection. Anonymous User (to reserve faces without any identity) is not returned as part of this request. The results are sorted by system generated primary key ID. If the response is tru",
-        ),
-    ),
+    ("ListUsers", Decision::Denied(DenyReason::Content)),
     ("PutProjectPolicy", Decision::Denied(DenyReason::Mutating)),
     ("RecognizeCelebrities", Decision::Denied(DenyReason::Paid)),
     ("SearchFaces", Decision::Denied(DenyReason::Paid)),

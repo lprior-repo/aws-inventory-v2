@@ -1,4 +1,5 @@
 use super::super::{DecodeError, DecodeLimits};
+use super::nodes_add;
 use super::{Field, MAX_FIELD_BYTES};
 use quick_xml::{
     Reader,
@@ -235,16 +236,6 @@ fn append_field(target: &mut String, value: &str, field: Field) -> Result<(), De
     }
     target.try_reserve(value.len())?;
     target.push_str(value);
-    Ok(())
-}
-
-fn nodes_add(nodes: &mut usize, limits: DecodeLimits) -> Result<(), DecodeError> {
-    *nodes = nodes
-        .checked_add(1)
-        .ok_or(DecodeError::Limit("response nodes"))?;
-    if *nodes > limits.nodes() {
-        return Err(DecodeError::Limit("response nodes"));
-    }
     Ok(())
 }
 

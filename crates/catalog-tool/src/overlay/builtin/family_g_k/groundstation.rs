@@ -51,7 +51,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "groundstation",
         approved,
         DEFERRED,
-        "Configuration, endpoint-group, mission-profile and satellite summaries are metadata. Contacts/ephemerides require explicit bounded time windows; agent upload capabilities are denied; remaining children are unapproved.",
+        "ListGroundStations exposes AWS-managed station reference data, so ListAntennas cannot bind from an owned parent. ListContacts and ListEphemerides require caller-supplied time windows, and ListContactVersions lacks a callable contact parent. ListGroundStationReservations is reservation/purchase history, not owned resource configuration.",
         &[
             (policy::DenyReason::Mutating, MUTATING),
             (policy::DenyReason::Secret, SECRET),

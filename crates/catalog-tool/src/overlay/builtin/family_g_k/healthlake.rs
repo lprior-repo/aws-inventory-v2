@@ -59,7 +59,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "healthlake",
         approved,
         DEFERRED,
-        "Datastore infrastructure and transformation-profile/version summaries only, never FHIR records or transformation definitions. Both CCDA and CSV roots are required. Job discovery and sensitive-output detail remain unapproved.",
+        "Datastore infrastructure and transformation-profile/version configuration are account-owned inventory; never collect FHIR records or transformation definitions. Both CCDA and CSV roots are required. Transformation-job summaries and DescribeDataTransformationJob details remain deferred pending review of execution metadata and input/output configuration.",
         &[
             (policy::DenyReason::Mutating, MUTATING),
             (policy::DenyReason::Content, CONTENT),
@@ -105,10 +105,10 @@ const DEFERRED: &[&str] = &[
     "DescribeDataTransformationJob",
     "DescribeFHIRExportJob",
     "DescribeFHIRImportJob",
-    "ListDataTransformationJobs",
     "ListFHIRExportJobs",
     "ListFHIRImportJobs",
     "ListTagsForResource",
+    "ListDataTransformationJobs",
 ];
 
 const MUTATING: &[&str] = &[

@@ -42,4 +42,3 @@ pub(super) fn decode(bytes: &[u8], primary: &Kind) -> Result<Vec<Kind>, StoreErr
         )),
     }
 }
-

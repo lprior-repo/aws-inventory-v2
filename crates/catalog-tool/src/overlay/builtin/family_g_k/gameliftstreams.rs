@@ -22,8 +22,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "gameliftstreams",
         approved,
         DEFERRED,
-        "Applications and stream-group summaries are metadata. Stream-session URLs and session details need an independent capability/content review; collection is limited to the two approved resource types.",
-        &[(policy::DenyReason::Mutating, MUTATING)],
+        "Applications and stream-group summaries are account-owned metadata. ListStreamSessions and ListStreamSessionsByAccount return transient session/usage records, not durable inventory resources; ListStreamUrls is denied because it returns bearer stream-access URLs.",
+        &[
+            (policy::DenyReason::Mutating, MUTATING),
+            (policy::DenyReason::Secret, SECRET),
+        ],
     )
 }
 
@@ -35,9 +38,9 @@ const DEFERRED: &[&str] = &[
     "ListApplicationShaderCaches",
     "ListStreamSessions",
     "ListStreamSessionsByAccount",
-    "ListStreamUrls",
     "ListTagsForResource",
 ];
+const SECRET: &[&str] = &["ListStreamUrls"];
 
 const MUTATING: &[&str] = &[
     "AddStreamGroupLocations",

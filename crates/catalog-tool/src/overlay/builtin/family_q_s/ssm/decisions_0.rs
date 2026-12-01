@@ -4,6 +4,12 @@ use crate::classes::DenyReason;
 pub(super) const DECISIONS: &[(&str, Decision)] = &[
     ("AddTagsToResource", Decision::Denied(DenyReason::Mutating)),
     (
+        "ListOpsItemRelatedItems",
+        Decision::Deferred(
+            "Required selector OpsItemId is not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling. Pinned purpose: Lists related items for an OpsItem.",
+        ),
+    ),
+    (
         "AssociateOpsItemRelatedItem",
         Decision::Denied(DenyReason::Mutating),
     ),
@@ -195,12 +201,6 @@ pub(super) const DECISIONS: &[(&str, Decision)] = &[
         "DescribeMaintenanceWindowSchedule",
         Decision::Deferred(
             "Returns projected future scheduled execution times; these are derived occurrences rather than stable configured resources. DescribeMaintenanceWindows is the root.",
-        ),
-    ),
-    (
-        "DescribeMaintenanceWindowTasks",
-        Decision::Deferred(
-            "Required selectors WindowId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Tasks, NextToken. Pinned purpose: Lists the tasks in a maintenance window. For maintenance window tasks without a specified target, you can't supply values for --max-errors and --max-concurrency . Instead, the system inserts a placeholder value of 1 , which may be reported in the res",
         ),
     ),
     (

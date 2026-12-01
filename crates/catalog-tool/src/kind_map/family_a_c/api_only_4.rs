@@ -26,6 +26,10 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         reason: "CodeCommit approval-rule templates are account-level reusable review rules, not repositories; no exact pinned approval-template type.",
     },
     ApiOnlyMapping {
+        kind: "AWS::ApiOnly::CodeCommitBranch",
+        reason: "A CodeCommit branch name identifies an existing branch within a repository, not the repository itself; no exact pinned branch type.",
+    },
+    ApiOnlyMapping {
         kind: "AWS::ApiOnly::CodeDeployDeployment",
         reason: "A CodeDeploy deployment ID identifies an existing deployment execution, not its Application or DeploymentGroup definition.",
     },
@@ -44,6 +48,18 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
     ApiOnlyMapping {
         kind: "AWS::ApiOnly::CognitoSyncIdentityPoolUsage",
         reason: "Cognito Sync identity-pool storage/session counters are usage observations, not the Cognito IdentityPool definition or its dataset contents.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::CognitoCIMDPolicy",
+        reason: "Client ID Metadata Document policy summaries identify app-client trust configuration; no exact pinned CFN resource for CIMD policies.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::CognitoClientMetadataURL",
+        reason: "Client metadata URL entries are per-pool app-client trust references, not a CFN UserPool or UserPoolClient resource.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::CognitoPointInTimeRecovery",
+        reason: "Point-in-time recovery restoration summaries describe a backup-style operation on a user pool, not a standalone CFN resource.",
     },
     ApiOnlyMapping {
         kind: "AWS::ApiOnly::ComprehendDataset",

@@ -1,3 +1,4 @@
+use super::super::exclude_members;
 use super::policy::{Group, compile};
 use crate::{
     classes::DenyReason,
@@ -115,8 +116,6 @@ const GROUPS: &[Group] = &[
         operations: &[
             "DownloadDefaultKeyPair",
             "GetBucketAccessKeys",
-            "GetContainerServiceDeployments",
-            "GetContainerServices",
             "GetInstanceAccessDetails",
             "GetRelationalDatabase",
             "GetRelationalDatabaseMasterUserPassword",
@@ -287,5 +286,19 @@ mod resources;
 use resources::RESOURCES;
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("lightsail", GROUPS, RESOURCES)
+    let mut service = compile("lightsail", GROUPS, RESOURCES)?;
+    exclude_members(
+        &mut service,
+        "GetContainerServices",
+        &[
+            "containerServices.currentDeployment.containers",
+            "containerServices.nextDeployment.containers",
+        ],
+    )?;
+    exclude_members(
+        &mut service,
+        "GetContainerServiceDeployments",
+        &["deployments.containers"],
+    )?;
+    Ok(service)
 }

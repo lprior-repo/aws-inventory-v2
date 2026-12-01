@@ -162,19 +162,6 @@ const GROUPS: &[Group] = &[
     },
     Group {
         operations: &[
-            "ListAnnotationImportJobs",
-            "ListBatch",
-            "ListConfigurations",
-            "ListRuns",
-            "ListVariantImportJobs",
-        ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &[
             "ListMultipartReadSetUploads",
             "ListReadSetActivationJobs",
             "ListReadSetExportJobs",
@@ -217,6 +204,34 @@ const GROUPS: &[Group] = &[
         operations: &["ListReadSets"],
         class: OverlayClass::Deny(DenyReason::Content),
         reason: None,
+    },
+    Group {
+        operations: &["ListRuns"],
+        class: OverlayClass::Defer,
+        reason: Some(
+            "Workflow runs are execution records, not durable infrastructure configuration.",
+        ),
+    },
+    Group {
+        operations: &["ListBatch"],
+        class: OverlayClass::Defer,
+        reason: Some(
+            "Run batches are execution records, not durable infrastructure configuration.",
+        ),
+    },
+    Group {
+        operations: &["ListAnnotationImportJobs"],
+        class: OverlayClass::Defer,
+        reason: Some(
+            "Annotation import jobs are transient job records, not durable infrastructure configuration.",
+        ),
+    },
+    Group {
+        operations: &["ListVariantImportJobs"],
+        class: OverlayClass::Defer,
+        reason: Some(
+            "Variant import jobs are transient job records, not durable infrastructure configuration.",
+        ),
     },
 ];
 
@@ -330,6 +345,17 @@ const RESOURCES: &[Resource] = &[
         tags: None,
         bindings: &[("workflowId", "ListWorkflows", "id")],
         fixed: &[Input::String("type", "PRIVATE")],
+    },
+    Resource {
+        operation: "ListConfigurations",
+        items: "items",
+        id: Id::Arn("arn"),
+        scope: Scope::Region,
+        tokens: Some(("startingToken", "nextToken")),
+        query: &["arn", "name", "status"],
+        tags: None,
+        bindings: &[],
+        fixed: &[],
     },
 ];
 

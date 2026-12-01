@@ -1,104 +1,53 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "servicediscovery",
-        operation: "ListServices",
-        kind: "AWS::ServiceDiscovery::Service",
-    },
-    OperationMapping {
-        service: "servicediscovery",
-        operation: "ListOperations",
-        kind: "AWS::ApiOnly::ServiceDiscoveryOperation",
-    },
-    OperationMapping {
-        service: "ses",
-        operation: "ListConfigurationSets",
-        kind: "AWS::SES::ConfigurationSet",
-    },
-    OperationMapping {
-        service: "ses",
-        operation: "ListIdentities",
-        kind: "AWS::SES::EmailIdentity",
-    },
-    OperationMapping {
-        service: "ses",
-        operation: "ListReceiptRuleSets",
-        kind: "AWS::SES::ReceiptRuleSet",
-    },
-    OperationMapping {
-        service: "ses",
-        operation: "ListTemplates",
-        kind: "AWS::SES::Template",
-    },
-    OperationMapping {
-        service: "ses",
-        operation: "ListReceiptFilters",
-        kind: "AWS::SES::ReceiptFilter",
-    },
-    OperationMapping {
-        service: "ses",
-        operation: "ListCustomVerificationEmailTemplates",
-        kind: "AWS::ApiOnly::SESCustomVerificationEmailTemplate",
-    },
-    OperationMapping {
-        service: "sesv2",
-        operation: "ListConfigurationSets",
-        kind: "AWS::SES::ConfigurationSet",
-    },
-    OperationMapping {
-        service: "sesv2",
-        operation: "ListContactLists",
-        kind: "AWS::SES::ContactList",
-    },
-    OperationMapping {
-        service: "sesv2",
-        operation: "ListDedicatedIpPools",
-        kind: "AWS::SES::DedicatedIpPool",
-    },
-    OperationMapping {
-        service: "sesv2",
-        operation: "ListEmailIdentities",
-        kind: "AWS::SES::EmailIdentity",
-    },
-    OperationMapping {
-        service: "sesv2",
-        operation: "ListEmailTemplates",
-        kind: "AWS::SES::Template",
-    },
-    OperationMapping {
-        service: "sesv2",
-        operation: "ListMultiRegionEndpoints",
-        kind: "AWS::SES::MultiRegionEndpoint",
-    },
-    OperationMapping {
-        service: "sesv2",
-        operation: "ListTenants",
-        kind: "AWS::SES::Tenant",
-    },
-    OperationMapping {
-        service: "sesv2",
-        operation: "GetDedicatedIps",
-        kind: "AWS::ApiOnly::SESDedicatedIp",
-    },
-    OperationMapping {
-        service: "sesv2",
-        operation: "ListExportJobs",
-        kind: "AWS::ApiOnly::SESExportJob",
-    },
-    OperationMapping {
-        service: "sesv2",
-        operation: "ListImportJobs",
-        kind: "AWS::ApiOnly::SESImportJob",
-    },
-    OperationMapping {
-        service: "sesv2",
-        operation: "ListReputationEntities",
-        kind: "AWS::ApiOnly::SESReputationEntity",
-    },
-    OperationMapping {
-        service: "sesv2",
-        operation: "ListCustomVerificationEmailTemplates",
-        kind: "AWS::ApiOnly::SESCustomVerificationEmailTemplate",
-    },
+    operation(
+        "servicediscovery",
+        "ListServices",
+        "AWS::ServiceDiscovery::Service",
+    ),
+    operation(
+        "servicediscovery",
+        "ListOperations",
+        "AWS::ApiOnly::ServiceDiscoveryOperation",
+    ),
+    operation("ses", "ListConfigurationSets", "AWS::SES::ConfigurationSet"),
+    operation("ses", "ListIdentities", "AWS::SES::EmailIdentity"),
+    operation("ses", "ListReceiptRuleSets", "AWS::SES::ReceiptRuleSet"),
+    operation("ses", "ListTemplates", "AWS::SES::Template"),
+    operation("ses", "ListReceiptFilters", "AWS::SES::ReceiptFilter"),
+    operation(
+        "ses",
+        "ListCustomVerificationEmailTemplates",
+        "AWS::ApiOnly::SESCustomVerificationEmailTemplate",
+    ),
+    operation(
+        "sesv2",
+        "ListConfigurationSets",
+        "AWS::SES::ConfigurationSet",
+    ),
+    operation("sesv2", "ListContactLists", "AWS::SES::ContactList"),
+    operation("sesv2", "ListDedicatedIpPools", "AWS::SES::DedicatedIpPool"),
+    operation("sesv2", "ListEmailIdentities", "AWS::SES::EmailIdentity"),
+    operation("sesv2", "ListEmailTemplates", "AWS::SES::Template"),
+    operation(
+        "sesv2",
+        "ListMultiRegionEndpoints",
+        "AWS::SES::MultiRegionEndpoint",
+    ),
+    operation("sesv2", "ListTenants", "AWS::SES::Tenant"),
+    operation("sesv2", "GetDedicatedIps", "AWS::ApiOnly::SESDedicatedIp"),
+    operation("sesv2", "ListExportJobs", "AWS::ApiOnly::SESExportJob"),
+    operation("sesv2", "ListImportJobs", "AWS::ApiOnly::SESImportJob"),
+    operation(
+        "sesv2",
+        "ListReputationEntities",
+        "AWS::ApiOnly::SESReputationEntity",
+    ),
+    operation(
+        "sesv2",
+        "ListCustomVerificationEmailTemplates",
+        "AWS::ApiOnly::SESCustomVerificationEmailTemplate",
+    ),
 ];

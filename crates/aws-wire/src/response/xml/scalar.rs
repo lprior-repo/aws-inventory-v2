@@ -1,7 +1,4 @@
-use super::{
-    DecodeError,
-    index::{Document, Token},
-};
+use super::DecodeError;
 use crate::response::timestamp;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use inventory_core::{
@@ -37,76 +34,6 @@ impl Scalar<'_> {
         }
         Ok(())
     }
-}
-
-pub(super) fn text<'a>(
-    document: &'a Document<'_>,
-    node: usize,
-) -> Result<Cow<'a, str>, DecodeError> {
-    let end = document
-        .mates
-        .get(node)
-        .copied()
-        .ok_or(DecodeError::Invalid("XML element"))?;
-    let start = node
-        .checked_add(1)
-        .ok_or(DecodeError::Invalid("XML element"))?;
-    (start..end).try_fold(Cow::Borrowed(""), |mut value, index| {
-        let token = document
-            .tokens
-            .get(index)
-            .ok_or(DecodeError::Invalid("XML token"))?;
-        append_token(&mut value, token)?;
-        Ok(value)
-    })
-}
-
-fn append_token<'a>(value: &mut Cow<'a, str>, token: &'a Token<'_>) -> Result<(), DecodeError> {
-    match token {
-        Token::Text(text) => {
-            let decoded = quick_xml::escape::unescape(text.as_ref())
-                .map_err(|_| DecodeError::Invalid("XML entity"))?;
-            append(value, decoded)
-        }
-        Token::CData(text) => append(value, Cow::Borrowed(text.as_ref())),
-        Token::Reference(character) => {
-            let mut buffer = [0_u8; 4];
-            extend(value, character.encode_utf8(&mut buffer))
-        }
-        Token::Start(_) | Token::Empty(_) => Err(DecodeError::Invalid("nested XML scalar")),
-        Token::Other => Ok(()),
-    }
-}
-
-fn append<'a>(value: &mut Cow<'a, str>, text: Cow<'a, str>) -> Result<(), DecodeError> {
-    if value.is_empty() {
-        *value = text;
-        return Ok(());
-    }
-    extend(value, &text)
-}
-
-fn extend(value: &mut Cow<'_, str>, text: &str) -> Result<(), DecodeError> {
-    match value {
-        Cow::Borrowed(prefix) => *value = Cow::Owned(join(prefix, text)?),
-        Cow::Owned(value) => {
-            value.try_reserve(text.len())?;
-            value.push_str(text);
-        }
-    }
-    Ok(())
-}
-
-fn join(prefix: &str, text: &str) -> Result<String, DecodeError> {
-    let length = prefix
-        .len()
-        .checked_add(text.len())
-        .ok_or(DecodeError::Limit("XML text"))?;
-    let mut value = String::new();
-    value.try_reserve_exact(length)?;
-    value.push_str(prefix);
-    value.push_str(text);
-    Ok(value)
 }
 
 pub(super) fn parse<'a>(

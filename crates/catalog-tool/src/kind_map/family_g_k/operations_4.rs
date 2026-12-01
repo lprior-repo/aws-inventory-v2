@@ -1,104 +1,92 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "iotfleetwise",
-        operation: "ListDecoderManifests",
-        kind: "AWS::IoTFleetWise::DecoderManifest",
-    },
-    OperationMapping {
-        service: "iotfleetwise",
-        operation: "ListVehicles",
-        kind: "AWS::IoTFleetWise::Vehicle",
-    },
-    OperationMapping {
-        service: "iotfleetwise",
-        operation: "ListCampaigns",
-        kind: "AWS::IoTFleetWise::Campaign",
-    },
-    OperationMapping {
-        service: "iotfleetwise",
-        operation: "ListStateTemplates",
-        kind: "AWS::IoTFleetWise::StateTemplate",
-    },
-    OperationMapping {
-        service: "iotsecuretunneling",
-        operation: "ListTunnels",
-        kind: "AWS::IoTSecureTunneling::Tunnel",
-    },
-    OperationMapping {
-        service: "iotsitewise",
-        operation: "ListAssetModels",
-        kind: "AWS::IoTSiteWise::AssetModel",
-    },
-    OperationMapping {
-        service: "iotsitewise",
-        operation: "ListAssets",
-        kind: "AWS::IoTSiteWise::Asset",
-    },
-    OperationMapping {
-        service: "iotsitewise",
-        operation: "ListGateways",
-        kind: "AWS::IoTSiteWise::Gateway",
-    },
-    OperationMapping {
-        service: "iotsitewise",
-        operation: "ListPortals",
-        kind: "AWS::IoTSiteWise::Portal",
-    },
-    OperationMapping {
-        service: "iotsitewise",
-        operation: "ListComputationModels",
-        kind: "AWS::IoTSiteWise::ComputationModel",
-    },
-    OperationMapping {
-        service: "iotthingsgraph",
-        operation: "SearchFlowTemplates",
-        kind: "AWS::IoTThingsGraph::FlowTemplate",
-    },
-    OperationMapping {
-        service: "iotthingsgraph",
-        operation: "SearchSystemTemplates",
-        kind: "AWS::ApiOnly::IoTThingsGraphSystemTemplate",
-    },
-    OperationMapping {
-        service: "iotthingsgraph",
-        operation: "SearchSystemInstances",
-        kind: "AWS::ApiOnly::IoTThingsGraphSystemInstance",
-    },
-    OperationMapping {
-        service: "iottwinmaker",
-        operation: "ListWorkspaces",
-        kind: "AWS::IoTTwinMaker::Workspace",
-    },
-    OperationMapping {
-        service: "iottwinmaker",
-        operation: "GetWorkspace",
-        kind: "AWS::IoTTwinMaker::Workspace",
-    },
-    OperationMapping {
-        service: "ivs",
-        operation: "ListChannels",
-        kind: "AWS::IVS::Channel",
-    },
-    OperationMapping {
-        service: "ivs",
-        operation: "ListRecordingConfigurations",
-        kind: "AWS::IVS::RecordingConfiguration",
-    },
-    OperationMapping {
-        service: "ivs",
-        operation: "ListPlaybackKeyPairs",
-        kind: "AWS::IVS::PlaybackKeyPair",
-    },
-    OperationMapping {
-        service: "ivs",
-        operation: "ListPlaybackRestrictionPolicies",
-        kind: "AWS::IVS::PlaybackRestrictionPolicy",
-    },
-    OperationMapping {
-        service: "ivs-realtime",
-        operation: "ListStages",
-        kind: "AWS::IVS::Stage",
-    },
+    operation(
+        "iotfleetwise",
+        "ListDecoderManifests",
+        "AWS::IoTFleetWise::DecoderManifest",
+    ),
+    operation("iotfleetwise", "ListVehicles", "AWS::IoTFleetWise::Vehicle"),
+    operation(
+        "iotfleetwise",
+        "ListCampaigns",
+        "AWS::IoTFleetWise::Campaign",
+    ),
+    operation(
+        "iotfleetwise",
+        "ListStateTemplates",
+        "AWS::IoTFleetWise::StateTemplate",
+    ),
+    operation(
+        "iotsecuretunneling",
+        "ListTunnels",
+        "AWS::IoTSecureTunneling::Tunnel",
+    ),
+    operation(
+        "iotsitewise",
+        "ListAssetModels",
+        "AWS::IoTSiteWise::AssetModel",
+    ),
+    operation("iotsitewise", "ListAssets", "AWS::IoTSiteWise::Asset"),
+    operation("iotsitewise", "ListGateways", "AWS::IoTSiteWise::Gateway"),
+    operation("iotsitewise", "ListPortals", "AWS::IoTSiteWise::Portal"),
+    operation(
+        "iotsitewise",
+        "ListComputationModels",
+        "AWS::IoTSiteWise::ComputationModel",
+    ),
+    operation(
+        "iotthingsgraph",
+        "SearchFlowTemplates",
+        "AWS::IoTThingsGraph::FlowTemplate",
+    ),
+    operation(
+        "iotthingsgraph",
+        "SearchSystemTemplates",
+        "AWS::ApiOnly::IoTThingsGraphSystemTemplate",
+    ),
+    operation(
+        "iotthingsgraph",
+        "SearchSystemInstances",
+        "AWS::ApiOnly::IoTThingsGraphSystemInstance",
+    ),
+    operation(
+        "iottwinmaker",
+        "ListWorkspaces",
+        "AWS::IoTTwinMaker::Workspace",
+    ),
+    operation(
+        "iottwinmaker",
+        "GetWorkspace",
+        "AWS::IoTTwinMaker::Workspace",
+    ),
+    operation("ivs", "ListChannels", "AWS::IVS::Channel"),
+    operation(
+        "ivs",
+        "ListRecordingConfigurations",
+        "AWS::IVS::RecordingConfiguration",
+    ),
+    operation("ivs", "ListPlaybackKeyPairs", "AWS::IVS::PlaybackKeyPair"),
+    operation(
+        "ivs",
+        "ListPlaybackRestrictionPolicies",
+        "AWS::IVS::PlaybackRestrictionPolicy",
+    ),
+    operation("ivs-realtime", "ListStages", "AWS::IVS::Stage"),
+    operation(
+        "iotsitewise",
+        "ListAssetModelCompositeModels",
+        "AWS::ApiOnly::IoTSiteWiseAssetModelCompositeModel",
+    ),
+    operation(
+        "iotsitewise",
+        "ListAssetModelProperties",
+        "AWS::ApiOnly::IoTSiteWiseAssetModelProperty",
+    ),
+    operation(
+        "iotsitewise",
+        "ListAssetProperties",
+        "AWS::ApiOnly::IoTSiteWiseAssetProperty",
+    ),
 ];

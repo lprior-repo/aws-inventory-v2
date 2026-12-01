@@ -1,5 +1,5 @@
 use super::policy;
-use crate::overlay::{NameError, ServiceOverlay};
+use crate::overlay::{Identity, IdentityField, MemberPath, NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
@@ -57,6 +57,25 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
         ),
         (
+            "ListClientDevicesAssociatedWithCoreDevice",
+            policy::query(
+                policy::bind(
+                    policy::enumerate(
+                        "associatedClientDevices",
+                        Identity::CorrelatedKey(vec![
+                            IdentityField::Request(MemberPath::new("coreDeviceThingName")?),
+                            IdentityField::Selected(MemberPath::selected("thingName")?),
+                        ]),
+                        Some(("nextToken", "nextToken")),
+                    )?,
+                    "coreDeviceThingName",
+                    "ListCoreDevices",
+                    "coreDeviceThingName",
+                )?,
+                &["thingName", "associationTimestamp"],
+            )?,
+        ),
+        (
             "DescribeComponent",
             policy::query(
                 policy::tags(
@@ -76,7 +95,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "greengrassv2",
         approved,
         DEFERRED,
-        "Private component containers, their versions, metadata-only descriptions, core-device registrations and deployment summaries are approved. Recipes and artifact URLs are denied; configuration payload expansion is not approved.",
+        "Private component containers, their versions, metadata-only descriptions, core-device registrations, client-device associations and deployment summaries are approved. ListEffectiveDeployments is per-device runtime state rather than a unique deployment resource; ListInstalledComponents reports installed component state, including components not owned by this account. Recipes and artifact URLs are denied; configuration payload expansion is not approved.",
         &[
             (policy::DenyReason::Mutating, MUTATING),
             (policy::DenyReason::Content, CONTENT),
@@ -89,7 +108,6 @@ const DEFERRED: &[&str] = &[
     "GetCoreDevice",
     "GetDeployment",
     "GetServiceRoleForAccount",
-    "ListClientDevicesAssociatedWithCoreDevice",
     "ListEffectiveDeployments",
     "ListInstalledComponents",
     "ListTagsForResource",

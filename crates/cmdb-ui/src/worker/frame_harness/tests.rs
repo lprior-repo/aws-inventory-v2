@@ -30,8 +30,7 @@ fn given_inventory_database_when_harness_starts_then_real_rows_and_edges_reach_d
             frame_harness: Some(crate::frame_harness::FrameConfig::parse("20")?),
             ..WorkerConfig::default()
         };
-        let (_, event) =
-            super::super::setup(fixture.url().to_owned(), config).await?;
+        let (_, event) = super::super::setup(fixture.url().to_owned(), config).await?;
         assert_graph(event)
     })
 }

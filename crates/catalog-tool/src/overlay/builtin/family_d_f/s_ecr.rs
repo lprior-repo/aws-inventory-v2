@@ -1,4 +1,4 @@
-use super::support::{arn, bound, inventory, key, queried, reviewed, token};
+use super::support::{arn, bound, correlated, inventory, key, queried, reviewed, token};
 use crate::classes::DenyReason;
 use crate::overlay::{ExecutionBranch, FixedValue, MemberPath, NameError, Scope, ServiceOverlay};
 
@@ -46,6 +46,31 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                     token("nextToken", "nextToken")?,
                 )?,
                 &["replicationBackfillId", "status"],
+            )?,
+            queried(
+                bound(
+                    inventory(
+                        "DescribeReplicationBackfillResults",
+                        "results",
+                        correlated(
+                            &["replicationBackfillId"],
+                            &["repositoryName", "imageId.imageDigest", "imageId.imageTag"],
+                        )?,
+                        token("nextToken", "nextToken")?,
+                    )?,
+                    &[(
+                        "replicationBackfillId",
+                        "ListReplicationBackfills",
+                        "replicationBackfillId",
+                    )],
+                )?,
+                &[
+                    "repositoryName",
+                    "imageId.imageDigest",
+                    "imageId.imageTag",
+                    "status",
+                    "failureCode",
+                ],
             )?,
             images()?,
         ],
