@@ -22,7 +22,7 @@ use inventory_core::{
     record::Record,
 };
 use inventory_engine::inventory::{
-    PgStore, PageCommit, SchemaRegistry, SweepId, WorkLease, WorkSpec,
+    PageCommit, PgStore, SchemaRegistry, SweepId, WorkLease, WorkSpec,
 };
 use inventory_harness::postgres::TestDatabase;
 use serde_json::Value as Json;

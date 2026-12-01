@@ -148,7 +148,51 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        ("DescribeService", denied(DenyReason::Secret)),
+        (
+            "DescribeService",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("ServiceArn")?,
+                    Binding::From {
+                        operation: name("ListServices")?,
+                        path: path("ServiceArn")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                queryable: vec![path("ServiceArn")?],
+                exclude_response_members: vec![
+                    path(
+                        "Service.SourceConfiguration.CodeRepository.CodeConfiguration.CodeConfigurationValues.BuildCommand",
+                    )?,
+                    path(
+                        "Service.SourceConfiguration.CodeRepository.CodeConfiguration.CodeConfigurationValues.StartCommand",
+                    )?,
+                    path(
+                        "Service.SourceConfiguration.CodeRepository.CodeConfiguration.CodeConfigurationValues.RuntimeEnvironmentVariables",
+                    )?,
+                    path(
+                        "Service.SourceConfiguration.CodeRepository.CodeConfiguration.CodeConfigurationValues.RuntimeEnvironmentSecrets",
+                    )?,
+                    path(
+                        "Service.SourceConfiguration.ImageRepository.ImageConfiguration.StartCommand",
+                    )?,
+                    path(
+                        "Service.SourceConfiguration.ImageRepository.ImageConfiguration.RuntimeEnvironmentVariables",
+                    )?,
+                    path(
+                        "Service.SourceConfiguration.ImageRepository.ImageConfiguration.RuntimeEnvironmentSecrets",
+                    )?,
+                ],
+                ..read(
+                    "Service",
+                    Identity::Arn(path("ServiceArn")?),
+                    Scope::Region,
+                    Paginator::None,
+                )?
+            },
+        ),
         (
             "DescribeVpcConnector",
             OperationOverlay {

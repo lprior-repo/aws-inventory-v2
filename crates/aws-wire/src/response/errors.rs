@@ -1,4 +1,7 @@
-use crate::request::Protocol;
+use crate::{
+    request::Protocol,
+    response::{DecodeError, DecodeLimits},
+};
 use http::StatusCode;
 use inventory_core::catalog::{ErrorKind as ModeledKind, ModeledError, Shape};
 
@@ -51,7 +54,10 @@ pub fn decode(context: super::ResponseContext<'_>) -> Result<ServiceError, super
     }
     let code = match error_header(context.headers)? {
         Some(code) => Some(own_text(code)?),
-        None => body_field(context, Field::Code)?,
+        None => match bare_xml_code(context.body) {
+            Some(code) => Some(own_text(code)?),
+            None => body_field(context, Field::Code)?,
+        },
     };
     let class = match modeled_class(context, code.as_deref())? {
         Some(class) => class,
@@ -222,6 +228,17 @@ fn own_text(value: &str) -> Result<String, super::DecodeError> {
     Ok(owned)
 }
 
+/// Some services answer unknown routes with a bare XML element (`<UnknownOperationException/>`)
+/// instead of an error envelope; the element name is the error code.
+fn bare_xml_code(body: &[u8]) -> Option<&str> {
+    let text = std::str::from_utf8(body).ok()?.trim();
+    let name = text.strip_prefix('<')?.strip_suffix("/>")?;
+    (!name.is_empty()
+        && name.len() <= MAX_FIELD_BYTES
+        && name.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+    .then_some(name)
+}
+
 fn class_from_code(code: Option<&str>) -> Option<ErrorClass> {
     match code? {
         "AccessDenied"
@@ -279,5 +296,28 @@ fn class_from_status(status: StatusCode) -> ErrorClass {
         ErrorClass::Retryable
     } else {
         ErrorClass::Fatal
+    }
+}
+
+fn nodes_add(nodes: &mut usize, limits: DecodeLimits) -> Result<(), DecodeError> {
+    *nodes = nodes
+        .checked_add(1)
+        .ok_or(DecodeError::Limit("response nodes"))?;
+    nodes_check(*nodes, limits)
+}
+
+fn nodes_check(nodes: usize, limits: DecodeLimits) -> Result<(), DecodeError> {
+    if nodes > limits.nodes() {
+        Err(DecodeError::Limit("response nodes"))
+    } else {
+        Ok(())
+    }
+}
+
+fn depth_check(depth: usize, limits: DecodeLimits) -> Result<(), DecodeError> {
+    if depth >= limits.depth() {
+        Err(DecodeError::Limit("response depth"))
+    } else {
+        Ok(())
     }
 }

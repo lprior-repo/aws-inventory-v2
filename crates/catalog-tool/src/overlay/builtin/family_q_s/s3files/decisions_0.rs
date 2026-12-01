@@ -5,6 +5,7 @@ pub(super) const DECISIONS: &[(&str, Decision)] = &[
     ("CreateAccessPoint", Decision::Denied(DenyReason::Mutating)),
     ("CreateFileSystem", Decision::Denied(DenyReason::Mutating)),
     ("CreateMountTarget", Decision::Denied(DenyReason::Mutating)),
+    ("CreateMountSession", Decision::Denied(DenyReason::Mutating)),
     ("DeleteAccessPoint", Decision::Denied(DenyReason::Mutating)),
     ("DeleteFileSystem", Decision::Denied(DenyReason::Mutating)),
     (

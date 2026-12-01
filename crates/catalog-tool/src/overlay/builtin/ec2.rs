@@ -5,6 +5,7 @@ mod part_11;
 mod part_12;
 mod part_13;
 mod part_14;
+mod part_15;
 mod part_2;
 mod part_3;
 mod part_4;
@@ -33,6 +34,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         part_12::operations()?,
         part_13::operations()?,
         part_14::operations()?,
+        part_15::operations()?,
     ]
     .into_iter()
     .flatten()

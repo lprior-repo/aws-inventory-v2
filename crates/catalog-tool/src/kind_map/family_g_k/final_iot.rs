@@ -55,7 +55,22 @@ pub(super) const OPERATIONS: &[OperationMapping<'static>] = &[
     },
     OperationMapping {
         service: "iot",
+        operation: "ListCertificatesByCA",
+        kind: "AWS::IoT::Certificate",
+    },
+    OperationMapping {
+        service: "iot",
+        operation: "ListOutgoingCertificates",
+        kind: "AWS::IoT::Certificate",
+    },
+    OperationMapping {
+        service: "iot",
         operation: "ListCertificateProviders",
+        kind: "AWS::IoT::CertificateProvider",
+    },
+    OperationMapping {
+        service: "iot",
+        operation: "DescribeCertificateProvider",
         kind: "AWS::IoT::CertificateProvider",
     },
     OperationMapping {
@@ -132,6 +147,61 @@ pub(super) const OPERATIONS: &[OperationMapping<'static>] = &[
         service: "iot",
         operation: "ListAuditSuppressions",
         kind: "AWS::ApiOnly::IoTAuditSuppression",
+    },
+    OperationMapping {
+        service: "iot",
+        operation: "DescribeAuthorizer",
+        kind: "AWS::IoT::Authorizer",
+    },
+    OperationMapping {
+        service: "iot",
+        operation: "DescribeBillingGroup",
+        kind: "AWS::IoT::BillingGroup",
+    },
+    OperationMapping {
+        service: "iot",
+        operation: "DescribeDefaultAuthorizer",
+        kind: "AWS::IoT::Authorizer",
+    },
+    OperationMapping {
+        service: "iot",
+        operation: "DescribeDimension",
+        kind: "AWS::IoT::Dimension",
+    },
+    OperationMapping {
+        service: "iot",
+        operation: "DescribeDomainConfiguration",
+        kind: "AWS::IoT::DomainConfiguration",
+    },
+    OperationMapping {
+        service: "iot",
+        operation: "DescribeFleetMetric",
+        kind: "AWS::IoT::FleetMetric",
+    },
+    OperationMapping {
+        service: "iot",
+        operation: "DescribeMitigationAction",
+        kind: "AWS::IoT::MitigationAction",
+    },
+    OperationMapping {
+        service: "iot",
+        operation: "DescribeRoleAlias",
+        kind: "AWS::IoT::RoleAlias",
+    },
+    OperationMapping {
+        service: "iot",
+        operation: "DescribeScheduledAudit",
+        kind: "AWS::IoT::ScheduledAudit",
+    },
+    OperationMapping {
+        service: "iot",
+        operation: "DescribeSecurityProfile",
+        kind: "AWS::IoT::SecurityProfile",
+    },
+    OperationMapping {
+        service: "iot",
+        operation: "DescribeThingGroup",
+        kind: "AWS::IoT::ThingGroup",
     },
 ];
 

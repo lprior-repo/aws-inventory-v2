@@ -76,3 +76,29 @@ async fn successive_queries_share_the_remaining_server_budget() -> TestResult {
     assert_eq!(peer.finish().await?, vec!["RETURN 1", "RETURN 2"]);
     Ok(())
 }
+
+#[tokio::test]
+async fn server_query_timeout_reply_maps_to_the_local_timeout() -> TestResult {
+    let peer = peer::Peer::start(|_| Ok("-ERR Query timed out\r\n".into()))?;
+    let graph = FalkorDb::connect(&peer.endpoint, "server-timeout")?;
+    let mut session = graph.read_session().await?;
+    let result = session.request("RETURN 1").await;
+    drop(session);
+    drop(graph);
+    assert!(matches!(result, Err(GraphError::Timeout)));
+    assert_eq!(peer.finish().await?, vec!["RETURN 1"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn other_server_errors_remain_command_failures() -> TestResult {
+    let peer = peer::Peer::start(|_| Ok("-ERR Invalid query\r\n".into()))?;
+    let graph = FalkorDb::connect(&peer.endpoint, "server-command")?;
+    let mut session = graph.read_session().await?;
+    let result = session.request("RETURN 1").await;
+    drop(session);
+    drop(graph);
+    assert!(matches!(result, Err(GraphError::Command(_))));
+    assert_eq!(peer.finish().await?, vec!["RETURN 1"]);
+    Ok(())
+}

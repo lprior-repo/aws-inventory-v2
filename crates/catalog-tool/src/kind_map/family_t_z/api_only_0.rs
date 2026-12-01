@@ -6,6 +6,10 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         reason: "Immutable adapter model version is a child resource distinct from AWS::Textract::Adapter.",
     },
     ApiOnlyMapping {
+        kind: "AWS::ApiOnly::TextractProject",
+        reason: "Textract project is an account-owned grouping of adapters and blueprints identified by ProjectArn; it has no pinned CFN equivalent.",
+    },
+    ApiOnlyMapping {
         kind: "AWS::ApiOnly::TimestreamInfluxDBParameterGroup",
         reason: "InfluxDB engine parameter group has no pinned CFN equivalent; it is not an RDS DBParameterGroup.",
     },
@@ -76,6 +80,22 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
     ApiOnlyMapping {
         kind: "AWS::ApiOnly::WorkSpacesAccountLink",
         reason: "WorkSpaces cross-account linkage is neither a directory nor workspace and has no pinned CFN equivalent.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::WorkSpacesAccountModel",
+        reason: "WorkSpaces account-level model enablement is an account configuration record with no pinned CFN equivalent.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::WorkSpacesAgenticConnector",
+        reason: "WorkSpaces agentic connector is an account-scoped configuration record with no pinned CFN equivalent.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::WorkSpacesAgenticContext",
+        reason: "WorkSpaces agentic context is an account-scoped configuration record with no pinned CFN equivalent.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::WorkSpacesAgenticPersonaConfiguration",
+        reason: "WorkSpaces agentic persona configuration is an account-scoped configuration record with no pinned CFN equivalent.",
     },
     ApiOnlyMapping {
         kind: "AWS::ApiOnly::WorkSpacesApplication",

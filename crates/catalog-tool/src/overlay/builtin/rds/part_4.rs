@@ -125,9 +125,15 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         ..empty()
     }),
 ("DescribeOptionGroups", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Secret)),
-        ..empty()
-    }),
+    class: Some(OverlayClass::Enumerate),
+    scope: Some(Scope::Region),
+    items: Some(ItemSelector::parse("OptionGroupsList")?),
+    page_size: Some(100),
+    identity: Some(Identity::Arn(path("OptionGroupArn")?)),
+    exclude_response_members: vec![path("OptionGroupsList.Options.OptionSettings.Value")?],
+    paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("Marker")?, optional: false })),
+    ..empty()
+}),
 ("DescribeOrderableDBInstanceOptions", OperationOverlay {
         class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
         ..empty()

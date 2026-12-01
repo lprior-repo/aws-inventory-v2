@@ -234,4 +234,35 @@ pub(super) const DECISIONS: &[(&str, Decision)] = &[
         "UpdateTableMigration",
         Decision::Denied(DenyReason::Mutating),
     ),
+    (
+        "GetChannel",
+        Decision::Deferred(
+            "Requires a channel identifier; no reviewed S3 Tables inventory binding emits the complete channel identity.",
+        ),
+    ),
+    (
+        "GetStorageLensConfiguration",
+        Decision::Deferred(
+            "Requires a storage lens configuration identifier and owner context not produced by a reviewed inventory root.",
+        ),
+    ),
+    (
+        "ListStorageLensConfigurations",
+        Decision::Deferred(
+            "No reviewed storage lens owner scope or configuration enumeration binding is available.",
+        ),
+    ),
+    (
+        "DeleteStorageLensConfiguration",
+        Decision::Denied(DenyReason::Mutating),
+    ),
+    (
+        "DisassociateTableReplication",
+        Decision::Denied(DenyReason::Mutating),
+    ),
+    ("PutRows", Decision::Denied(DenyReason::Mutating)),
+    (
+        "PutStorageLensConfiguration",
+        Decision::Denied(DenyReason::Mutating),
+    ),
 ];

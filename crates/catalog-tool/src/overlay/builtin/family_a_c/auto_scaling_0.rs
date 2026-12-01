@@ -1,4 +1,5 @@
 use super::support::*;
+use crate::overlay::IdentityField;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
@@ -170,7 +171,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         (
             "DescribeAutoScalingInstances",
             deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is AutoScalingInstances; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Gets information about the Auto Scaling instances in the account and Region.",
+                "This operation returns AutoScalingInstances keyed by InstanceId and maps to AWS::EC2::Instance, duplicating EC2 instance inventory instead of representing an Auto Scaling resource.",
             ),
         ),
         (
@@ -222,9 +223,22 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "DescribeNotificationConfigurations",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is NotificationConfigurations; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Gets information about the Amazon SNS notifications that are configured for one or more Auto Scaling groups.",
-            ),
+            OperationOverlay {
+                fixed: [(path("IncludeManagedResources")?, FixedValue::Boolean(false))]
+                    .into_iter()
+                    .collect(),
+                queryable: vec![path("AutoScalingGroupName")?, path("TopicARN")?],
+                ..read(
+                    "NotificationConfigurations",
+                    Identity::CorrelatedKey(vec![
+                        IdentityField::Selected(path("AutoScalingGroupName")?),
+                        IdentityField::Selected(path("TopicARN")?),
+                        IdentityField::Selected(path("NotificationType")?),
+                    ]),
+                    Scope::Region,
+                    token("NextToken", "NextToken")?,
+                )?
+            },
         ),
     ])
 }
@@ -281,16 +295,14 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "DescribeTrafficSources",
-            deferred_missing_binding(
-                &["AutoScalingGroupName"],
-                "Gets information about the traffic sources for the specified Auto Scaling group. You can optionally provide a traffic source type. If you provide a traffic source type, then the results only include that traffic source type. If…",
+            deferred(
+                "Traffic-source association and status data are already represented in the parent AutoScalingGroup.TrafficSources property; this operation exposes no separate resource.",
             ),
         ),
         (
             "DescribeWarmPool",
-            deferred_missing_binding(
-                &["AutoScalingGroupName"],
-                "Gets information about a warm pool and its instances. For more information, see Warm pools for Amazon EC2 Auto Scaling in the Amazon EC2 Auto Scaling User Guide .",
+            deferred(
+                "This operation's Instances collection maps to AWS::EC2::Instance by InstanceId and duplicates EC2 runtime instance inventory; no distinct warm-pool configuration kind is available here.",
             ),
         ),
         (

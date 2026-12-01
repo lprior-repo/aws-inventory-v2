@@ -72,6 +72,21 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         kind: "AWS::Cognito::UserPool",
     },
     OperationMapping {
+        service: "cognito-identity-provider",
+        operation: "ListCIMDPolicies",
+        kind: "AWS::ApiOnly::CognitoCIMDPolicy",
+    },
+    OperationMapping {
+        service: "cognito-identity-provider",
+        operation: "ListClientMetadataURLs",
+        kind: "AWS::ApiOnly::CognitoClientMetadataURL",
+    },
+    OperationMapping {
+        service: "cognito-identity-provider",
+        operation: "ListPointInTimeRecoveries",
+        kind: "AWS::ApiOnly::CognitoPointInTimeRecovery",
+    },
+    OperationMapping {
         service: "cognito-identity",
         operation: "DescribeIdentityPool",
         kind: "AWS::Cognito::IdentityPool",

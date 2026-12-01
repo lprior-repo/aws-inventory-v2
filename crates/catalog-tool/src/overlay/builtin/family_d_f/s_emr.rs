@@ -1,4 +1,6 @@
-use super::support::{arn, bound, fixed_value, inventory, key, queried, reviewed, token};
+use super::support::{
+    arn, bound, correlated, fixed_value, inventory, key, queried, reviewed, token,
+};
 use crate::classes::DenyReason;
 use crate::overlay::{FixedValue, NameError, ServiceOverlay};
 
@@ -66,6 +68,60 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                     &["StudioId", "IdentityType", "IdentityId", "SessionPolicyArn"],
                 )?,
                 &[("StudioId", "ListStudios", "StudioId")],
+            )?,
+            bound(
+                queried(
+                    inventory(
+                        "ListInstanceFleets",
+                        "InstanceFleets",
+                        correlated(&["ClusterId"], &["Id"])?,
+                        token("Marker", "Marker")?,
+                    )?,
+                    &[
+                        "Id",
+                        "Name",
+                        "Status",
+                        "InstanceFleetType",
+                        "TargetOnDemandCapacity",
+                        "TargetSpotCapacity",
+                        "ProvisionedOnDemandCapacity",
+                        "ProvisionedSpotCapacity",
+                    ],
+                )?,
+                &[("ClusterId", "ListClusters", "Id")],
+            )?,
+            bound(
+                queried(
+                    inventory(
+                        "ListInstanceGroups",
+                        "InstanceGroups",
+                        correlated(&["ClusterId"], &["Id"])?,
+                        token("Marker", "Marker")?,
+                    )?,
+                    &[
+                        "Id",
+                        "Name",
+                        "InstanceGroupType",
+                        "Market",
+                        "InstanceType",
+                        "RequestedInstanceCount",
+                        "RunningInstanceCount",
+                        "Status",
+                    ],
+                )?,
+                &[("ClusterId", "ListClusters", "Id")],
+            )?,
+            bound(
+                queried(
+                    inventory(
+                        "ListSteps",
+                        "Steps",
+                        correlated(&["ClusterId"], &["Id"])?,
+                        token("Marker", "Marker")?,
+                    )?,
+                    &["Id", "Name", "Status", "ActionOnFailure"],
+                )?,
+                &[("ClusterId", "ListClusters", "Id")],
             )?,
         ],
         &[

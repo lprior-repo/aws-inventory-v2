@@ -38,6 +38,10 @@ relation	AWS::EC2::ClientVpnEndpoint	VpcId	AWS::EC2::VPC	VpcId	IN_VPC	account_re
 relation	AWS::EC2::CustomerGateway	CertificateArn	AWS::CertificateManager::Certificate	CertificateArn	USES_CERTIFICATE	account_region
 relation	AWS::EC2::EIP	InstanceId	AWS::EC2::Instance	InstanceId	USES_INSTANCE	account_region
 relation	AWS::EC2::Host	OutpostArn	AWS::Outposts::Outpost	OutpostArn	REFERENCES	account_region
+relation-held	AWS::EC2::Instance	NetworkInterfaces.NetworkInterfaceId	AWS::EC2::NetworkInterface	NetworkInterfaceId	USES_NETWORK_INTERFACE	account_region
+relation-held	AWS::EC2::Instance	NetworkInterfaces.SubnetId	AWS::EC2::Subnet	SubnetId	IN_SUBNET	account_region
+relation	AWS::EC2::Instance	SubnetId	AWS::EC2::Subnet	SubnetId	IN_SUBNET	account_region
+relation	AWS::EC2::Instance	VpcId	AWS::EC2::VPC	VpcId	IN_VPC	account_region
 relation-held	AWS::EC2::InstanceConnectEndpoint	SecurityGroupIds	AWS::EC2::SecurityGroup	GroupId	USES_SECURITY_GROUP	account_region
 relation	AWS::EC2::InstanceConnectEndpoint	SubnetId	AWS::EC2::Subnet	SubnetId	IN_SUBNET	account_region
 relation	AWS::EC2::InstanceConnectEndpoint	VpcId	AWS::EC2::VPC	VpcId	IN_VPC	account_region
@@ -90,6 +94,7 @@ relation	AWS::EC2::TransitGatewayVpcAttachment	TransitGatewayId	AWS::EC2::Transi
 relation	AWS::EC2::TransitGatewayVpcAttachment	VpcId	AWS::EC2::VPC	VpcId	IN_VPC	account_region
 relation-held	AWS::EC2::VPCEndpoint	SubnetIds	AWS::EC2::Subnet	SubnetId	USES_SUBNET	account_region
 relation	AWS::EC2::VPCEndpoint	VpcId	AWS::EC2::VPC	VpcId	IN_VPC	account_region
+relation	AWS::EC2::VPNConnection	TransitGatewayId	AWS::EC2::TransitGateway	TransitGatewayId	USES_TRANSIT_GATEWAY	account_region
 relation-held	AWS::EC2::VerifiedAccessEndpoint	CidrOptions.SubnetIds	AWS::EC2::Subnet	SubnetId	USES_SUBNET	account_region
 relation	AWS::EC2::VerifiedAccessEndpoint	DomainCertificateArn	AWS::CertificateManager::Certificate	CertificateArn	USES_CERTIFICATE	account_region
 relation	AWS::EC2::VerifiedAccessEndpoint	LoadBalancerOptions.LoadBalancerArn	AWS::ElasticLoadBalancingV2::LoadBalancer	LoadBalancerArn	USES_LOAD_BALANCER	account_region
@@ -99,6 +104,7 @@ relation-held	AWS::EC2::VerifiedAccessEndpoint	RdsOptions.SubnetIds	AWS::EC2::Su
 relation-held	AWS::EC2::VerifiedAccessEndpoint	SecurityGroupIds	AWS::EC2::SecurityGroup	GroupId	USES_SECURITY_GROUP	account_region
 relation	AWS::EC2::VerifiedAccessEndpoint	SseSpecification.KmsKeyArn	AWS::KMS::Key	KeyArn	ENCRYPTED_BY	account_region
 relation	AWS::EC2::VerifiedAccessGroup	SseSpecification.KmsKeyArn	AWS::KMS::Key	KeyArn	ENCRYPTED_BY	account_region
+relation	AWS::EC2::VerifiedAccessTrustProvider	SseSpecification.KmsKeyArn	AWS::KMS::Key	KeyArn	ENCRYPTED_BY	account_region
 relation	AWS::EC2::Volume	KmsKeyId	AWS::KMS::Key	KeyArn	ENCRYPTED_BY	account_region
 relation	AWS::EC2::Volume	SnapshotId	AWS::EC2::Snapshot	SnapshotId	USES_SNAPSHOT	account_region
 relation	AWS::EFS::FileSystem	KmsKeyId	AWS::KMS::Key	KeyArn	ENCRYPTED_BY	account_region
@@ -106,6 +112,11 @@ relation	AWS::EMR::Studio	VpcId	AWS::EC2::VPC	VpcId	IN_VPC	account_region
 relation	AWS::ElastiCache::ServerlessCache	KmsKeyId	AWS::KMS::Key	KeyArn	ENCRYPTED_BY	account_region
 relation-held	AWS::ElastiCache::ServerlessCache	SecurityGroupIds	AWS::EC2::SecurityGroup	GroupId	USES_SECURITY_GROUP	account_region
 relation-held	AWS::ElastiCache::ServerlessCache	SubnetIds	AWS::EC2::Subnet	SubnetId	USES_SUBNET	account_region
+relation-held	AWS::ElasticLoadBalancingV2::Listener	Certificates.CertificateArn	AWS::CertificateManager::Certificate	CertificateArn	REFERENCES	account_region
+relation-held	AWS::ElasticLoadBalancingV2::Listener	DefaultActions.ForwardConfig.TargetGroups.TargetGroupArn	AWS::ElasticLoadBalancingV2::TargetGroup	TargetGroupArn	USES_TARGET_GROUP	account_region
+relation-held	AWS::ElasticLoadBalancingV2::Listener	DefaultActions.TargetGroupArn	AWS::ElasticLoadBalancingV2::TargetGroup	TargetGroupArn	USES_TARGET_GROUP	account_region
+relation	AWS::ElasticLoadBalancingV2::Listener	LoadBalancerArn	AWS::ElasticLoadBalancingV2::LoadBalancer	LoadBalancerArn	USES_LOAD_BALANCER	account_region
+relation	AWS::ElasticLoadBalancingV2::Listener	MutualAuthentication.TrustStoreArn	AWS::ElasticLoadBalancingV2::TrustStore	TrustStoreArn	REFERENCES	account_region
 relation-held	AWS::ElasticLoadBalancingV2::LoadBalancer	SecurityGroups	AWS::EC2::SecurityGroup	GroupId	USES_SECURITY_GROUP	account_region
 relation-held	AWS::ElasticLoadBalancingV2::TargetGroup	LoadBalancerArns	AWS::ElasticLoadBalancingV2::LoadBalancer	LoadBalancerArn	TARGET_GROUP_OF	account_region
 relation	AWS::ElasticLoadBalancingV2::TargetGroup	VpcId	AWS::EC2::VPC	VpcId	IN_VPC	account_region
@@ -130,6 +141,12 @@ relation	AWS::MemoryDB::Snapshot	KmsKeyId	AWS::KMS::Key	KeyArn	ENCRYPTED_BY	acco
 relation	AWS::Neptune::DBCluster	KmsKeyId	AWS::KMS::Key	KeyArn	ENCRYPTED_BY	account_region
 relation	AWS::Neptune::EventSubscription	SnsTopicArn	AWS::SNS::Topic	TopicArn	USES_TOPIC	account_region
 relation	AWS::RDS::ClusterSnapshot	VpcId	AWS::EC2::VPC	VpcId	IN_VPC	account_region
+relation	AWS::RDS::DBCluster	KmsKeyId	AWS::KMS::Key	KeyArn	ENCRYPTED_BY	account_region
+relation	AWS::RDS::DBCluster	MasterUserSecret.KmsKeyId	AWS::KMS::Key	KeyArn	ENCRYPTED_BY	account_region
+relation	AWS::RDS::DBCluster	MasterUserSecret.SecretArn	AWS::SecretsManager::Secret	ARN	USES_SECRET	account_region
+relation	AWS::RDS::DBInstance	KmsKeyId	AWS::KMS::Key	KeyArn	ENCRYPTED_BY	account_region
+relation	AWS::RDS::DBInstance	MasterUserSecret.KmsKeyId	AWS::KMS::Key	KeyArn	ENCRYPTED_BY	account_region
+relation	AWS::RDS::DBInstance	MasterUserSecret.SecretArn	AWS::SecretsManager::Secret	ARN	USES_SECRET	account_region
 relation-held	AWS::RDS::DBProxy	Auth.SecretArn	AWS::SecretsManager::Secret	ARN	USES_SECRET	account_region
 relation	AWS::RDS::DBProxy	VpcId	AWS::EC2::VPC	VpcId	IN_VPC	account_region
 relation-held	AWS::RDS::DBProxy	VpcSecurityGroupIds	AWS::EC2::SecurityGroup	GroupId	USES_SECURITY_GROUP	account_region

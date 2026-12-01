@@ -21,7 +21,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         scope: Some(Scope::Region),
         items: Some(ItemSelector::parse("daemonTaskDefinitions")?),
         identity: Some(Identity::Arn(path("arn")?)),
-        fixed: [(path("status")?, FixedValue::String("ALL".to_owned())), (path("maxResults")?, FixedValue::Integer(100))].into_iter().collect(),
+        fixed: [(path("maxResults")?, FixedValue::Integer(100))].into_iter().collect(),
         paginator: Some(Paginator::Token(TokenPair { input: path("nextToken")?, output: path("nextToken")?, optional: false })),
         ..empty()
     }),

@@ -54,6 +54,7 @@ const CFN: &[CfnMapping<'static>] = &[
     CfnMapping::canonical("AWS::SES::EmailIdentityCertificate"),
     CfnMapping::canonical("AWS::SSM::Document"),
     CfnMapping::canonical("AWS::SSM::MaintenanceWindowTarget"),
+    CfnMapping::canonical("AWS::SSM::MaintenanceWindowTask"),
     CfnMapping::canonical("AWS::Wisdom::AIPrompt"),
     CfnMapping::canonical("AWS::Wisdom::AIPromptVersion"),
     CfnMapping::canonical("AWS::S3Tables::Namespace"),
@@ -235,6 +236,11 @@ const OPERATIONS: &[OperationMapping<'static>] = &[
         service: "ssm",
         operation: "DescribeMaintenanceWindowTargets",
         kind: "AWS::SSM::MaintenanceWindowTarget",
+    },
+    OperationMapping {
+        service: "ssm",
+        operation: "DescribeMaintenanceWindowTasks",
+        kind: "AWS::SSM::MaintenanceWindowTask",
     },
     OperationMapping {
         service: "s3files",
@@ -422,6 +428,15 @@ const RELATIONS: &[RelationMapping<'static>] = &[
     },
     RelationMapping {
         source_kind: "AWS::SSM::MaintenanceWindowTarget",
+        source: RelationSource::Request(RelationPath::Fields("WindowId")),
+        target_kind: "AWS::SSM::MaintenanceWindow",
+        target: RelationTarget::SelectedOutput(RelationPath::Fields("WindowId")),
+        relation: "FOR_WINDOW",
+        scope: "account_region",
+        guard: None,
+    },
+    RelationMapping {
+        source_kind: "AWS::SSM::MaintenanceWindowTask",
         source: RelationSource::Request(RelationPath::Fields("WindowId")),
         target_kind: "AWS::SSM::MaintenanceWindow",
         target: RelationTarget::SelectedOutput(RelationPath::Fields("WindowId")),

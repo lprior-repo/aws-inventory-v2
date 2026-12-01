@@ -2,7 +2,7 @@ use super::*;
 
 #[derive(Debug)]
 pub(super) struct Bucket {
-    pub(super) in_flight: Semaphore,
+    pub(super) concurrency: AdaptiveConcurrency,
     pub(super) dispatch: Semaphore,
     pub(super) state: Mutex<PacingState>,
     pub(super) rejected: CancellationToken,
@@ -45,7 +45,7 @@ impl Bucket {
 
     pub(super) fn new(limits: ValidatedLimits) -> Self {
         Self {
-            in_flight: Semaphore::new(limits.concurrency),
+            concurrency: AdaptiveConcurrency::new(limits.concurrency),
             dispatch: Semaphore::new(1),
             state: Mutex::new(PacingState {
                 last_start: None,
@@ -89,6 +89,7 @@ impl Bucket {
     }
 
     pub(super) fn feedback<T>(&self, result: &Result<T, ApiError>) -> Result<(), ApiError> {
+        self.concurrency.feedback(result);
         let outcome = self
             .state
             .lock()

@@ -1,3 +1,4 @@
+mod config;
 mod graph_failures;
 pub(crate) mod isolation;
 mod postgres;

@@ -1,3 +1,4 @@
+use super::latency::{ApiLatencyMetrics, Histogram};
 use std::{
     collections::BTreeMap,
     sync::{
@@ -27,6 +28,10 @@ pub struct Statistics {
 
     pub handshake_ns: u64,
 
+    pub handshake_p99_ns: u64,
+
+    pub handshake_max_ns: u64,
+
     pub hosts: usize,
 
     pub idle_pool_evictions: usize,
@@ -50,6 +55,8 @@ pub(super) struct Counters {
     timeouts: AtomicUsize,
     http2: AtomicUsize,
     handshake_ns: AtomicU64,
+    handshake_histogram: Histogram,
+    api_latency: ApiLatencyMetrics,
     idle_pool_evictions: AtomicUsize,
     connection_admission_wait_ns: AtomicU64,
     hosts: Mutex<BTreeMap<Box<str>, usize>>,
@@ -108,6 +115,21 @@ impl Counters {
             .update(Ordering::Relaxed, Ordering::Relaxed, |value| {
                 value.saturating_add(nanos)
             });
+        self.handshake_histogram.record(elapsed);
+    }
+
+    pub(super) fn record_successful_api_latency(&self, service: &str, elapsed: Duration) {
+        self.api_latency.record(service, elapsed);
+    }
+    pub(super) fn register_successful_api_latency_services<'a>(
+        &self,
+        services: impl IntoIterator<Item = &'a str>,
+    ) {
+        self.api_latency.register_services(services);
+    }
+
+    pub(super) fn successful_api_latency(&self) -> super::latency::ApiLatencySummary {
+        self.api_latency.summary()
     }
 
     pub(super) fn connected(&self, authority: &str) {
@@ -129,6 +151,7 @@ impl Counters {
     pub(super) fn snapshot(&self) -> Statistics {
         let requests_sent = self.requests.load(Ordering::Relaxed);
         let connections_opened = self.opened.load(Ordering::Relaxed);
+        let handshake = self.handshake_histogram.summary();
         Statistics {
             connections_opened,
             connections_open: self.open.load(Ordering::Relaxed),
@@ -138,6 +161,8 @@ impl Counters {
             bytes_read: self.read.load(Ordering::Relaxed),
             http2_requests: self.http2.load(Ordering::Relaxed),
             handshake_ns: self.handshake_ns.load(Ordering::Relaxed),
+            handshake_p99_ns: handshake.p99_ns,
+            handshake_max_ns: handshake.max_ns,
             hosts: self.hosts().len(),
             idle_pool_evictions: self.idle_pool_evictions.load(Ordering::Relaxed),
             connection_admission_wait_ns: self.connection_admission_wait_ns.load(Ordering::Relaxed),
@@ -152,6 +177,7 @@ impl Counters {
 #[cfg(test)]
 mod tests {
     use super::{Counters, HostConnections, MAX_HOSTS};
+    use std::time::Duration;
 
     #[test]
     fn given_more_authorities_than_the_bound_when_recorded_then_later_ones_are_dropped() {
@@ -191,5 +217,18 @@ mod tests {
             ]
         );
         assert_eq!(counters.snapshot().hosts, 2);
+    }
+
+    #[test]
+    fn given_handshake_durations_when_snapshotted_then_p99_and_exact_max_are_reported() {
+        let counters = Counters::default();
+        [2, 4, 8, 16]
+            .into_iter()
+            .for_each(|nanos| counters.handshake(Duration::from_nanos(nanos)));
+
+        let statistics = counters.snapshot();
+        assert_eq!(statistics.handshake_ns, 30);
+        assert_eq!(statistics.handshake_p99_ns, 31);
+        assert_eq!(statistics.handshake_max_ns, 16);
     }
 }

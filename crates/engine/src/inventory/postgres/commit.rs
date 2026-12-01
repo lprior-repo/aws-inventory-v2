@@ -15,12 +15,11 @@ mod scope_members;
 mod tags;
 mod validation;
 
-use super::config::DirectCopy;
 use super::{PgStore, completion, outbox, references as reconciliation};
 use crate::inventory::relation_permissions::{SourceAuthority, page_authority};
 use crate::inventory::{
-    BatchCommit, ChangeStats, CommitResult, PageCommit, ScopeFinish, StoreError, WorkCommit,
-    WorkCommitResult, WorkLease,
+    BatchCommit, BatchFailure, ChangeStats, CommitResult, PageCommit, ScopeFinish, StoreError,
+    WorkBatchFailure, WorkCommit, WorkCommitResult, WorkLease,
 };
 use facets::Context;
 use grants::Grant;
@@ -67,14 +66,19 @@ impl PgStore {
     /// receipt protocol. Do not retry that error by treating pages as uncommitted.
     pub async fn commit_batch(
         &self,
-        batch: &[BatchCommit],
-    ) -> Result<Vec<(CommitResult, Option<WorkLease>)>, StoreError> {
-        crate::inventory::batch::validate(batch)?;
-        let outcomes = self.execute::<batching::Many>(batch).await?;
+        batch: Vec<BatchCommit>,
+    ) -> Result<Vec<(CommitResult, Option<WorkLease>)>, BatchFailure> {
+        if let Err(error) = crate::inventory::batch::validate(&batch) {
+            return Err(BatchFailure::new(batch, error));
+        }
+        let outcomes = match self.execute::<batching::Many>(&batch).await {
+            Ok(outcomes) => outcomes,
+            Err(error) => return Err(BatchFailure::new(batch, error)),
+        };
         Ok(outcomes
             .into_iter()
             .zip(batch)
-            .map(|(outcome, item)| outcome.borrowed(&item.page))
+            .map(|(outcome, item)| outcome.owned(item.page))
             .collect())
     }
 
@@ -84,11 +88,19 @@ impl PgStore {
     /// SQLx errors retain the existing ambiguous-acknowledgement contract.
     pub async fn commit_work_batch(
         &self,
-        batch: &[WorkCommit],
-    ) -> Result<Vec<WorkCommitResult>, StoreError> {
-        crate::inventory::batch::validate_work(batch)?;
-        let prepared = batching::Prepared::work(&self.registry, batch)?;
-        let outcomes = self.execute_prepared::<batching::Many>(&prepared).await?;
+        batch: Vec<WorkCommit>,
+    ) -> Result<Vec<WorkCommitResult>, WorkBatchFailure> {
+        if let Err(error) = crate::inventory::batch::validate_work(&batch) {
+            return Err(WorkBatchFailure::new(batch, error));
+        }
+        let prepared = match batching::Prepared::work(&self.registry, &batch) {
+            Ok(prepared) => prepared,
+            Err(error) => return Err(WorkBatchFailure::new(batch, error)),
+        };
+        let outcomes = match self.execute_prepared::<batching::Many>(&prepared).await {
+            Ok(outcomes) => outcomes,
+            Err(error) => return Err(WorkBatchFailure::new(batch, error)),
+        };
         Ok(outcomes
             .into_iter()
             .zip(batch)
@@ -323,15 +335,7 @@ async fn persist(
     if !plan.covers(&states) {
         return Ok(None);
     }
-    write(
-        tx,
-        &context,
-        &states,
-        &grants,
-        store.config.copy_min_rows(),
-        store.config.direct_copy(),
-    )
-    .await?;
+    write(tx, &context, &states, &grants, store.config.copy_min_rows()).await?;
     let tags = tags::persist(tx, page).await?;
     scope_members::persist(tx, page).await?;
     pending.enqueue(&projection(&states, tags));
@@ -385,14 +389,12 @@ async fn write(
     context: &Context<'_>,
     states: &BTreeMap<&ResourceKey, State<'_>>,
     grants: &[Grant<'_>],
-    copy_min_rows: Option<std::num::NonZeroUsize>,
-    direct_copy: DirectCopy,
+    copy_min_rows: usize,
 ) -> Result<(), StoreError> {
     if states.is_empty() {
         return Ok(());
     }
-    let direct = if direct_copy == DirectCopy::Enabled
-        && copy_min_rows.is_some_and(|min| changed_rows(states) >= min.get())
+    let direct = if changed_rows(states) >= copy_min_rows
         && states.values().all(|state| state.old_hash.is_none())
     {
         try_direct(tx, context, states).await?
@@ -408,7 +410,7 @@ async fn write(
             copy_min_rows,
         )
         .await?;
-        kind_rows::persist(tx, context.registry, states, copy_min_rows).await?;
+        kind_rows::persist(tx, context.registry, states, Some(copy_min_rows)).await?;
     }
     facet_write::persist(tx, states, context).await?;
     grants::persist(tx, grants, &context.identity.source).await?;

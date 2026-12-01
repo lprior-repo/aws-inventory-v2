@@ -86,4 +86,49 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         operation: "DescribeVolumes",
         kind: "AWS::FSx::Volume",
     },
+    OperationMapping {
+        service: "fsx",
+        operation: "DescribeClusterPeers",
+        kind: "AWS::ApiOnly::FSxClusterPeer",
+    },
+    OperationMapping {
+        service: "fsx",
+        operation: "DescribeSnapmirrorPolicies",
+        kind: "AWS::ApiOnly::FSxSnapmirrorPolicy",
+    },
+    OperationMapping {
+        service: "fsx",
+        operation: "DescribeSnapmirrorRelationships",
+        kind: "AWS::ApiOnly::FSxSnapmirrorRelationship",
+    },
+    OperationMapping {
+        service: "fsx",
+        operation: "DescribeSnapshotPolicies",
+        kind: "AWS::ApiOnly::FSxSnapshotPolicy",
+    },
+    OperationMapping {
+        service: "fsx",
+        operation: "DescribeStorageVirtualMachinePeers",
+        kind: "AWS::ApiOnly::FSxStorageVirtualMachinePeer",
+    },
+    OperationMapping {
+        service: "ec2",
+        operation: "GetAssociatedIpv6PoolCidrs",
+        kind: "AWS::ApiOnly::Ec2Ipv6PoolCidrAssociation",
+    },
+    OperationMapping {
+        service: "ec2",
+        operation: "GetGroupsForCapacityReservation",
+        kind: "AWS::ApiOnly::Ec2CapacityReservationGroupAssociation",
+    },
+    OperationMapping {
+        service: "ec2",
+        operation: "GetTransitGatewayAttachmentPropagations",
+        kind: "AWS::EC2::TransitGatewayRouteTablePropagation",
+    },
+    OperationMapping {
+        service: "ec2",
+        operation: "GetTransitGatewayRouteTableAssociations",
+        kind: "AWS::EC2::TransitGatewayRouteTableAssociation",
+    },
 ];

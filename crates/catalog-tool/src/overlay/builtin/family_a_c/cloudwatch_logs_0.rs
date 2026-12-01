@@ -1,6 +1,8 @@
+use super::super::{empty, name, path};
 use super::support::*;
 use crate::overlay::{
-    ExecutionBranch, IdentityBranch, IdentityChoice, IdentityLeaf, IdentityPredicate,
+    ExecutionBranch, IdentityBranch, IdentityChoice, IdentityField, IdentityLeaf,
+    IdentityPredicate, ItemSelector,
 };
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -479,10 +481,26 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "DescribeSubscriptionFilters",
-            deferred_missing_binding(
-                &["logGroupName"],
-                "Lists the subscription filters for the specified log group. You can list all the subscription filters or filter the results by prefix. The results are ASCII-sorted by filter name.",
-            ),
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                scope: Some(Scope::Region),
+                items: Some(ItemSelector::parse("subscriptionFilters")?),
+                bind: [(
+                    path("logGroupName")?,
+                    Binding::From {
+                        operation: name("ListLogGroups")?,
+                        path: path("logGroupName")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                identity: Some(Identity::CorrelatedKey(vec![
+                    IdentityField::Request(path("logGroupName")?),
+                    IdentityField::Selected(path("filterName")?),
+                ])),
+                paginator: Some(token("nextToken", "nextToken")?),
+                ..empty()
+            },
         ),
         (
             "DisassociateKmsKey",

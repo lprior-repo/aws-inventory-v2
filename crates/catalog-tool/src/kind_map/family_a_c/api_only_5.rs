@@ -58,6 +58,10 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         reason: "Connect Health domain summaries identify a health-domain namespace, not Connect Customer instances or Cases domains; no exact pinned health-domain type.",
     },
     ApiOnlyMapping {
+        kind: "AWS::ApiOnly::ConnectHealthDataset",
+        reason: "Connect Health dataset summaries identify a health-domain dataset namespace, not a Connect Customer instance or patient content; no exact pinned CFN dataset type.",
+    },
+    ApiOnlyMapping {
         kind: "AWS::ApiOnly::ContinuumCollector",
         reason: "Continuum collector summaries identify discovery collectors rather than discovered cloud resources; no exact pinned Continuum collector type.",
     },

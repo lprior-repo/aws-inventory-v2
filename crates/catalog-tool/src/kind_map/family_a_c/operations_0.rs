@@ -82,6 +82,21 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         kind: "AWS::ApiOnly::AgentRegistryRegistry",
     },
     OperationMapping {
+        service: "agent-registry-control",
+        operation: "GetPublisher",
+        kind: "AWS::ApiOnly::AgentRegistryControlPublisher",
+    },
+    OperationMapping {
+        service: "agent-registry-control",
+        operation: "ListPublisherAssociations",
+        kind: "AWS::ApiOnly::AgentRegistryControlPublisherAssociation",
+    },
+    OperationMapping {
+        service: "agent-registry-control",
+        operation: "ListPublishers",
+        kind: "AWS::ApiOnly::AgentRegistryControlPublisher",
+    },
+    OperationMapping {
         service: "aiops",
         operation: "GetInvestigationGroup",
         kind: "AWS::AIOps::InvestigationGroup",

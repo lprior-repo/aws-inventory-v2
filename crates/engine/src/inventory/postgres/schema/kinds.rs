@@ -62,7 +62,7 @@ async fn create(tx: &mut Transaction<'_, Postgres>, schema: &KindSchema) -> Resu
 fn definition(schema: &KindSchema) -> Result<sqlx::QueryBuilder<Postgres>, StoreError> {
     identifier(schema.table().as_str())?;
     let mut query = sqlx::QueryBuilder::new("CREATE TABLE inventory.\"");
-    query.push(schema.table().as_str()).push("\"(account text NOT NULL,region text NOT NULL,id text NOT NULL,content_hash bytea NOT NULL,first_seen bigint NOT NULL,last_changed bigint NOT NULL,record bytea NOT NULL,nested jsonb");
+    query.push(schema.table().as_str()).push("\"(account text NOT NULL,region text NOT NULL,id text NOT NULL,content_hash bytea NOT NULL,first_seen bigint NOT NULL,last_changed bigint NOT NULL,record bytea NOT NULL");
     schema.columns().iter().try_for_each(|column| {
         identifier(column.name())?;
         query.push(",\"").push(column.name()).push("\" ");

@@ -151,7 +151,7 @@ pub(super) const DECISIONS: &[(&str, Decision)] = &[
     (
         "ListConfigurationPolicyAssociations",
         Decision::Deferred(
-            "Policy associations contain organization account/OU/root targets rather than one caller-owned regional resource. Requires home-Region routing plus target-kind-aware association identity.",
+            "ConfigurationPolicyAssociationSummary has no required members (ConfigurationPolicyId, TargetId, TargetType all optional), so no total item identity exists.",
         ),
     ),
     (
@@ -167,7 +167,7 @@ pub(super) const DECISIONS: &[(&str, Decision)] = &[
     (
         "ListStandardsControlAssociations",
         Decision::Deferred(
-            "Required selectors SecurityControlId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members StandardsControlAssociationSummaries, NextToken. Pinned purpose: Specifies whether a control is currently enabled or disabled in each enabled standard in the calling account. This operation omits standards control associations for standard subscriptions where StandardsControlsUpdatable has value NOT_READY_FOR_UPDA",
+            "SecurityControlId is required but binds to ListSecurityControlDefinitions, which is denied as ReferenceData; no callable owned parent exists for the control id.",
         ),
     ),
     (

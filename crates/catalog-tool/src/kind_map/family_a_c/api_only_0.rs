@@ -34,6 +34,14 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         reason: "Agent Registry control-plane registry definitions govern discovery and record approval, not AgentCore runtime deployment; no matching pinned registry type.",
     },
     ApiOnlyMapping {
+        kind: "AWS::ApiOnly::AgentRegistryControlPublisher",
+        reason: "Agent Registry publishers are domain-verification resources with no matching pinned CloudFormation type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::AgentRegistryControlPublisherAssociation",
+        reason: "Agent Registry publisher associations are approval-workflow resources with no matching pinned CloudFormation type.",
+    },
+    ApiOnlyMapping {
         kind: "AWS::ApiOnly::ApiGatewayV2PortalProduct",
         reason: "API Gateway portal product publication metadata is distinct from an API, stage, or developer portal; no matching pinned portal-product type.",
     },
@@ -54,8 +62,24 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         reason: "AppIntegrations event integration client association metadata has its own association ARN and is distinct from EventIntegration; no matching pinned CFN association type.",
     },
     ApiOnlyMapping {
+        kind: "AWS::ApiOnly::AppMonetizationApp",
+        reason: "App Monetization apps are caller-owned top-level monetization resources with no exact CloudFormation type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::AppMonetizationOneTimePrice",
+        reason: "App Monetization one-time prices are customer-authored price and metric-capacity configuration with no exact CloudFormation type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::AppMonetizationPlan",
+        reason: "App Monetization plans are customer-authored pricing and included-usage configuration with no exact CloudFormation type.",
+    },
+    ApiOnlyMapping {
         kind: "AWS::ApiOnly::ApplicationCostProfilerReportDefinition",
         reason: "Application Cost Profiler report schedules and destination settings are not CUR report definitions despite similar names; no exact pinned profiler-report type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::ApplicationSignalsGroupingAttributeDefinition",
+        reason: "Application Signals grouping attribute definitions are account-owned nested grouping configuration; the pinned CFN type represents the aggregate configuration, not an individual definition.",
     },
     ApiOnlyMapping {
         kind: "AWS::ApiOnly::AppRunnerConnection",

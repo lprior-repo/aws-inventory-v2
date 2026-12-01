@@ -37,6 +37,11 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         kind: "AWS::CodeCommit::Repository",
     },
     OperationMapping {
+        service: "codecommit",
+        operation: "ListBranches",
+        kind: "AWS::ApiOnly::CodeCommitBranch",
+    },
+    OperationMapping {
         service: "codeconnections",
         operation: "GetConnection",
         kind: "AWS::CodeStarConnections::Connection",

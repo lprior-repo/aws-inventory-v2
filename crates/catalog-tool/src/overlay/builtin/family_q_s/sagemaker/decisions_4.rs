@@ -109,12 +109,6 @@ pub(super) const DECISIONS: &[(&str, Decision)] = &[
         ),
     ),
     (
-        "ListClusterNodes",
-        Decision::Deferred(
-            "Required selectors ClusterName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members NextToken, ClusterNodeSummaries. Pinned purpose: Retrieves the list of instances (also called nodes interchangeably) in a SageMaker HyperPod cluster.",
-        ),
-    ),
-    (
         "ListClusterOperations",
         Decision::Deferred(
             "Required selectors ClusterName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members NextToken, ClusterOperationSummaries. Pinned purpose: Retrieves a list of operation summaries for a specified HyperPod cluster, such as scaling operations and deep health checks. The operation supports filtering, sorting, and pagination of results.",
@@ -167,12 +161,6 @@ pub(super) const DECISIONS: &[(&str, Decision)] = &[
         ),
     ),
     (
-        "ListModelCardVersions",
-        Decision::Deferred(
-            "Required selectors ModelCardName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ModelCardVersionSummaryList, NextToken. Pinned purpose: List existing versions of an Amazon SageMaker Model Card.",
-        ),
-    ),
-    (
         "ListModelMetadata",
         Decision::Denied(DenyReason::ReferenceData),
     ),
@@ -215,7 +203,7 @@ pub(super) const DECISIONS: &[(&str, Decision)] = &[
     (
         "ListPipelineVersions",
         Decision::Deferred(
-            "Required selectors PipelineName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members PipelineVersionSummaries, NextToken. Pinned purpose: Gets a list of all versions of the pipeline.",
+            "Required PipelineName would bind to ListPipelines.PipelineName, which is optional in PipelineSummary; no guaranteed parent binding exists.",
         ),
     ),
     (

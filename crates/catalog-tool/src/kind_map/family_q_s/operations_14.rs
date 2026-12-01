@@ -186,4 +186,59 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         operation: "ListTrafficPolicyInstancesByHostedZone",
         kind: "AWS::Route53::TrafficPolicyInstance",
     },
+    OperationMapping {
+        service: "sso-admin",
+        operation: "ListAccountsForProvisionedPermissionSet",
+        kind: "AWS::ApiOnly::SSOProvisionedAccount",
+    },
+    OperationMapping {
+        service: "sso-admin",
+        operation: "ListApplicationAssignments",
+        kind: "AWS::ApiOnly::SSOApplicationAssignment",
+    },
+    OperationMapping {
+        service: "sso-admin",
+        operation: "ListApplicationAccessScopes",
+        kind: "AWS::ApiOnly::SSOApplicationAccessScope",
+    },
+    OperationMapping {
+        service: "resiliencehubv2",
+        operation: "ListTests",
+        kind: "AWS::ApiOnly::ResilienceHubV2Test",
+    },
+    OperationMapping {
+        service: "resiliencehubv2",
+        operation: "ListInputSources",
+        kind: "AWS::ApiOnly::ResilienceHubV2InputSource",
+    },
+    OperationMapping {
+        service: "sso-admin",
+        operation: "ListAccountAssignments",
+        kind: "AWS::ApiOnly::SSOAccountAssignment",
+    },
+    OperationMapping {
+        service: "sso-admin",
+        operation: "ListApplicationAuthenticationMethods",
+        kind: "AWS::ApiOnly::SSOApplicationAuthenticationMethod",
+    },
+    OperationMapping {
+        service: "ssm",
+        operation: "ListAssociationVersions",
+        kind: "AWS::ApiOnly::SSMAssociationVersion",
+    },
+    OperationMapping {
+        service: "route-53",
+        operation: "ListCidrLocations",
+        kind: "AWS::ApiOnly::Route53CidrLocation",
+    },
+    OperationMapping {
+        service: "rds",
+        operation: "DescribeDBParameters",
+        kind: "AWS::ApiOnly::RdsDBParameter",
+    },
+    OperationMapping {
+        service: "rds",
+        operation: "DescribeDBClusterParameters",
+        kind: "AWS::ApiOnly::RdsDBClusterParameter",
+    },
 ];

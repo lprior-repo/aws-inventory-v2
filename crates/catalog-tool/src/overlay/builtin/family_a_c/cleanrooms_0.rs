@@ -536,9 +536,8 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListCollaborationAnalysisTemplates",
-            deferred_missing_binding(
-                &["collaborationIdentifier"],
-                "Lists analysis templates within a collaboration.",
+            deferred(
+                "ListCollaborations includes collaborations the caller owns, is active in, or was invited to; without an owner-only filter, this can inventory partner-owned analysis templates.",
             ),
         ),
         (
@@ -550,30 +549,26 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListCollaborationConfiguredAudienceModelAssociations",
-            deferred_missing_binding(
-                &["collaborationIdentifier"],
-                "Lists configured audience model associations within a collaboration.",
+            deferred(
+                "ListCollaborations includes collaborations the caller owns, is active in, or was invited to; without an owner-only filter, this can inventory partner-owned audience-model associations.",
             ),
         ),
         (
             "ListCollaborationIdNamespaceAssociations",
-            deferred_missing_binding(
-                &["collaborationIdentifier"],
-                "Returns a list of the ID namespace associations in a collaboration.",
+            deferred(
+                "ListCollaborations includes collaborations the caller owns, is active in, or was invited to; without an owner-only filter, this can inventory partner-owned ID namespace associations.",
             ),
         ),
         (
             "ListCollaborationPrivacyBudgetTemplates",
-            deferred_missing_binding(
-                &["collaborationIdentifier"],
-                "Returns an array that summarizes each privacy budget template in a specified collaboration.",
+            deferred(
+                "ListCollaborations includes collaborations the caller owns, is active in, or was invited to; without an owner-only filter, this can inventory partner-owned privacy-budget templates.",
             ),
         ),
         (
             "ListCollaborationPrivacyBudgets",
-            deferred_missing_binding(
-                &["collaborationIdentifier", "privacyBudgetType"],
-                "Returns an array that summarizes each privacy budget in a specified collaboration. The summary includes the collaboration ARN, creation time, creating account, and privacy budget details.",
+            deferred(
+                "Requires privacyBudgetType and returns current privacy-budget state; ListCollaborations includes partner-owned active or invited collaborations.",
             ),
         ),
     ])
@@ -727,9 +722,8 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListMembers",
-            deferred_missing_binding(
-                &["collaborationIdentifier"],
-                "Lists all members within a collaboration.",
+            deferred(
+                "ListCollaborations includes collaborations the caller owns, joins, or is invited to; member records expose other accounts in shared collaborations, not caller-owned resources.",
             ),
         ),
         (
@@ -768,9 +762,8 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListPrivacyBudgets",
-            deferred_missing_binding(
-                &["membershipIdentifier", "privacyBudgetType"],
-                "Returns detailed information about the privacy budgets in a specified membership.",
+            deferred(
+                "Requires membershipIdentifier and privacyBudgetType and returns current privacy-budget accounting state, not static account-owned resource configuration.",
             ),
         ),
         (
@@ -789,9 +782,8 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListSchemas",
-            deferred_missing_binding(
-                &["collaborationIdentifier"],
-                "Lists the schemas for relations within a collaboration.",
+            deferred(
+                "ListCollaborations includes collaborations the caller owns, joins, or is invited to; this list can expose partner-owned relation schemas without an owner-only filter.",
             ),
         ),
         (
