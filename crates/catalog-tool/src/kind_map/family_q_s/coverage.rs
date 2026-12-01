@@ -1,3 +1,4 @@
+use crate::kind_map::source::operation;
 use crate::kind_map::{
     ApiOnlyMapping, CfnMapping, MappingSource, OperationMapping, ParentRelationMapping,
     RelationMapping, RelationPath, RelationSource, RelationTarget,
@@ -87,216 +88,132 @@ const API: &[ApiOnlyMapping<'static>] = &[
 ];
 
 const OPERATIONS: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "quicksight",
-        operation: "ListActionConnectors",
-        kind: "AWS::QuickSight::ActionConnector",
-    },
-    OperationMapping {
-        service: "quicksight",
-        operation: "ListAgents",
-        kind: "AWS::QuickSight::Agent",
-    },
-    OperationMapping {
-        service: "quicksight",
-        operation: "ListApps",
-        kind: "AWS::ApiOnly::QuickSightApp",
-    },
-    OperationMapping {
-        service: "quicksight",
-        operation: "ListBrands",
-        kind: "AWS::QuickSight::Brand",
-    },
-    OperationMapping {
-        service: "quicksight",
-        operation: "ListDlpSettings",
-        kind: "AWS::QuickSight::DLPSetting",
-    },
-    OperationMapping {
-        service: "quicksight",
-        operation: "ListFlows",
-        kind: "AWS::QuickSight::Flow",
-    },
-    OperationMapping {
-        service: "quicksight",
-        operation: "ListLimitsProfiles",
-        kind: "AWS::QuickSight::LimitsProfile",
-    },
-    OperationMapping {
-        service: "quicksight",
-        operation: "ListOAuthClientApplications",
-        kind: "AWS::QuickSight::OAuthClientApplication",
-    },
-    OperationMapping {
-        service: "quicksight",
-        operation: "ListSpaces",
-        kind: "AWS::QuickSight::Space",
-    },
-    OperationMapping {
-        service: "quicksight",
-        operation: "ListTemplates",
-        kind: "AWS::QuickSight::Template",
-    },
-    OperationMapping {
-        service: "quicksight",
-        operation: "ListTopics",
-        kind: "AWS::QuickSight::Topic",
-    },
-    OperationMapping {
-        service: "quicksight",
-        operation: "ListTopicsV2",
-        kind: "AWS::QuickSight::TopicV2",
-    },
-    OperationMapping {
-        service: "quicksight",
-        operation: "ListGroups",
-        kind: "AWS::QuickSight::Group",
-    },
-    OperationMapping {
-        service: "quicksight",
-        operation: "ListRefreshSchedules",
-        kind: "AWS::QuickSight::RefreshSchedule",
-    },
-    OperationMapping {
-        service: "qbusiness",
-        operation: "ListIndices",
-        kind: "AWS::QBusiness::Index",
-    },
-    OperationMapping {
-        service: "qbusiness",
-        operation: "ListPlugins",
-        kind: "AWS::QBusiness::Plugin",
-    },
-    OperationMapping {
-        service: "qbusiness",
-        operation: "ListWebExperiences",
-        kind: "AWS::QBusiness::WebExperience",
-    },
-    OperationMapping {
-        service: "qbusiness",
-        operation: "ListDataSources",
-        kind: "AWS::QBusiness::DataSource",
-    },
-    OperationMapping {
-        service: "swf",
-        operation: "ListDomains",
-        kind: "AWS::ApiOnly::SWFDomain",
-    },
-    OperationMapping {
-        service: "swf",
-        operation: "ListActivityTypes",
-        kind: "AWS::ApiOnly::SWFActivityType",
-    },
-    OperationMapping {
-        service: "swf",
-        operation: "ListWorkflowTypes",
-        kind: "AWS::ApiOnly::SWFWorkflowType",
-    },
-    OperationMapping {
-        service: "route53globalresolver",
-        operation: "ListGlobalResolvers",
-        kind: "AWS::Route53GlobalResolver::GlobalResolver",
-    },
-    OperationMapping {
-        service: "route53globalresolver",
-        operation: "ListAccessSources",
-        kind: "AWS::Route53GlobalResolver::AccessSource",
-    },
-    OperationMapping {
-        service: "route53globalresolver",
-        operation: "ListFirewallDomainLists",
-        kind: "AWS::Route53GlobalResolver::FirewallDomainList",
-    },
-    OperationMapping {
-        service: "route53globalresolver",
-        operation: "ListHostedZoneAssociations",
-        kind: "AWS::Route53GlobalResolver::HostedZoneAssociation",
-    },
-    OperationMapping {
-        service: "route53globalresolver",
-        operation: "ListDNSViews",
-        kind: "AWS::Route53GlobalResolver::DnsView",
-    },
-    OperationMapping {
-        service: "route53globalresolver",
-        operation: "ListFirewallRules",
-        kind: "AWS::Route53GlobalResolver::FirewallRule",
-    },
-    OperationMapping {
-        service: "rbin",
-        operation: "ListRules",
-        kind: "AWS::Rbin::Rule",
-    },
-    OperationMapping {
-        service: "ssm",
-        operation: "ListDocuments",
-        kind: "AWS::SSM::Document",
-    },
-    OperationMapping {
-        service: "ssm",
-        operation: "DescribeMaintenanceWindowTargets",
-        kind: "AWS::SSM::MaintenanceWindowTarget",
-    },
-    OperationMapping {
-        service: "ssm",
-        operation: "DescribeMaintenanceWindowTasks",
-        kind: "AWS::SSM::MaintenanceWindowTask",
-    },
-    OperationMapping {
-        service: "s3files",
-        operation: "ListAccessPoints",
-        kind: "AWS::S3Files::AccessPoint",
-    },
-    OperationMapping {
-        service: "sagemaker",
-        operation: "ListImageVersions",
-        kind: "AWS::SageMaker::ImageVersion",
-    },
-    OperationMapping {
-        service: "sesv2",
-        operation: "ListEmailIdentityCertificates",
-        kind: "AWS::SES::EmailIdentityCertificate",
-    },
-    OperationMapping {
-        service: "ram",
-        operation: "ListPermissions",
-        kind: "AWS::RAM::Permission",
-    },
-    OperationMapping {
-        service: "route53-recovery-control-config",
-        operation: "ListSafetyRules",
-        kind: "AWS::Route53RecoveryControl::SafetyRule",
-    },
-    OperationMapping {
-        service: "qconnect",
-        operation: "ListAIPrompts",
-        kind: "AWS::Wisdom::AIPrompt",
-    },
-    OperationMapping {
-        service: "qconnect",
-        operation: "ListAIPromptVersions",
-        kind: "AWS::Wisdom::AIPromptVersion",
-    },
-    OperationMapping {
-        service: "s3tables",
-        operation: "ListNamespaces",
-        kind: "AWS::S3Tables::Namespace",
-    },
-    OperationMapping {
-        service: "securitylake",
-        operation: "ListDataLakes",
-        kind: "AWS::SecurityLake::DataLake",
-    },
-    OperationMapping {
-        service: "service-catalog",
-        operation: "ListPrincipalsForPortfolio",
-        kind: "AWS::ServiceCatalog::PortfolioPrincipalAssociation",
-    },
-    OperationMapping {
-        service: "service-catalog",
-        operation: "ListConstraintsForPortfolio",
-        kind: "AWS::ServiceCatalog::LaunchRoleConstraint",
-    },
+    operation(
+        "quicksight",
+        "ListActionConnectors",
+        "AWS::QuickSight::ActionConnector",
+    ),
+    operation("quicksight", "ListAgents", "AWS::QuickSight::Agent"),
+    operation("quicksight", "ListApps", "AWS::ApiOnly::QuickSightApp"),
+    operation("quicksight", "ListBrands", "AWS::QuickSight::Brand"),
+    operation(
+        "quicksight",
+        "ListDlpSettings",
+        "AWS::QuickSight::DLPSetting",
+    ),
+    operation("quicksight", "ListFlows", "AWS::QuickSight::Flow"),
+    operation(
+        "quicksight",
+        "ListLimitsProfiles",
+        "AWS::QuickSight::LimitsProfile",
+    ),
+    operation(
+        "quicksight",
+        "ListOAuthClientApplications",
+        "AWS::QuickSight::OAuthClientApplication",
+    ),
+    operation("quicksight", "ListSpaces", "AWS::QuickSight::Space"),
+    operation("quicksight", "ListTemplates", "AWS::QuickSight::Template"),
+    operation("quicksight", "ListTopics", "AWS::QuickSight::Topic"),
+    operation("quicksight", "ListTopicsV2", "AWS::QuickSight::TopicV2"),
+    operation("quicksight", "ListGroups", "AWS::QuickSight::Group"),
+    operation(
+        "quicksight",
+        "ListRefreshSchedules",
+        "AWS::QuickSight::RefreshSchedule",
+    ),
+    operation("qbusiness", "ListIndices", "AWS::QBusiness::Index"),
+    operation("qbusiness", "ListPlugins", "AWS::QBusiness::Plugin"),
+    operation(
+        "qbusiness",
+        "ListWebExperiences",
+        "AWS::QBusiness::WebExperience",
+    ),
+    operation("qbusiness", "ListDataSources", "AWS::QBusiness::DataSource"),
+    operation("swf", "ListDomains", "AWS::ApiOnly::SWFDomain"),
+    operation("swf", "ListActivityTypes", "AWS::ApiOnly::SWFActivityType"),
+    operation("swf", "ListWorkflowTypes", "AWS::ApiOnly::SWFWorkflowType"),
+    operation(
+        "route53globalresolver",
+        "ListGlobalResolvers",
+        "AWS::Route53GlobalResolver::GlobalResolver",
+    ),
+    operation(
+        "route53globalresolver",
+        "ListAccessSources",
+        "AWS::Route53GlobalResolver::AccessSource",
+    ),
+    operation(
+        "route53globalresolver",
+        "ListFirewallDomainLists",
+        "AWS::Route53GlobalResolver::FirewallDomainList",
+    ),
+    operation(
+        "route53globalresolver",
+        "ListHostedZoneAssociations",
+        "AWS::Route53GlobalResolver::HostedZoneAssociation",
+    ),
+    operation(
+        "route53globalresolver",
+        "ListDNSViews",
+        "AWS::Route53GlobalResolver::DnsView",
+    ),
+    operation(
+        "route53globalresolver",
+        "ListFirewallRules",
+        "AWS::Route53GlobalResolver::FirewallRule",
+    ),
+    operation("rbin", "ListRules", "AWS::Rbin::Rule"),
+    operation("ssm", "ListDocuments", "AWS::SSM::Document"),
+    operation(
+        "ssm",
+        "DescribeMaintenanceWindowTargets",
+        "AWS::SSM::MaintenanceWindowTarget",
+    ),
+    operation(
+        "ssm",
+        "DescribeMaintenanceWindowTasks",
+        "AWS::SSM::MaintenanceWindowTask",
+    ),
+    operation("s3files", "ListAccessPoints", "AWS::S3Files::AccessPoint"),
+    operation(
+        "sagemaker",
+        "ListImageVersions",
+        "AWS::SageMaker::ImageVersion",
+    ),
+    operation(
+        "sesv2",
+        "ListEmailIdentityCertificates",
+        "AWS::SES::EmailIdentityCertificate",
+    ),
+    operation("ram", "ListPermissions", "AWS::RAM::Permission"),
+    operation(
+        "route53-recovery-control-config",
+        "ListSafetyRules",
+        "AWS::Route53RecoveryControl::SafetyRule",
+    ),
+    operation("qconnect", "ListAIPrompts", "AWS::Wisdom::AIPrompt"),
+    operation(
+        "qconnect",
+        "ListAIPromptVersions",
+        "AWS::Wisdom::AIPromptVersion",
+    ),
+    operation("s3tables", "ListNamespaces", "AWS::S3Tables::Namespace"),
+    operation(
+        "securitylake",
+        "ListDataLakes",
+        "AWS::SecurityLake::DataLake",
+    ),
+    operation(
+        "service-catalog",
+        "ListPrincipalsForPortfolio",
+        "AWS::ServiceCatalog::PortfolioPrincipalAssociation",
+    ),
+    operation(
+        "service-catalog",
+        "ListConstraintsForPortfolio",
+        "AWS::ServiceCatalog::LaunchRoleConstraint",
+    ),
 ];
 
 const RELATIONS: &[RelationMapping<'static>] = &[

@@ -1,124 +1,97 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "drs",
-        operation: "DescribeLaunchConfigurationTemplates",
-        kind: "AWS::DRS::LaunchConfigurationTemplate",
-    },
-    OperationMapping {
-        service: "drs",
-        operation: "DescribeRecoveryInstances",
-        kind: "AWS::ApiOnly::DRSRecoveryInstance",
-    },
-    OperationMapping {
-        service: "drs",
-        operation: "DescribeReplicationConfigurationTemplates",
-        kind: "AWS::DRS::ReplicationConfigurationTemplate",
-    },
-    OperationMapping {
-        service: "drs",
-        operation: "DescribeSourceNetworks",
-        kind: "AWS::ApiOnly::DRSSourceNetwork",
-    },
-    OperationMapping {
-        service: "drs",
-        operation: "DescribeSourceServers",
-        kind: "AWS::ApiOnly::DRSSourceServer",
-    },
-    OperationMapping {
-        service: "drs",
-        operation: "ListRecoveryPlans",
-        kind: "AWS::ApiOnly::DRSRecoveryPlan",
-    },
-    OperationMapping {
-        service: "drs",
-        operation: "ListRecoveryPlanExecutions",
-        kind: "AWS::ApiOnly::DRSRecoveryPlanExecution",
-    },
-    OperationMapping {
-        service: "dsql",
-        operation: "ListClusters",
-        kind: "AWS::DSQL::Cluster",
-    },
-    OperationMapping {
-        service: "dynamodb-streams",
-        operation: "ListStreams",
-        kind: "AWS::ApiOnly::DynamoDBStream",
-    },
-    OperationMapping {
-        service: "ecr-public",
-        operation: "DescribeRegistries",
-        kind: "AWS::ApiOnly::ECRPublicRegistry",
-    },
-    OperationMapping {
-        service: "ecr-public",
-        operation: "DescribeRepositories",
-        kind: "AWS::ECR::PublicRepository",
-    },
-    OperationMapping {
-        service: "ecr",
-        operation: "DescribeRepositories",
-        kind: "AWS::ECR::Repository",
-    },
-    OperationMapping {
-        service: "ecr",
-        operation: "DescribePullThroughCacheRules",
-        kind: "AWS::ECR::PullThroughCacheRule",
-    },
-    OperationMapping {
-        service: "ecr",
-        operation: "DescribeRepositoryCreationTemplates",
-        kind: "AWS::ECR::RepositoryCreationTemplate",
-    },
-    OperationMapping {
-        service: "drs",
-        operation: "DescribeRecoverySnapshots",
-        kind: "AWS::ApiOnly::DRSRecoverySnapshot",
-    },
-    OperationMapping {
-        service: "ecr",
-        operation: "DescribeReplicationBackfillResults",
-        kind: "AWS::ApiOnly::ECRReplicationBackfillResult",
-    },
-    OperationMapping {
-        service: "ecr",
-        operation: "ListImages",
-        kind: "AWS::ApiOnly::ECRImage",
-    },
-    OperationMapping {
-        service: "ecr",
-        operation: "ListReplicationBackfills",
-        kind: "AWS::ApiOnly::ECRReplicationBackfill",
-    },
-    OperationMapping {
-        service: "ecr-public",
-        operation: "DescribeImageTags",
-        kind: "AWS::ApiOnly::ECRPublicImageTag",
-    },
-    OperationMapping {
-        service: "efs",
-        operation: "DescribeFileSystems",
-        kind: "AWS::EFS::FileSystem",
-    },
-    OperationMapping {
-        service: "efs",
-        operation: "DescribeAccessPoints",
-        kind: "AWS::EFS::AccessPoint",
-    },
-    OperationMapping {
-        service: "efs",
-        operation: "DescribeReplicationConfigurations",
-        kind: "AWS::ApiOnly::EFSReplicationConfiguration",
-    },
-    OperationMapping {
-        service: "efs",
-        operation: "DescribeMountTargets",
-        kind: "AWS::EFS::MountTarget",
-    },
-    OperationMapping {
-        service: "elastic-beanstalk",
-        operation: "DescribeApplications",
-        kind: "AWS::ElasticBeanstalk::Application",
-    },
+    operation(
+        "drs",
+        "DescribeLaunchConfigurationTemplates",
+        "AWS::DRS::LaunchConfigurationTemplate",
+    ),
+    operation(
+        "drs",
+        "DescribeRecoveryInstances",
+        "AWS::ApiOnly::DRSRecoveryInstance",
+    ),
+    operation(
+        "drs",
+        "DescribeReplicationConfigurationTemplates",
+        "AWS::DRS::ReplicationConfigurationTemplate",
+    ),
+    operation(
+        "drs",
+        "DescribeSourceNetworks",
+        "AWS::ApiOnly::DRSSourceNetwork",
+    ),
+    operation(
+        "drs",
+        "DescribeSourceServers",
+        "AWS::ApiOnly::DRSSourceServer",
+    ),
+    operation("drs", "ListRecoveryPlans", "AWS::ApiOnly::DRSRecoveryPlan"),
+    operation(
+        "drs",
+        "ListRecoveryPlanExecutions",
+        "AWS::ApiOnly::DRSRecoveryPlanExecution",
+    ),
+    operation("dsql", "ListClusters", "AWS::DSQL::Cluster"),
+    operation(
+        "dynamodb-streams",
+        "ListStreams",
+        "AWS::ApiOnly::DynamoDBStream",
+    ),
+    operation(
+        "ecr-public",
+        "DescribeRegistries",
+        "AWS::ApiOnly::ECRPublicRegistry",
+    ),
+    operation(
+        "ecr-public",
+        "DescribeRepositories",
+        "AWS::ECR::PublicRepository",
+    ),
+    operation("ecr", "DescribeRepositories", "AWS::ECR::Repository"),
+    operation(
+        "ecr",
+        "DescribePullThroughCacheRules",
+        "AWS::ECR::PullThroughCacheRule",
+    ),
+    operation(
+        "ecr",
+        "DescribeRepositoryCreationTemplates",
+        "AWS::ECR::RepositoryCreationTemplate",
+    ),
+    operation(
+        "drs",
+        "DescribeRecoverySnapshots",
+        "AWS::ApiOnly::DRSRecoverySnapshot",
+    ),
+    operation(
+        "ecr",
+        "DescribeReplicationBackfillResults",
+        "AWS::ApiOnly::ECRReplicationBackfillResult",
+    ),
+    operation("ecr", "ListImages", "AWS::ApiOnly::ECRImage"),
+    operation(
+        "ecr",
+        "ListReplicationBackfills",
+        "AWS::ApiOnly::ECRReplicationBackfill",
+    ),
+    operation(
+        "ecr-public",
+        "DescribeImageTags",
+        "AWS::ApiOnly::ECRPublicImageTag",
+    ),
+    operation("efs", "DescribeFileSystems", "AWS::EFS::FileSystem"),
+    operation("efs", "DescribeAccessPoints", "AWS::EFS::AccessPoint"),
+    operation(
+        "efs",
+        "DescribeReplicationConfigurations",
+        "AWS::ApiOnly::EFSReplicationConfiguration",
+    ),
+    operation("efs", "DescribeMountTargets", "AWS::EFS::MountTarget"),
+    operation(
+        "elastic-beanstalk",
+        "DescribeApplications",
+        "AWS::ElasticBeanstalk::Application",
+    ),
 ];

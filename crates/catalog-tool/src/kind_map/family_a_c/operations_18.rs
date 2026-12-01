@@ -1,104 +1,81 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "config-service",
-        operation: "DescribeConfigRules",
-        kind: "AWS::Config::ConfigRule",
-    },
-    OperationMapping {
-        service: "config-service",
-        operation: "DescribeConfigurationAggregators",
-        kind: "AWS::Config::ConfigurationAggregator",
-    },
-    OperationMapping {
-        service: "config-service",
-        operation: "DescribeConfigurationRecorders",
-        kind: "AWS::Config::ConfigurationRecorder",
-    },
-    OperationMapping {
-        service: "config-service",
-        operation: "DescribeConformancePacks",
-        kind: "AWS::Config::ConformancePack",
-    },
-    OperationMapping {
-        service: "config-service",
-        operation: "DescribeDeliveryChannels",
-        kind: "AWS::Config::DeliveryChannel",
-    },
-    OperationMapping {
-        service: "config-service",
-        operation: "DescribeOrganizationConfigRules",
-        kind: "AWS::Config::OrganizationConfigRule",
-    },
-    OperationMapping {
-        service: "config-service",
-        operation: "DescribeOrganizationConformancePacks",
-        kind: "AWS::Config::OrganizationConformancePack",
-    },
-    OperationMapping {
-        service: "config-service",
-        operation: "DescribeRetentionConfigurations",
-        kind: "AWS::ApiOnly::ConfigRetentionConfiguration",
-    },
-    OperationMapping {
-        service: "config-service",
-        operation: "ListConnectors",
-        kind: "AWS::ApiOnly::ConfigConnector",
-    },
-    OperationMapping {
-        service: "config-service",
-        operation: "ListResourceEvaluations",
-        kind: "AWS::ApiOnly::ConfigResourceEvaluation",
-    },
-    OperationMapping {
-        service: "config-service",
-        operation: "ListStoredQueries",
-        kind: "AWS::Config::StoredQuery",
-    },
-    OperationMapping {
-        service: "connect",
-        operation: "DescribeInstance",
-        kind: "AWS::Connect::Instance",
-    },
-    OperationMapping {
-        service: "connect",
-        operation: "ListContactFlowModules",
-        kind: "AWS::Connect::ContactFlowModule",
-    },
-    OperationMapping {
-        service: "connect",
-        operation: "ListContactFlows",
-        kind: "AWS::Connect::ContactFlow",
-    },
-    OperationMapping {
-        service: "connect",
-        operation: "ListHoursOfOperations",
-        kind: "AWS::Connect::HoursOfOperation",
-    },
-    OperationMapping {
-        service: "connect",
-        operation: "ListInstances",
-        kind: "AWS::Connect::Instance",
-    },
-    OperationMapping {
-        service: "connect",
-        operation: "ListPhoneNumbersV2",
-        kind: "AWS::Connect::PhoneNumber",
-    },
-    OperationMapping {
-        service: "connect",
-        operation: "ListPrompts",
-        kind: "AWS::Connect::Prompt",
-    },
-    OperationMapping {
-        service: "connect",
-        operation: "ListQueues",
-        kind: "AWS::Connect::Queue",
-    },
-    OperationMapping {
-        service: "connect",
-        operation: "ListRoutingProfiles",
-        kind: "AWS::Connect::RoutingProfile",
-    },
+    operation(
+        "config-service",
+        "DescribeConfigRules",
+        "AWS::Config::ConfigRule",
+    ),
+    operation(
+        "config-service",
+        "DescribeConfigurationAggregators",
+        "AWS::Config::ConfigurationAggregator",
+    ),
+    operation(
+        "config-service",
+        "DescribeConfigurationRecorders",
+        "AWS::Config::ConfigurationRecorder",
+    ),
+    operation(
+        "config-service",
+        "DescribeConformancePacks",
+        "AWS::Config::ConformancePack",
+    ),
+    operation(
+        "config-service",
+        "DescribeDeliveryChannels",
+        "AWS::Config::DeliveryChannel",
+    ),
+    operation(
+        "config-service",
+        "DescribeOrganizationConfigRules",
+        "AWS::Config::OrganizationConfigRule",
+    ),
+    operation(
+        "config-service",
+        "DescribeOrganizationConformancePacks",
+        "AWS::Config::OrganizationConformancePack",
+    ),
+    operation(
+        "config-service",
+        "DescribeRetentionConfigurations",
+        "AWS::ApiOnly::ConfigRetentionConfiguration",
+    ),
+    operation(
+        "config-service",
+        "ListConnectors",
+        "AWS::ApiOnly::ConfigConnector",
+    ),
+    operation(
+        "config-service",
+        "ListResourceEvaluations",
+        "AWS::ApiOnly::ConfigResourceEvaluation",
+    ),
+    operation(
+        "config-service",
+        "ListStoredQueries",
+        "AWS::Config::StoredQuery",
+    ),
+    operation("connect", "DescribeInstance", "AWS::Connect::Instance"),
+    operation(
+        "connect",
+        "ListContactFlowModules",
+        "AWS::Connect::ContactFlowModule",
+    ),
+    operation("connect", "ListContactFlows", "AWS::Connect::ContactFlow"),
+    operation(
+        "connect",
+        "ListHoursOfOperations",
+        "AWS::Connect::HoursOfOperation",
+    ),
+    operation("connect", "ListInstances", "AWS::Connect::Instance"),
+    operation("connect", "ListPhoneNumbersV2", "AWS::Connect::PhoneNumber"),
+    operation("connect", "ListPrompts", "AWS::Connect::Prompt"),
+    operation("connect", "ListQueues", "AWS::Connect::Queue"),
+    operation(
+        "connect",
+        "ListRoutingProfiles",
+        "AWS::Connect::RoutingProfile",
+    ),
 ];

@@ -1,104 +1,73 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "vpc-lattice",
-        operation: "ListDomainVerifications",
-        kind: "AWS::VpcLattice::DomainVerification",
-    },
-    OperationMapping {
-        service: "vpc-lattice",
-        operation: "ListResourceConfigurations",
-        kind: "AWS::VpcLattice::ResourceConfiguration",
-    },
-    OperationMapping {
-        service: "vpc-lattice",
-        operation: "ListResourceGateways",
-        kind: "AWS::VpcLattice::ResourceGateway",
-    },
-    OperationMapping {
-        service: "vpc-lattice",
-        operation: "ListServiceNetworkResourceAssociations",
-        kind: "AWS::VpcLattice::ServiceNetworkResourceAssociation",
-    },
-    OperationMapping {
-        service: "vpc-lattice",
-        operation: "ListServiceNetworks",
-        kind: "AWS::VpcLattice::ServiceNetwork",
-    },
-    OperationMapping {
-        service: "vpc-lattice",
-        operation: "ListServices",
-        kind: "AWS::VpcLattice::Service",
-    },
-    OperationMapping {
-        service: "vpc-lattice",
-        operation: "ListTargetGroups",
-        kind: "AWS::VpcLattice::TargetGroup",
-    },
-    OperationMapping {
-        service: "waf",
-        operation: "ListByteMatchSets",
-        kind: "AWS::WAF::ByteMatchSet",
-    },
-    OperationMapping {
-        service: "waf",
-        operation: "ListGeoMatchSets",
-        kind: "AWS::ApiOnly::WAFGeoMatchSet",
-    },
-    OperationMapping {
-        service: "waf",
-        operation: "ListIPSets",
-        kind: "AWS::WAF::IPSet",
-    },
-    OperationMapping {
-        service: "waf",
-        operation: "ListRateBasedRules",
-        kind: "AWS::ApiOnly::WAFRateBasedRule",
-    },
-    OperationMapping {
-        service: "waf",
-        operation: "ListRegexMatchSets",
-        kind: "AWS::ApiOnly::WAFRegexMatchSet",
-    },
-    OperationMapping {
-        service: "waf",
-        operation: "ListRegexPatternSets",
-        kind: "AWS::ApiOnly::WAFRegexPatternSet",
-    },
-    OperationMapping {
-        service: "waf",
-        operation: "ListRuleGroups",
-        kind: "AWS::ApiOnly::WAFRuleGroup",
-    },
-    OperationMapping {
-        service: "waf",
-        operation: "ListRules",
-        kind: "AWS::WAF::Rule",
-    },
-    OperationMapping {
-        service: "waf",
-        operation: "ListSizeConstraintSets",
-        kind: "AWS::WAF::SizeConstraintSet",
-    },
-    OperationMapping {
-        service: "waf",
-        operation: "ListSqlInjectionMatchSets",
-        kind: "AWS::WAF::SqlInjectionMatchSet",
-    },
-    OperationMapping {
-        service: "waf",
-        operation: "ListWebACLs",
-        kind: "AWS::WAF::WebACL",
-    },
-    OperationMapping {
-        service: "waf",
-        operation: "ListXssMatchSets",
-        kind: "AWS::WAF::XssMatchSet",
-    },
-    OperationMapping {
-        service: "waf-regional",
-        operation: "ListByteMatchSets",
-        kind: "AWS::WAFRegional::ByteMatchSet",
-    },
+    operation(
+        "vpc-lattice",
+        "ListDomainVerifications",
+        "AWS::VpcLattice::DomainVerification",
+    ),
+    operation(
+        "vpc-lattice",
+        "ListResourceConfigurations",
+        "AWS::VpcLattice::ResourceConfiguration",
+    ),
+    operation(
+        "vpc-lattice",
+        "ListResourceGateways",
+        "AWS::VpcLattice::ResourceGateway",
+    ),
+    operation(
+        "vpc-lattice",
+        "ListServiceNetworkResourceAssociations",
+        "AWS::VpcLattice::ServiceNetworkResourceAssociation",
+    ),
+    operation(
+        "vpc-lattice",
+        "ListServiceNetworks",
+        "AWS::VpcLattice::ServiceNetwork",
+    ),
+    operation("vpc-lattice", "ListServices", "AWS::VpcLattice::Service"),
+    operation(
+        "vpc-lattice",
+        "ListTargetGroups",
+        "AWS::VpcLattice::TargetGroup",
+    ),
+    operation("waf", "ListByteMatchSets", "AWS::WAF::ByteMatchSet"),
+    operation("waf", "ListGeoMatchSets", "AWS::ApiOnly::WAFGeoMatchSet"),
+    operation("waf", "ListIPSets", "AWS::WAF::IPSet"),
+    operation(
+        "waf",
+        "ListRateBasedRules",
+        "AWS::ApiOnly::WAFRateBasedRule",
+    ),
+    operation(
+        "waf",
+        "ListRegexMatchSets",
+        "AWS::ApiOnly::WAFRegexMatchSet",
+    ),
+    operation(
+        "waf",
+        "ListRegexPatternSets",
+        "AWS::ApiOnly::WAFRegexPatternSet",
+    ),
+    operation("waf", "ListRuleGroups", "AWS::ApiOnly::WAFRuleGroup"),
+    operation("waf", "ListRules", "AWS::WAF::Rule"),
+    operation(
+        "waf",
+        "ListSizeConstraintSets",
+        "AWS::WAF::SizeConstraintSet",
+    ),
+    operation(
+        "waf",
+        "ListSqlInjectionMatchSets",
+        "AWS::WAF::SqlInjectionMatchSet",
+    ),
+    operation("waf", "ListWebACLs", "AWS::WAF::WebACL"),
+    operation("waf", "ListXssMatchSets", "AWS::WAF::XssMatchSet"),
+    operation(
+        "waf-regional",
+        "ListByteMatchSets",
+        "AWS::WAFRegional::ByteMatchSet",
+    ),
 ];

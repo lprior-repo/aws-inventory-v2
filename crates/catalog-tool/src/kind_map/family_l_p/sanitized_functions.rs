@@ -1,6 +1,6 @@
+use crate::kind_map::source::operation;
 use crate::kind_map::{
-    CfnMapping, MappingSource, OperationMapping, RelationMapping, RelationPath, RelationSource,
-    RelationTarget,
+    CfnMapping, MappingSource, RelationMapping, RelationPath, RelationSource, RelationTarget,
 };
 
 pub(super) const SOURCE: MappingSource<'static> = MappingSource {
@@ -9,36 +9,24 @@ pub(super) const SOURCE: MappingSource<'static> = MappingSource {
         CfnMapping::canonical("AWS::Lambda::Url"),
     ],
     operations: &[
-        OperationMapping {
-            service: "lambda",
-            operation: "ListFunctions",
-            kind: "AWS::Lambda::Function",
-        },
-        OperationMapping {
-            service: "lambda",
-            operation: "GetFunctionConfiguration",
-            kind: "AWS::Lambda::Function",
-        },
-        OperationMapping {
-            service: "lambda",
-            operation: "ListAliases",
-            kind: "AWS::Lambda::Alias",
-        },
-        OperationMapping {
-            service: "lambda",
-            operation: "ListFunctionUrlConfigs",
-            kind: "AWS::Lambda::Url",
-        },
-        OperationMapping {
-            service: "lambda",
-            operation: "ListFunctionEventInvokeConfigs",
-            kind: "AWS::ApiOnly::LambdaFunctionEventInvokeConfig",
-        },
-        OperationMapping {
-            service: "lambda",
-            operation: "ListProvisionedConcurrencyConfigs",
-            kind: "AWS::ApiOnly::LambdaProvisionedConcurrencyConfig",
-        },
+        operation("lambda", "ListFunctions", "AWS::Lambda::Function"),
+        operation(
+            "lambda",
+            "GetFunctionConfiguration",
+            "AWS::Lambda::Function",
+        ),
+        operation("lambda", "ListAliases", "AWS::Lambda::Alias"),
+        operation("lambda", "ListFunctionUrlConfigs", "AWS::Lambda::Url"),
+        operation(
+            "lambda",
+            "ListFunctionEventInvokeConfigs",
+            "AWS::ApiOnly::LambdaFunctionEventInvokeConfig",
+        ),
+        operation(
+            "lambda",
+            "ListProvisionedConcurrencyConfigs",
+            "AWS::ApiOnly::LambdaProvisionedConcurrencyConfig",
+        ),
     ],
     relations: &[
         RelationMapping {

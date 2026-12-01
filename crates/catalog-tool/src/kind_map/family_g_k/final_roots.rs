@@ -1,3 +1,4 @@
+use crate::kind_map::source::operation;
 use crate::kind_map::{
     ApiOnlyMapping, CfnMapping, OperationMapping, RelationMapping, RelationPath, RelationSource,
     RelationTarget,
@@ -63,126 +64,90 @@ pub(super) const API_ONLY: &[ApiOnlyMapping<'static>] = &[
 ];
 
 pub(super) const OPERATIONS: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "gamelift",
-        operation: "ListScripts",
-        kind: "AWS::GameLift::Script",
-    },
-    OperationMapping {
-        service: "gamelift",
-        operation: "ListLocations",
-        kind: "AWS::GameLift::Location",
-    },
-    OperationMapping {
-        service: "imagebuilder",
-        operation: "ListComponentBuildVersions",
-        kind: "AWS::ImageBuilder::Component",
-    },
-    OperationMapping {
-        service: "imagebuilder",
-        operation: "ListWorkflowBuildVersions",
-        kind: "AWS::ImageBuilder::Workflow",
-    },
-    OperationMapping {
-        service: "imagebuilder",
-        operation: "ListComponents",
-        kind: "AWS::ApiOnly::ImageBuilderComponentSemanticVersion",
-    },
-    OperationMapping {
-        service: "imagebuilder",
-        operation: "ListImages",
-        kind: "AWS::ApiOnly::ImageBuilderImageSemanticVersion",
-    },
-    OperationMapping {
-        service: "imagebuilder",
-        operation: "ListWorkflows",
-        kind: "AWS::ApiOnly::ImageBuilderWorkflowSemanticVersion",
-    },
-    OperationMapping {
-        service: "glue",
-        operation: "ListBlueprints",
-        kind: "AWS::Glue::Blueprint",
-    },
-    OperationMapping {
-        service: "glue",
-        operation: "ListDevEndpoints",
-        kind: "AWS::Glue::DevEndpoint",
-    },
-    OperationMapping {
-        service: "glue",
-        operation: "ListMLTransforms",
-        kind: "AWS::Glue::MLTransform",
-    },
-    OperationMapping {
-        service: "glue",
-        operation: "ListTriggers",
-        kind: "AWS::Glue::Trigger",
-    },
-    OperationMapping {
-        service: "glue",
-        operation: "ListDataQualityRulesets",
-        kind: "AWS::Glue::DataQualityRuleset",
-    },
-    OperationMapping {
-        service: "glue",
-        operation: "ListUsageProfiles",
-        kind: "AWS::Glue::UsageProfile",
-    },
-    OperationMapping {
-        service: "glue",
-        operation: "GetSecurityConfigurations",
-        kind: "AWS::Glue::SecurityConfiguration",
-    },
-    OperationMapping {
-        service: "glacier",
-        operation: "ListProvisionedCapacity",
-        kind: "AWS::ApiOnly::GlacierProvisionedCapacity",
-    },
-    OperationMapping {
-        service: "inspector2",
-        operation: "ListConnectors",
-        kind: "AWS::InspectorV2::Connector",
-    },
-    OperationMapping {
-        service: "inspector2",
-        operation: "ListConnectorScanConfigurations",
-        kind: "AWS::ApiOnly::Inspector2ConnectorScanConfiguration",
-    },
-    OperationMapping {
-        service: "invoicing",
-        operation: "ListProcurementPortalPreferences",
-        kind: "AWS::Invoicing::ProcurementPortalPreference",
-    },
-    OperationMapping {
-        service: "global-accelerator",
-        operation: "ListCustomRoutingPortMappings",
-        kind: "AWS::ApiOnly::GlobalAcceleratorCustomRoutingPortMapping",
-    },
-    OperationMapping {
-        service: "glue",
-        operation: "GetTriggers",
-        kind: "AWS::Glue::Trigger",
-    },
-    OperationMapping {
-        service: "glue",
-        operation: "ListDataQualityEvaluationConfigs",
-        kind: "AWS::ApiOnly::GlueDataQualityEvaluationConfig",
-    },
-    OperationMapping {
-        service: "glue",
-        operation: "ListGlossaries",
-        kind: "AWS::ApiOnly::GlueGlossary",
-    },
-    OperationMapping {
-        service: "glue",
-        operation: "ListGlossaryTerms",
-        kind: "AWS::ApiOnly::GlueGlossaryTerm",
-    },
-    OperationMapping {
-        service: "glue",
-        operation: "ListSchemaVersions",
-        kind: "AWS::ApiOnly::GlueSchemaVersion",
-    },
+    operation("gamelift", "ListScripts", "AWS::GameLift::Script"),
+    operation("gamelift", "ListLocations", "AWS::GameLift::Location"),
+    operation(
+        "imagebuilder",
+        "ListComponentBuildVersions",
+        "AWS::ImageBuilder::Component",
+    ),
+    operation(
+        "imagebuilder",
+        "ListWorkflowBuildVersions",
+        "AWS::ImageBuilder::Workflow",
+    ),
+    operation(
+        "imagebuilder",
+        "ListComponents",
+        "AWS::ApiOnly::ImageBuilderComponentSemanticVersion",
+    ),
+    operation(
+        "imagebuilder",
+        "ListImages",
+        "AWS::ApiOnly::ImageBuilderImageSemanticVersion",
+    ),
+    operation(
+        "imagebuilder",
+        "ListWorkflows",
+        "AWS::ApiOnly::ImageBuilderWorkflowSemanticVersion",
+    ),
+    operation("glue", "ListBlueprints", "AWS::Glue::Blueprint"),
+    operation("glue", "ListDevEndpoints", "AWS::Glue::DevEndpoint"),
+    operation("glue", "ListMLTransforms", "AWS::Glue::MLTransform"),
+    operation("glue", "ListTriggers", "AWS::Glue::Trigger"),
+    operation(
+        "glue",
+        "ListDataQualityRulesets",
+        "AWS::Glue::DataQualityRuleset",
+    ),
+    operation("glue", "ListUsageProfiles", "AWS::Glue::UsageProfile"),
+    operation(
+        "glue",
+        "GetSecurityConfigurations",
+        "AWS::Glue::SecurityConfiguration",
+    ),
+    operation(
+        "glacier",
+        "ListProvisionedCapacity",
+        "AWS::ApiOnly::GlacierProvisionedCapacity",
+    ),
+    operation(
+        "inspector2",
+        "ListConnectors",
+        "AWS::InspectorV2::Connector",
+    ),
+    operation(
+        "inspector2",
+        "ListConnectorScanConfigurations",
+        "AWS::ApiOnly::Inspector2ConnectorScanConfiguration",
+    ),
+    operation(
+        "invoicing",
+        "ListProcurementPortalPreferences",
+        "AWS::Invoicing::ProcurementPortalPreference",
+    ),
+    operation(
+        "global-accelerator",
+        "ListCustomRoutingPortMappings",
+        "AWS::ApiOnly::GlobalAcceleratorCustomRoutingPortMapping",
+    ),
+    operation("glue", "GetTriggers", "AWS::Glue::Trigger"),
+    operation(
+        "glue",
+        "ListDataQualityEvaluationConfigs",
+        "AWS::ApiOnly::GlueDataQualityEvaluationConfig",
+    ),
+    operation("glue", "ListGlossaries", "AWS::ApiOnly::GlueGlossary"),
+    operation(
+        "glue",
+        "ListGlossaryTerms",
+        "AWS::ApiOnly::GlueGlossaryTerm",
+    ),
+    operation(
+        "glue",
+        "ListSchemaVersions",
+        "AWS::ApiOnly::GlueSchemaVersion",
+    ),
 ];
 
 pub(super) const RELATIONS: &[RelationMapping<'static>] = &[RelationMapping {

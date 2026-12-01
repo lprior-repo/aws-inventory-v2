@@ -1,104 +1,77 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "observabilityadmin",
-        operation: "ListCentralizationRulesForOrganization",
-        kind: "AWS::ObservabilityAdmin::OrganizationCentralizationRule",
-    },
-    OperationMapping {
-        service: "observabilityadmin",
-        operation: "ListTelemetryRules",
-        kind: "AWS::ObservabilityAdmin::TelemetryRule",
-    },
-    OperationMapping {
-        service: "observabilityadmin",
-        operation: "ListTelemetryRulesForOrganization",
-        kind: "AWS::ObservabilityAdmin::OrganizationTelemetryRule",
-    },
-    OperationMapping {
-        service: "observabilityadmin",
-        operation: "ListTelemetryPipelines",
-        kind: "AWS::ObservabilityAdmin::TelemetryPipelines",
-    },
-    OperationMapping {
-        service: "observabilityadmin",
-        operation: "ListS3TableIntegrations",
-        kind: "AWS::ObservabilityAdmin::S3TableIntegration",
-    },
-    OperationMapping {
-        service: "observabilityadmin",
-        operation: "ListDatasetIntegrations",
-        kind: "AWS::ObservabilityAdmin::DatasetIntegration",
-    },
-    OperationMapping {
-        service: "odb",
-        operation: "ListCloudAutonomousVmClusters",
-        kind: "AWS::ODB::CloudAutonomousVmCluster",
-    },
-    OperationMapping {
-        service: "odb",
-        operation: "ListCloudExadataInfrastructures",
-        kind: "AWS::ODB::CloudExadataInfrastructure",
-    },
-    OperationMapping {
-        service: "odb",
-        operation: "ListCloudVmClusters",
-        kind: "AWS::ODB::CloudVmCluster",
-    },
-    OperationMapping {
-        service: "odb",
-        operation: "ListOdbNetworks",
-        kind: "AWS::ODB::OdbNetwork",
-    },
-    OperationMapping {
-        service: "odb",
-        operation: "ListOdbPeeringConnections",
-        kind: "AWS::ODB::OdbPeeringConnection",
-    },
-    OperationMapping {
-        service: "odb",
-        operation: "ListAutonomousDatabases",
-        kind: "AWS::ApiOnly::OracleAutonomousDatabase",
-    },
-    OperationMapping {
-        service: "odb",
-        operation: "ListExadbVmClusters",
-        kind: "AWS::ApiOnly::OracleExadbVmCluster",
-    },
-    OperationMapping {
-        service: "odb",
-        operation: "ListExascaleDbStorageVaults",
-        kind: "AWS::ApiOnly::OracleExascaleStorageVault",
-    },
-    OperationMapping {
-        service: "omics",
-        operation: "ListAnnotationStores",
-        kind: "AWS::Omics::AnnotationStore",
-    },
-    OperationMapping {
-        service: "omics",
-        operation: "ListReferenceStores",
-        kind: "AWS::Omics::ReferenceStore",
-    },
-    OperationMapping {
-        service: "omics",
-        operation: "ListSequenceStores",
-        kind: "AWS::Omics::SequenceStore",
-    },
-    OperationMapping {
-        service: "omics",
-        operation: "ListVariantStores",
-        kind: "AWS::Omics::VariantStore",
-    },
-    OperationMapping {
-        service: "omics",
-        operation: "ListWorkflows",
-        kind: "AWS::Omics::Workflow",
-    },
-    OperationMapping {
-        service: "omics",
-        operation: "ListRunGroups",
-        kind: "AWS::Omics::RunGroup",
-    },
+    operation(
+        "observabilityadmin",
+        "ListCentralizationRulesForOrganization",
+        "AWS::ObservabilityAdmin::OrganizationCentralizationRule",
+    ),
+    operation(
+        "observabilityadmin",
+        "ListTelemetryRules",
+        "AWS::ObservabilityAdmin::TelemetryRule",
+    ),
+    operation(
+        "observabilityadmin",
+        "ListTelemetryRulesForOrganization",
+        "AWS::ObservabilityAdmin::OrganizationTelemetryRule",
+    ),
+    operation(
+        "observabilityadmin",
+        "ListTelemetryPipelines",
+        "AWS::ObservabilityAdmin::TelemetryPipelines",
+    ),
+    operation(
+        "observabilityadmin",
+        "ListS3TableIntegrations",
+        "AWS::ObservabilityAdmin::S3TableIntegration",
+    ),
+    operation(
+        "observabilityadmin",
+        "ListDatasetIntegrations",
+        "AWS::ObservabilityAdmin::DatasetIntegration",
+    ),
+    operation(
+        "odb",
+        "ListCloudAutonomousVmClusters",
+        "AWS::ODB::CloudAutonomousVmCluster",
+    ),
+    operation(
+        "odb",
+        "ListCloudExadataInfrastructures",
+        "AWS::ODB::CloudExadataInfrastructure",
+    ),
+    operation("odb", "ListCloudVmClusters", "AWS::ODB::CloudVmCluster"),
+    operation("odb", "ListOdbNetworks", "AWS::ODB::OdbNetwork"),
+    operation(
+        "odb",
+        "ListOdbPeeringConnections",
+        "AWS::ODB::OdbPeeringConnection",
+    ),
+    operation(
+        "odb",
+        "ListAutonomousDatabases",
+        "AWS::ApiOnly::OracleAutonomousDatabase",
+    ),
+    operation(
+        "odb",
+        "ListExadbVmClusters",
+        "AWS::ApiOnly::OracleExadbVmCluster",
+    ),
+    operation(
+        "odb",
+        "ListExascaleDbStorageVaults",
+        "AWS::ApiOnly::OracleExascaleStorageVault",
+    ),
+    operation(
+        "omics",
+        "ListAnnotationStores",
+        "AWS::Omics::AnnotationStore",
+    ),
+    operation("omics", "ListReferenceStores", "AWS::Omics::ReferenceStore"),
+    operation("omics", "ListSequenceStores", "AWS::Omics::SequenceStore"),
+    operation("omics", "ListVariantStores", "AWS::Omics::VariantStore"),
+    operation("omics", "ListWorkflows", "AWS::Omics::Workflow"),
+    operation("omics", "ListRunGroups", "AWS::Omics::RunGroup"),
 ];
