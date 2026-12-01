@@ -17,7 +17,7 @@ pub(super) fn apply(mut services: Vec<ServiceOverlay>) -> Result<Vec<ServiceOver
     Ok(services)
 }
 
-fn route() -> Result<RequestRouting, NameError> {
+pub(super) fn timestream_route() -> Result<RequestRouting, NameError> {
     Ok(RequestRouting::Discovered {
         operation: "DescribeEndpoints".to_owned(),
         endpoints_path: path("Endpoints")?,
@@ -45,7 +45,7 @@ fn discovered(
     operation: &str,
     mut plan: OperationOverlay,
 ) -> Result<(), NameError> {
-    plan.routing = route()?;
+    plan.routing = timestream_route()?;
     service.operations.insert(name(operation)?, plan);
     Ok(())
 }
@@ -144,11 +144,6 @@ pub(super) fn branches(bind_scope: bool) -> Result<Vec<ExecutionBranch>, NameErr
 }
 
 fn waf(service: &mut ServiceOverlay) -> Result<(), NameError> {
-    waf_resource_operations(service)?;
-    waf_logging_operations(service)
-}
-
-fn waf_resource_operations(service: &mut ServiceOverlay) -> Result<(), NameError> {
     for (list, items, get, selected) in [
         ("ListWebACLs", "WebACLs", "GetWebACL", "WebACL"),
         ("ListIPSets", "IPSets", "GetIPSet", "IPSet"),
@@ -166,53 +161,51 @@ fn waf_resource_operations(service: &mut ServiceOverlay) -> Result<(), NameError
             "ManagedRuleSet",
         ),
     ] {
-        let mut enumerator = inventory(
-            items,
-            Identity::Arn(path("ARN")?),
-            token("NextMarker", "NextMarker")?,
-            Scope::Region,
+        waf_operation_pair(
+            service,
+            (list, items),
+            (get, selected),
+            "ARN",
+            &[("Name", "Name"), ("Id", "Id")],
+            true,
         )?;
-        enumerator.branches = branches(true)?;
-        service.operations.insert(name(list)?, enumerator);
-        let mut detail = inventory(
-            selected,
-            Identity::Arn(path("ARN")?),
-            Paginator::None,
-            Scope::Region,
-        )?;
-        detail.class = Some(OverlayClass::Expand);
-        detail.branches = detail_branches(list, &[("Name", "Name"), ("Id", "Id")], true)?;
-        service.operations.insert(name(get)?, detail);
     }
-    Ok(())
+    waf_operation_pair(
+        service,
+        ("ListLoggingConfigurations", "LoggingConfigurations"),
+        ("GetLoggingConfiguration", "LoggingConfiguration"),
+        "ResourceArn",
+        &[("ResourceArn", "ResourceArn")],
+        false,
+    )
 }
 
-fn waf_logging_operations(service: &mut ServiceOverlay) -> Result<(), NameError> {
-    let mut logging = inventory(
-        "LoggingConfigurations",
-        Identity::Arn(path("ResourceArn")?),
+fn waf_operation_pair(
+    service: &mut ServiceOverlay,
+    (list, list_items): (&str, &str),
+    (get, detail_item): (&str, &str),
+    arn: &str,
+    detail_fields: &[(&str, &str)],
+    bind_detail_scope: bool,
+) -> Result<(), NameError> {
+    let mut enumerator = inventory(
+        list_items,
+        Identity::Arn(path(arn)?),
         token("NextMarker", "NextMarker")?,
         Scope::Region,
     )?;
-    logging.branches = branches(true)?;
-    service
-        .operations
-        .insert(name("ListLoggingConfigurations")?, logging);
+    enumerator.branches = branches(true)?;
+    service.operations.insert(name(list)?, enumerator);
+
     let mut detail = inventory(
-        "LoggingConfiguration",
-        Identity::Arn(path("ResourceArn")?),
+        detail_item,
+        Identity::Arn(path(arn)?),
         Paginator::None,
         Scope::Region,
     )?;
     detail.class = Some(OverlayClass::Expand);
-    detail.branches = detail_branches(
-        "ListLoggingConfigurations",
-        &[("ResourceArn", "ResourceArn")],
-        false,
-    )?;
-    service
-        .operations
-        .insert(name("GetLoggingConfiguration")?, detail);
+    detail.branches = detail_branches(list, detail_fields, bind_detail_scope)?;
+    service.operations.insert(name(get)?, detail);
     Ok(())
 }
 
