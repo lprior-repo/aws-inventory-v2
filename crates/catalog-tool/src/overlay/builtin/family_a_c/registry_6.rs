@@ -1,30 +1,21 @@
-use super::support::{NameError, ServiceOverlay, service};
+use super::support::{NameError, ServiceOverlay, reviewed_service};
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     Ok(vec![
-        service(
+        reviewed_service(
             "chime-sdk-identity",
-            [super::chime_sdk_identity_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::chime_sdk_identity_0::part_0()?],
         )?,
-        service(
+        reviewed_service(
             "chime-sdk-media-pipelines",
             [
                 super::chime_sdk_media_pipelines_0::part_0()?,
                 super::chime_sdk_media_pipelines_0::part_1()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
         )?,
-        service(
+        reviewed_service(
             "chime-sdk-meetings",
-            [super::chime_sdk_meetings_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::chime_sdk_meetings_0::part_0()?],
         )?,
         super::support::model_deferred_service(
             "chime-sdk-messaging",
@@ -54,27 +45,15 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             ],
             super::cleanrooms_0::MODEL_DEFERRALS,
         )?,
-        service(
+        reviewed_service(
             "cleanroomsml",
             [
                 super::cleanroomsml_0::part_0()?,
                 super::cleanroomsml_0::part_1()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
         )?,
-        service(
-            "cloud9",
-            [super::cloud9_0::part_0()?].into_iter().flatten().collect(),
-        )?,
-        service(
-            "cloudcontrol",
-            [super::cloudcontrol_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
-        )?,
+        reviewed_service("cloud9", [super::cloud9_0::part_0()?])?,
+        reviewed_service("cloudcontrol", [super::cloudcontrol_0::part_0()?])?,
         super::support::model_deferred_service(
             "clouddirectory",
             [

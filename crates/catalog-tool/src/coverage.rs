@@ -5,9 +5,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use sha2::{Digest, Sha256};
 use thiserror::Error;
 
+use crate::hash::sha256_hex;
 use crate::report::{self, ReportError, ReportMode};
 
 pub const REPORT_PATH: &str = "catalog/coverage-denominator.report";
@@ -148,7 +148,7 @@ pub fn build(root: &Path) -> Result<Report, Error> {
         .iter()
         .map(|input| format!("{} {}\n", input.path, input.sha256))
         .collect();
-    let digest = hex(&Sha256::digest(manifest.as_bytes())).map_err(ReportError::Formatting)?;
+    let digest = sha256_hex(manifest.as_bytes());
 
     let funnels = vec![
         operation_funnel(&models, &classes, &plans, &overlay)?,
@@ -186,7 +186,7 @@ impl Input {
             file: file.clone(),
             source,
         })?;
-        let sha256 = hex(&Sha256::digest(&bytes)).map_err(ReportError::Formatting)?;
+        let sha256 = sha256_hex(&bytes);
         let text = String::from_utf8(bytes).map_err(|error| Error::Io {
             file,
             source: io::Error::new(io::ErrorKind::InvalidData, error),
@@ -208,16 +208,6 @@ impl Input {
             Err(self.invalid(format!("{what}: {actual} != {expected}")))
         }
     }
-}
-
-fn hex(bytes: &[u8]) -> Result<String, fmt::Error> {
-    bytes.iter().try_fold(
-        String::with_capacity(bytes.len().saturating_mul(2)),
-        |mut text, byte| {
-            write!(text, "{byte:02x}")?;
-            Ok(text)
-        },
-    )
 }
 
 fn sum(values: &[u64]) -> u64 {
