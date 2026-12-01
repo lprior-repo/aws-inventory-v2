@@ -1,3 +1,4 @@
+use crate::kind_map::source::operation;
 use crate::kind_map::{
     ApiOnlyMapping, CfnMapping, OperationMapping, RelationMapping, RelationPath, RelationSource,
     RelationTarget,
@@ -38,171 +39,79 @@ pub(super) const API: &[ApiOnlyMapping<'static>] = &[
 ];
 
 pub(super) const OPERATIONS: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "iot",
-        operation: "ListAuthorizers",
-        kind: "AWS::IoT::Authorizer",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "ListCACertificates",
-        kind: "AWS::IoT::CACertificate",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "ListCertificates",
-        kind: "AWS::IoT::Certificate",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "ListCertificatesByCA",
-        kind: "AWS::IoT::Certificate",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "ListOutgoingCertificates",
-        kind: "AWS::IoT::Certificate",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "ListCertificateProviders",
-        kind: "AWS::IoT::CertificateProvider",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "DescribeCertificateProvider",
-        kind: "AWS::IoT::CertificateProvider",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "ListCommands",
-        kind: "AWS::IoT::Command",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "ListFleetMetrics",
-        kind: "AWS::IoT::FleetMetric",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "ListMitigationActions",
-        kind: "AWS::IoT::MitigationAction",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "ListJobTemplates",
-        kind: "AWS::IoT::JobTemplate",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "ListPackages",
-        kind: "AWS::IoT::SoftwarePackage",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "ListPackageVersions",
-        kind: "AWS::IoT::SoftwarePackageVersion",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "ListProvisioningTemplates",
-        kind: "AWS::IoT::ProvisioningTemplate",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "ListScheduledAudits",
-        kind: "AWS::IoT::ScheduledAudit",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "ListStreams",
-        kind: "AWS::IoT::Stream",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "ListTopicRules",
-        kind: "AWS::IoT::TopicRule",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "ListOTAUpdates",
-        kind: "AWS::IoT::OTAUpdate",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "ListJobs",
-        kind: "AWS::IoT::Job",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "ListPolicyVersions",
-        kind: "AWS::ApiOnly::IoTPolicyVersion",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "ListProvisioningTemplateVersions",
-        kind: "AWS::ApiOnly::IoTProvisioningTemplateVersion",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "ListAuditSuppressions",
-        kind: "AWS::ApiOnly::IoTAuditSuppression",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "DescribeAuthorizer",
-        kind: "AWS::IoT::Authorizer",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "DescribeBillingGroup",
-        kind: "AWS::IoT::BillingGroup",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "DescribeDefaultAuthorizer",
-        kind: "AWS::IoT::Authorizer",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "DescribeDimension",
-        kind: "AWS::IoT::Dimension",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "DescribeDomainConfiguration",
-        kind: "AWS::IoT::DomainConfiguration",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "DescribeFleetMetric",
-        kind: "AWS::IoT::FleetMetric",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "DescribeMitigationAction",
-        kind: "AWS::IoT::MitigationAction",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "DescribeRoleAlias",
-        kind: "AWS::IoT::RoleAlias",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "DescribeScheduledAudit",
-        kind: "AWS::IoT::ScheduledAudit",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "DescribeSecurityProfile",
-        kind: "AWS::IoT::SecurityProfile",
-    },
-    OperationMapping {
-        service: "iot",
-        operation: "DescribeThingGroup",
-        kind: "AWS::IoT::ThingGroup",
-    },
+    operation("iot", "ListAuthorizers", "AWS::IoT::Authorizer"),
+    operation("iot", "ListCACertificates", "AWS::IoT::CACertificate"),
+    operation("iot", "ListCertificates", "AWS::IoT::Certificate"),
+    operation("iot", "ListCertificatesByCA", "AWS::IoT::Certificate"),
+    operation("iot", "ListOutgoingCertificates", "AWS::IoT::Certificate"),
+    operation(
+        "iot",
+        "ListCertificateProviders",
+        "AWS::IoT::CertificateProvider",
+    ),
+    operation(
+        "iot",
+        "DescribeCertificateProvider",
+        "AWS::IoT::CertificateProvider",
+    ),
+    operation("iot", "ListCommands", "AWS::IoT::Command"),
+    operation("iot", "ListFleetMetrics", "AWS::IoT::FleetMetric"),
+    operation("iot", "ListMitigationActions", "AWS::IoT::MitigationAction"),
+    operation("iot", "ListJobTemplates", "AWS::IoT::JobTemplate"),
+    operation("iot", "ListPackages", "AWS::IoT::SoftwarePackage"),
+    operation(
+        "iot",
+        "ListPackageVersions",
+        "AWS::IoT::SoftwarePackageVersion",
+    ),
+    operation(
+        "iot",
+        "ListProvisioningTemplates",
+        "AWS::IoT::ProvisioningTemplate",
+    ),
+    operation("iot", "ListScheduledAudits", "AWS::IoT::ScheduledAudit"),
+    operation("iot", "ListStreams", "AWS::IoT::Stream"),
+    operation("iot", "ListTopicRules", "AWS::IoT::TopicRule"),
+    operation("iot", "ListOTAUpdates", "AWS::IoT::OTAUpdate"),
+    operation("iot", "ListJobs", "AWS::IoT::Job"),
+    operation(
+        "iot",
+        "ListPolicyVersions",
+        "AWS::ApiOnly::IoTPolicyVersion",
+    ),
+    operation(
+        "iot",
+        "ListProvisioningTemplateVersions",
+        "AWS::ApiOnly::IoTProvisioningTemplateVersion",
+    ),
+    operation(
+        "iot",
+        "ListAuditSuppressions",
+        "AWS::ApiOnly::IoTAuditSuppression",
+    ),
+    operation("iot", "DescribeAuthorizer", "AWS::IoT::Authorizer"),
+    operation("iot", "DescribeBillingGroup", "AWS::IoT::BillingGroup"),
+    operation("iot", "DescribeDefaultAuthorizer", "AWS::IoT::Authorizer"),
+    operation("iot", "DescribeDimension", "AWS::IoT::Dimension"),
+    operation(
+        "iot",
+        "DescribeDomainConfiguration",
+        "AWS::IoT::DomainConfiguration",
+    ),
+    operation("iot", "DescribeFleetMetric", "AWS::IoT::FleetMetric"),
+    operation(
+        "iot",
+        "DescribeMitigationAction",
+        "AWS::IoT::MitigationAction",
+    ),
+    operation("iot", "DescribeRoleAlias", "AWS::IoT::RoleAlias"),
+    operation("iot", "DescribeScheduledAudit", "AWS::IoT::ScheduledAudit"),
+    operation(
+        "iot",
+        "DescribeSecurityProfile",
+        "AWS::IoT::SecurityProfile",
+    ),
+    operation("iot", "DescribeThingGroup", "AWS::IoT::ThingGroup"),
 ];
 
 pub(super) const REQUEST_RELATIONS: &[RelationMapping<'static>] = &[

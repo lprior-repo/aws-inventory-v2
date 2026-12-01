@@ -1,124 +1,81 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "gamelift",
-        operation: "ListAliases",
-        kind: "AWS::GameLift::Alias",
-    },
-    OperationMapping {
-        service: "gamelift",
-        operation: "ListBuilds",
-        kind: "AWS::GameLift::Build",
-    },
-    OperationMapping {
-        service: "gamelift",
-        operation: "DescribeFleetAttributes",
-        kind: "AWS::GameLift::Fleet",
-    },
-    OperationMapping {
-        service: "gamelift",
-        operation: "ListGameServerGroups",
-        kind: "AWS::GameLift::GameServerGroup",
-    },
-    OperationMapping {
-        service: "gamelift",
-        operation: "DescribeAlias",
-        kind: "AWS::GameLift::Alias",
-    },
-    OperationMapping {
-        service: "gamelift",
-        operation: "DescribeBuild",
-        kind: "AWS::GameLift::Build",
-    },
-    OperationMapping {
-        service: "gameliftstreams",
-        operation: "ListApplications",
-        kind: "AWS::ApiOnly::GameLiftStreamsApplication",
-    },
-    OperationMapping {
-        service: "gameliftstreams",
-        operation: "ListStreamGroups",
-        kind: "AWS::ApiOnly::GameLiftStreamsStreamGroup",
-    },
-    OperationMapping {
-        service: "glacier",
-        operation: "ListVaults",
-        kind: "AWS::ApiOnly::GlacierVault",
-    },
-    OperationMapping {
-        service: "global-accelerator",
-        operation: "ListAccelerators",
-        kind: "AWS::GlobalAccelerator::Accelerator",
-    },
-    OperationMapping {
-        service: "global-accelerator",
-        operation: "ListCrossAccountAttachments",
-        kind: "AWS::GlobalAccelerator::CrossAccountAttachment",
-    },
-    OperationMapping {
-        service: "global-accelerator",
-        operation: "ListCustomRoutingAccelerators",
-        kind: "AWS::ApiOnly::GlobalAcceleratorCustomRoutingAccelerator",
-    },
-    OperationMapping {
-        service: "global-accelerator",
-        operation: "DescribeAccelerator",
-        kind: "AWS::GlobalAccelerator::Accelerator",
-    },
-    OperationMapping {
-        service: "global-accelerator",
-        operation: "ListListeners",
-        kind: "AWS::GlobalAccelerator::Listener",
-    },
-    OperationMapping {
-        service: "global-accelerator",
-        operation: "ListEndpointGroups",
-        kind: "AWS::GlobalAccelerator::EndpointGroup",
-    },
-    OperationMapping {
-        service: "global-accelerator",
-        operation: "ListCustomRoutingListeners",
-        kind: "AWS::ApiOnly::GlobalAcceleratorCustomRoutingListener",
-    },
-    OperationMapping {
-        service: "global-accelerator",
-        operation: "ListCustomRoutingEndpointGroups",
-        kind: "AWS::ApiOnly::GlobalAcceleratorCustomRoutingEndpointGroup",
-    },
-    OperationMapping {
-        service: "glue",
-        operation: "ListCrawlers",
-        kind: "AWS::Glue::Crawler",
-    },
-    OperationMapping {
-        service: "glue",
-        operation: "ListJobs",
-        kind: "AWS::Glue::Job",
-    },
-    OperationMapping {
-        service: "glue",
-        operation: "ListRegistries",
-        kind: "AWS::Glue::Registry",
-    },
-    OperationMapping {
-        service: "glue",
-        operation: "ListSchemas",
-        kind: "AWS::Glue::Schema",
-    },
-    OperationMapping {
-        service: "glue",
-        operation: "ListWorkflows",
-        kind: "AWS::Glue::Workflow",
-    },
-    OperationMapping {
-        service: "greengrass",
-        operation: "ListGroups",
-        kind: "AWS::Greengrass::Group",
-    },
-    OperationMapping {
-        service: "greengrass",
-        operation: "ListCoreDefinitions",
-        kind: "AWS::Greengrass::CoreDefinition",
-    },
+    operation("gamelift", "ListAliases", "AWS::GameLift::Alias"),
+    operation("gamelift", "ListBuilds", "AWS::GameLift::Build"),
+    operation(
+        "gamelift",
+        "DescribeFleetAttributes",
+        "AWS::GameLift::Fleet",
+    ),
+    operation(
+        "gamelift",
+        "ListGameServerGroups",
+        "AWS::GameLift::GameServerGroup",
+    ),
+    operation("gamelift", "DescribeAlias", "AWS::GameLift::Alias"),
+    operation("gamelift", "DescribeBuild", "AWS::GameLift::Build"),
+    operation(
+        "gameliftstreams",
+        "ListApplications",
+        "AWS::ApiOnly::GameLiftStreamsApplication",
+    ),
+    operation(
+        "gameliftstreams",
+        "ListStreamGroups",
+        "AWS::ApiOnly::GameLiftStreamsStreamGroup",
+    ),
+    operation("glacier", "ListVaults", "AWS::ApiOnly::GlacierVault"),
+    operation(
+        "global-accelerator",
+        "ListAccelerators",
+        "AWS::GlobalAccelerator::Accelerator",
+    ),
+    operation(
+        "global-accelerator",
+        "ListCrossAccountAttachments",
+        "AWS::GlobalAccelerator::CrossAccountAttachment",
+    ),
+    operation(
+        "global-accelerator",
+        "ListCustomRoutingAccelerators",
+        "AWS::ApiOnly::GlobalAcceleratorCustomRoutingAccelerator",
+    ),
+    operation(
+        "global-accelerator",
+        "DescribeAccelerator",
+        "AWS::GlobalAccelerator::Accelerator",
+    ),
+    operation(
+        "global-accelerator",
+        "ListListeners",
+        "AWS::GlobalAccelerator::Listener",
+    ),
+    operation(
+        "global-accelerator",
+        "ListEndpointGroups",
+        "AWS::GlobalAccelerator::EndpointGroup",
+    ),
+    operation(
+        "global-accelerator",
+        "ListCustomRoutingListeners",
+        "AWS::ApiOnly::GlobalAcceleratorCustomRoutingListener",
+    ),
+    operation(
+        "global-accelerator",
+        "ListCustomRoutingEndpointGroups",
+        "AWS::ApiOnly::GlobalAcceleratorCustomRoutingEndpointGroup",
+    ),
+    operation("glue", "ListCrawlers", "AWS::Glue::Crawler"),
+    operation("glue", "ListJobs", "AWS::Glue::Job"),
+    operation("glue", "ListRegistries", "AWS::Glue::Registry"),
+    operation("glue", "ListSchemas", "AWS::Glue::Schema"),
+    operation("glue", "ListWorkflows", "AWS::Glue::Workflow"),
+    operation("greengrass", "ListGroups", "AWS::Greengrass::Group"),
+    operation(
+        "greengrass",
+        "ListCoreDefinitions",
+        "AWS::Greengrass::CoreDefinition",
+    ),
 ];

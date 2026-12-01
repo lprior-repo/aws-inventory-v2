@@ -42,27 +42,29 @@ pub(super) struct Inventory {
     pub queryable: &'static [&'static str],
 }
 
-pub(super) enum Decision {
-    Deferred(&'static str),
-    Denied(DenyReason),
+pub(super) struct Decisions {
+    pub(super) deferred: &'static [(&'static str, &'static str)],
+    pub(super) denied: &'static [(DenyReason, &'static [&'static str])],
 }
 
 pub(super) fn reviewed(
     key: &str,
     inventory: &[&[Inventory]],
-    decisions: &[&[(&'static str, Decision)]],
+    decisions: &[Decisions],
 ) -> Result<ServiceOverlay, NameError> {
     let calls = inventory.iter().flat_map(|rows| rows.iter()).map(operation);
-    let blocked = decisions
-        .iter()
-        .flat_map(|rows| rows.iter())
-        .map(|(name, decision)| {
-            let overlay = match decision {
-                Decision::Deferred(reason) => lowering::deferred(reason),
-                Decision::Denied(reason) => lowering::denied(*reason),
-            };
-            Ok((*name, overlay))
+    let blocked = decisions.iter().flat_map(|group| {
+        let deferred = group
+            .deferred
+            .iter()
+            .map(|(name, reason)| Ok((*name, lowering::deferred(reason))));
+        let denied = group.denied.iter().flat_map(|(reason, names)| {
+            names
+                .iter()
+                .map(|name| Ok((*name, lowering::denied(*reason))))
         });
+        deferred.chain(denied)
+    });
     service(
         key,
         calls

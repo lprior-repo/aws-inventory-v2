@@ -3,50 +3,34 @@ use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        (
+        policy::regional_query(
             "ListConfigs",
-            policy::query(
-                policy::enumerate(
-                    "configList",
-                    policy::arn("configArn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["configArn"],
-            )?,
-        ),
-        (
+            "configList",
+            policy::arn("configArn")?,
+            Some(("nextToken", "nextToken")),
+            &["configArn"],
+        )?,
+        policy::regional_query(
             "ListDataflowEndpointGroups",
-            policy::query(
-                policy::enumerate(
-                    "dataflowEndpointGroupList",
-                    policy::arn("dataflowEndpointGroupArn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["dataflowEndpointGroupArn"],
-            )?,
-        ),
-        (
+            "dataflowEndpointGroupList",
+            policy::arn("dataflowEndpointGroupArn")?,
+            Some(("nextToken", "nextToken")),
+            &["dataflowEndpointGroupArn"],
+        )?,
+        policy::regional_query(
             "ListMissionProfiles",
-            policy::query(
-                policy::enumerate(
-                    "missionProfileList",
-                    policy::arn("missionProfileArn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["missionProfileArn"],
-            )?,
-        ),
-        (
+            "missionProfileList",
+            policy::arn("missionProfileArn")?,
+            Some(("nextToken", "nextToken")),
+            &["missionProfileArn"],
+        )?,
+        policy::regional_query(
             "ListSatellites",
-            policy::query(
-                policy::enumerate(
-                    "satellites",
-                    policy::arn("satelliteArn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["satelliteArn"],
-            )?,
-        ),
+            "satellites",
+            policy::arn("satelliteArn")?,
+            Some(("nextToken", "nextToken")),
+            &["satelliteArn"],
+        )?,
         (
             "GetMissionProfile",
             policy::query(

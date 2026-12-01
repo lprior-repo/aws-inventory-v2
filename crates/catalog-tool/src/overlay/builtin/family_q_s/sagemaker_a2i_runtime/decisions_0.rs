@@ -1,10 +1,14 @@
-use super::super::construction::Decision;
+use super::super::construction::Decisions;
 use crate::classes::DenyReason;
 
-pub(super) const DECISIONS: &[(&str, Decision)] = &[
-    ("DeleteHumanLoop", Decision::Denied(DenyReason::Mutating)),
-    ("DescribeHumanLoop", Decision::Denied(DenyReason::Content)),
-    ("ListHumanLoops", Decision::Denied(DenyReason::Content)),
-    ("StartHumanLoop", Decision::Denied(DenyReason::Paid)),
-    ("StopHumanLoop", Decision::Denied(DenyReason::Mutating)),
-];
+pub(super) const DECISIONS: Decisions = Decisions {
+    deferred: &[],
+    denied: &[
+        (DenyReason::Mutating, &["DeleteHumanLoop", "StopHumanLoop"]),
+        (
+            DenyReason::Content,
+            &["DescribeHumanLoop", "ListHumanLoops"],
+        ),
+        (DenyReason::Paid, &["StartHumanLoop"]),
+    ],
+};

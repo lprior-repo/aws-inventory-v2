@@ -84,8 +84,8 @@ fn field(catalog: &RuntimeCatalog<'_>, service: &str, member: &str) -> TestResul
 }
 
 #[test]
-fn given_pinpoint_scalar_names_when_pinned_pair_compiles_then_detail_keeps_root_identity_and_tags(
-) -> TestResult {
+fn given_pinpoint_scalar_names_when_pinned_pair_compiles_then_detail_keeps_root_identity_and_tags()
+-> TestResult {
     let bytes = compile_pinned(
         "pinpoint-email",
         "2018-07-26",
@@ -120,8 +120,8 @@ fn given_pinpoint_scalar_names_when_pinned_pair_compiles_then_detail_keeps_root_
 }
 
 #[test]
-fn given_license_summary_when_detail_compiles_then_arn_identity_and_tag_snapshot_share_kind(
-) -> TestResult {
+fn given_license_summary_when_detail_compiles_then_arn_identity_and_tag_snapshot_share_kind()
+-> TestResult {
     let bytes = compile_pinned(
         "license-manager",
         "2018-08-01",
@@ -162,8 +162,8 @@ fn given_license_summary_when_detail_compiles_then_arn_identity_and_tag_snapshot
 }
 
 #[test]
-fn given_mixed_search_engines_when_pinned_opensearch_list_compiles_then_request_retains_all_engines(
-) -> TestResult {
+fn given_mixed_search_engines_when_pinned_opensearch_list_compiles_then_request_retains_all_engines()
+-> TestResult {
     let bytes = compile_pinned(
         "opensearch",
         "2021-01-01",
@@ -225,8 +225,8 @@ fn given_firewall_policy_versions_when_compiled_then_each_lists_its_own_kind() -
 }
 
 #[test]
-fn given_neptune_cluster_discovery_when_compiled_then_engine_filter_is_structured_and_endpoints_require_discovered_cluster(
-) -> TestResult {
+fn given_neptune_cluster_discovery_when_compiled_then_engine_filter_is_structured_and_endpoints_require_discovered_cluster()
+-> TestResult {
     let bytes = compile_pinned(
         "neptune",
         "2014-10-31",

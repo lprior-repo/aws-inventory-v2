@@ -4,6 +4,9 @@ use inventory_harness::postgres::{TestDatabase, admin_url};
 use serde_json::Value;
 use sqlx::{AssertSqlSafe, Connection, PgConnection, Row};
 
+#[path = "claim_plans/dense.rs"]
+mod dense;
+
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 #[tokio::test]
@@ -38,7 +41,7 @@ async fn indexed_claim(eligible_state: i64) -> TestResult {
         assert_ne!(node["Node Type"], "Seq Scan", "{candidate}");
         if matches!(
             node["Index Name"].as_str(),
-            Some("work_queue_ready" | "work_queue_pending_scope")
+            Some("work_queue_ready" | "work_queue_pending_order")
         ) {
             indexed = true;
             // PostgreSQL reports averages per loop, including JSON 10.0 for

@@ -40,6 +40,13 @@ the pinned commit.
 cargo check --locked --workspace --all-targets --all-features
 ```
 
+The source Clippy gate applies the workspace safety rules to libraries, binaries,
+and examples with all features enabled and treats warnings as errors:
+
+```bash
+cargo clippy --locked --workspace --lib --bins --examples --all-features --no-deps -- -D warnings
+```
+
 For tests that require a disposable PostgreSQL 18+ server, put `initdb` and
 `pg_ctl` on `PATH` and run the test command through the harness as a non-root
 user. The harness supplies a loopback `verify-full` TLS connection and shuts down
@@ -64,13 +71,14 @@ locally or in CI:
 ```bash
 moon run aws-inventory:catalog-bootstrap  # Before the first check, or when catalog inputs change
 moon run aws-inventory:check
+moon run aws-inventory:clippy               # Source safety rules and warnings
 moon run aws-inventory:test                # Workspace tests with disposable PostgreSQL
 moon run aws-inventory:test-fleet-e2e      # Ignored fleet integration cases with disposable PostgreSQL
 ```
 
 Both test tasks require PostgreSQL 18+ binaries on `PATH` and a non-root
 user. They use the loopback fixture rather than a live database or AWS
-account. Moon result caching is disabled for all four tasks: generated
+account. Moon result caching is disabled for all tasks: generated
 catalogs, fixture credentials, test logs, and build artifacts aren't
 published to a Moon cache. Cargo can still reuse its normal local artifacts.
 

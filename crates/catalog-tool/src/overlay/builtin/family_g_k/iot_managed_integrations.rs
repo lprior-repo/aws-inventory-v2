@@ -3,127 +3,83 @@ use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        (
+        policy::regional_query(
             "ListManagedThings",
-            policy::query(
-                policy::enumerate(
-                    "Items",
-                    policy::arn("Arn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["Arn"],
-            )?,
-        ),
-        (
+            "Items",
+            policy::arn("Arn")?,
+            Some(("NextToken", "NextToken")),
+            &["Arn"],
+        )?,
+        policy::regional_query(
             "ListCredentialLockers",
-            policy::query(
-                policy::enumerate(
-                    "Items",
-                    policy::arn("Arn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["Arn"],
-            )?,
-        ),
-        (
+            "Items",
+            policy::arn("Arn")?,
+            Some(("NextToken", "NextToken")),
+            &["Arn"],
+        )?,
+        policy::regional_query(
             "ListCloudConnectors",
-            policy::query(
-                policy::enumerate(
-                    "Items",
-                    policy::key("Id")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["Id"],
-            )?,
-        ),
-        (
+            "Items",
+            policy::key("Id")?,
+            Some(("NextToken", "NextToken")),
+            &["Id"],
+        )?,
+        policy::regional_query(
             "ListConnectorDestinations",
-            policy::query(
-                policy::enumerate(
-                    "ConnectorDestinationList",
-                    policy::key("Id")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["Id"],
-            )?,
-        ),
-        (
+            "ConnectorDestinationList",
+            policy::key("Id")?,
+            Some(("NextToken", "NextToken")),
+            &["Id"],
+        )?,
+        policy::regional_query(
             "ListProvisioningProfiles",
-            policy::query(
-                policy::enumerate(
-                    "Items",
-                    policy::arn("Arn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["Arn"],
-            )?,
-        ),
-        (
+            "Items",
+            policy::arn("Arn")?,
+            Some(("NextToken", "NextToken")),
+            &["Arn"],
+        )?,
+        policy::regional_query(
             "ListAccountAssociations",
-            policy::query(
-                policy::enumerate(
-                    "Items",
-                    policy::arn("Arn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["Arn", "AccountAssociationId"],
-            )?,
-        ),
-        (
+            "Items",
+            policy::arn("Arn")?,
+            Some(("NextToken", "NextToken")),
+            &["Arn", "AccountAssociationId"],
+        )?,
+        policy::regional_query(
             "ListDestinations",
-            policy::query(
-                policy::enumerate(
-                    "DestinationList",
-                    policy::key("Name")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["Name", "DeliveryDestinationArn"],
-            )?,
-        ),
-        (
+            "DestinationList",
+            policy::key("Name")?,
+            Some(("NextToken", "NextToken")),
+            &["Name", "DeliveryDestinationArn"],
+        )?,
+        policy::regional_query(
             "ListEventLogConfigurations",
-            policy::query(
-                policy::enumerate(
-                    "EventLogConfigurationList",
-                    policy::key("Id")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["Id"],
-            )?,
-        ),
-        (
+            "EventLogConfigurationList",
+            policy::key("Id")?,
+            Some(("NextToken", "NextToken")),
+            &["Id"],
+        )?,
+        policy::regional_query(
             "ListNotificationConfigurations",
-            policy::query(
-                policy::enumerate(
-                    "NotificationConfigurationList",
-                    policy::key("EventType")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["EventType", "DestinationName"],
-            )?,
-        ),
-        (
+            "NotificationConfigurationList",
+            policy::key("EventType")?,
+            Some(("NextToken", "NextToken")),
+            &["EventType", "DestinationName"],
+        )?,
+        policy::regional_query(
             "ListOtaTaskConfigurations",
-            policy::query(
-                policy::enumerate(
-                    "Items",
-                    policy::key("TaskConfigurationId")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["TaskConfigurationId"],
-            )?,
-        ),
-        (
+            "Items",
+            policy::key("TaskConfigurationId")?,
+            Some(("NextToken", "NextToken")),
+            &["TaskConfigurationId"],
+        )?,
+        policy::regional_query(
             "ListOtaTasks",
-            policy::query(
-                policy::enumerate(
-                    "Tasks",
-                    policy::arn("TaskArn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["TaskArn", "TaskConfigurationId"],
-            )?,
-        ),
+            "Tasks",
+            policy::arn("TaskArn")?,
+            Some(("NextToken", "NextToken")),
+            &["TaskArn", "TaskConfigurationId"],
+        )?,
     ];
     policy::finish(
         "iot-managed-integrations",

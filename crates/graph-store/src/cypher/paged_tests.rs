@@ -175,16 +175,32 @@ fn given_one_or_a_thousand_edges_when_compiled_then_statement_depth_is_constant(
 #[test]
 fn frontier_lists_are_parameters_in_a_constant_query_body() -> TestResult {
     let key = owner()?;
-    let body = |count| -> Result<String, Box<dyn std::error::Error>> {
+    let body = |count, limit| -> Result<String, Box<dyn std::error::Error>> {
         let keys = vec![key.clone(); count];
-        let query = super::layer(&keys, &keys, 1, super::Direction::Both)?;
+        let query = super::layer(&keys, &keys, limit, super::Direction::Both)?;
         let (_, body) = query
             .split_once(" MATCH (s:Resource) ")
             .ok_or("frontier lists must be bound before the query body")?;
         Ok(body.to_owned())
     };
-    assert_eq!(body(2)?, body(500)?);
-    assert!(body(500)?.starts_with("WHERE s.key IN $frontier WITH s ORDER BY "));
-    assert!(body(1)?.starts_with("WHERE s.key IN $frontier MATCH "));
+    assert_eq!(body(2, 2)?, body(500, 2)?);
+    assert!(body(500, 2)?.starts_with("WHERE s.key IN $frontier WITH s ORDER BY "));
+    assert!(body(1, 2)?.starts_with("WHERE s.key IN $frontier MATCH "));
+    assert_eq!(body(1, 1)?, body(500, 1)?);
+    assert!(body(500, 1)?.starts_with("WHERE s.key IN $frontier MATCH "));
+    Ok(())
+}
+
+#[test]
+fn one_row_incoming_probes_keep_the_indexed_match_barrier() -> TestResult {
+    let first = owner()?;
+    let mut second = first.clone();
+    second.id = ResourceId::parse("second")?;
+    let keys = [first, second];
+    let probe = super::layer(&keys, &[], 1, super::Direction::Incoming)?;
+    assert!(probe.contains("WHERE s.key IN $frontier WITH s MATCH (n:Resource)-[r]->(s)"));
+    assert!(!probe.contains("ORDER BY"));
+    let admitting = super::layer(&keys, &[], 2, super::Direction::Incoming)?;
+    assert!(admitting.contains("WHERE s.key IN $frontier WITH s ORDER BY "));
     Ok(())
 }

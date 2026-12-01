@@ -1,3 +1,4 @@
+use crate::kind_map::source::operation;
 use crate::kind_map::{
     ApiOnlyMapping, CfnMapping, OperationMapping, RelationMapping, RelationPath, RelationSource,
     RelationTarget,
@@ -22,61 +23,37 @@ pub(super) const API: &[ApiOnlyMapping<'static>] = &[ApiOnlyMapping {
 }];
 
 pub(super) const OPERATIONS: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "iotsitewise",
-        operation: "ListProjects",
-        kind: "AWS::IoTSiteWise::Project",
-    },
-    OperationMapping {
-        service: "iotsitewise",
-        operation: "ListDashboards",
-        kind: "AWS::IoTSiteWise::Dashboard",
-    },
-    OperationMapping {
-        service: "iotsitewise",
-        operation: "ListAccessPolicies",
-        kind: "AWS::IoTSiteWise::AccessPolicy",
-    },
-    OperationMapping {
-        service: "iotsitewise",
-        operation: "ListWorkspaces",
-        kind: "AWS::IoTSiteWise::Workspace",
-    },
-    OperationMapping {
-        service: "iotsitewise",
-        operation: "ListApplications",
-        kind: "AWS::IoTSiteWise::Application",
-    },
-    OperationMapping {
-        service: "iotsitewise",
-        operation: "ListDatasets",
-        kind: "AWS::IoTSiteWise::Dataset",
-    },
-    OperationMapping {
-        service: "iotsitewise",
-        operation: "ListPipelines",
-        kind: "AWS::IoTSiteWise::Pipeline",
-    },
-    OperationMapping {
-        service: "iotsitewise",
-        operation: "ListTasks",
-        kind: "AWS::IoTSiteWise::Task",
-    },
-    OperationMapping {
-        service: "iotsitewise",
-        operation: "ListTimeSeries",
-        kind: "AWS::ApiOnly::IoTSiteWiseTimeSeries",
-    },
-    OperationMapping {
-        service: "iottwinmaker",
-        operation: "ListScenes",
-        kind: "AWS::IoTTwinMaker::Scene",
-    },
-    OperationMapping {
-        service: "iottwinmaker",
-        operation: "ListSyncJobs",
-        kind: "AWS::IoTTwinMaker::SyncJob",
-    },
+    operation("iotsitewise", "ListProjects", "AWS::IoTSiteWise::Project"),
+    operation(
+        "iotsitewise",
+        "ListDashboards",
+        "AWS::IoTSiteWise::Dashboard",
+    ),
+    operation(
+        "iotsitewise",
+        "ListAccessPolicies",
+        "AWS::IoTSiteWise::AccessPolicy",
+    ),
+    operation(
+        "iotsitewise",
+        "ListWorkspaces",
+        "AWS::IoTSiteWise::Workspace",
+    ),
+    operation(
+        "iotsitewise",
+        "ListApplications",
+        "AWS::IoTSiteWise::Application",
+    ),
+    operation("iotsitewise", "ListDatasets", "AWS::IoTSiteWise::Dataset"),
+    operation("iotsitewise", "ListPipelines", "AWS::IoTSiteWise::Pipeline"),
+    operation("iotsitewise", "ListTasks", "AWS::IoTSiteWise::Task"),
+    operation(
+        "iotsitewise",
+        "ListTimeSeries",
+        "AWS::ApiOnly::IoTSiteWiseTimeSeries",
+    ),
+    operation("iottwinmaker", "ListScenes", "AWS::IoTTwinMaker::Scene"),
+    operation("iottwinmaker", "ListSyncJobs", "AWS::IoTTwinMaker::SyncJob"),
 ];
 
 pub(super) const RELATIONS: &[RelationMapping<'static>] = &[
