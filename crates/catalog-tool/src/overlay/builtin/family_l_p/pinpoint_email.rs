@@ -2,12 +2,12 @@ use super::policy::{Group, Id, Resource, compile};
 use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "CreateConfigurationSet",
             "CreateConfigurationSetEventDestination",
             "CreateDedicatedIpPool",
@@ -34,84 +34,53 @@ const GROUPS: &[Group] = &[
             "UntagResource",
             "UpdateConfigurationSetEventDestination",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &[
             "GetAccount",
             "GetDedicatedIps",
             "GetDeliverabilityDashboardOptions",
             "ListDeliverabilityTestReports",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &["GetBlacklistReports"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (BlacklistItemNames); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetConfigurationSetEventDestinations"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ConfigurationSetName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetDedicatedIp"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (Ip); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetDeliverabilityTestReport"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ReportId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetDomainDeliverabilityCampaign"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (CampaignId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetDomainStatisticsReport"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (Domain, StartDate, EndDate); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetEmailIdentity"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (EmailIdentity); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListDomainDeliverabilityCampaigns"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (StartDate, EndDate, SubscribedDomain); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
+    ),
+    Group::defer(
+        &["GetBlacklistReports"],
+        "Expansion requires request context (BlacklistItemNames); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetConfigurationSetEventDestinations"],
+        "Expansion requires request context (ConfigurationSetName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetDedicatedIp"],
+        "Expansion requires request context (Ip); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetDeliverabilityTestReport"],
+        "Expansion requires request context (ReportId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetDomainDeliverabilityCampaign"],
+        "Expansion requires request context (CampaignId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetDomainStatisticsReport"],
+        "Expansion requires request context (Domain, StartDate, EndDate); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetEmailIdentity"],
+        "Expansion requires request context (EmailIdentity); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListDomainDeliverabilityCampaigns"],
+        "Expansion requires request context (StartDate, EndDate, SubscribedDomain); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListTagsForResource"],
+        "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[

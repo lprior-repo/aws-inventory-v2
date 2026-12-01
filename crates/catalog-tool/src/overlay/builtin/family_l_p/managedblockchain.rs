@@ -2,12 +2,12 @@ use super::policy::{Group, Id, Input, Resource, compile};
 use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "CreateAccessor",
             "CreateMember",
             "CreateNetwork",
@@ -23,56 +23,33 @@ const GROUPS: &[Group] = &[
             "UpdateNode",
             "VoteOnProposal",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["GetAccessor"],
-        class: OverlayClass::Deny(DenyReason::Secret),
-        reason: None,
-    },
-    Group {
-        operations: &["GetMember"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (NetworkId, MemberId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetNetwork", "ListNodes", "ListProposals"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (NetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetNode"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (NetworkId, NodeId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetProposal", "ListProposalVotes"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (NetworkId, ProposalId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListInvitations"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        DenyReason::Mutating,
+    ),
+    Group::deny(&["GetAccessor"], DenyReason::Secret),
+    Group::defer(
+        &["GetMember"],
+        "Expansion requires request context (NetworkId, MemberId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetNetwork", "ListNodes", "ListProposals"],
+        "Expansion requires request context (NetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetNode"],
+        "Expansion requires request context (NetworkId, NodeId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetProposal", "ListProposalVotes"],
+        "Expansion requires request context (NetworkId, ProposalId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListInvitations"],
+        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
+    ),
+    Group::defer(
+        &["ListTagsForResource"],
+        "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[

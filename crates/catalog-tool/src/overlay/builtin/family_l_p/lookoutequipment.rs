@@ -2,12 +2,12 @@ use super::policy::{Group, Id, Resource, compile};
 use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "CreateDataset",
             "CreateInferenceScheduler",
             "CreateLabel",
@@ -37,81 +37,49 @@ const GROUPS: &[Group] = &[
             "UpdateModel",
             "UpdateRetrainingScheduler",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["DescribeDataIngestionJob"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (JobId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeDataset", "ListSensorStatistics"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (DatasetName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeInferenceScheduler", "ListInferenceExecutions"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (InferenceSchedulerName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeLabel", "ListLabels"],
-        class: OverlayClass::Deny(DenyReason::Content),
-        reason: None,
-    },
-    Group {
-        operations: &["DescribeLabelGroup"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (LabelGroupName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &["DescribeDataIngestionJob"],
+        "Expansion requires request context (JobId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeDataset", "ListSensorStatistics"],
+        "Expansion requires request context (DatasetName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeInferenceScheduler", "ListInferenceExecutions"],
+        "Expansion requires request context (InferenceSchedulerName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::deny(&["DescribeLabel", "ListLabels"], DenyReason::Content),
+    Group::defer(
+        &["DescribeLabelGroup"],
+        "Expansion requires request context (LabelGroupName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "DescribeModel",
             "DescribeRetrainingScheduler",
             "ListModelVersions",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ModelName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeModelVersion"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ModelName, ModelVersion); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeResourcePolicy", "ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListDataIngestionJobs"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &["ListInferenceEvents"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (InferenceSchedulerName, IntervalStartTime, IntervalEndTime); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        "Expansion requires request context (ModelName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeModelVersion"],
+        "Expansion requires request context (ModelName, ModelVersion); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeResourcePolicy", "ListTagsForResource"],
+        "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListDataIngestionJobs"],
+        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
+    ),
+    Group::defer(
+        &["ListInferenceEvents"],
+        "Expansion requires request context (InferenceSchedulerName, IntervalStartTime, IntervalEndTime); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[
