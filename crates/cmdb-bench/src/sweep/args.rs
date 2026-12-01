@@ -243,10 +243,8 @@ const CLEARED_ENVIRONMENT: [&str; 2] = [
     "INVENTORY_SWEEP_IDLE_TIMEOUT_MS",
     "INVENTORY_SWEEP_POOL_IDLE_PER_HOST",
 ];
-const RECORDED_ENVIRONMENT: [(&str, &str); 2] = [
-    ("postgres_copy_min_rows", "INVENTORY_POSTGRES_COPY_MIN_ROWS"),
-    ("postgres_copy_direct", "INVENTORY_POSTGRES_COPY_DIRECT"),
-];
+const RECORDED_ENVIRONMENT: [(&str, &str); 1] =
+    [("postgres_copy_min_rows", "INVENTORY_POSTGRES_COPY_MIN_ROWS")];
 
 pub(crate) fn apply_collector_options(command: &mut tokio::process::Command, args: &SweepArgs) {
     CLEARED_ENVIRONMENT.iter().for_each(|name| {
@@ -511,10 +509,7 @@ mod tests {
             environment_headers(|name| {
                 (name == "INVENTORY_POSTGRES_COPY_MIN_ROWS").then(|| "64".to_owned())
             }),
-            [
-                ("postgres_copy_min_rows".to_owned(), "64".to_owned()),
-                ("postgres_copy_direct".to_owned(), "unset".to_owned()),
-            ]
+            [("postgres_copy_min_rows".to_owned(), "64".to_owned())]
         );
     }
 

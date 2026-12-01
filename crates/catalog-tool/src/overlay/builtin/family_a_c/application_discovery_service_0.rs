@@ -89,9 +89,45 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        ("DescribeExportConfigurations", denied(DenyReason::Secret)),
-        ("DescribeExportTasks", denied(DenyReason::Secret)),
-        ("DescribeImportTasks", denied(DenyReason::Secret)),
+        (
+            "DescribeExportConfigurations",
+            OperationOverlay {
+                exclude_response_members: vec![path("exportsInfo.configurationsDownloadUrl")?],
+                ..read(
+                    "exportsInfo",
+                    Identity::Key(vec![path("exportId")?]),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
+        (
+            "DescribeExportTasks",
+            OperationOverlay {
+                exclude_response_members: vec![path("exportsInfo.configurationsDownloadUrl")?],
+                ..read(
+                    "exportsInfo",
+                    Identity::Key(vec![path("exportId")?]),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
+        (
+            "DescribeImportTasks",
+            OperationOverlay {
+                exclude_response_members: vec![
+                    path("tasks.importUrl")?,
+                    path("tasks.errorsAndFailedEntriesZip")?,
+                ],
+                ..read(
+                    "tasks",
+                    Identity::Key(vec![path("importTaskId")?]),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
         (
             "DescribeTags",
             deferred(

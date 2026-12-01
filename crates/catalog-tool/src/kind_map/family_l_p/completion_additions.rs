@@ -27,6 +27,10 @@ pub(super) const SOURCE: MappingSource<'static> = MappingSource {
     ],
     api_only: &[
         ApiOnlyMapping {
+            kind: "AWS::ApiOnly::NetworkFirewallPolicyV2",
+            reason: "Next Generation Network Firewall policy identified by ARN; no exact pinned CloudFormation type exists",
+        },
+        ApiOnlyMapping {
             kind: "AWS::ApiOnly::MediaConnectGatewayInstance",
             reason: "Account-owned MediaConnect gateway installation identified by GatewayInstanceArn; no exact pinned CloudFormation resource type exists",
         },
@@ -56,6 +60,11 @@ pub(super) const SOURCE: MappingSource<'static> = MappingSource {
         },
     ],
     operations: &[
+        OperationMapping {
+            service: "network-firewall",
+            operation: "ListFirewallPoliciesV2",
+            kind: "AWS::ApiOnly::NetworkFirewallPolicyV2",
+        },
         OperationMapping {
             service: "pca-connector-ad",
             operation: "ListTemplates",

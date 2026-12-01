@@ -63,6 +63,43 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
         ),
         (
+            "ListClientVpcConnections",
+            policy::query(
+                policy::bind(
+                    policy::enumerate(
+                        "ClientVpcConnections",
+                        policy::arn("VpcConnectionArn")?,
+                        Some(("NextToken", "NextToken")),
+                    )?,
+                    "ClusterArn",
+                    "ListClustersV2",
+                    "ClusterArn",
+                )?,
+                &["VpcConnectionArn", "Owner", "State"],
+            )?,
+        ),
+        (
+            "ListClusterOperationsV2",
+            policy::query(
+                policy::bind(
+                    policy::enumerate(
+                        "ClusterOperationInfoList",
+                        policy::arn("OperationArn")?,
+                        Some(("NextToken", "NextToken")),
+                    )?,
+                    "ClusterArn",
+                    "ListClustersV2",
+                    "ClusterArn",
+                )?,
+                &[
+                    "OperationArn",
+                    "ClusterArn",
+                    "OperationType",
+                    "OperationState",
+                ],
+            )?,
+        ),
+        (
             "ListTopics",
             policy::query(
                 policy::bind(
@@ -130,19 +167,21 @@ const DEFERRED: &[&str] = &[
     "DescribeChannel",
     "DescribeCluster",
     "DescribeClusterOperation",
+    "DescribeAssessment",
     "DescribeClusterOperationV2",
     "DescribeClusterV2",
     "DescribeConfiguration",
     "DescribeReplicator",
     "DescribeTopic",
     "DescribeTopicPartitions",
+    "DescribeTopicReassignment",
     "DescribeVpcConnection",
     "GetBootstrapBrokers",
     "GetClusterPolicy",
     "GetCompatibleKafkaVersions",
-    "ListClientVpcConnections",
+    "ListAssessments",
+    "ListTopicReassignments",
     "ListClusterOperations",
-    "ListClusterOperationsV2",
     "ListClusters",
     "ListKafkaVersions",
     "ListNodes",
@@ -161,9 +200,11 @@ const MUTATING: &[&str] = &[
     "CreateTopic",
     "CreateVpcConnection",
     "DeleteChannel",
+    "CreateAssessment",
     "DeleteCluster",
     "DeleteClusterPolicy",
     "DeleteConfiguration",
+    "DeleteAssessment",
     "DeleteReplicator",
     "DeleteTopic",
     "DeleteVpcConnection",
@@ -171,6 +212,8 @@ const MUTATING: &[&str] = &[
     "RebootBroker",
     "RejectClientVpcConnection",
     "TagResource",
+    "StartTopicReassignment",
+    "StopTopicReassignment",
     "UntagResource",
     "UpdateBrokerCount",
     "UpdateBrokerStorage",
@@ -188,4 +231,4 @@ const MUTATING: &[&str] = &[
     "UpdateTopic",
 ];
 
-const CONTENT: &[&str] = &["DescribeConfigurationRevision"];
+const CONTENT: &[&str] = &["DescribeConfigurationRevision", "ListAssessmentFindings"];

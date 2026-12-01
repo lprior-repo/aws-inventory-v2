@@ -1,4 +1,4 @@
-use super::super::construction::{Inventory, ResourceIdentity};
+use super::super::construction::{Input, Inventory, ResourceIdentity};
 use crate::overlay::Scope;
 
 pub(super) const CALLS: &[Inventory] = &[
@@ -99,6 +99,50 @@ pub(super) const CALLS: &[Inventory] = &[
         token: Some(("NextToken", "NextToken")),
         scope: Scope::Region,
         input: &[],
+        tags: None,
+        queryable: &[],
+    },
+    Inventory {
+        operation: "ListCapacityReservations",
+        items: "CapacityReservationSummaries",
+        identity: ResourceIdentity::Arn("SMCapacityReservationArn"),
+        token: Some(("NextToken", "NextToken")),
+        scope: Scope::Region,
+        input: &[],
+        tags: None,
+        queryable: &[],
+    },
+    Inventory {
+        operation: "ListGlobalInferenceGateways",
+        items: "GlobalInferenceGatewaySummaries",
+        identity: ResourceIdentity::Arn("Arn"),
+        token: Some(("NextToken", "NextToken")),
+        scope: Scope::Region,
+        input: &[],
+        tags: None,
+        queryable: &[],
+    },
+    Inventory {
+        operation: "ListInferenceRouters",
+        items: "InferenceRouters",
+        identity: ResourceIdentity::Arn("InferenceRouterArn"),
+        token: Some(("NextToken", "NextToken")),
+        scope: Scope::Region,
+        input: &[],
+        tags: None,
+        queryable: &[],
+    },
+    Inventory {
+        operation: "ListInferenceGateways",
+        items: "InferenceGatewaySummaries",
+        identity: ResourceIdentity::Correlated("Identifier", &["ClusterArn", "Namespace", "Name"]),
+        token: Some(("NextToken", "NextToken")),
+        scope: Scope::Region,
+        input: &[Input::Parent(
+            "Identifier",
+            "ListGlobalInferenceGateways",
+            "Arn",
+        )],
         tags: None,
         queryable: &[],
     },

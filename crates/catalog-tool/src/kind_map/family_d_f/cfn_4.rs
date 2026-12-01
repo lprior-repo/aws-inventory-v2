@@ -19,4 +19,6 @@ pub(super) const ENTRIES: &[CfnMapping<'static>] = &[
     CfnMapping::canonical("AWS::FraudDetector::Label"),
     CfnMapping::canonical("AWS::FraudDetector::List"),
     CfnMapping::canonical("AWS::FraudDetector::Outcome"),
+    CfnMapping::canonical("AWS::EC2::TransitGatewayRouteTableAssociation"),
+    CfnMapping::canonical("AWS::EC2::TransitGatewayRouteTablePropagation"),
 ];

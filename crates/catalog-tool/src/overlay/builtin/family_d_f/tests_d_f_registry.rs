@@ -18,7 +18,7 @@ fn public_registry_dispositions_cover_every_pinned_d_f_service_and_operation() -
         ("deadline", 127),
         ("detective", 29),
         ("device-farm", 77),
-        ("devops-agent", 63),
+        ("devops-agent", 64),
         ("devops-guru", 31),
         ("direct-connect", 73),
         ("directory-service-data", 17),
@@ -39,10 +39,10 @@ fn public_registry_dispositions_cover_every_pinned_d_f_service_and_operation() -
         ("elastic-load-balancing", 29),
         ("elasticache", 77),
         ("elasticsearch-service", 52),
-        ("elementalinference", 24),
+        ("elementalinference", 28),
         ("emr-containers", 25),
         ("emr-serverless", 22),
-        ("emr", 65),
+        ("emr", 66),
         ("endusermessaging", 27),
         ("entityresolution", 38),
         ("eventbridge", 57),
@@ -55,7 +55,7 @@ fn public_registry_dispositions_cover_every_pinned_d_f_service_and_operation() -
         ("forecastquery", 2),
         ("frauddetector", 73),
         ("freetier", 5),
-        ("fsx", 48),
+        ("fsx", 53),
     ] {
         let policy = policies
             .iter()
@@ -91,7 +91,7 @@ fn public_registry_dispositions_cover_every_pinned_d_f_service_and_operation() -
             }
         }
     }
-    assert_eq!(total, 2066);
-    assert_eq!(callable, 213);
+    assert_eq!(total, 2077);
+    assert_eq!(callable, 246);
     Ok(())
 }

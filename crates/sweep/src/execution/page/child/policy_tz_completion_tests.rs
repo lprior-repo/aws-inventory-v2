@@ -18,7 +18,7 @@ use super::super::{PageRequest, assembly, consumer_index::ConsumerIndex, cursor,
 use super::*;
 use crate::{execution::routing, record};
 use inventory_core::catalog::runtime::{PlanScope, RuntimeCatalog};
-use inventory_engine::inventory::{PgStore, PageCommit, SchemaRegistry, WorkLease};
+use inventory_engine::inventory::{PageCommit, PgStore, SchemaRegistry, WorkLease};
 use inventory_harness::postgres::TestDatabase;
 use serde_json::{Value as Json, json};
 use std::{collections::BTreeMap, error::Error, sync::LazyLock};

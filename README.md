@@ -99,6 +99,16 @@ aws-inventory rebuild-graph --database "$INVENTORY_DATABASE_URL" \
   --graph-url "$FALKORDB_URL" --graph-name aws_inventory
 ```
 
+To validate index use against an actual graph server, start a **fresh, disposable**
+FalkorDB listening on `127.0.0.1` with persistence disabled. Point this opt-in
+test at its port. The test creates a synthetic graph and refuses a server
+that already contains graphs. Stop the disposable server after the run.
+
+```sh
+INVENTORY_TEST_FALKORDB_PORT=16379 cargo test --locked -p inventory-graph \
+  live_indexed_frontiers_preserve_order_and_neighbor_results -- --ignored
+```
+
 ### Deploy the read-only role
 
 If you administer a cross-account deployment, generate the reviewed policies

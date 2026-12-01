@@ -139,4 +139,41 @@ pub(super) const DECISIONS: &[(&str, Decision)] = &[
         "UpdateResponderGateway",
         Decision::Denied(DenyReason::Mutating),
     ),
+    (
+        "GetAvailableModule",
+        Decision::Deferred(
+            "Requires a module identifier; no reviewed account-wide module identity or inventory binding is available.",
+        ),
+    ),
+    (
+        "GetAvailableModuleVersion",
+        Decision::Deferred(
+            "Requires module and version identifiers; no reviewed module-version inventory binding is available.",
+        ),
+    ),
+    (
+        "GetUpdate",
+        Decision::Deferred(
+            "Requires gateway and update identifiers; no reviewed inventory enumeration provides the complete request binding.",
+        ),
+    ),
+    (
+        "ListAvailableModuleVersions",
+        Decision::Deferred(
+            "Requires a module identifier; no reviewed module inventory binding is available.",
+        ),
+    ),
+    (
+        "ListAvailableModules",
+        Decision::Deferred(
+            "Returns module reference data without a resource identity; no inventory policy is approved.",
+        ),
+    ),
+    (
+        "ListUpdates",
+        Decision::Deferred(
+            "Requires a gateway identifier and returns update history; no reviewed gateway inventory binding is available.",
+        ),
+    ),
+    ("PutLinkFlows", Decision::Denied(DenyReason::Mutating)),
 ];

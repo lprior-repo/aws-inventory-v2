@@ -53,6 +53,7 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 super::bedrock_0::part_2()?,
                 super::bedrock_0::part_3()?,
                 super::bedrock_0::part_4()?,
+                super::bedrock_0::part_5()?,
             ]
             .into_iter()
             .flatten()

@@ -347,9 +347,8 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListConfiguredModelAlgorithmAssociations",
-            deferred_missing_binding(
-                &["membershipIdentifier"],
-                "Returns a list of configured model algorithm associations.",
+            deferred(
+                "Requires membershipIdentifier, but CleanRoomsML has no callable same-service membership list; the identifier comes from Clean Rooms, and cross-service bindings are unsupported.",
             ),
         ),
         (
@@ -366,9 +365,8 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListMLInputChannels",
-            deferred_missing_binding(
-                &["membershipIdentifier"],
-                "Returns a list of ML input channels.",
+            deferred(
+                "Requires membershipIdentifier, but CleanRoomsML has no callable same-service membership list; the identifier comes from Clean Rooms, and cross-service bindings are unsupported.",
             ),
         ),
         (
@@ -394,9 +392,8 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListTrainedModels",
-            deferred_missing_binding(
-                &["membershipIdentifier"],
-                "Returns a list of trained models.",
+            deferred(
+                "Requires membershipIdentifier, but CleanRoomsML has no callable same-service membership list; the identifier comes from Clean Rooms, and cross-service bindings are unsupported.",
             ),
         ),
         (

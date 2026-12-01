@@ -182,10 +182,7 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
     }
 }
 impl<'a, 'catalog> Scenario<'a, 'catalog> {
-    pub async fn reopen(
-        self,
-        catalog: &RuntimeCatalog<'_>,
-    ) -> TestResult<Self> {
+    pub async fn reopen(self, catalog: &RuntimeCatalog<'_>) -> TestResult<Self> {
         let Self {
             database,
             store,

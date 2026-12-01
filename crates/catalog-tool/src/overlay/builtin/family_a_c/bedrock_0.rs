@@ -753,9 +753,17 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListPromptRouters",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is promptRouterSummaries; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves a list of prompt routers.",
-            ),
+            OperationOverlay {
+                fixed: [(path("type")?, FixedValue::String("custom".to_owned()))]
+                    .into_iter()
+                    .collect(),
+                ..read(
+                    "promptRouterSummaries",
+                    Identity::Arn(path("promptRouterArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
         ),
         (
             "ListProvisionedModelThroughputs",
@@ -940,6 +948,103 @@ pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 &["provisionedModelId"],
                 "Updates the name or associated model for a Provisioned Throughput. For more information, see Provisioned Throughput in the Amazon Bedrock User Guide .",
             ),
+        ),
+    ])
+}
+
+pub(super) fn part_5() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
+    Ok(vec![
+        (
+            "ListProjects",
+            OperationOverlay {
+                queryable: vec![path("arn")?],
+                ..read(
+                    "projectSummaries",
+                    Identity::Arn(path("arn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
+        (
+            "GetProject",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("projectIdentifier")?,
+                    Binding::From {
+                        operation: name("ListProjects")?,
+                        path: path("arn")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                queryable: vec![path("arn")?],
+                ..read(
+                    "$",
+                    Identity::Arn(path("arn")?),
+                    Scope::Region,
+                    Paginator::None,
+                )?
+            },
+        ),
+        (
+            "ListTrustedAccessPrograms",
+            OperationOverlay {
+                queryable: vec![path("programId")?],
+                ..read(
+                    "programSummaries",
+                    Identity::Key(vec![path("programId")?]),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
+        (
+            "GetTrustedAccessProgram",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("programIdentifier")?,
+                    Binding::From {
+                        operation: name("ListTrustedAccessPrograms")?,
+                        path: path("programId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                queryable: vec![path("programId")?],
+                ..read(
+                    "$",
+                    Identity::Key(vec![path("programId")?]),
+                    Scope::Region,
+                    Paginator::None,
+                )?
+            },
+        ),
+        (
+            "GetAccountDataRetentionStorage",
+            denied(DenyReason::Content),
+        ),
+        (
+            "GetOrganizationDataRetentionStorage",
+            denied(DenyReason::Content),
+        ),
+        (
+            "GetProjectDataRetentionStorage",
+            denied(DenyReason::Content),
+        ),
+        (
+            "GetTrustedAccessProgramAccountEnrollment",
+            denied(DenyReason::Content),
+        ),
+        (
+            "GetTrustedAccessProgramOrganizationEnrollment",
+            denied(DenyReason::Content),
+        ),
+        (
+            "GetTrustedAccessProgramProjectEnrollment",
+            denied(DenyReason::Content),
         ),
     ])
 }

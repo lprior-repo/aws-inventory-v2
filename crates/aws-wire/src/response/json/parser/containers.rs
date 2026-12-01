@@ -1,7 +1,7 @@
 use super::*;
 
-impl Engine<'_, '_> {
-    pub(super) fn open_object(&mut self, value: Value) -> Result<(), DecodeError> {
+impl<'a, 'b> Engine<'a, 'b> {
+    pub(super) fn open_object(&mut self, value: Value<'a>) -> Result<(), DecodeError> {
         let target = object_target(self.context, value.target)?;
         let depth = nested_depth(value.depth, self.context)?;
         if target.is_some() {
@@ -11,7 +11,7 @@ impl Engine<'_, '_> {
         self.push(Task::Object(object))
     }
 
-    pub(super) fn open_array(&mut self, value: Value) -> Result<(), DecodeError> {
+    pub(super) fn open_array(&mut self, value: Value<'a>) -> Result<(), DecodeError> {
         let child = element_target(self.context, value.target)?;
         let depth = nested_depth(value.depth, self.context)?;
         if value.target.is_some() && child.is_none() {

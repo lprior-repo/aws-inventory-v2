@@ -1,4 +1,6 @@
-use super::support::{arn, excluded, inventory, key, queried, reviewed, scoped, tagged, token};
+use super::support::{
+    arn, bound, correlated, excluded, inventory, key, queried, reviewed, scoped, tagged, token,
+};
 use crate::overlay::{
     ContextSource, FixedValue, MemberPath, NameError, RowOperand, RowPredicate, RowValueType,
     Scope, ServiceOverlay,
@@ -146,6 +148,39 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                     "GlobalClusterResourceId",
                     "Status",
                     "DatabaseName",
+                ],
+            )?,
+            queried(
+                inventory(
+                    "DescribePendingMaintenanceActions",
+                    "PendingMaintenanceActions",
+                    key(&["ResourceIdentifier"])?,
+                    token("Marker", "Marker")?,
+                )?,
+                &["ResourceIdentifier"],
+            )?,
+            queried(
+                bound(
+                    inventory(
+                        "DescribeDBClusterParameters",
+                        "Parameters",
+                        correlated(&["DBClusterParameterGroupName"], &["ParameterName"])?,
+                        token("Marker", "Marker")?,
+                    )?,
+                    &[(
+                        "DBClusterParameterGroupName",
+                        "DescribeDBClusterParameterGroups",
+                        "DBClusterParameterGroupName",
+                    )],
+                )?,
+                &[
+                    "ParameterName",
+                    "ParameterValue",
+                    "Description",
+                    "ApplyType",
+                    "DataType",
+                    "IsModifiable",
+                    "ApplyMethod",
                 ],
             )?,
         ],

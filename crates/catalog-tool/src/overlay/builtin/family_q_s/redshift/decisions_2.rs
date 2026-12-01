@@ -35,4 +35,8 @@ pub(super) const DECISIONS: &[(&str, Decision)] = &[
         "UpdatePartnerStatus",
         Decision::Denied(DenyReason::Mutating),
     ),
+    (
+        "ModifyAccountAttributes",
+        Decision::Denied(DenyReason::Mutating),
+    ),
 ];

@@ -1,11 +1,11 @@
 pub(super) const ENTRIES: &[(&str, &str)] = &[
     (
         "DescribeSharedDirectories",
-        "Requires OwnerDirectoryId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns the shared directories in your account.",
+        "Requires OwnerDirectoryId; DescribeDirectories is denied as Secret and no callable parent provides an owner directory ID. Pinned operation: Returns the shared directories in your account.",
     ),
     (
         "DescribeUpdateDirectory",
-        "Requires DirectoryId, UpdateType; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Describes the updates of a directory for a particular update type.",
+        "Requires DirectoryId; DescribeDirectories is denied as Secret, and the required UpdateType also has no callable source or account-independent fixed value. Pinned operation: Describes the updates of a directory for a particular update type.",
     ),
     (
         "DisableCAEnrollmentPolicy",
@@ -65,19 +65,19 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "ListCertificates",
-        "Requires DirectoryId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: For the specified directory, lists all the certificates registered for a secure LDAP or client certificate authentication.",
+        "Requires DirectoryId; the only candidate parent DescribeDirectories is denied as Secret, so no directory ID can be bound. Pinned operation: For the specified directory, lists all the certificates registered for a secure LDAP or client certificate authentication.",
     ),
     (
         "ListIpRoutes",
-        "Requires DirectoryId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists the address blocks that you have added to a directory.",
+        "Requires DirectoryId; the only candidate parent DescribeDirectories is denied as Secret, so no directory ID can be bound. Pinned operation: Lists the address blocks that you have added to a directory.",
     ),
     (
         "ListSchemaExtensions",
-        "Requires DirectoryId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists all schema extensions applied to a Microsoft AD Directory.",
+        "Requires DirectoryId; the only candidate parent DescribeDirectories is denied as Secret, so no directory ID can be bound. Pinned operation: Lists all schema extensions applied to a Microsoft AD Directory.",
     ),
     (
         "ListTagsForResource",
-        "Requires ResourceId; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Lists all tags on a directory.",
+        "Requires ResourceId; this directory resource ID can only be obtained from DescribeDirectories, which is denied as Secret. Pinned operation: Lists all tags on a directory.",
     ),
     (
         "RegisterCertificate",

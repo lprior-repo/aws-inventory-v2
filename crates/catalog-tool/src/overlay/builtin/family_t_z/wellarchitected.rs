@@ -14,6 +14,15 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             ("CreateAgentContext", deny(DenyReason::Mutating)),
             ("CreateAgentGoal", deny(DenyReason::Mutating)),
             ("CreateAgentProfile", deny(DenyReason::Mutating)),
+            ("CreateAgentBasicProfile", deny(DenyReason::Mutating)),
+            (
+                "CreateAgentOrganizationalProfile",
+                deny(DenyReason::Mutating),
+            ),
+            (
+                "CreateAgentOrganizationalReport",
+                deny(DenyReason::Mutating),
+            ),
             ("CreateLensShare", deny(DenyReason::Mutating)),
             ("CreateLensVersion", deny(DenyReason::Mutating)),
             ("CreateMilestone", deny(DenyReason::Mutating)),
@@ -26,6 +35,15 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             ("DeleteAgentContext", deny(DenyReason::Mutating)),
             ("DeleteAgentGoal", deny(DenyReason::Mutating)),
             ("DeleteAgentProfile", deny(DenyReason::Mutating)),
+            (
+                "DeleteAgentOrganizationalReport",
+                deny(DenyReason::Mutating),
+            ),
+            ("DeleteAgentProfilePolicy", deny(DenyReason::Mutating)),
+            (
+                "DeleteAgentRecommendationPolicy",
+                deny(DenyReason::Mutating),
+            ),
             ("DeleteLens", deny(DenyReason::Mutating)),
             ("DeleteLensShare", deny(DenyReason::Mutating)),
             ("DeleteProfile", deny(DenyReason::Mutating)),
@@ -53,6 +71,29 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 "GetAgentProfile",
                 defer(
                     "Missing executable inventory binding for profileArn: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
+                ),
+            ),
+            ("GetAgentOrganizationalReport", deny(DenyReason::Content)),
+            (
+                "GetAgentOrganizationalReportData",
+                deny(DenyReason::Content),
+            ),
+            (
+                "GetAgentPreferences",
+                defer(
+                    "Requires a specific agent profile and preference identity not exposed by a reviewed inventory binding.",
+                ),
+            ),
+            (
+                "GetAgentProfilePolicy",
+                defer(
+                    "Requires a specific agent profile identifier; no reviewed complete profile-policy resource binding is available.",
+                ),
+            ),
+            (
+                "GetAgentRecommendationPolicy",
+                defer(
+                    "Requires a specific agent profile identifier; no reviewed complete recommendation-policy resource binding is available.",
                 ),
             ),
             (
@@ -142,6 +183,12 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 "ListAgentGoals",
                 defer(
                     "Missing executable inventory binding for profileArn: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
+                ),
+            ),
+            (
+                "ListAgentOrganizationalReports",
+                defer(
+                    "Organizational report inventory has no reviewed account/organization scope and returns report content references not bound to a complete resource identity.",
                 ),
             ),
             (
@@ -271,6 +318,13 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ),
             ),
             ("PutAgentRecommendationFeedback", deny(DenyReason::Mutating)),
+            ("PutAgentPreferences", deny(DenyReason::Mutating)),
+            ("PutAgentProfilePolicy", deny(DenyReason::Mutating)),
+            ("PutAgentRecommendationPolicy", deny(DenyReason::Mutating)),
+            (
+                "SendAgentOrganizationalReportDataToS3",
+                deny(DenyReason::Mutating),
+            ),
             (
                 "StartAgentRecommendationGeneration",
                 deny(DenyReason::Mutating),
@@ -280,6 +334,10 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             ("UpdateAgentContext", deny(DenyReason::Mutating)),
             ("UpdateAgentGoal", deny(DenyReason::Mutating)),
             ("UpdateAgentProfile", deny(DenyReason::Mutating)),
+            (
+                "UpdateAgentOrganizationalProfile",
+                deny(DenyReason::Mutating),
+            ),
             (
                 "UpdateAgentRecommendationStatus",
                 deny(DenyReason::Mutating),

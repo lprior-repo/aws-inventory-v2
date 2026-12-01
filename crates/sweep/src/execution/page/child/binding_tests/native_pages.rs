@@ -3,7 +3,7 @@ use super::*;
 use crate::execution::draining;
 use inventory_engine::inventory::{PgStore, SchemaRegistry};
 use inventory_harness::postgres::TestDatabase;
-use std::{collections::BTreeSet, path::Path};
+use std::collections::BTreeSet;
 mod lattice;
 mod mail;
 

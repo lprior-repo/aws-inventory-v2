@@ -175,6 +175,6 @@ fn given_pinned_ec2_model_when_items_carry_tag_lists_then_overlay_and_catalog_ag
     }
     assert!(mismatches.is_empty(), "{mismatches:#?}");
     assert_eq!(excluded, NOT_RESOURCE_TAGS.len());
-    assert_eq!(tagged_operations, 111);
+    assert_eq!(tagged_operations, 119);
     Ok(())
 }

@@ -219,11 +219,6 @@ pub(super) fn list() -> DenyList<'static> {
             line: 96,
         },
         Entry {
-            key: "ec2/DescribeVerifiedAccessTrustProviders",
-            reason: DenyReason::Secret,
-            line: 99,
-        },
-        Entry {
             key: "gamelift/DescribeFleetEvents",
             reason: DenyReason::Content,
             line: 102,

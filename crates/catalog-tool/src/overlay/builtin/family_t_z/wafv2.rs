@@ -44,6 +44,8 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             ("DisassociateWebACL", deny(DenyReason::Mutating)),
             ("GenerateMobileSdkReleaseUrl", deny(DenyReason::Mutating)),
             ("GetDecryptedAPIKey", deny(DenyReason::Secret)),
+            ("GetEvent", deny(DenyReason::Content)),
+            ("GetEventActor", deny(DenyReason::Content)),
             (
                 "GetIPSet",
                 defer(
@@ -111,6 +113,9 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 "ListAvailableManagedRuleGroupVersions",
                 deny(DenyReason::ReferenceData),
             ),
+            ("ListEventActors", deny(DenyReason::Content)),
+            ("ListEvents", deny(DenyReason::Content)),
+            ("ListEventsByWebACL", deny(DenyReason::Content)),
             (
                 "ListIPSets",
                 defer(

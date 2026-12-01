@@ -3,10 +3,11 @@ use super::scalar;
 use super::schema::{element_target, invalid_cbor, shape, shape_option, target_kind};
 use super::unknown;
 use inventory_core::{
-    catalog::Target,
+    catalog::{Member, Shape, Target},
     record::{FieldId, KeyRef, Record, RecordBuilder},
 };
 use minicbor::{Decoder, data::Type};
+use std::collections::HashMap;
 mod containers;
 mod walk;
 use containers::{open_child_list, open_child_map};
@@ -18,6 +19,50 @@ pub(super) struct Frame {
     pub(super) target: Option<Target>,
     pub(super) modeled: bool,
     pub(super) seen: Vec<FieldId>,
+}
+pub(super) struct ShapeMemberIndex<'a> {
+    members: HashMap<usize, Vec<(&'a str, Member<'a>)>>,
+}
+
+impl<'a> ShapeMemberIndex<'a> {
+    pub(super) fn new() -> Self {
+        Self {
+            members: HashMap::new(),
+        }
+    }
+
+    fn member(
+        &mut self,
+        index: usize,
+        shape: Shape<'a>,
+        name: &str,
+    ) -> Result<Option<Member<'a>>, DecodeError> {
+        if !self.members.contains_key(&index) {
+            let mut members = Vec::new();
+            for entry in shape.members()? {
+                let member = entry?;
+                members.try_reserve(1)?;
+                members.push((member.name()?, member));
+            }
+            members.sort_unstable_by(|left, right| left.0.cmp(right.0));
+            self.members.try_reserve(1)?;
+            self.members.insert(index, members);
+        }
+        let indexed = self
+            .members
+            .get(&index)
+            .ok_or(DecodeError::Invalid("missing CBOR shape index"))?;
+        match indexed.binary_search_by(|(member_name, _)| member_name.cmp(&name)) {
+            Ok(position) => Ok(indexed.get(position).map(|(_, member)| *member)),
+            Err(_) => Ok(None),
+        }
+    }
+}
+
+impl Default for ShapeMemberIndex<'_> {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 pub(super) fn decode(context: ResponseContext<'_>) -> Result<Record, DecodeError> {
@@ -111,11 +156,12 @@ fn frame_done(decoder: &mut Decoder<'_>, frame: &mut Frame) -> Result<bool, Deco
     }
 }
 
-fn child<'a>(
-    decoder: &mut Decoder<'a>,
+fn child<'body, 'catalog>(
+    decoder: &mut Decoder<'body>,
     frame: &mut Frame,
-    service: inventory_core::catalog::Service<'_>,
-) -> Result<(Option<Target>, Option<KeyRef<'a>>, bool), DecodeError> {
+    service: inventory_core::catalog::Service<'catalog>,
+    member_index: &mut ShapeMemberIndex<'catalog>,
+) -> Result<(Option<Target>, Option<KeyRef<'body>>, bool), DecodeError> {
     if !frame.map {
         return Ok((element_target(frame.target, service)?, None, frame.modeled));
     }
@@ -123,19 +169,20 @@ fn child<'a>(
     let Some(target) = frame.target else {
         return Ok((None, Some(KeyRef::Name(name)), frame.modeled));
     };
-    child_for_target(target, name, service)
+    child_for_target(target, name, service, member_index)
 }
 
-fn child_for_target<'a>(
+fn child_for_target<'body, 'catalog>(
     target: Target,
-    name: &'a str,
-    service: inventory_core::catalog::Service<'_>,
-) -> Result<(Option<Target>, Option<KeyRef<'a>>, bool), DecodeError> {
+    name: &'body str,
+    service: inventory_core::catalog::Service<'catalog>,
+    member_index: &mut ShapeMemberIndex<'catalog>,
+) -> Result<(Option<Target>, Option<KeyRef<'body>>, bool), DecodeError> {
     if target == Target::Prelude("document") {
         return Ok((Some(target), Some(KeyRef::Name(name)), true));
     }
     match shape(target, service)?.kind()? {
-        "structure" | "union" => structure_child(target, name, service),
+        "structure" | "union" => structure_child(target, name, service, member_index),
         "map" => Ok((
             shape(target, service)?.map_value()?,
             Some(KeyRef::Name(name)),
@@ -150,23 +197,19 @@ fn child_for_target<'a>(
     }
 }
 
-fn structure_child<'a>(
+fn structure_child<'body, 'catalog>(
     target: Target,
-    name: &'a str,
-    service: inventory_core::catalog::Service<'_>,
-) -> Result<(Option<Target>, Option<KeyRef<'a>>, bool), DecodeError> {
+    name: &'body str,
+    service: inventory_core::catalog::Service<'catalog>,
+    member_index: &mut ShapeMemberIndex<'catalog>,
+) -> Result<(Option<Target>, Option<KeyRef<'body>>, bool), DecodeError> {
     let Some(shape) = shape_option(target, service)? else {
         return Ok((None, None, false));
     };
-    let mut found = None;
-    for entry in shape.members()? {
-        let member = entry?;
-        if member.name()? == name {
-            found = Some(member);
-            break;
-        }
-    }
-    match found {
+    let Target::Shape(index) = target else {
+        return Ok((None, None, false));
+    };
+    match member_index.member(index, shape, name)? {
         Some(member) => Ok((Some(member.target), Some(KeyRef::Field(member.id)), true)),
         None => Ok((None, None, false)),
     }

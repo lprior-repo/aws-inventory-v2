@@ -163,8 +163,8 @@ fn given_both_reviewed_catalogs_when_reported_then_every_one_of_968_rules_is_cou
     );
     assert_eq!(
         String::from_utf8(pinned.stdout)?.trim(),
-        "46135f8468cd5cb60d983b97290c9f6661e359c6",
-        "expected pinned model commit 46135f8468cd5cb60d983b97290c9f6661e359c6"
+        "a1da0bc9d6861a87acff780146319b8a05e48b59",
+        "expected pinned model commit a1da0bc9d6861a87acff780146319b8a05e48b59"
     );
     let catalogs = read_catalogs(&root)?;
     assert_eq!(

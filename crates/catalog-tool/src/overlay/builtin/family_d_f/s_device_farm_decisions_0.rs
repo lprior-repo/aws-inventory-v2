@@ -133,10 +133,10 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "ListDevicePools",
-        "Requires arn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Gets information about device pools.",
+        "Requires ProjectArn; the only candidate parent, ListProjects, is denied as Secret, so no valid project binding exists. Pinned operation: Gets information about device pools.",
     ),
     (
         "ListDevices",
-        "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Gets information about unique device types.",
+        "Returns the public Device Farm device catalog, which is managed reference data rather than account-owned inventory. Pinned operation: Gets information about unique device types.",
     ),
 ];

@@ -125,6 +125,13 @@ const GROUPS: &[Group] = &[
             "Expansion requires request context (ResourceName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
         ),
     },
+    Group {
+        operations: &["DescribeServerlessV2PlatformVersions"],
+        class: OverlayClass::Defer,
+        reason: Some(
+            "Returns engine platform version metadata rather than identified Neptune resources; no reviewed inventory identity or dependency binding is available.",
+        ),
+    },
 ];
 
 const RESOURCES: &[Resource] = &[

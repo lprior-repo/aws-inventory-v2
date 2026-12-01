@@ -16,7 +16,7 @@ use graph_tasks::{GraphAccess, database_error, graph_failure};
 use inventory_read::model::{GraphNode, PageRequest, ResourceFilter};
 use lifecycle::{Cancellation, Shutdown, shutdown_channel};
 use makepad_widgets::makepad_platform::thread::SignalToUI;
-use projection::{graph_from_edges, row_from_resource};
+use projection::graph_from_edges;
 use protocol::{COMMAND_CAPACITY, Command, EVENT_CAPACITY, Output, Revisions, current_events};
 use queries::{load_more, query_graph, refresh_page};
 use std::sync::Arc;
@@ -75,10 +75,11 @@ impl std::fmt::Debug for WorkerConfig {
                 target
             }
         });
+        let graph_url = self.graph_url.as_ref().map(|_| "[Graph URL redacted]");
         formatter
             .debug_struct("WorkerConfig")
             .field("database", &database)
-            .field("graph_url", &self.graph_url)
+            .field("graph_url", &graph_url)
             .field("graph_name", &self.graph_name)
             .field("graph_limits", &self.graph_limits)
             .field("frame_harness", &self.frame_harness)

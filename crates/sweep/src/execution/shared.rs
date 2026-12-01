@@ -122,6 +122,9 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
                 "regional fleet roots require an enabled-region bootstrap",
             ));
         }
+        client.register_successful_api_latency_services(
+            catalog.plans().iter().map(|plan| plan.service_name()),
+        );
         Ok(Self {
             catalog,
             index,
@@ -139,6 +142,9 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
     }
     pub fn statistics(&self) -> aws_wire::transport::Statistics {
         self.client.statistics()
+    }
+    pub fn successful_api_latency(&self) -> aws_wire::transport::ApiLatencySummary {
+        self.client.successful_api_latency()
     }
     pub fn execution_index(&self) -> &ExecutionIndex<'a, 'catalog> {
         &self.index

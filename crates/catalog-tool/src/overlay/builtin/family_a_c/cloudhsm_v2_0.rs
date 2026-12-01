@@ -63,7 +63,18 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        ("DescribeClusters", denied(DenyReason::Secret)),
+        (
+            "DescribeClusters",
+            OperationOverlay {
+                exclude_response_members: vec![path("Clusters.PreCoPassword")?],
+                ..read(
+                    "Clusters",
+                    Identity::Key(vec![path("ClusterId")?]),
+                    Scope::Region,
+                    token("NextToken", "NextToken")?,
+                )?
+            },
+        ),
         (
             "GetResourcePolicy",
             deferred(
