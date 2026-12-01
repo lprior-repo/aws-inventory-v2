@@ -44,7 +44,7 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
     sqlx::query("CREATE INDEX IF NOT EXISTS resources_kind ON inventory.resources(kind)")
         .execute(&mut *tx)
         .await?;
-    sqlx::query("DO $migration$ DECLARE table_name text; BEGIN FOR table_name IN SELECT table_name FROM inventory.kinds LOOP EXECUTE format('ALTER TABLE inventory.%I DROP COLUMN IF EXISTS nested', table_name); END LOOP; END $migration$")
+    sqlx::query("DO $migration$ DECLARE table_name text; BEGIN FOR table_name IN SELECT k.table_name FROM inventory.kinds AS k LOOP EXECUTE format('ALTER TABLE inventory.%I DROP COLUMN IF EXISTS nested', table_name); END LOOP; END $migration$")
         .execute(&mut *tx)
         .await?;
     sqlx::query(super::super::fleet::CREATE)
