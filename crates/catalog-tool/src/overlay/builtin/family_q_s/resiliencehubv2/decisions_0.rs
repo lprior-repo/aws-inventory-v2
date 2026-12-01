@@ -52,10 +52,6 @@ pub(super) const DECISIONS: Decisions = Decisions {
             "Required selectors serviceArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members findingsSummary, nextToken. Pinned purpose: List findings.",
         ),
         (
-            "ListInputSources",
-            "Required selectors serviceArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members inputSourceSummaries, nextToken. Pinned purpose: Lists input sources for a service.",
-        ),
-        (
             "ListPolicyEvents",
             "Required selectors policyArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members events, nextToken. Pinned purpose: Lists events for a resilience policy, including services that started or stopped using it, changes to cross-account sharing, and deletion of the policy.",
         ),
@@ -69,7 +65,7 @@ pub(super) const DECISIONS: Decisions = Decisions {
         ),
         (
             "ListResources",
-            "Required selectors serviceArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members serviceFunctionId, serviceResources, nextToken. Pinned purpose: List resources.",
+            "resourceIdentifier is unique only within serviceFunctionId and that field is response-level, so items have no unique identity.",
         ),
         (
             "ListServiceEvents",
@@ -113,15 +109,11 @@ pub(super) const DECISIONS: Decisions = Decisions {
         ),
         (
             "ListTestSources",
-            "Required selectors testId, serviceArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members testSources, nextToken. Pinned purpose: Lists the monitoring sources attached to a test, optionally filtered by type.",
-        ),
-        (
-            "ListTests",
-            "Required selectors serviceArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members tests, nextToken. Pinned purpose: Lists the tests configured for a service.",
+            "TestSourceSummary carries no required identity field (successCriteriaAlarm and observabilityAlarm are both optional), so items have no unique identity.",
         ),
         (
             "ListUserJourneys",
-            "Required selectors systemArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members userJourneySummaries, nextToken. Pinned purpose: Lists user journeys for a system.",
+            "Required systemArn would bind to ListSystems.systemArn, which is optional in SystemSummary; no guaranteed parent binding exists.",
         ),
     ],
     denied: &[

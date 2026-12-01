@@ -4,6 +4,10 @@ use crate::classes::DenyReason;
 pub(super) const DECISIONS: Decisions = Decisions {
     deferred: &[
         (
+            "ListOpsItemRelatedItems",
+            "Required selector OpsItemId is not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling. Pinned purpose: Lists related items for an OpsItem.",
+        ),
+        (
             "DescribeAssociation",
             "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members AssociationDescription. Pinned request/ownership contract: Describes the association for the specified target or managed node. If you created the association by using the Targets parameter, then you must retrieve the association by using the association ID.",
         ),
@@ -74,10 +78,6 @@ pub(super) const DECISIONS: Decisions = Decisions {
         (
             "DescribeMaintenanceWindowSchedule",
             "Returns projected future scheduled execution times; these are derived occurrences rather than stable configured resources. DescribeMaintenanceWindows is the root.",
-        ),
-        (
-            "DescribeMaintenanceWindowTasks",
-            "Required selectors WindowId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Tasks, NextToken. Pinned purpose: Lists the tasks in a maintenance window. For maintenance window tasks without a specified target, you can't supply values for --max-errors and --max-concurrency . Instead, the system inserts a placeholder value of 1 , which may be reported in the res",
         ),
         (
             "DescribeMaintenanceWindowsForTarget",

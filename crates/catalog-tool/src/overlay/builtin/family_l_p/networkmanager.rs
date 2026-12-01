@@ -1,3 +1,4 @@
+use super::super::name;
 use super::policy::{Group, Id, Resource, compile};
 use crate::overlay::Scope;
 use crate::{
@@ -13,9 +14,11 @@ const GROUPS: &[Group] = &[
             "AssociateCustomerGateway",
             "AssociateLink",
             "AssociateTransitGatewayConnectPeer",
+            "AssociateContextStore",
             "CreateConnectAttachment",
             "CreateConnectPeer",
             "CreateConnection",
+            "CreateContextStore",
             "CreateCoreNetwork",
             "CreateCoreNetworkPrefixListAssociation",
             "CreateDevice",
@@ -25,6 +28,9 @@ const GROUPS: &[Group] = &[
             "CreateSite",
             "CreateSiteToSiteVpnAttachment",
             "CreateTransitGatewayPeering",
+            "CreateSseConnect",
+            "CreateSseConnectAttachment",
+            "CreateSseConnectTransitGatewayAttachment",
             "CreateTransitGatewayRouteTableAttachment",
             "CreateVpcAttachment",
             "DeleteAttachment",
@@ -38,12 +44,16 @@ const GROUPS: &[Group] = &[
             "DeleteLink",
             "DeletePeering",
             "DeleteResourcePolicy",
+            "DeleteContextStore",
+            "DeleteSseConnect",
+            "DeleteSseConnectTransitGatewayAttachment",
             "DeleteSite",
             "DeregisterTransitGateway",
             "DisassociateConnectPeer",
             "DisassociateCustomerGateway",
             "DisassociateLink",
             "DisassociateTransitGatewayConnectPeer",
+            "DisassociateContextStore",
             "ExecuteCoreNetworkChangeSet",
             "PutAttachmentRoutingPolicyLabel",
             "PutCoreNetworkPolicy",
@@ -66,6 +76,8 @@ const GROUPS: &[Group] = &[
             "UpdateNetworkResourceMetadata",
             "UpdateSite",
             "UpdateVpcAttachment",
+            "UpdateContextStore",
+            "UpdateSseConnect",
         ],
         DenyReason::Mutating,
     ),
@@ -141,6 +153,22 @@ const GROUPS: &[Group] = &[
     Group::defer(
         &["ListCoreNetworks"],
         "The modeled collection includes owned and shared core networks without an account-owner request filter; no owned-only selector is available.",
+    ),
+    Group::defer(
+        &[
+            "GetContextStore",
+            "GetContextStoreAssociation",
+            "GetContextVersion",
+            "GetSseConnect",
+            "GetSseConnectAttachment",
+            "GetSseConnectRoutes",
+            "GetSseConnectTransitGatewayAttachment",
+            "ListContextChanges",
+            "ListContextStoreAssociations",
+            "ListContexts",
+            "ListSSERegions",
+        ],
+        "Requires a modeled context-store or SSE-connect identifier not produced by a reviewed inventory root.",
     ),
 ];
 
@@ -296,8 +324,54 @@ const RESOURCES: &[Resource] = &[
         )],
         fixed: &[],
     },
+    Resource {
+        operation: "ListContextStores",
+        items: "ContextStores",
+        id: Id::Arn("ContextStoreArn"),
+        scope: Scope::Account,
+        tokens: Some(("NextToken", "NextToken")),
+        query: &["ContextStoreArn", "ContextStoreId", "GlobalNetworkId"],
+        tags: None,
+        bindings: &[],
+        fixed: &[],
+    },
+    Resource {
+        operation: "ListSseConnectTransitGatewayAttachments",
+        items: "SseConnectTransitGatewayAttachments",
+        id: Id::Arn("SseConnectTransitGatewayAttachmentArn"),
+        scope: Scope::Account,
+        tokens: Some(("NextToken", "NextToken")),
+        query: &[
+            "SseConnectTransitGatewayAttachmentArn",
+            "SseConnectTransitGatewayAttachmentId",
+            "SseConnectId",
+            "State",
+        ],
+        tags: None,
+        bindings: &[],
+        fixed: &[],
+    },
+    Resource {
+        operation: "ListSseConnects",
+        items: "SseConnects",
+        id: Id::Arn("SseConnectArn"),
+        scope: Scope::Account,
+        tokens: Some(("NextToken", "NextToken")),
+        query: &["SseConnectArn", "SseConnectId", "Description", "State"],
+        tags: None,
+        bindings: &[],
+        fixed: &[],
+    },
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("networkmanager", GROUPS, RESOURCES)
+    let mut overlay = compile("networkmanager", GROUPS, RESOURCES)?;
+    let plan = overlay
+        .operations
+        .get_mut(&name("ListSseConnects")?)
+        .ok_or_else(|| NameError {
+            value: "ListSseConnects".to_owned(),
+        })?;
+    plan.page_size = Some(100);
+    Ok(overlay)
 }

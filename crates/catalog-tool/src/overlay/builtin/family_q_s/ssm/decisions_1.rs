@@ -76,10 +76,6 @@ pub(super) const DECISIONS: Decisions = Decisions {
             "Required selectors PatchGroup are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members BaselineId, PatchGroup, OperatingSystem. Pinned purpose: Retrieves the patch baseline that should be used for the specified patch group.",
         ),
         (
-            "GetResourcePolicies",
-            "Required selectors ResourceArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members NextToken, Policies. Pinned purpose: Returns an array of the Policy object.",
-        ),
-        (
             "GetServiceSetting",
             "Required selectors SettingId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ServiceSetting. Pinned purpose: ServiceSetting is an account-level setting for an Amazon Web Services service. This setting defines how a user interacts with or uses a service or a feature of a service. For example, if an Amazon Web Services service charges money to the account bas",
         ),
@@ -88,16 +84,12 @@ pub(super) const DECISIONS: Decisions = Decisions {
             "Required selectors Name, Labels are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members InvalidLabels, ParameterVersion. Pinned purpose: A parameter label is a user-defined alias to help you manage different versions of a parameter. When you modify a parameter, Amazon Web Services Systems Manager automatically saves a new version and increments the version number by one. A label can h",
         ),
         (
-            "ListAssociationVersions",
-            "Required selectors AssociationId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members AssociationVersions, NextToken. Pinned purpose: Retrieves all versions of an association for a specific association ID.",
-        ),
-        (
             "ListDocumentMetadataHistory",
             "Required selectors Name, Metadata are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Name, DocumentVersion, Author, Metadata, NextToken. Pinned purpose: Amazon Web Services Systems Manager Change Manager is no longer open to new customers. Existing customers can continue to use the service as normal. For more information, see Amazon Web Services Systems Manager Change Manager availability change . In",
         ),
         (
             "ListDocumentVersions",
-            "Required selectors Name are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members DocumentVersions, NextToken. Pinned purpose: List all versions for a document.",
+            "Required Name needs a callable in-service parent; ListDocuments is not in the callable inventory, so no owned parent binding exists.",
         ),
         (
             "ListInventoryEntries",
@@ -147,6 +139,7 @@ pub(super) const DECISIONS: Decisions = Decisions {
                 "GetParameterHistory",
                 "GetParameters",
                 "GetParametersByPath",
+                "GetResourcePolicies",
                 "ListCommandInvocations",
                 "ListCommands",
                 "ListComplianceItems",

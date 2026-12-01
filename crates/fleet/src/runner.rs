@@ -126,7 +126,11 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
     }
 
     pub fn transport(&self) -> TransportReport {
-        self.shared.statistics().into()
+        (
+            self.shared.statistics(),
+            self.shared.successful_api_latency(),
+        )
+            .into()
     }
     pub fn credential_statistics(&self) -> GateStats {
         self.gate.statistics()
@@ -250,6 +254,9 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
 }
 
 impl AccountRunner for PgRunner<'_, '_> {
+    fn transport_report(&self) -> Option<TransportReport> {
+        Some(self.transport())
+    }
     async fn run(
         &self,
         target: &Target,

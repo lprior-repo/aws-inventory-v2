@@ -1,6 +1,7 @@
+use crate::kind_map::source::operation;
 use crate::kind_map::{
-    ApiOnlyMapping, CfnMapping, MappingSource, OperationMapping, RelationMapping, RelationPath,
-    RelationSource, RelationTarget,
+    ApiOnlyMapping, CfnMapping, MappingSource, RelationMapping, RelationPath, RelationSource,
+    RelationTarget,
 };
 
 pub(super) const SOURCE: MappingSource<'static> = MappingSource {
@@ -60,141 +61,117 @@ pub(super) const SOURCE: MappingSource<'static> = MappingSource {
         },
     ],
     operations: &[
-        OperationMapping {
-            service: "network-firewall",
-            operation: "ListFirewallPoliciesV2",
-            kind: "AWS::ApiOnly::NetworkFirewallPolicyV2",
-        },
-        OperationMapping {
-            service: "pca-connector-ad",
-            operation: "ListTemplates",
-            kind: "AWS::PCAConnectorAD::Template",
-        },
-        OperationMapping {
-            service: "pca-connector-ad",
-            operation: "ListTemplateGroupAccessControlEntries",
-            kind: "AWS::PCAConnectorAD::TemplateGroupAccessControlEntry",
-        },
-        OperationMapping {
-            service: "pca-connector-ad",
-            operation: "ListServicePrincipalNames",
-            kind: "AWS::PCAConnectorAD::ServicePrincipalName",
-        },
-        OperationMapping {
-            service: "notifications",
-            operation: "ListEventRules",
-            kind: "AWS::Notifications::EventRule",
-        },
-        OperationMapping {
-            service: "opensearchserverless",
-            operation: "ListAccessPolicies",
-            kind: "AWS::OpenSearchServerless::AccessPolicy",
-        },
-        OperationMapping {
-            service: "opensearchserverless",
-            operation: "ListLifecyclePolicies",
-            kind: "AWS::OpenSearchServerless::LifecyclePolicy",
-        },
-        OperationMapping {
-            service: "opensearchserverless",
-            operation: "ListSecurityPolicies",
-            kind: "AWS::OpenSearchServerless::SecurityPolicy",
-        },
-        OperationMapping {
-            service: "opensearchserverless",
-            operation: "ListSecurityConfigs",
-            kind: "AWS::OpenSearchServerless::SecurityConfig",
-        },
-        OperationMapping {
-            service: "mediaconnect",
-            operation: "ListGatewayInstances",
-            kind: "AWS::ApiOnly::MediaConnectGatewayInstance",
-        },
-        OperationMapping {
-            service: "mediaconnect",
-            operation: "ListSourceEndpoints",
-            kind: "AWS::MediaConnect::SourceEndpoint",
-        },
-        OperationMapping {
-            service: "mediaconnect",
-            operation: "ListDestinationEndpoints",
-            kind: "AWS::MediaConnect::DestinationEndpoint",
-        },
-        OperationMapping {
-            service: "networkmonitor",
-            operation: "GetMonitor",
-            kind: "AWS::NetworkMonitor::Probe",
-        },
-        OperationMapping {
-            service: "neptune-graph",
-            operation: "ListPrivateGraphEndpoints",
-            kind: "AWS::NeptuneGraph::PrivateGraphEndpoint",
-        },
-        OperationMapping {
-            service: "lex-models-v2",
-            operation: "ListBotAliases",
-            kind: "AWS::Lex::BotAlias",
-        },
-        OperationMapping {
-            service: "lex-models-v2",
-            operation: "ListBotVersions",
-            kind: "AWS::Lex::BotVersion",
-        },
-        OperationMapping {
-            service: "macie2",
-            operation: "ListMembers",
-            kind: "AWS::Macie::Member",
-        },
-        OperationMapping {
-            service: "macie2",
-            operation: "ListClassificationScopes",
-            kind: "AWS::ApiOnly::MacieClassificationScope",
-        },
-        OperationMapping {
-            service: "macie2",
-            operation: "ListSensitivityInspectionTemplates",
-            kind: "AWS::ApiOnly::MacieSensitivityInspectionTemplate",
-        },
-        OperationMapping {
-            service: "proton",
-            operation: "ListEnvironmentAccountConnections",
-            kind: "AWS::Proton::EnvironmentAccountConnection",
-        },
-        OperationMapping {
-            service: "proton",
-            operation: "ListEnvironmentTemplateVersions",
-            kind: "AWS::ApiOnly::ProtonEnvironmentTemplateVersion",
-        },
-        OperationMapping {
-            service: "proton",
-            operation: "ListServiceTemplateVersions",
-            kind: "AWS::ApiOnly::ProtonServiceTemplateVersion",
-        },
-        OperationMapping {
-            service: "omics",
-            operation: "ListAnnotationStoreVersions",
-            kind: "AWS::ApiOnly::OmicsAnnotationStoreVersion",
-        },
-        OperationMapping {
-            service: "omics",
-            operation: "ListWorkflowVersions",
-            kind: "AWS::Omics::WorkflowVersion",
-        },
-        OperationMapping {
-            service: "omics",
-            operation: "ListReferences",
-            kind: "AWS::ApiOnly::OmicsReference",
-        },
-        OperationMapping {
-            service: "medialive",
-            operation: "ListChannelPlacementGroups",
-            kind: "AWS::MediaLive::ChannelPlacementGroup",
-        },
-        OperationMapping {
-            service: "medialive",
-            operation: "ListNodes",
-            kind: "AWS::MediaLive::Node",
-        },
+        operation(
+            "network-firewall",
+            "ListFirewallPoliciesV2",
+            "AWS::ApiOnly::NetworkFirewallPolicyV2",
+        ),
+        operation(
+            "pca-connector-ad",
+            "ListTemplates",
+            "AWS::PCAConnectorAD::Template",
+        ),
+        operation(
+            "pca-connector-ad",
+            "ListTemplateGroupAccessControlEntries",
+            "AWS::PCAConnectorAD::TemplateGroupAccessControlEntry",
+        ),
+        operation(
+            "pca-connector-ad",
+            "ListServicePrincipalNames",
+            "AWS::PCAConnectorAD::ServicePrincipalName",
+        ),
+        operation(
+            "notifications",
+            "ListEventRules",
+            "AWS::Notifications::EventRule",
+        ),
+        operation(
+            "opensearchserverless",
+            "ListAccessPolicies",
+            "AWS::OpenSearchServerless::AccessPolicy",
+        ),
+        operation(
+            "opensearchserverless",
+            "ListLifecyclePolicies",
+            "AWS::OpenSearchServerless::LifecyclePolicy",
+        ),
+        operation(
+            "opensearchserverless",
+            "ListSecurityPolicies",
+            "AWS::OpenSearchServerless::SecurityPolicy",
+        ),
+        operation(
+            "opensearchserverless",
+            "ListSecurityConfigs",
+            "AWS::OpenSearchServerless::SecurityConfig",
+        ),
+        operation(
+            "mediaconnect",
+            "ListGatewayInstances",
+            "AWS::ApiOnly::MediaConnectGatewayInstance",
+        ),
+        operation(
+            "mediaconnect",
+            "ListSourceEndpoints",
+            "AWS::MediaConnect::SourceEndpoint",
+        ),
+        operation(
+            "mediaconnect",
+            "ListDestinationEndpoints",
+            "AWS::MediaConnect::DestinationEndpoint",
+        ),
+        operation("networkmonitor", "GetMonitor", "AWS::NetworkMonitor::Probe"),
+        operation(
+            "neptune-graph",
+            "ListPrivateGraphEndpoints",
+            "AWS::NeptuneGraph::PrivateGraphEndpoint",
+        ),
+        operation("lex-models-v2", "ListBotAliases", "AWS::Lex::BotAlias"),
+        operation("lex-models-v2", "ListBotVersions", "AWS::Lex::BotVersion"),
+        operation("macie2", "ListMembers", "AWS::Macie::Member"),
+        operation(
+            "macie2",
+            "ListClassificationScopes",
+            "AWS::ApiOnly::MacieClassificationScope",
+        ),
+        operation(
+            "macie2",
+            "ListSensitivityInspectionTemplates",
+            "AWS::ApiOnly::MacieSensitivityInspectionTemplate",
+        ),
+        operation(
+            "proton",
+            "ListEnvironmentAccountConnections",
+            "AWS::Proton::EnvironmentAccountConnection",
+        ),
+        operation(
+            "proton",
+            "ListEnvironmentTemplateVersions",
+            "AWS::ApiOnly::ProtonEnvironmentTemplateVersion",
+        ),
+        operation(
+            "proton",
+            "ListServiceTemplateVersions",
+            "AWS::ApiOnly::ProtonServiceTemplateVersion",
+        ),
+        operation(
+            "omics",
+            "ListAnnotationStoreVersions",
+            "AWS::ApiOnly::OmicsAnnotationStoreVersion",
+        ),
+        operation(
+            "omics",
+            "ListWorkflowVersions",
+            "AWS::Omics::WorkflowVersion",
+        ),
+        operation("omics", "ListReferences", "AWS::ApiOnly::OmicsReference"),
+        operation(
+            "medialive",
+            "ListChannelPlacementGroups",
+            "AWS::MediaLive::ChannelPlacementGroup",
+        ),
+        operation("medialive", "ListNodes", "AWS::MediaLive::Node"),
     ],
     relations: &[
         RelationMapping {

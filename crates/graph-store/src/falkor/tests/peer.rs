@@ -12,7 +12,13 @@ pub(super) struct Peer {
 
 impl Peer {
     pub(super) fn start(
-        handler: impl FnMut(&str) -> PeerResult<String> + Send + 'static,
+        mut handler: impl FnMut(&str) -> PeerResult<String> + Send + 'static,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        Self::start_commands(move |command| handler(command.get(2).ok_or("missing graph query")?))
+    }
+
+    pub(super) fn start_commands(
+        handler: impl FnMut(&[String]) -> PeerResult<String> + Send + 'static,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let endpoint = format!("redis://{}", listener.local_addr()?);
@@ -36,7 +42,7 @@ impl Peer {
 
 fn serve(
     socket: TcpStream,
-    mut handler: impl FnMut(&str) -> PeerResult<String>,
+    mut handler: impl FnMut(&[String]) -> PeerResult<String>,
 ) -> PeerResult<Vec<String>> {
     socket
         .set_read_timeout(Some(Duration::from_secs(5)))
@@ -68,7 +74,7 @@ fn serve(
             Some("GRAPH.QUERY" | "GRAPH.RO_QUERY") => {
                 let query = command.get(2).ok_or("missing graph query")?;
                 queries.push(query.clone());
-                let response = handler(query)?;
+                let response = handler(&command)?;
                 if command.first().is_some_and(|name| name == "GRAPH.QUERY") {
                     pending = response;
                     "+QUEUED\r\n".into()

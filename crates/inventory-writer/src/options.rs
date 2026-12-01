@@ -25,7 +25,7 @@ impl Default for WriterOptions {
             max_batch_pages: 32,
             max_batch_bytes: 67_108_864,
             max_pending_bytes: 268_435_456,
-            flush_interval_us: 1_000,
+            flush_interval_us: 5_000,
             enqueue_timeout_ms: 30_000,
         }
     }

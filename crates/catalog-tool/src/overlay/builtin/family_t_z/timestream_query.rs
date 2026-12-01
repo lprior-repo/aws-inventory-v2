@@ -1,54 +1,38 @@
-use super::super::service;
-use super::{defer, deny};
+use super::reviewed;
 use crate::{
     classes::DenyReason,
     overlay::{NameError, ServiceOverlay},
 };
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    service(
+    reviewed(
         "timestream-query",
-        vec![
-            ("CancelQuery", deny(DenyReason::Mutating)),
-            ("CreateScheduledQuery", deny(DenyReason::Mutating)),
-            ("DeleteScheduledQuery", deny(DenyReason::Mutating)),
+        vec![],
+        &[
             (
-                "DescribeAccountSettings",
-                defer(
-                    "This service requires discovered cell endpoints; the current endpoint transport cannot execute required endpoint discovery.",
-                ),
+                DenyReason::Mutating,
+                &[
+                    "CancelQuery",
+                    "CreateScheduledQuery",
+                    "DeleteScheduledQuery",
+                    "TagResource",
+                    "UntagResource",
+                    "UpdateAccountSettings",
+                    "UpdateScheduledQuery",
+                ],
             ),
-            ("DescribeEndpoints", deny(DenyReason::ReferenceData)),
-            ("DescribeScheduledQuery", deny(DenyReason::Content)),
-            (
-                "ExecuteScheduledQuery",
-                defer(
-                    "This service requires discovered cell endpoints; the current endpoint transport cannot execute required endpoint discovery.",
-                ),
-            ),
-            (
-                "ListScheduledQueries",
-                defer(
-                    "This service requires discovered cell endpoints; the current endpoint transport cannot execute required endpoint discovery.",
-                ),
-            ),
-            (
-                "ListTagsForResource",
-                defer(
-                    "This service requires discovered cell endpoints; the current endpoint transport cannot execute required endpoint discovery.",
-                ),
-            ),
-            (
-                "PrepareQuery",
-                defer(
-                    "This service requires discovered cell endpoints; the current endpoint transport cannot execute required endpoint discovery.",
-                ),
-            ),
-            ("Query", deny(DenyReason::Content)),
-            ("TagResource", deny(DenyReason::Mutating)),
-            ("UntagResource", deny(DenyReason::Mutating)),
-            ("UpdateAccountSettings", deny(DenyReason::Mutating)),
-            ("UpdateScheduledQuery", deny(DenyReason::Mutating)),
+            (DenyReason::ReferenceData, &["DescribeEndpoints"]),
+            (DenyReason::Content, &["DescribeScheduledQuery", "Query"]),
         ],
+        &[(
+            "This service requires discovered cell endpoints; the current endpoint transport cannot execute required endpoint discovery.",
+            &[
+                "DescribeAccountSettings",
+                "ExecuteScheduledQuery",
+                "ListScheduledQueries",
+                "ListTagsForResource",
+                "PrepareQuery",
+            ],
+        )],
     )
 }

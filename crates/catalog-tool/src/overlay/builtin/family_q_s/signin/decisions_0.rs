@@ -15,6 +15,14 @@ pub(super) const DECISIONS: Decisions = Decisions {
             "ListResourcePermissionStatements",
             "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members permissionStatements, nextToken. Pinned request/ownership contract: Retrieve all permission statements in the account's SignIn resource-based policy",
         ),
+        (
+            "GetSession",
+            "Requires a session identifier and returns session state without a reviewed account-owned resource identity binding.",
+        ),
+        (
+            "ListSessions",
+            "Returns session history without a reviewed account-owned resource identity contract; no inventory policy is approved.",
+        ),
     ],
     denied: &[
         (
@@ -35,6 +43,7 @@ pub(super) const DECISIONS: Decisions = Decisions {
                 "DeleteResourcePermissionStatement",
                 "PutConsoleAuthorizationConfiguration",
                 "PutResourcePermissionStatement",
+                "BatchRevokeSessions",
             ],
         ),
     ],

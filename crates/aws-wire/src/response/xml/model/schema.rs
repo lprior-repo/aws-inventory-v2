@@ -1,7 +1,4 @@
-use crate::response::{
-    DecodeError, ResponseContext,
-    xml::{decode::element_name, index::Document},
-};
+use crate::response::{DecodeError, ResponseContext, xml::index::Document};
 use inventory_core::catalog::{Member, Shape, Target, XmlNamespace};
 
 pub(super) fn target_shape<'a>(
@@ -38,27 +35,43 @@ fn local_name(name: &str) -> &str {
     name.rsplit_once(':').map_or(name, |(_, local)| local)
 }
 
+/// Direct children of `parent` whose local name is `expected`. A document
+/// with no root has no children.
 pub(super) fn matching_children(
     document: &Document<'_>,
-    parent: usize,
+    parent: Option<usize>,
     expected: &str,
 ) -> Result<Vec<usize>, DecodeError> {
+    let Some(parent) = parent else {
+        return Ok(Vec::new());
+    };
+    let expected = local_name(expected).as_bytes();
     let mut found = Vec::new();
-    let mut cursor = parent
-        .checked_add(1)
-        .ok_or(DecodeError::Invalid("XML element"))?;
-    while let Some(child) = document.next_child(parent, cursor) {
-        if element_name(document, child)? == local_name(expected) {
+    for child in document.children(parent) {
+        if document.local_name_bytes(child)? == expected {
             found.try_reserve(1)?;
             found.push(child);
         }
-        cursor = document
-            .mates
-            .get(child)
-            .copied()
-            .ok_or(DecodeError::Invalid("XML element"))?
-            .checked_add(1)
-            .ok_or(DecodeError::Invalid("XML element"))?;
+    }
+    Ok(found)
+}
+
+/// The only direct child of `parent` whose local name is `expected`, or
+/// `None`. A second match is a decode error. Does not allocate.
+pub(super) fn sole_child(
+    document: &Document<'_>,
+    parent: Option<usize>,
+    expected: &str,
+) -> Result<Option<usize>, DecodeError> {
+    let Some(parent) = parent else {
+        return Ok(None);
+    };
+    let expected = local_name(expected).as_bytes();
+    let mut found = None;
+    for child in document.children(parent) {
+        if document.local_name_bytes(child)? == expected && found.replace(child).is_some() {
+            return Err(DecodeError::Invalid("duplicate XML member"));
+        }
     }
     Ok(found)
 }

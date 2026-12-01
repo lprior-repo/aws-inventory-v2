@@ -103,6 +103,18 @@ pub(super) const DECISIONS: Decisions = Decisions {
             "SyncTableMigration",
             "Required selectors roleARN, tableARN, migrationOutput are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members migrationId, state. Pinned purpose: Migrates the changes in the source table since the previous start or sync, such as added and deleted source objects, into the destination table. The sync runs asynchronously: this operation returns the migration ID of the sync and its initial state, ",
         ),
+        (
+            "GetChannel",
+            "Requires a channel identifier; no reviewed S3 Tables inventory binding emits the complete channel identity.",
+        ),
+        (
+            "GetStorageLensConfiguration",
+            "Requires a storage lens configuration identifier and owner context not produced by a reviewed inventory root.",
+        ),
+        (
+            "ListStorageLensConfigurations",
+            "No reviewed storage lens owner scope or configuration enumeration binding is available.",
+        ),
     ],
     denied: &[(
         DenyReason::Mutating,
@@ -135,6 +147,10 @@ pub(super) const DECISIONS: Decisions = Decisions {
             "UntagResource",
             "UpdateTableMetadataLocation",
             "UpdateTableMigration",
+            "DeleteStorageLensConfiguration",
+            "DisassociateTableReplication",
+            "PutRows",
+            "PutStorageLensConfiguration",
         ],
     )],
 };

@@ -75,10 +75,6 @@ pub(super) const DECISIONS: Decisions = Decisions {
             "ListResolverEndpointIpAddresses",
             "Required selectors ResolverEndpointId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members NextToken, MaxResults, IpAddresses. Pinned purpose: Gets the IP addresses for a specified Resolver endpoint.",
         ),
-        (
-            "ListTagsForResource",
-            "Tag-only observation must join the originating resource identity with complete-snapshot semantics, not be persisted as a separate resource. Required request members: ResourceArn. Pinned purpose: Lists the tags that you associated with the specified resource.",
-        ),
     ],
     denied: &[
         (

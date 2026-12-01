@@ -130,16 +130,6 @@ const GROUPS: &[Group] = &[
     ),
     Group::defer(
         &[
-            "ListAnnotationImportJobs",
-            "ListBatch",
-            "ListConfigurations",
-            "ListRuns",
-            "ListVariantImportJobs",
-        ],
-        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-    ),
-    Group::defer(
-        &[
             "ListMultipartReadSetUploads",
             "ListReadSetActivationJobs",
             "ListReadSetExportJobs",
@@ -164,6 +154,22 @@ const GROUPS: &[Group] = &[
         "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
     ),
     Group::deny(&["ListReadSets"], DenyReason::Content),
+    Group::defer(
+        &["ListRuns"],
+        "Workflow runs are execution records, not durable infrastructure configuration.",
+    ),
+    Group::defer(
+        &["ListBatch"],
+        "Run batches are execution records, not durable infrastructure configuration.",
+    ),
+    Group::defer(
+        &["ListAnnotationImportJobs"],
+        "Annotation import jobs are transient job records, not durable infrastructure configuration.",
+    ),
+    Group::defer(
+        &["ListVariantImportJobs"],
+        "Variant import jobs are transient job records, not durable infrastructure configuration.",
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -276,6 +282,17 @@ const RESOURCES: &[Resource] = &[
         tags: None,
         bindings: &[("workflowId", "ListWorkflows", "id")],
         fixed: &[Input::String("type", "PRIVATE")],
+    },
+    Resource {
+        operation: "ListConfigurations",
+        items: "items",
+        id: Id::Arn("arn"),
+        scope: Scope::Region,
+        tokens: Some(("startingToken", "nextToken")),
+        query: &["arn", "name", "status"],
+        tags: None,
+        bindings: &[],
+        fixed: &[],
     },
 ];
 

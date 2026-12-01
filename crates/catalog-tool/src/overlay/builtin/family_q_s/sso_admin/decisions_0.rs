@@ -84,44 +84,24 @@ pub(super) const DECISIONS: Decisions = Decisions {
             "Required selectors InstanceArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members AccountAssignmentsDeletionStatus, NextToken. Pinned purpose: Lists the status of the Amazon Web Services account assignment deletion requests for a specified IAM Identity Center instance.",
         ),
         (
-            "ListAccountAssignments",
-            "Required selectors InstanceArn, AccountId, PermissionSetArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members AccountAssignments, NextToken. Pinned purpose: Lists the assignee of the specified Amazon Web Services account with the specified permission set.",
-        ),
-        (
             "ListAccountAssignmentsForPrincipal",
-            "Required selectors InstanceArn, PrincipalId, PrincipalType are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members AccountAssignments, NextToken. Pinned purpose: Retrieves a list of the IAM Identity Center associated Amazon Web Services accounts that the principal has access to. This action must be called from the management account containing your organization instance of IAM Identity Center. This action is ",
-        ),
-        (
-            "ListAccountsForProvisionedPermissionSet",
-            "Required selectors InstanceArn, PermissionSetArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members AccountIds, NextToken. Pinned purpose: Lists all the Amazon Web Services accounts where the specified permission set is provisioned.",
-        ),
-        (
-            "ListApplicationAccessScopes",
-            "Required selectors ApplicationArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Scopes, NextToken. Pinned purpose: Lists the access scopes and authorized targets associated with an application.",
-        ),
-        (
-            "ListApplicationAssignments",
-            "Required selectors ApplicationArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ApplicationAssignments, NextToken. Pinned purpose: Lists Amazon Web Services account users that are assigned to an application.",
+            "Required PrincipalId (with PrincipalType) has no callable in-service parent: sso-admin does not list identity-store users or groups, so the principal is not bound to owned inventory.",
         ),
         (
             "ListApplicationAssignmentsForPrincipal",
-            "Required selectors InstanceArn, PrincipalId, PrincipalType are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ApplicationAssignments, NextToken. Pinned purpose: Lists the applications to which a specified principal is assigned. You must provide a filter when calling this action from a member account against your organization instance of IAM Identity Center. A filter is not required when called from the manag",
-        ),
-        (
-            "ListApplicationAuthenticationMethods",
-            "Required selectors ApplicationArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members AuthenticationMethods, NextToken. Pinned purpose: Lists all of the authentication methods supported by the specified application.",
+            "Required PrincipalId (with PrincipalType) has no callable in-service parent: sso-admin does not list identity-store users or groups, so the principal is not bound to owned inventory.",
         ),
         (
             "ListApplicationGrants",
-            "Required selectors ApplicationArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Grants, NextToken. Pinned purpose: List the grants associated with an application.",
+            "Grants is a union of grant variants (AuthorizationCode, JwtBearer, RefreshToken, TokenExchange) with no single required identity member, so no total item identity exists.",
         ),
         (
             "ListCustomerManagedPolicyReferencesInPermissionSet",
-            "Required selectors InstanceArn, PermissionSetArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members CustomerManagedPolicyReferences, NextToken. Pinned purpose: Lists all customer managed policies attached to a specified PermissionSet .",
+            "CustomerManagedPolicyReference.Path is optional in the model, so the (Name, Path) identity is not guaranteed non-null or unique per item.",
         ),
         (
             "ListManagedPoliciesInPermissionSet",
-            "Required selectors InstanceArn, PermissionSetArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members AttachedManagedPolicies, NextToken. Pinned purpose: Lists the Amazon Web Services managed policy that is attached to a specified permission set.",
+            "Returns AWS-managed policy references shared across all accounts (reference data, not owned inventory).",
         ),
     ],
     denied: &[

@@ -1,4 +1,5 @@
 use super::support::*;
+use crate::overlay::IdentityField;
 pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
         (
@@ -158,10 +159,35 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListStackResources",
-            deferred_missing_binding(
-                &["StackName"],
-                "Returns descriptions of all resources of the specified stack. For deleted stacks, ListStackResources returns resource information for up to 90 days after the stack has been deleted.",
-            ),
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("StackName")?,
+                    Binding::From {
+                        operation: name("ListStacks")?,
+                        path: path("StackName")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                exclude_response_members: vec![path(
+                    "StackResourceSummaries.ResourceStatusReason",
+                )?],
+                queryable: vec![
+                    path("LogicalResourceId")?,
+                    path("PhysicalResourceId")?,
+                    path("ResourceType")?,
+                ],
+                ..read(
+                    "StackResourceSummaries",
+                    Identity::CorrelatedKey(vec![
+                        IdentityField::Request(path("StackName")?),
+                        IdentityField::Selected(path("LogicalResourceId")?),
+                    ]),
+                    Scope::Region,
+                    token("NextToken", "NextToken")?,
+                )?
+            },
         ),
         (
             "ListStackSetAutoDeploymentTargets",

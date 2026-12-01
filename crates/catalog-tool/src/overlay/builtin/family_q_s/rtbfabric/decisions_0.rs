@@ -47,6 +47,30 @@ pub(super) const DECISIONS: Decisions = Decisions {
             "ListTagsForResource",
             "Tag-only observation must join the originating resource identity with complete-snapshot semantics, not be persisted as a separate resource. Required request members: resourceArn. Pinned purpose: Lists tags for a resource.",
         ),
+        (
+            "GetAvailableModule",
+            "Requires a module identifier; no reviewed account-wide module identity or inventory binding is available.",
+        ),
+        (
+            "GetAvailableModuleVersion",
+            "Requires module and version identifiers; no reviewed module-version inventory binding is available.",
+        ),
+        (
+            "GetUpdate",
+            "Requires gateway and update identifiers; no reviewed inventory enumeration provides the complete request binding.",
+        ),
+        (
+            "ListAvailableModuleVersions",
+            "Requires a module identifier; no reviewed module inventory binding is available.",
+        ),
+        (
+            "ListAvailableModules",
+            "Returns module reference data without a resource identity; no inventory policy is approved.",
+        ),
+        (
+            "ListUpdates",
+            "Requires a gateway identifier and returns update history; no reviewed gateway inventory binding is available.",
+        ),
     ],
     denied: &[(
         DenyReason::Mutating,
@@ -74,6 +98,7 @@ pub(super) const DECISIONS: Decisions = Decisions {
             "UpdateLinkRoutingRule",
             "UpdateRequesterGateway",
             "UpdateResponderGateway",
+            "PutLinkFlows",
         ],
     )],
 };

@@ -17,6 +17,7 @@ const GROUPS: &[Group] = &[
             "CreateConnector",
             "CreateLaunchConfigurationTemplate",
             "CreateNetworkMigrationDefinition",
+            "CreateRemoteSourceAction",
             "CreateReplicationConfigurationTemplate",
             "CreateWave",
             "DeleteApplication",
@@ -24,6 +25,7 @@ const GROUPS: &[Group] = &[
             "DeleteJob",
             "DeleteLaunchConfigurationTemplate",
             "DeleteNetworkMigrationDefinition",
+            "DeleteRemoteSourceAction",
             "DeleteReplicationConfigurationTemplate",
             "DeleteSourceServer",
             "DeleteVcenterClient",
@@ -49,6 +51,7 @@ const GROUPS: &[Group] = &[
             "StartNetworkMigrationDeployment",
             "StartNetworkMigrationMapping",
             "StartNetworkMigrationMappingUpdate",
+            "StartRemoteSourceActionJob",
             "StartReplication",
             "StartTest",
             "StopReplication",
@@ -58,9 +61,11 @@ const GROUPS: &[Group] = &[
             "UpdateApplication",
             "UpdateConnector",
             "UpdateLaunchConfiguration",
+            "UpdateLaunchConfigurationDefaults",
             "UpdateLaunchConfigurationTemplate",
             "UpdateNetworkMigrationDefinition",
             "UpdateNetworkMigrationMapperSegment",
+            "UpdateRemoteSourceAction",
             "UpdateReplicationConfiguration",
             "UpdateReplicationConfigurationTemplate",
             "UpdateSourceServer",
@@ -145,6 +150,25 @@ const GROUPS: &[Group] = &[
     Group::defer(
         &["UnarchiveWave"],
         "Expansion requires request context (waveID); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetLaunchConfigurationDefaults"],
+        "Returns multiple configuration structures without a unique inventory item identity.",
+    ),
+    Group::defer(
+        &["ListNetworkMigrationInsights"],
+        "No ARN member or modeled identifiers provide a reviewed inventory identity.",
+    ),
+    Group::defer(
+        &[
+            "ListRemoteSourceActionInvocationResults",
+            "ListRemoteSourceActionInvocations",
+        ],
+        "No ARN member or modeled identifiers provide a reviewed inventory identity.",
+    ),
+    Group::defer(
+        &["ListRemoteSourceActionJobs", "ListRemoteSourceActions"],
+        "Output contains secret-bearing remote-source action data.",
     ),
 ];
 

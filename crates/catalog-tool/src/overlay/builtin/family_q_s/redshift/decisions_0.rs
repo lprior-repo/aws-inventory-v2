@@ -4,6 +4,10 @@ use crate::classes::DenyReason;
 pub(super) const DECISIONS: Decisions = Decisions {
     deferred: &[
         (
+            "DescribeTableRestoreStatus",
+            "Required selectors ClusterIdentifier or TableRestoreRequestId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling. Pinned purpose: Gets the status of a table restore request.",
+        ),
+        (
             "AuthorizeDataShare",
             "Required selectors DataShareArn, ConsumerIdentifier are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members DataShareArn, ProducerArn, AllowPubliclyAccessibleConsumers, DataShareAssociations, ManagedBy, DataShareType. Pinned purpose: From a data producer account, authorizes the sharing of a datashare with one or more consumer accounts or managing entities. To authorize a datashare for a data consumer, the producer account must have the correct access permissions.",
         ),

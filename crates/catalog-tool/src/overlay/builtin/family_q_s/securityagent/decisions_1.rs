@@ -84,6 +84,7 @@ pub(super) const DECISIONS: Decisions = Decisions {
             "UpdateTargetDomain",
             "UpdateThreat",
             "UpdateThreatModel",
+            "ResumePentestJob",
         ],
     )],
 };

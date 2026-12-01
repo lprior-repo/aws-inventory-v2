@@ -67,3 +67,14 @@ pub(super) fn list_adapter_versions() -> Result<OperationOverlay, NameError> {
     operation.page_size = Some(100);
     Ok(operation)
 }
+
+pub(super) fn list_projects() -> Result<OperationOverlay, NameError> {
+    let mut operation = inventory(
+        "Projects",
+        Identity::Arn(path("ProjectArn")?),
+        token("NextToken", "NextToken")?,
+        Scope::Region,
+    )?;
+    operation.queryable = paths(&["ProjectArn", "ProjectName"])?;
+    Ok(operation)
+}

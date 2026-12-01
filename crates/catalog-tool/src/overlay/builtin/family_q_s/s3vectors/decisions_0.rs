@@ -44,6 +44,7 @@ pub(super) const DECISIONS: Decisions = Decisions {
                 "TagResource",
                 "UntagResource",
                 "UpdateIndexMode",
+                "UpdateMetadataConfiguration",
             ],
         ),
         (DenyReason::Content, &["ListVectors"]),

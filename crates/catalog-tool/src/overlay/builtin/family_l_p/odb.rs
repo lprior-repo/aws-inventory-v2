@@ -41,6 +41,7 @@ const GROUPS: &[Group] = &[
             "RebootDbNode",
             "RestoreAutonomousDatabase",
             "ShrinkAutonomousDatabase",
+            "StartAutonomousDatabaseRefresh",
             "StartAutonomousDatabase",
             "StartDbNode",
             "StopAutonomousDatabase",
@@ -70,6 +71,10 @@ const GROUPS: &[Group] = &[
             "ListAutonomousDatabasePeers",
         ],
         "Expansion requires request context (autonomousDatabaseId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListAutonomousDatabaseRefreshableClones"],
+        "No ARN member or modeled identifiers provide a reviewed inventory identity.",
     ),
     Group::defer(
         &["GetAutonomousDatabaseBackup"],

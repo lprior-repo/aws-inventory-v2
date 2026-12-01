@@ -1,104 +1,69 @@
 use crate::kind_map::OperationMapping;
+use crate::kind_map::source::operation;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "sesv2",
-        operation: "ListDeliverabilityTestReports",
-        kind: "AWS::ApiOnly::SESDeliverabilityTestReport",
-    },
-    OperationMapping {
-        service: "sesv2",
-        operation: "ListRecommendations",
-        kind: "AWS::ApiOnly::SESRecommendation",
-    },
-    OperationMapping {
-        service: "shield",
-        operation: "ListProtectionGroups",
-        kind: "AWS::Shield::ProtectionGroup",
-    },
-    OperationMapping {
-        service: "shield",
-        operation: "ListProtections",
-        kind: "AWS::Shield::Protection",
-    },
-    OperationMapping {
-        service: "shield",
-        operation: "ListAttacks",
-        kind: "AWS::ApiOnly::ShieldAttack",
-    },
-    OperationMapping {
-        service: "signer",
-        operation: "ListSigningProfiles",
-        kind: "AWS::Signer::SigningProfile",
-    },
-    OperationMapping {
-        service: "signer",
-        operation: "ListSigningJobs",
-        kind: "AWS::ApiOnly::SignerSigningJob",
-    },
-    OperationMapping {
-        service: "simpledbv2",
-        operation: "ListExports",
-        kind: "AWS::ApiOnly::SimpleDBExport",
-    },
-    OperationMapping {
-        service: "snow-device-management",
-        operation: "ListDevices",
-        kind: "AWS::ApiOnly::SnowDevice",
-    },
-    OperationMapping {
-        service: "snow-device-management",
-        operation: "ListTasks",
-        kind: "AWS::ApiOnly::SnowDeviceTask",
-    },
-    OperationMapping {
-        service: "snowball",
-        operation: "ListClusters",
-        kind: "AWS::ApiOnly::SnowballCluster",
-    },
-    OperationMapping {
-        service: "snowball",
-        operation: "ListJobs",
-        kind: "AWS::ApiOnly::SnowballJob",
-    },
-    OperationMapping {
-        service: "snowball",
-        operation: "ListLongTermPricing",
-        kind: "AWS::ApiOnly::SnowballLongTermRental",
-    },
-    OperationMapping {
-        service: "socialmessaging",
-        operation: "ListLinkedWhatsAppBusinessAccounts",
-        kind: "AWS::ApiOnly::WhatsAppBusinessAccount",
-    },
-    OperationMapping {
-        service: "ssm",
-        operation: "DescribeInstanceInformation",
-        kind: "AWS::ApiOnly::SSMManagedInstance",
-    },
-    OperationMapping {
-        service: "ssm",
-        operation: "DescribeMaintenanceWindows",
-        kind: "AWS::SSM::MaintenanceWindow",
-    },
-    OperationMapping {
-        service: "ssm",
-        operation: "DescribeParameters",
-        kind: "AWS::SSM::Parameter",
-    },
-    OperationMapping {
-        service: "ssm",
-        operation: "DescribePatchBaselines",
-        kind: "AWS::SSM::PatchBaseline",
-    },
-    OperationMapping {
-        service: "ssm",
-        operation: "ListAssociations",
-        kind: "AWS::SSM::Association",
-    },
-    OperationMapping {
-        service: "ssm",
-        operation: "ListOpsMetadata",
-        kind: "AWS::ApiOnly::SSMOpsMetadata",
-    },
+    operation(
+        "sesv2",
+        "ListDeliverabilityTestReports",
+        "AWS::ApiOnly::SESDeliverabilityTestReport",
+    ),
+    operation(
+        "sesv2",
+        "ListRecommendations",
+        "AWS::ApiOnly::SESRecommendation",
+    ),
+    operation(
+        "shield",
+        "ListProtectionGroups",
+        "AWS::Shield::ProtectionGroup",
+    ),
+    operation("shield", "ListProtections", "AWS::Shield::Protection"),
+    operation("shield", "ListAttacks", "AWS::ApiOnly::ShieldAttack"),
+    operation(
+        "signer",
+        "ListSigningProfiles",
+        "AWS::Signer::SigningProfile",
+    ),
+    operation(
+        "signer",
+        "ListSigningJobs",
+        "AWS::ApiOnly::SignerSigningJob",
+    ),
+    operation("simpledbv2", "ListExports", "AWS::ApiOnly::SimpleDBExport"),
+    operation(
+        "snow-device-management",
+        "ListDevices",
+        "AWS::ApiOnly::SnowDevice",
+    ),
+    operation(
+        "snow-device-management",
+        "ListTasks",
+        "AWS::ApiOnly::SnowDeviceTask",
+    ),
+    operation("snowball", "ListClusters", "AWS::ApiOnly::SnowballCluster"),
+    operation("snowball", "ListJobs", "AWS::ApiOnly::SnowballJob"),
+    operation(
+        "snowball",
+        "ListLongTermPricing",
+        "AWS::ApiOnly::SnowballLongTermRental",
+    ),
+    operation(
+        "socialmessaging",
+        "ListLinkedWhatsAppBusinessAccounts",
+        "AWS::ApiOnly::WhatsAppBusinessAccount",
+    ),
+    operation(
+        "ssm",
+        "DescribeInstanceInformation",
+        "AWS::ApiOnly::SSMManagedInstance",
+    ),
+    operation(
+        "ssm",
+        "DescribeMaintenanceWindows",
+        "AWS::SSM::MaintenanceWindow",
+    ),
+    operation("ssm", "DescribeParameters", "AWS::SSM::Parameter"),
+    operation("ssm", "DescribePatchBaselines", "AWS::SSM::PatchBaseline"),
+    operation("ssm", "ListAssociations", "AWS::SSM::Association"),
+    operation("ssm", "ListOpsMetadata", "AWS::ApiOnly::SSMOpsMetadata"),
 ];

@@ -1,8 +1,8 @@
 use super::super::{empty, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
-    Binding, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Paginator, Scope,
-    TokenPair,
+    Binding, Identity, IdentityField, ItemSelector, NameError, OperationOverlay, OverlayClass,
+    Paginator, Scope, TokenPair,
 };
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -136,8 +136,12 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         ..empty()
     }),
 ("GetAssociatedIpv6PoolCidrs", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("PoolId can bind from DescribeIpv6Pools.PoolId but Ipv6CidrAssociations[] omits PoolId; requires parent-context association identity.".to_owned()),
+        class: Some(OverlayClass::Expand),
+        scope: Some(Scope::Region),
+        items: Some(ItemSelector::parse("Ipv6CidrAssociations")?),
+        identity: Some(Identity::CorrelatedKey(vec![IdentityField::Request(path("PoolId")?), IdentityField::Selected(path("Ipv6Cidr")?)])),
+        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        bind: [(path("PoolId")?, Binding::From { operation: name("DescribeIpv6Pools")?, path: path("PoolId")? })].into_iter().collect(),
         ..empty()
     }),
 ("GetAwsNetworkPerformanceData", OperationOverlay {

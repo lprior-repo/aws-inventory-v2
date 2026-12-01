@@ -70,6 +70,40 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "Retrieves dataset metadata. Use the datasetVersion query parameter to retrieve a specific version's metadata. If absent, defaults to DRAFT. For paginated example content, use ListDatasetExamples .",
             ),
         ),
+        (
+            "GetAgentInsightStore",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("agentInsightStoreId")?,
+                    Binding::From {
+                        operation: name("ListAgentInsightStores")?,
+                        path: path("agentInsightStoreId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                queryable: vec![path("agentInsightStoreArn")?],
+                ..read(
+                    "$",
+                    Identity::Arn(path("agentInsightStoreArn")?),
+                    Scope::Region,
+                    Paginator::None,
+                )?
+            },
+        ),
+        (
+            "ListAgentInsightStores",
+            OperationOverlay {
+                queryable: vec![path("agentInsightStoreArn")?],
+                ..read(
+                    "agentInsightStores",
+                    Identity::Arn(path("agentInsightStoreArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
     ])
 }
 
@@ -83,9 +117,43 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         (
+            "ListAgentRuntimeEndpoints",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("agentRuntimeId")?,
+                    Binding::From {
+                        operation: name("ListAgentRuntimes")?,
+                        path: path("agentRuntimeId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                queryable: vec![path("agentRuntimeEndpointArn")?],
+                ..read(
+                    "runtimeEndpoints",
+                    Identity::Arn(path("agentRuntimeEndpointArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
+        ),
+        (
+            "ListAgentRuntimeVersions",
+            deferred(
+                "Lists immutable runtime version history rather than current runtime endpoint inventory.",
+            ),
+        ),
+        (
+            "ListAgentRuntimeVersionsByCapacityProvider",
+            deferred(
+                "Lists agent runtime version history for a capacity provider, not current runtime resource inventory.",
+            ),
+        ),
+        (
             "ListAgentRuntimes",
             OperationOverlay {
-                queryable: vec![path("agentRuntimeArn")?],
+                queryable: vec![path("agentRuntimeArn")?, path("agentRuntimeId")?],
                 ..read(
                     "agentRuntimes",
                     Identity::Arn(path("agentRuntimeArn")?),
@@ -96,9 +164,15 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListApiKeyCredentialProviders",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is credentialProviders; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists all API key credential providers in your account.",
-            ),
+            OperationOverlay {
+                queryable: vec![path("credentialProviderArn")?],
+                ..read(
+                    "credentialProviders",
+                    Identity::Arn(path("credentialProviderArn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
         ),
         (
             "ListBrowserProfiles",
@@ -160,6 +234,12 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             },
         ),
         (
+            "ListConfigurationBundleVersions",
+            deferred(
+                "Lists immutable configuration bundle versions rather than current bundle resource inventory.",
+            ),
+        ),
+        (
             "ListConfigurationBundles",
             OperationOverlay {
                 queryable: vec![path("bundleArn")?],
@@ -184,6 +264,18 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             },
         ),
         (
+            "ListDatasetExamples",
+            deferred(
+                "Returns user-provided dataset example content rather than control-plane resource metadata.",
+            ),
+        ),
+        (
+            "ListDatasetVersions",
+            deferred(
+                "Lists immutable published dataset versions rather than current dataset resource inventory.",
+            ),
+        ),
+        (
             "ListDatasets",
             OperationOverlay {
                 queryable: vec![path("datasetArn")?],
@@ -199,108 +291,6 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListEvaluators",
             deferred(
                 "The modeled collection mixes builtin, third-party and custom evaluators without an ownership request filter; no owned-only selector is available.",
-            ),
-        ),
-    ])
-}
-
-pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "ListGateways",
-            OperationOverlay {
-                queryable: vec![path("gatewayId")?],
-                ..read(
-                    "items",
-                    Identity::Key(vec![path("gatewayId")?]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListHarnesses",
-            OperationOverlay {
-                queryable: vec![path("arn")?],
-                ..read(
-                    "harnesses",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListMemories",
-            OperationOverlay {
-                queryable: vec![path("arn")?],
-                ..read(
-                    "memories",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListOauth2CredentialProviders",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is credentialProviders; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists all OAuth2 credential providers in your account.",
-            ),
-        ),
-        (
-            "ListOnlineEvaluationConfigs",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is onlineEvaluationConfigs; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists all online evaluation configurations in the account, providing summary information about each configuration's status and settings.",
-            ),
-        ),
-        (
-            "ListPaymentCredentialProviders",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is credentialProviders; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists all payment credential providers in the account.",
-            ),
-        ),
-        (
-            "ListPaymentManagers",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is paymentManagers; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists all payment managers in the account.",
-            ),
-        ),
-        (
-            "ListPolicyEngineSummaries",
-            OperationOverlay {
-                queryable: vec![path("policyEngineArn")?],
-                ..read(
-                    "policyEngines",
-                    Identity::Arn(path("policyEngineArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListPolicyEngines",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is policyEngines; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves a list of policy engines within the AgentCore Policy system. This operation supports pagination to help administrators discover and manage policy engines across their account. Each policy engine serves as a container…",
-            ),
-        ),
-        (
-            "ListRegistries",
-            OperationOverlay {
-                queryable: vec![path("registryArn")?],
-                ..read(
-                    "registries",
-                    Identity::Arn(path("registryArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListRegistryRecords",
-            deferred_missing_binding(
-                &["registryId"],
-                "Lists registry records within a registry. You can optionally filter results using the name , status , and descriptorType parameters. When multiple filters are specified, they are combined using AND logic.",
             ),
         ),
     ])
@@ -397,24 +387,6 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "GetRegistryRecord",
     "GetResourcePolicy",
     "GetWorkloadIdentity",
-    "ListAgentRuntimeEndpoints",
-    "ListAgentRuntimeVersions",
-    "ListAgentRuntimeVersionsByCapacityProvider",
-    "ListConfigurationBundleVersions",
-    "ListDatasetExamples",
-    "ListDatasetVersions",
-    "ListGatewayRateLimits",
-    "ListGatewayRules",
-    "ListGatewayTargets",
-    "ListHarnessEndpoints",
-    "ListHarnessVersions",
-    "ListPaymentConnectors",
-    "ListPolicies",
-    "ListPolicyGenerationAssets",
-    "ListPolicyGenerationSummaries",
-    "ListPolicyGenerations",
-    "ListPolicySummaries",
-    "ListTagsForResource",
     "PutResourcePolicy",
     "ResetTokenVaultKeyMaterial",
     "SetTokenVaultCMK",

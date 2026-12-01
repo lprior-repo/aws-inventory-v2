@@ -1,4 +1,5 @@
 use super::super::DecodeError;
+use super::decoder::count_node;
 use inventory_core::{
     catalog::Target,
     record::{Float, KeyRef, RecordBuilder, Time, ValueRef},
@@ -11,10 +12,16 @@ pub(super) fn scalar(
     target: Option<Target>,
     key: Option<KeyRef<'_>>,
     kind: Option<&str>,
+    nodes: &mut usize,
+    max_nodes: usize,
 ) -> Result<(), DecodeError> {
     match decoder.datatype().map_err(|_| invalid_cbor())? {
-        Type::String | Type::StringIndef => return text_scalar(decoder, builder, key, kind),
-        Type::Bytes | Type::BytesIndef => return bytes_scalar(decoder, builder, key, kind),
+        Type::String | Type::StringIndef => {
+            return text_scalar(decoder, builder, key, kind, nodes, max_nodes);
+        }
+        Type::Bytes | Type::BytesIndef => {
+            return bytes_scalar(decoder, builder, key, kind, nodes, max_nodes);
+        }
         _ => {}
     }
     let value = read_value(decoder)?;
@@ -72,6 +79,8 @@ fn text_scalar(
     builder: &mut RecordBuilder,
     key: Option<KeyRef<'_>>,
     kind: Option<&str>,
+    nodes: &mut usize,
+    max_nodes: usize,
 ) -> Result<(), DecodeError> {
     if !matches!(kind, Some("string" | "enum" | "intEnum" | "document")) {
         return Err(DecodeError::Invalid(
@@ -85,7 +94,7 @@ fn text_scalar(
                 ValueRef::Text(decoder.str().map_err(|_| invalid_cbor())?),
             )?;
         }
-        Type::StringIndef => text_indefinite(decoder, builder, key)?,
+        Type::StringIndef => text_indefinite(decoder, builder, key, nodes, max_nodes)?,
         _ => return Err(DecodeError::Invalid("expected CBOR text")),
     }
     Ok(())
@@ -95,9 +104,12 @@ fn text_indefinite(
     decoder: &mut Decoder<'_>,
     builder: &mut RecordBuilder,
     key: Option<KeyRef<'_>>,
+    nodes: &mut usize,
+    max_nodes: usize,
 ) -> Result<(), DecodeError> {
     let mut text = String::new();
     for chunk in decoder.str_iter().map_err(|_| invalid_cbor())? {
+        count_node(nodes, max_nodes)?;
         let chunk = chunk.map_err(|_| invalid_cbor())?;
         text.try_reserve(chunk.len())?;
         text.push_str(chunk);
@@ -111,6 +123,8 @@ fn bytes_scalar(
     builder: &mut RecordBuilder,
     key: Option<KeyRef<'_>>,
     kind: Option<&str>,
+    nodes: &mut usize,
+    max_nodes: usize,
 ) -> Result<(), DecodeError> {
     if !matches!(kind, Some("blob" | "document")) {
         return Err(DecodeError::Invalid(
@@ -124,7 +138,7 @@ fn bytes_scalar(
                 ValueRef::Bytes(decoder.bytes().map_err(|_| invalid_cbor())?),
             )?;
         }
-        Type::BytesIndef => bytes_indefinite(decoder, builder, key)?,
+        Type::BytesIndef => bytes_indefinite(decoder, builder, key, nodes, max_nodes)?,
         _ => return Err(DecodeError::Invalid("expected CBOR bytes")),
     }
     Ok(())
@@ -134,9 +148,12 @@ fn bytes_indefinite(
     decoder: &mut Decoder<'_>,
     builder: &mut RecordBuilder,
     key: Option<KeyRef<'_>>,
+    nodes: &mut usize,
+    max_nodes: usize,
 ) -> Result<(), DecodeError> {
     let mut bytes = Vec::new();
     for chunk in decoder.bytes_iter().map_err(|_| invalid_cbor())? {
+        count_node(nodes, max_nodes)?;
         let chunk = chunk.map_err(|_| invalid_cbor())?;
         bytes.try_reserve(chunk.len())?;
         bytes.extend_from_slice(chunk);
@@ -216,16 +233,28 @@ fn validate_scalar(kind: Option<&str>, value: ValueRef<'_>) -> Result<(), Decode
     }
 }
 
-pub(super) fn skip_scalar(decoder: &mut Decoder<'_>) -> Result<(), DecodeError> {
+pub(super) fn skip_scalar(
+    decoder: &mut Decoder<'_>,
+    nodes: &mut usize,
+    max_nodes: usize,
+) -> Result<(), DecodeError> {
     match decoder.datatype().map_err(|_| invalid_cbor())? {
-        Type::String | Type::StringIndef => decoder
+        Type::String => decoder.str().map(|_| ()).map_err(|_| invalid_cbor()),
+        Type::Bytes => decoder.bytes().map(|_| ()).map_err(|_| invalid_cbor()),
+        Type::StringIndef => decoder
             .str_iter()
             .map_err(|_| invalid_cbor())?
-            .try_for_each(|part| part.map(|_| ()).map_err(|_| invalid_cbor())),
-        Type::Bytes | Type::BytesIndef => decoder
+            .try_for_each(|part| {
+                count_node(nodes, max_nodes)?;
+                part.map(|_| ()).map_err(|_| invalid_cbor())
+            }),
+        Type::BytesIndef => decoder
             .bytes_iter()
             .map_err(|_| invalid_cbor())?
-            .try_for_each(|part| part.map(|_| ()).map_err(|_| invalid_cbor())),
+            .try_for_each(|part| {
+                count_node(nodes, max_nodes)?;
+                part.map(|_| ()).map_err(|_| invalid_cbor())
+            }),
         Type::Break => Err(DecodeError::Invalid("unexpected CBOR break")),
         _ => skip_primitive(decoder),
     }

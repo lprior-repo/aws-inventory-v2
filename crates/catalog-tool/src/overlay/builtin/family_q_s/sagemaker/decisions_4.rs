@@ -60,10 +60,6 @@ pub(super) const DECISIONS: Decisions = Decisions {
             "Required selectors ExtensionName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ExtensionVersions, NextToken. Pinned purpose: Lists the versions of an extension that you can install on a SageMaker HyperPod cluster, from the highest version to the lowest. Use a version from this list as the ExtensionVersion in CreateClusterExtension or UpdateClusterExtension . The list conta",
         ),
         (
-            "ListClusterNodes",
-            "Required selectors ClusterName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members NextToken, ClusterNodeSummaries. Pinned purpose: Retrieves the list of instances (also called nodes interchangeably) in a SageMaker HyperPod cluster.",
-        ),
-        (
             "ListClusterOperations",
             "Required selectors ClusterName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members NextToken, ClusterOperationSummaries. Pinned purpose: Retrieves a list of operation summaries for a specified HyperPod cluster, such as scaling operations and deep health checks. The operation supports filtering, sorting, and pagination of results.",
         ),
@@ -96,10 +92,6 @@ pub(super) const DECISIONS: Decisions = Decisions {
             "Required selectors ModelCardName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ModelCardExportJobSummaries, NextToken. Pinned purpose: List the export jobs for the Amazon SageMaker Model Card.",
         ),
         (
-            "ListModelCardVersions",
-            "Required selectors ModelCardName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ModelCardVersionSummaryList, NextToken. Pinned purpose: List existing versions of an Amazon SageMaker Model Card.",
-        ),
-        (
             "ListMonitoringAlertHistory",
             "Returns alert history observations rather than independently identified configuration resources; event identity needs a documented schedule/alert/timestamp compound contract.",
         ),
@@ -125,7 +117,7 @@ pub(super) const DECISIONS: Decisions = Decisions {
         ),
         (
             "ListPipelineVersions",
-            "Required selectors PipelineName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members PipelineVersionSummaries, NextToken. Pinned purpose: Gets a list of all versions of the pipeline.",
+            "Required PipelineName would bind to ListPipelines.PipelineName, which is optional in PipelineSummary; no guaranteed parent binding exists.",
         ),
         (
             "ListStageDevices",

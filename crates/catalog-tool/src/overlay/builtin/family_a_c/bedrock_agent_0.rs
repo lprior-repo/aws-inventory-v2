@@ -358,10 +358,31 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListAgentActionGroups",
-            deferred_missing_binding(
-                &["agentId", "agentVersion"],
-                "Lists the action groups for an agent and information about each one.",
-            ),
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("agentId")?,
+                    Binding::From {
+                        operation: name("ListAgents")?,
+                        path: path("agentId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                fixed: [(path("agentVersion")?, FixedValue::String("DRAFT".into()))]
+                    .into_iter()
+                    .collect(),
+                queryable: vec![path("actionGroupId")?],
+                ..read(
+                    "actionGroupSummaries",
+                    Identity::CorrelatedKey(vec![
+                        IdentityField::Request(path("agentId")?),
+                        IdentityField::Selected(path("actionGroupId")?),
+                    ]),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
         ),
         (
             "ListAgentAliases",
@@ -390,23 +411,67 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListAgentCollaborators",
-            deferred_missing_binding(
-                &["agentId", "agentVersion"],
-                "Retrieve a list of an agent's collaborators.",
-            ),
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("agentId")?,
+                    Binding::From {
+                        operation: name("ListAgents")?,
+                        path: path("agentId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                fixed: [(path("agentVersion")?, FixedValue::String("DRAFT".into()))]
+                    .into_iter()
+                    .collect(),
+                exclude_response_members: vec![path(
+                    "agentCollaboratorSummaries.collaborationInstruction",
+                )?],
+                queryable: vec![path("collaboratorId")?],
+                ..read(
+                    "agentCollaboratorSummaries",
+                    Identity::CorrelatedKey(vec![
+                        IdentityField::Request(path("agentId")?),
+                        IdentityField::Selected(path("collaboratorId")?),
+                    ]),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
         ),
         (
             "ListAgentKnowledgeBases",
-            deferred_missing_binding(
-                &["agentId", "agentVersion"],
-                "Lists knowledge bases associated with an agent and information about each one.",
-            ),
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("agentId")?,
+                    Binding::From {
+                        operation: name("ListAgents")?,
+                        path: path("agentId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                fixed: [(path("agentVersion")?, FixedValue::String("DRAFT".into()))]
+                    .into_iter()
+                    .collect(),
+                queryable: vec![path("knowledgeBaseId")?],
+                ..read(
+                    "agentKnowledgeBaseSummaries",
+                    Identity::CorrelatedKey(vec![
+                        IdentityField::Request(path("agentId")?),
+                        IdentityField::Selected(path("knowledgeBaseId")?),
+                    ]),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
         ),
         (
             "ListAgentVersions",
-            deferred_missing_binding(
-                &["agentId"],
-                "Lists the versions of an agent and information about each version.",
+            deferred(
+                "Lists immutable agent version history, including versioned instructions and configuration, rather than current agent inventory.",
             ),
         ),
         (
@@ -445,13 +510,30 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListFlowAliases",
-            deferred_missing_binding(&["flowIdentifier"], "Returns a list of aliases for a flow."),
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("flowIdentifier")?,
+                    Binding::From {
+                        operation: name("ListFlows")?,
+                        path: path("arn")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                queryable: vec![path("id")?],
+                ..read(
+                    "flowAliasSummaries",
+                    Identity::Arn(path("arn")?),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
         ),
         (
             "ListFlowVersions",
-            deferred_missing_binding(
-                &["flowIdentifier"],
-                "Returns a list of information about each flow. For more information, see Deploy a flow in Amazon Bedrock in the Amazon Bedrock User Guide.",
+            deferred(
+                "Lists immutable flow version history rather than the current flow configuration inventory.",
             ),
         ),
         (
@@ -537,10 +619,28 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListVpcConfigurations",
-            deferred_missing_binding(
-                &["knowledgeBaseId"],
-                "Returns a paginated list of the VPC configurations for a knowledge base. You can optionally filter by status. Use the nextToken parameter to retrieve additional results.",
-            ),
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("knowledgeBaseId")?,
+                    Binding::From {
+                        operation: name("ListKnowledgeBases")?,
+                        path: path("knowledgeBaseId")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                queryable: vec![path("vpcConfigurationId")?, path("vpcId")?, path("name")?],
+                ..read(
+                    "items",
+                    Identity::CorrelatedKey(vec![
+                        IdentityField::Request(path("knowledgeBaseId")?),
+                        IdentityField::Selected(path("vpcConfigurationId")?),
+                    ]),
+                    Scope::Region,
+                    token("nextToken", "nextToken")?,
+                )?
+            },
         ),
         (
             "PrepareAgent",

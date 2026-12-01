@@ -34,6 +34,7 @@ pub(super) const DECISIONS: Decisions = Decisions {
             "CreateAccessPoint",
             "CreateFileSystem",
             "CreateMountTarget",
+            "CreateMountSession",
             "DeleteAccessPoint",
             "DeleteFileSystem",
             "DeleteFileSystemPolicy",

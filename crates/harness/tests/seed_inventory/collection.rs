@@ -9,11 +9,7 @@ use inventory_harness::{
     postgres::{TestDatabase, admin_url},
 };
 use sqlx::{PgPool, postgres::PgPoolOptions};
-use std::{
-    collections::BTreeMap,
-    path::PathBuf,
-    time::Duration,
-};
+use std::{collections::BTreeMap, path::PathBuf, time::Duration};
 use tokio::process::Command;
 
 #[path = "outcomes.rs"]

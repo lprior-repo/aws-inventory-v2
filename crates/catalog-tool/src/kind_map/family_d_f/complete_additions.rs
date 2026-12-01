@@ -1,6 +1,7 @@
+use crate::kind_map::source::operation;
 use crate::kind_map::{
-    ApiOnlyMapping, CfnMapping, MappingSource, OperationMapping, RelationMapping, RelationPath,
-    RelationSource, RelationTarget,
+    ApiOnlyMapping, CfnMapping, MappingSource, RelationMapping, RelationPath, RelationSource,
+    RelationTarget,
 };
 
 pub(super) const SOURCE: MappingSource<'static> = MappingSource {
@@ -54,96 +55,76 @@ pub(super) const SOURCE: MappingSource<'static> = MappingSource {
         },
     ],
     operations: &[
-        OperationMapping {
-            service: "deadline",
-            operation: "ListLimits",
-            kind: "AWS::Deadline::Limit",
-        },
-        OperationMapping {
-            service: "deadline",
-            operation: "ListBudgets",
-            kind: "AWS::Deadline::Budget",
-        },
-        OperationMapping {
-            service: "deadline",
-            operation: "ListStorageProfiles",
-            kind: "AWS::Deadline::StorageProfile",
-        },
-        OperationMapping {
-            service: "deadline",
-            operation: "ListQueueEnvironments",
-            kind: "AWS::Deadline::QueueEnvironment",
-        },
-        OperationMapping {
-            service: "deadline",
-            operation: "ListQueueFleetAssociations",
-            kind: "AWS::Deadline::QueueFleetAssociation",
-        },
-        OperationMapping {
-            service: "deadline",
-            operation: "ListQueueLimitAssociations",
-            kind: "AWS::Deadline::QueueLimitAssociation",
-        },
-        OperationMapping {
-            service: "deadline",
-            operation: "ListVolumes",
-            kind: "AWS::ApiOnly::DeadlineVolume",
-        },
-        OperationMapping {
-            service: "evs",
-            operation: "ListEnvironmentHosts",
-            kind: "AWS::ApiOnly::EVSHost",
-        },
-        OperationMapping {
-            service: "evs",
-            operation: "ListEnvironmentConnectors",
-            kind: "AWS::ApiOnly::EVSConnector",
-        },
-        OperationMapping {
-            service: "datazone",
-            operation: "ListProjectProfiles",
-            kind: "AWS::DataZone::ProjectProfile",
-        },
-        OperationMapping {
-            service: "entityresolution",
-            operation: "ListIdMappingJobs",
-            kind: "AWS::ApiOnly::EntityResolutionIdMappingJob",
-        },
-        OperationMapping {
-            service: "entityresolution",
-            operation: "ListMatchingJobs",
-            kind: "AWS::ApiOnly::EntityResolutionMatchingJob",
-        },
-        OperationMapping {
-            service: "fis",
-            operation: "ListTargetAccountConfigurations",
-            kind: "AWS::FIS::TargetAccountConfiguration",
-        },
-        OperationMapping {
-            service: "evs",
-            operation: "ListEnvironmentVlans",
-            kind: "AWS::ApiOnly::EVSVlan",
-        },
-        OperationMapping {
-            service: "fis",
-            operation: "ListExperimentTargetAccountConfigurations",
-            kind: "AWS::ApiOnly::FISExperimentTargetAccountConfiguration",
-        },
-        OperationMapping {
-            service: "fms",
-            operation: "GetNotificationChannel",
-            kind: "AWS::FMS::NotificationChannel",
-        },
-        OperationMapping {
-            service: "fms",
-            operation: "ListResourceSetResources",
-            kind: "AWS::ApiOnly::FMSResourceSetMembership",
-        },
-        OperationMapping {
-            service: "frauddetector",
-            operation: "DescribeDetector",
-            kind: "AWS::ApiOnly::FraudDetectorDetectorVersion",
-        },
+        operation("deadline", "ListLimits", "AWS::Deadline::Limit"),
+        operation("deadline", "ListBudgets", "AWS::Deadline::Budget"),
+        operation(
+            "deadline",
+            "ListStorageProfiles",
+            "AWS::Deadline::StorageProfile",
+        ),
+        operation(
+            "deadline",
+            "ListQueueEnvironments",
+            "AWS::Deadline::QueueEnvironment",
+        ),
+        operation(
+            "deadline",
+            "ListQueueFleetAssociations",
+            "AWS::Deadline::QueueFleetAssociation",
+        ),
+        operation(
+            "deadline",
+            "ListQueueLimitAssociations",
+            "AWS::Deadline::QueueLimitAssociation",
+        ),
+        operation("deadline", "ListVolumes", "AWS::ApiOnly::DeadlineVolume"),
+        operation("evs", "ListEnvironmentHosts", "AWS::ApiOnly::EVSHost"),
+        operation(
+            "evs",
+            "ListEnvironmentConnectors",
+            "AWS::ApiOnly::EVSConnector",
+        ),
+        operation(
+            "datazone",
+            "ListProjectProfiles",
+            "AWS::DataZone::ProjectProfile",
+        ),
+        operation(
+            "entityresolution",
+            "ListIdMappingJobs",
+            "AWS::ApiOnly::EntityResolutionIdMappingJob",
+        ),
+        operation(
+            "entityresolution",
+            "ListMatchingJobs",
+            "AWS::ApiOnly::EntityResolutionMatchingJob",
+        ),
+        operation(
+            "fis",
+            "ListTargetAccountConfigurations",
+            "AWS::FIS::TargetAccountConfiguration",
+        ),
+        operation("evs", "ListEnvironmentVlans", "AWS::ApiOnly::EVSVlan"),
+        operation(
+            "fis",
+            "ListExperimentTargetAccountConfigurations",
+            "AWS::ApiOnly::FISExperimentTargetAccountConfiguration",
+        ),
+        operation(
+            "fms",
+            "GetNotificationChannel",
+            "AWS::FMS::NotificationChannel",
+        ),
+        operation(
+            "fms",
+            "ListResourceSetResources",
+            "AWS::ApiOnly::FMSResourceSetMembership",
+        ),
+        operation(
+            "frauddetector",
+            "DescribeDetector",
+            "AWS::ApiOnly::FraudDetectorDetectorVersion",
+        ),
     ],
     relations: &[
         RelationMapping {

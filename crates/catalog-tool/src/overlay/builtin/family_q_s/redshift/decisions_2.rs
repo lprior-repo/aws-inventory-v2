@@ -15,6 +15,7 @@ pub(super) const DECISIONS: Decisions = Decisions {
                 "RevokeEndpointAccess",
                 "RevokeSnapshotAccess",
                 "UpdatePartnerStatus",
+                "ModifyAccountAttributes",
             ],
         ),
         (

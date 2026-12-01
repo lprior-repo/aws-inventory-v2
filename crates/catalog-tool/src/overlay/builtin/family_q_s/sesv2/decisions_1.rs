@@ -71,6 +71,7 @@ pub(super) const DECISIONS: Decisions = Decisions {
                 "UpdateEmailTemplate",
                 "UpdateReputationEntityCustomerManagedStatus",
                 "UpdateReputationEntityPolicy",
+                "PutAccountDeliveryAttributes",
             ],
         ),
     ],

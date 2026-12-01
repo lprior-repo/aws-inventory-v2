@@ -1,8 +1,8 @@
 use super::super::{empty, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
-    Binding, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Paginator, Scope,
-    TokenPair,
+    Binding, Identity, IdentityField, ItemSelector, NameError, OperationOverlay, OverlayClass,
+    Paginator, Scope, TokenPair,
 };
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -78,31 +78,57 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         ..empty()
     }),
 ("ListFunctionEventInvokeConfigs", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("Sanitized ListFunctions supplies FunctionName, and FunctionEventInvokeConfigs has FunctionArn plus Marker/NextMarker/MaxItems. Qualified configuration rows need a reviewed configuration kind and owner relation; treating them as canonical function resources would conflate configuration and function identity.".to_owned()),
-        ..empty()
-    }),
-("ListFunctionUrlConfigs", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("Sanitized ListFunctions supplies FunctionName, and FunctionUrlConfigs has FunctionArn plus Marker/NextMarker/MaxItems. Qualified URL configurations need a reviewed configuration kind and owner relation rather than overwriting function records. Never invoke returned FunctionUrl values.".to_owned()),
-        ..empty()
-    }),
-("ListFunctionsByCodeSigningConfig", OperationOverlay {
         class: Some(OverlayClass::Expand),
         scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("FunctionArns")?),
-        identity: Some(Identity::Arn(path("$")?)),
-        bind: [(path("CodeSigningConfigArn")?, Binding::From {
-            operation: name("ListCodeSigningConfigs")?, path: path("CodeSigningConfigArn")?,
+        items: Some(ItemSelector::parse("FunctionEventInvokeConfigs")?),
+        identity: Some(Identity::Arn(path("FunctionArn")?)),
+        bind: [(path("FunctionName")?, Binding::From {
+            operation: name("ListFunctions")?, path: path("FunctionName")?,
         })].into_iter().collect(),
+        page_size: Some(50),
         paginator: Some(Paginator::Token(TokenPair {
             input: path("Marker")?, output: path("NextMarker")?, optional: false,
         })),
         ..empty()
     }),
+("ListFunctionUrlConfigs", OperationOverlay {
+        class: Some(OverlayClass::Expand),
+        scope: Some(Scope::Region),
+        items: Some(ItemSelector::parse("FunctionUrlConfigs")?),
+        identity: Some(Identity::CorrelatedKey(vec![
+            IdentityField::Request(path("FunctionName")?),
+            IdentityField::Selected(path("FunctionArn")?),
+        ])),
+        bind: [(path("FunctionName")?, Binding::From {
+            operation: name("ListFunctions")?, path: path("FunctionName")?,
+        })].into_iter().collect(),
+        page_size: Some(50),
+        paginator: Some(Paginator::Token(TokenPair {
+            input: path("Marker")?, output: path("NextMarker")?, optional: false,
+        })),
+        ..empty()
+    }),
+("ListFunctionsByCodeSigningConfig", OperationOverlay {
+        class: Some(OverlayClass::Expand),
+        scope: Some(Scope::Region),
+        identity: Some(Identity::Arn(path("$")?)),
+        bind: [(path("CodeSigningConfigArn")?, Binding::From {
+            operation: name("ListCodeSigningConfigs")?, path: path("CodeSigningConfigArn")?,
+        })].into_iter().collect(),
+        ..empty()
+    }),
 ("ListProvisionedConcurrencyConfigs", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("Sanitized ListFunctions supplies FunctionName. ProvisionedConcurrencyConfigs identifies qualified configuration owners with FunctionArn, not unqualified function resources; requires a reviewed configuration kind and qualified-owner relation. Marker/NextMarker/MaxItems is supported; concurrency counts/status cannot be resource identity.".to_owned()),
+        class: Some(OverlayClass::Expand),
+        scope: Some(Scope::Region),
+        items: Some(ItemSelector::parse("ProvisionedConcurrencyConfigs")?),
+        identity: Some(Identity::Arn(path("FunctionArn")?)),
+        bind: [(path("FunctionName")?, Binding::From {
+            operation: name("ListFunctions")?, path: path("FunctionName")?,
+        })].into_iter().collect(),
+        page_size: Some(50),
+        paginator: Some(Paginator::Token(TokenPair {
+            input: path("Marker")?, output: path("NextMarker")?, optional: false,
+        })),
         ..empty()
     }),
 ("ListTags", OperationOverlay {
