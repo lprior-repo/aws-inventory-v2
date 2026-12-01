@@ -1,9 +1,9 @@
-use super::support::{arn, bound, inventory, queried, reviewed, token};
+use super::support::{arn, bound, inventory, queried, reviewed_with_model_deferrals, token};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed(
+    reviewed_with_model_deferrals(
         "emr-serverless",
         vec![
             queried(
@@ -57,5 +57,27 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         ],
         &[super::s_emr_serverless_decisions_0::ENTRIES],
         &[("GetSessionEndpoint", DenyReason::Secret)],
+        MODEL_DEFERRALS,
     )
 }
+
+// Explicit deferrals; use the pinned model only to render their diagnostics.
+pub(super) const MODEL_DEFERRALS: &[&str] = &[
+    "CancelJobRun",
+    "CreateApplication",
+    "DeleteApplication",
+    "GetApplication",
+    "GetDashboardForJobRun",
+    "GetJobRun",
+    "GetResourceDashboard",
+    "GetSession",
+    "ListTagsForResource",
+    "StartApplication",
+    "StartJobRun",
+    "StartSession",
+    "StopApplication",
+    "TagResource",
+    "TerminateSession",
+    "UntagResource",
+    "UpdateApplication",
+];

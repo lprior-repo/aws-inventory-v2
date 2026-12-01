@@ -1,3 +1,4 @@
+use crate::kind_map::source::operation;
 use crate::kind_map::{ApiOnlyMapping, CfnMapping, OperationMapping};
 
 pub(super) const CFN: &[CfnMapping<'static>] = &[
@@ -139,199 +140,163 @@ pub(super) const API: &[ApiOnlyMapping<'static>] = &[
 ];
 
 pub(super) const OPERATIONS: &[OperationMapping<'static>] = &[
-    OperationMapping {
-        service: "vpc-lattice",
-        operation: "ListAccessLogSubscriptions",
-        kind: "AWS::VpcLattice::AccessLogSubscription",
-    },
-    OperationMapping {
-        service: "vpc-lattice",
-        operation: "ListRules",
-        kind: "AWS::VpcLattice::Rule",
-    },
-    OperationMapping {
-        service: "vpc-lattice",
-        operation: "ListTargets",
-        kind: "AWS::ApiOnly::VpcLatticeTargetRegistration",
-    },
-    OperationMapping {
-        service: "workmail",
-        operation: "ListGroups",
-        kind: "AWS::ApiOnly::WorkMailGroup",
-    },
-    OperationMapping {
-        service: "workmail",
-        operation: "ListUsers",
-        kind: "AWS::ApiOnly::WorkMailUser",
-    },
-    OperationMapping {
-        service: "workmail",
-        operation: "ListResources",
-        kind: "AWS::ApiOnly::WorkMailResource",
-    },
-    OperationMapping {
-        service: "workmail",
-        operation: "ListImpersonationRoles",
-        kind: "AWS::ApiOnly::WorkMailImpersonationRole",
-    },
-    OperationMapping {
-        service: "workmail",
-        operation: "ListMailDomains",
-        kind: "AWS::ApiOnly::WorkMailMailDomain",
-    },
-    OperationMapping {
-        service: "workmail",
-        operation: "ListAvailabilityConfigurations",
-        kind: "AWS::ApiOnly::WorkMailAvailabilityConfiguration",
-    },
-    OperationMapping {
-        service: "workmail",
-        operation: "ListMobileDeviceAccessOverrides",
-        kind: "AWS::ApiOnly::WorkMailMobileDeviceAccessOverride",
-    },
-    OperationMapping {
-        service: "workmail",
-        operation: "ListPersonalAccessTokens",
-        kind: "AWS::ApiOnly::WorkMailPersonalAccessToken",
-    },
-    OperationMapping {
-        service: "workmail",
-        operation: "ListAccessControlRules",
-        kind: "AWS::ApiOnly::WorkMailAccessControlRule",
-    },
-    OperationMapping {
-        service: "workmail",
-        operation: "ListMobileDeviceAccessRules",
-        kind: "AWS::ApiOnly::WorkMailMobileDeviceAccessRule",
-    },
-    OperationMapping {
-        service: "workmail",
-        operation: "ListAliases",
-        kind: "AWS::ApiOnly::WorkMailAlias",
-    },
-    OperationMapping {
-        service: "workmail",
-        operation: "ListGroupMembers",
-        kind: "AWS::ApiOnly::WorkMailGroupMember",
-    },
-    OperationMapping {
-        service: "workmail",
-        operation: "ListGroupsForEntity",
-        kind: "AWS::ApiOnly::WorkMailEntityGroup",
-    },
-    OperationMapping {
-        service: "workmail",
-        operation: "ListMailboxPermissions",
-        kind: "AWS::ApiOnly::WorkMailMailboxPermission",
-    },
-    OperationMapping {
-        service: "workmail",
-        operation: "ListResourceDelegates",
-        kind: "AWS::ApiOnly::WorkMailResourceDelegate",
-    },
-    OperationMapping {
-        service: "wellarchitected",
-        operation: "ListLenses",
-        kind: "AWS::WellArchitected::Lens",
-    },
-    OperationMapping {
-        service: "wellarchitected",
-        operation: "ListAgentProfiles",
-        kind: "AWS::WellArchitected::AgentProfile",
-    },
-    OperationMapping {
-        service: "wellarchitected",
-        operation: "ListAgentGoals",
-        kind: "AWS::WellArchitected::AgentGoal",
-    },
-    OperationMapping {
-        service: "wisdom",
-        operation: "ListContents",
-        kind: "AWS::Wisdom::Content",
-    },
-    OperationMapping {
-        service: "wisdom",
-        operation: "ListQuickResponses",
-        kind: "AWS::Wisdom::QuickResponse",
-    },
-    OperationMapping {
-        service: "wisdom",
-        operation: "ListImportJobs",
-        kind: "AWS::ApiOnly::WisdomImportJob",
-    },
-    OperationMapping {
-        service: "wickr",
-        operation: "ListBots",
-        kind: "AWS::ApiOnly::WickrBot",
-    },
-    OperationMapping {
-        service: "voice-id",
-        operation: "ListWatchlists",
-        kind: "AWS::ApiOnly::VoiceIDWatchlist",
-    },
-    OperationMapping {
-        service: "voice-id",
-        operation: "ListSpeakers",
-        kind: "AWS::ApiOnly::VoiceIDSpeaker",
-    },
-    OperationMapping {
-        service: "voice-id",
-        operation: "ListFraudsters",
-        kind: "AWS::ApiOnly::VoiceIDFraudster",
-    },
-    OperationMapping {
-        service: "voice-id",
-        operation: "ListFraudsterRegistrationJobs",
-        kind: "AWS::ApiOnly::VoiceIDFraudsterRegistrationJob",
-    },
-    OperationMapping {
-        service: "voice-id",
-        operation: "ListSpeakerEnrollmentJobs",
-        kind: "AWS::ApiOnly::VoiceIDSpeakerEnrollmentJob",
-    },
-    OperationMapping {
-        service: "workspaces",
-        operation: "DescribeConnectClientAddIns",
-        kind: "AWS::ApiOnly::WorkSpacesConnectClientAddIn",
-    },
-    OperationMapping {
-        service: "workspaces",
-        operation: "DescribeWorkspacesPoolSessions",
-        kind: "AWS::ApiOnly::WorkSpacesPoolSession",
-    },
-    OperationMapping {
-        service: "workspaces",
-        operation: "DescribeApplicationAssociations",
-        kind: "AWS::ApiOnly::WorkSpacesApplicationAssociation",
-    },
-    OperationMapping {
-        service: "workspaces",
-        operation: "DescribeBundleAssociations",
-        kind: "AWS::ApiOnly::WorkSpacesBundleAssociation",
-    },
-    OperationMapping {
-        service: "workspaces",
-        operation: "DescribeImageAssociations",
-        kind: "AWS::ApiOnly::WorkSpacesImageAssociation",
-    },
-    OperationMapping {
-        service: "workspaces",
-        operation: "DescribeWorkspaceAssociations",
-        kind: "AWS::ApiOnly::WorkSpacesWorkspaceAssociation",
-    },
-    OperationMapping {
-        service: "waf",
-        operation: "ListLoggingConfigurations",
-        kind: "AWS::ApiOnly::WAFLoggingConfiguration",
-    },
-    OperationMapping {
-        service: "waf-regional",
-        operation: "ListLoggingConfigurations",
-        kind: "AWS::ApiOnly::WAFRegionalLoggingConfiguration",
-    },
-    OperationMapping {
-        service: "waf-regional",
-        operation: "ListResourcesForWebACL",
-        kind: "AWS::WAFRegional::WebACLAssociation",
-    },
+    operation(
+        "vpc-lattice",
+        "ListAccessLogSubscriptions",
+        "AWS::VpcLattice::AccessLogSubscription",
+    ),
+    operation("vpc-lattice", "ListRules", "AWS::VpcLattice::Rule"),
+    operation(
+        "vpc-lattice",
+        "ListTargets",
+        "AWS::ApiOnly::VpcLatticeTargetRegistration",
+    ),
+    operation("workmail", "ListGroups", "AWS::ApiOnly::WorkMailGroup"),
+    operation("workmail", "ListUsers", "AWS::ApiOnly::WorkMailUser"),
+    operation(
+        "workmail",
+        "ListResources",
+        "AWS::ApiOnly::WorkMailResource",
+    ),
+    operation(
+        "workmail",
+        "ListImpersonationRoles",
+        "AWS::ApiOnly::WorkMailImpersonationRole",
+    ),
+    operation(
+        "workmail",
+        "ListMailDomains",
+        "AWS::ApiOnly::WorkMailMailDomain",
+    ),
+    operation(
+        "workmail",
+        "ListAvailabilityConfigurations",
+        "AWS::ApiOnly::WorkMailAvailabilityConfiguration",
+    ),
+    operation(
+        "workmail",
+        "ListMobileDeviceAccessOverrides",
+        "AWS::ApiOnly::WorkMailMobileDeviceAccessOverride",
+    ),
+    operation(
+        "workmail",
+        "ListPersonalAccessTokens",
+        "AWS::ApiOnly::WorkMailPersonalAccessToken",
+    ),
+    operation(
+        "workmail",
+        "ListAccessControlRules",
+        "AWS::ApiOnly::WorkMailAccessControlRule",
+    ),
+    operation(
+        "workmail",
+        "ListMobileDeviceAccessRules",
+        "AWS::ApiOnly::WorkMailMobileDeviceAccessRule",
+    ),
+    operation("workmail", "ListAliases", "AWS::ApiOnly::WorkMailAlias"),
+    operation(
+        "workmail",
+        "ListGroupMembers",
+        "AWS::ApiOnly::WorkMailGroupMember",
+    ),
+    operation(
+        "workmail",
+        "ListGroupsForEntity",
+        "AWS::ApiOnly::WorkMailEntityGroup",
+    ),
+    operation(
+        "workmail",
+        "ListMailboxPermissions",
+        "AWS::ApiOnly::WorkMailMailboxPermission",
+    ),
+    operation(
+        "workmail",
+        "ListResourceDelegates",
+        "AWS::ApiOnly::WorkMailResourceDelegate",
+    ),
+    operation(
+        "wellarchitected",
+        "ListLenses",
+        "AWS::WellArchitected::Lens",
+    ),
+    operation(
+        "wellarchitected",
+        "ListAgentProfiles",
+        "AWS::WellArchitected::AgentProfile",
+    ),
+    operation(
+        "wellarchitected",
+        "ListAgentGoals",
+        "AWS::WellArchitected::AgentGoal",
+    ),
+    operation("wisdom", "ListContents", "AWS::Wisdom::Content"),
+    operation("wisdom", "ListQuickResponses", "AWS::Wisdom::QuickResponse"),
+    operation("wisdom", "ListImportJobs", "AWS::ApiOnly::WisdomImportJob"),
+    operation("wickr", "ListBots", "AWS::ApiOnly::WickrBot"),
+    operation(
+        "voice-id",
+        "ListWatchlists",
+        "AWS::ApiOnly::VoiceIDWatchlist",
+    ),
+    operation("voice-id", "ListSpeakers", "AWS::ApiOnly::VoiceIDSpeaker"),
+    operation(
+        "voice-id",
+        "ListFraudsters",
+        "AWS::ApiOnly::VoiceIDFraudster",
+    ),
+    operation(
+        "voice-id",
+        "ListFraudsterRegistrationJobs",
+        "AWS::ApiOnly::VoiceIDFraudsterRegistrationJob",
+    ),
+    operation(
+        "voice-id",
+        "ListSpeakerEnrollmentJobs",
+        "AWS::ApiOnly::VoiceIDSpeakerEnrollmentJob",
+    ),
+    operation(
+        "workspaces",
+        "DescribeConnectClientAddIns",
+        "AWS::ApiOnly::WorkSpacesConnectClientAddIn",
+    ),
+    operation(
+        "workspaces",
+        "DescribeWorkspacesPoolSessions",
+        "AWS::ApiOnly::WorkSpacesPoolSession",
+    ),
+    operation(
+        "workspaces",
+        "DescribeApplicationAssociations",
+        "AWS::ApiOnly::WorkSpacesApplicationAssociation",
+    ),
+    operation(
+        "workspaces",
+        "DescribeBundleAssociations",
+        "AWS::ApiOnly::WorkSpacesBundleAssociation",
+    ),
+    operation(
+        "workspaces",
+        "DescribeImageAssociations",
+        "AWS::ApiOnly::WorkSpacesImageAssociation",
+    ),
+    operation(
+        "workspaces",
+        "DescribeWorkspaceAssociations",
+        "AWS::ApiOnly::WorkSpacesWorkspaceAssociation",
+    ),
+    operation(
+        "waf",
+        "ListLoggingConfigurations",
+        "AWS::ApiOnly::WAFLoggingConfiguration",
+    ),
+    operation(
+        "waf-regional",
+        "ListLoggingConfigurations",
+        "AWS::ApiOnly::WAFRegionalLoggingConfiguration",
+    ),
+    operation(
+        "waf-regional",
+        "ListResourcesForWebACL",
+        "AWS::WAFRegional::WebACLAssociation",
+    ),
 ];

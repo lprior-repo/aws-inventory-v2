@@ -7,7 +7,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "grafana",
         approved,
         DEFERRED,
-        "Workspace list/detail can return grafanaToken and are denied in full, not made callable by projection. Other metadata needs independently reviewed workspace discovery and bindings; no resource collection is approved.",
+        "ListPermissions and ListWorkspaceServiceAccounts require WorkspaceId, but ListWorkspaces is denied because workspace responses may contain grafanaToken. ListWorkspaceServiceAccountTokens requires both WorkspaceId and ServiceAccountId, has no callable parent chain, and exposes token metadata. ListVersions is an AWS-managed Grafana software-version catalog, not account-owned inventory.",
         &[
             (policy::DenyReason::Mutating, MUTATING),
             (policy::DenyReason::Secret, SECRET),

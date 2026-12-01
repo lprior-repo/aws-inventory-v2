@@ -3,90 +3,6 @@ use super::support::*;
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
         (
-            "AddTags",
-            deferred_missing_binding(
-                &["ResourceId", "TagsList"],
-                "Adds one or more tags to a trail, event data store, dashboard, or channel, up to a limit of 50. Overwrites an existing tag's value when a new value is specified for an existing tag key. Tag key names must be unique; you cannot…",
-            ),
-        ),
-        (
-            "CancelQuery",
-            deferred_missing_binding(
-                &["QueryId"],
-                "CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…",
-            ),
-        ),
-        (
-            "CreateChannel",
-            deferred_missing_binding(
-                &["Name", "Source", "Destinations"],
-                "CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…",
-            ),
-        ),
-        (
-            "CreateDashboard",
-            deferred_missing_binding(
-                &["Name"],
-                "CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…",
-            ),
-        ),
-        (
-            "CreateEventDataStore",
-            deferred_missing_binding(
-                &["Name"],
-                "CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…",
-            ),
-        ),
-        (
-            "CreateTrail",
-            deferred_missing_binding(
-                &["Name", "S3BucketName"],
-                "Creates a trail that specifies the settings for delivery of log data to an Amazon S3 bucket.",
-            ),
-        ),
-        (
-            "DeleteChannel",
-            deferred_missing_binding(
-                &["Channel"],
-                "CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…",
-            ),
-        ),
-        (
-            "DeleteDashboard",
-            deferred_missing_binding(
-                &["DashboardId"],
-                "CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…",
-            ),
-        ),
-        (
-            "DeleteEventDataStore",
-            deferred_missing_binding(
-                &["EventDataStore"],
-                "CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…",
-            ),
-        ),
-        (
-            "DeleteResourcePolicy",
-            deferred_missing_binding(
-                &["ResourceArn"],
-                "Deletes the resource-based policy attached to the CloudTrail event data store, dashboard, or channel.",
-            ),
-        ),
-        (
-            "DeleteTrail",
-            deferred_missing_binding(
-                &["Name"],
-                "Deletes a trail. This operation must be called from the Region in which the trail was created. DeleteTrail cannot be called on the shadow trails (replicated trails in other Regions) of a trail that is enabled in all Regions.…",
-            ),
-        ),
-        (
-            "DeregisterOrganizationDelegatedAdmin",
-            deferred_missing_binding(
-                &["DelegatedAdminAccountId"],
-                "Removes CloudTrail delegated administrator permissions from a member account in an organization.",
-            ),
-        ),
-        (
             "DescribeQuery",
             deferred(
                 "No safe resource collection plan is approved for this modeled operation. Its output is QueryId, QueryString, QueryStatus, QueryStatistics, ErrorMessage, DeliveryS3Uri, DeliveryStatus, Prompt, EventDataStoreOwnerAccountId; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…",
@@ -106,27 +22,6 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     Paginator::None,
                 )?
             },
-        ),
-        (
-            "DisableFederation",
-            deferred_missing_binding(
-                &["EventDataStore"],
-                "CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…",
-            ),
-        ),
-        (
-            "EnableFederation",
-            deferred_missing_binding(
-                &["EventDataStore", "FederationRoleArn"],
-                "CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…",
-            ),
-        ),
-        (
-            "GenerateQuery",
-            deferred_missing_binding(
-                &["EventDataStores", "Prompt"],
-                "CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…",
-            ),
         ),
         (
             "GetChannel",
@@ -149,13 +44,6 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     Paginator::None,
                 )?
             },
-        ),
-        (
-            "GetDashboard",
-            deferred_missing_binding(
-                &["DashboardId"],
-                "CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…",
-            ),
         ),
         (
             "GetEventConfiguration",
@@ -186,30 +74,9 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             },
         ),
         (
-            "GetEventSelectors",
-            deferred_missing_binding(
-                &["TrailName"],
-                "Describes the settings for the event selectors that you configured for your trail. The information returned for your event selectors includes the following: If your event selector includes read-only events, write-only events, or…",
-            ),
-        ),
-        (
-            "GetImport",
-            deferred_missing_binding(
-                &["ImportId"],
-                "CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…",
-            ),
-        ),
-        (
             "GetInsightSelectors",
             deferred(
                 "No safe resource collection plan is approved for this modeled operation. Its output is TrailARN, InsightSelectors, EventDataStoreArn, InsightsDestination; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Describes the settings for the Insights event selectors that you configured for your trail or event data store. GetInsightSelectors shows if CloudTrail Insights logging is enabled and which Insights types are configured with…",
-            ),
-        ),
-        (
-            "GetQueryResults",
-            deferred_missing_binding(
-                &["QueryId"],
-                "CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…",
             ),
         ),
     ])
@@ -217,13 +84,6 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
 
 pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
-            "GetResourcePolicy",
-            deferred_missing_binding(
-                &["ResourceArn"],
-                "Retrieves the JSON text of the resource-based policy document attached to the CloudTrail event data store, dashboard, or channel.",
-            ),
-        ),
         (
             "GetTrail",
             OperationOverlay {
@@ -245,13 +105,6 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     Paginator::None,
                 )?
             },
-        ),
-        (
-            "GetTrailStatus",
-            deferred_missing_binding(
-                &["Name"],
-                "Returns a JSON-formatted list of information about the specified trail. Fields include information on delivery errors, Amazon SNS and Amazon S3 errors, and start and stop logging times for each trail. This operation returns trail…",
-            ),
         ),
         (
             "ListChannels",
@@ -293,13 +146,6 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             },
         ),
         (
-            "ListImportFailures",
-            deferred_missing_binding(
-                &["ImportId"],
-                "CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…",
-            ),
-        ),
-        (
             "ListImports",
             OperationOverlay {
                 queryable: vec![path("ImportId")?],
@@ -310,13 +156,6 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     token("NextToken", "NextToken")?,
                 )?
             },
-        ),
-        (
-            "ListInsightsData",
-            deferred_missing_binding(
-                &["InsightSource", "DataType"],
-                "Returns Insights events generated on a trail that logs data events. You can list Insights events that occurred in a Region within the last 90 days. ListInsightsData supports the following Dimensions for Insights events: Event ID…",
-            ),
         ),
         (
             "ListInsightsMetricData",
@@ -332,23 +171,9 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         (
-            "ListQueries",
-            deferred_missing_binding(
-                &["EventDataStore"],
-                "CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…",
-            ),
-        ),
-        (
-            "ListTags",
-            deferred_missing_binding(
-                &["ResourceIdList"],
-                "Lists the tags for the specified trails, event data stores, dashboards, or channels in the current Region.",
-            ),
-        ),
-        (
             "ListTrails",
             deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is Trails; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists trails that are in the current account.",
+                "ListTrails returns only trail name, ARN, and home Region and can include a multi-Region trail's shadow in every Region. DescribeTrails already enumerates full trail records with includeShadowTrails=false, so it is the nonduplicating regional trail source; keep this alias deferred.",
             ),
         ),
         (
@@ -371,13 +196,6 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         (
-            "PutInsightSelectors",
-            deferred_missing_binding(
-                &["InsightSelectors"],
-                "Lets you enable Insights event logging on specific event categories by specifying the Insights selectors that you want to enable on an existing trail or event data store. You also use PutInsightSelectors to turn off Insights…",
-            ),
-        ),
-        (
             "PutResourcePolicy",
             deferred_missing_binding(
                 &["ResourceArn", "ResourcePolicy"],
@@ -397,51 +215,9 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
 pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
         (
-            "RemoveTags",
-            deferred_missing_binding(
-                &["ResourceId", "TagsList"],
-                "Removes the specified tags from a trail, event data store, dashboard, or channel.",
-            ),
-        ),
-        (
-            "RestoreEventDataStore",
-            deferred_missing_binding(
-                &["EventDataStore"],
-                "CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…",
-            ),
-        ),
-        (
-            "SearchSampleQueries",
-            deferred_missing_binding(
-                &["SearchPhrase"],
-                "CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…",
-            ),
-        ),
-        (
-            "StartDashboardRefresh",
-            deferred_missing_binding(
-                &["DashboardId"],
-                "CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…",
-            ),
-        ),
-        (
-            "StartEventDataStoreIngestion",
-            deferred_missing_binding(
-                &["EventDataStore"],
-                "CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…",
-            ),
-        ),
-        (
             "StartImport",
             deferred(
                 "No safe resource collection plan is approved for this modeled operation. Its output is ImportId, Destinations, ImportSource, StartEventTime, EndEventTime, ImportStatus, CreatedTimestamp, UpdatedTimestamp; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…",
-            ),
-        ),
-        (
-            "StartLogging",
-            deferred_missing_binding(
-                &["Name"],
-                "Starts the recording of Amazon Web Services API calls and log file delivery for a trail. For a trail that is enabled in all Regions, this operation must be called from the Region in which the trail was created. This operation…",
             ),
         ),
         (
@@ -450,54 +226,48 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is QueryId, EventDataStoreOwnerAccountId; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…",
             ),
         ),
-        (
-            "StopEventDataStoreIngestion",
-            deferred_missing_binding(
-                &["EventDataStore"],
-                "CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…",
-            ),
-        ),
-        (
-            "StopImport",
-            deferred_missing_binding(
-                &["ImportId"],
-                "CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…",
-            ),
-        ),
-        (
-            "StopLogging",
-            deferred_missing_binding(
-                &["Name"],
-                "Suspends the recording of Amazon Web Services API calls and log file delivery for the specified trail. Under most circumstances, there is no need to use this action. You can update a trail without stopping it first. This action…",
-            ),
-        ),
-        (
-            "UpdateChannel",
-            deferred_missing_binding(
-                &["Channel"],
-                "CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…",
-            ),
-        ),
-        (
-            "UpdateDashboard",
-            deferred_missing_binding(
-                &["DashboardId"],
-                "CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…",
-            ),
-        ),
-        (
-            "UpdateEventDataStore",
-            deferred_missing_binding(
-                &["EventDataStore"],
-                "CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…",
-            ),
-        ),
-        (
-            "UpdateTrail",
-            deferred_missing_binding(
-                &["Name"],
-                "Updates trail settings that control what events you are logging, and how to handle log files. Changes to a trail do not require stopping the CloudTrail service. Use this action to designate an existing bucket for log delivery. If…",
-            ),
-        ),
     ])
 }
+
+// Explicit review decisions; Smithy supplies diagnostic text only.
+pub(super) const MODEL_DEFERRALS: &[&str] = &[
+    "AddTags",
+    "CancelQuery",
+    "CreateChannel",
+    "CreateDashboard",
+    "CreateEventDataStore",
+    "CreateTrail",
+    "DeleteChannel",
+    "DeleteDashboard",
+    "DeleteEventDataStore",
+    "DeleteResourcePolicy",
+    "DeleteTrail",
+    "DeregisterOrganizationDelegatedAdmin",
+    "DisableFederation",
+    "EnableFederation",
+    "GenerateQuery",
+    "GetDashboard",
+    "GetEventSelectors",
+    "GetImport",
+    "GetQueryResults",
+    "GetResourcePolicy",
+    "GetTrailStatus",
+    "ListImportFailures",
+    "ListInsightsData",
+    "ListQueries",
+    "ListTags",
+    "PutInsightSelectors",
+    "RemoveTags",
+    "RestoreEventDataStore",
+    "SearchSampleQueries",
+    "StartDashboardRefresh",
+    "StartEventDataStoreIngestion",
+    "StartLogging",
+    "StopEventDataStoreIngestion",
+    "StopImport",
+    "StopLogging",
+    "UpdateChannel",
+    "UpdateDashboard",
+    "UpdateEventDataStore",
+    "UpdateTrail",
+];

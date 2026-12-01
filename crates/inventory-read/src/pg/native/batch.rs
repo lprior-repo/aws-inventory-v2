@@ -16,7 +16,7 @@ impl Snapshot {
         let mut query = QueryBuilder::new(
             "SELECT r.account,r.region,r.kind,r.id,octet_length(r.content_hash) AS hash_bytes,coalesce(octet_length(r.name),0)::bigint+octet_length(r.account)+octet_length(r.region)+octet_length(r.kind)+octet_length(r.id)+256+coalesce((SELECT sum(octet_length(t.tag_key)::bigint+octet_length(t.tag_value)::bigint+64) FROM (SELECT tag_key,tag_value FROM inventory.tags t WHERE (t.account,t.region,t.kind,t.id)=(r.account,r.region,r.kind,r.id) ORDER BY tag_key COLLATE \"C\" LIMIT 1001) t),0)::bigint AS header_bytes FROM inventory.resources r",
         );
-        key_join(&mut query, keys);
+        queries::key_join(&mut query, keys);
         query.push(" WHERE true");
         super::scan::predicates(&mut query, filter);
         let headers = query.build().fetch_all(&mut *self.tx).await?;
@@ -25,21 +25,9 @@ impl Snapshot {
         }
         let lengths = queries::record_lengths(self, &headers).await?;
         validate_budget(&headers, &lengths, max_resource_bytes, max_page_bytes)?;
-        let mut metadata = QueryBuilder::new(queries::METADATA);
-        key_join(&mut metadata, keys);
-        metadata.push(" ORDER BY p.ordinal");
-        let rows = metadata.build().fetch_all(&mut *self.tx).await?;
+        let rows = queries::keyed_metadata(&mut self.tx, keys).await?;
         Ok(decode_resources(self, rows).await?)
     }
-}
-
-fn key_join(query: &mut QueryBuilder<Postgres>, keys: &[ResourceKey]) {
-    query.push(" JOIN unnest(")
-        .push_bind(keys.iter().map(|key| key.account.as_str()).collect::<Vec<_>>()).push("::text[],")
-        .push_bind(keys.iter().map(|key| key.region.as_str()).collect::<Vec<_>>()).push("::text[],")
-        .push_bind(keys.iter().map(|key| key.kind.as_str()).collect::<Vec<_>>()).push("::text[],")
-        .push_bind(keys.iter().map(|key| key.id.as_str()).collect::<Vec<_>>())
-        .push("::text[]) WITH ORDINALITY AS p(account,region,kind,id,ordinal) ON (r.account,r.region,r.kind,r.id)=(p.account,p.region,p.kind,p.id)");
 }
 
 fn validate_budget(

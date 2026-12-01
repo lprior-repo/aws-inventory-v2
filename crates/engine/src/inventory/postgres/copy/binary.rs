@@ -13,7 +13,6 @@ pub(in crate::inventory::postgres) enum Field<'a> {
     Boolean(bool),
     Bytes(&'a [u8]),
     Timestamp(Time),
-    Jsonb(Option<&'a str>),
 }
 
 pub(in crate::inventory::postgres) fn row(
@@ -32,7 +31,7 @@ pub(in crate::inventory::postgres) fn field(
     value: Field<'_>,
 ) -> Result<(), StoreError> {
     match value {
-        Field::Null | Field::Jsonb(None) => {
+        Field::Null => {
             reserve(buffer, size_of::<i32>())?;
             buffer.extend_from_slice(&(-1_i32).to_be_bytes());
             Ok(())
@@ -43,7 +42,6 @@ pub(in crate::inventory::postgres) fn field(
         Field::Boolean(value) => payload(buffer, &[], &[u8::from(value)]),
         Field::Bytes(value) => payload(buffer, &[], value),
         Field::Timestamp(value) => payload(buffer, &[], &timestamp(value)?.to_be_bytes()),
-        Field::Jsonb(Some(value)) => payload(buffer, &[1], value.as_bytes()),
     }
 }
 

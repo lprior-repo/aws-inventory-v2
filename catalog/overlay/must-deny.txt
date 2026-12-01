@@ -1,5 +1,5 @@
 # Fail-closed global and service-scoped denials; case-sensitive, sorted keys, LF only.
-# Model documentation at api-models-aws 46135f8468cd5cb60d983b97290c9f6661e359c6:
+# Model documentation at api-models-aws a1da0bc9d6861a87acff780146319b8a05e48b59:
 # GetAuthorizationToken: ECR/ECR Public credentials and CodeArtifact access tokens.
 # GetCostAndUsage: Cost Explorer cost/usage query, billing-limits documentation;
 # VISION 5.1 explicitly excludes its billed-per-call usage.
@@ -94,9 +94,6 @@ devops-agent/ListPendingMessages	content
 ec2/DescribeConversionTasks	content
 # "Describes the specified instance types. By default, all instance types for the current Region are described."
 ec2/DescribeInstanceTypes	reference-data
-# unverified: the output shape has a credential-shaped member and the documentation
-# does not say whether it is returned; denied until a service overlay review decides.
-ec2/DescribeVerifiedAccessTrustProviders	secret
 # Event.PreSignedLogUrl: "Location of stored logs with additional detail that is related to the event."
 # The same member documents that the URL is valid for 15 minutes.
 gamelift/DescribeFleetEvents	content

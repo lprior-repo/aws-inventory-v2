@@ -1,8 +1,8 @@
-use super::support::{arn, inventory, queried, reviewed, scoped, token};
+use super::support::{arn, inventory, queried, reviewed_with_model_deferrals, scoped, token};
 use crate::overlay::{NameError, Scope, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed(
+    reviewed_with_model_deferrals(
         "elasticache",
         vec![
             queried(
@@ -170,5 +170,67 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             super::s_elasticache_decisions_1::ENTRIES,
         ],
         &[],
+        MODEL_DEFERRALS,
     )
 }
+
+// Explicit deferrals; use the pinned model only to render their diagnostics.
+pub(super) const MODEL_DEFERRALS: &[&str] = &[
+    "AddTagsToResource",
+    "AuthorizeCacheSecurityGroupIngress",
+    "BatchApplyUpdateAction",
+    "BatchStopUpdateAction",
+    "CopyServerlessCacheSnapshot",
+    "CopySnapshot",
+    "CreateCacheCluster",
+    "CreateCacheParameterGroup",
+    "CreateCacheSecurityGroup",
+    "CreateCacheSubnetGroup",
+    "CreateGlobalReplicationGroup",
+    "CreateReplicationGroup",
+    "CreateServerlessCache",
+    "CreateServerlessCacheSnapshot",
+    "CreateSnapshot",
+    "CreateUser",
+    "CreateUserGroup",
+    "DecreaseNodeGroupsInGlobalReplicationGroup",
+    "DecreaseReplicaCount",
+    "DeleteCacheCluster",
+    "DeleteCacheParameterGroup",
+    "DeleteCacheSecurityGroup",
+    "DeleteCacheSubnetGroup",
+    "DeleteGlobalReplicationGroup",
+    "DeleteReplicationGroup",
+    "DeleteServerlessCache",
+    "DeleteServerlessCacheSnapshot",
+    "DeleteSnapshot",
+    "DeleteUser",
+    "DeleteUserGroup",
+    "DescribeCacheParameters",
+    "DescribeEngineDefaultParameters",
+    "DisassociateGlobalReplicationGroup",
+    "ExportServerlessCacheSnapshot",
+    "FailoverGlobalReplicationGroup",
+    "IncreaseNodeGroupsInGlobalReplicationGroup",
+    "IncreaseReplicaCount",
+    "ListTagsForResource",
+    "ModifyCacheCluster",
+    "ModifyCacheParameterGroup",
+    "ModifyCacheSubnetGroup",
+    "ModifyGlobalReplicationGroup",
+    "ModifyReplicationGroup",
+    "ModifyReplicationGroupShardConfiguration",
+    "ModifyServerlessCache",
+    "ModifyUser",
+    "ModifyUserGroup",
+    "PrepareMigration",
+    "PurchaseReservedCacheNodesOffering",
+    "RebalanceSlotsInGlobalReplicationGroup",
+    "RebootCacheCluster",
+    "RemoveTagsFromResource",
+    "ResetCacheParameterGroup",
+    "RevokeCacheSecurityGroupIngress",
+    "StopMigration",
+    "TestFailover",
+    "TestMigration",
+];

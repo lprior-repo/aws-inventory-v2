@@ -1,11 +1,26 @@
-use super::support::{inventory, key, queried, reviewed, token};
-use crate::classes::DenyReason;
+use super::support::{excluded, inventory, key, queried, reviewed_with_model_deferrals, token};
 use crate::overlay::{NameError, Paginator, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed(
+    reviewed_with_model_deferrals(
         "directory-service",
         vec![
+            queried(
+                excluded(
+                    inventory(
+                        "DescribeDirectories",
+                        "DirectoryDescriptions",
+                        key(&["DirectoryId"])?,
+                        token("NextToken", "NextToken")?,
+                    )?,
+                    &[
+                        "DirectoryDescriptions.ShareNotes",
+                        "DirectoryDescriptions.RadiusSettings.SharedSecret",
+                        "DirectoryDescriptions.OwnerDirectoryDescription.RadiusSettings.SharedSecret",
+                    ],
+                )?,
+                &["DirectoryId", "Name", "Type", "Stage", "ShortName"],
+            )?,
             queried(
                 inventory(
                     "DescribeSnapshots",
@@ -71,6 +86,82 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             super::s_directory_service_decisions_1::ENTRIES,
             super::s_directory_service_decisions_2::ENTRIES,
         ],
-        &[("DescribeDirectories", DenyReason::Secret)],
+        &[],
+        MODEL_DEFERRALS,
     )
 }
+
+pub(super) const MODEL_DEFERRALS: &[&str] = &[
+    "AcceptSharedDirectory",
+    "AddIpRoutes",
+    "AddRegion",
+    "AddTagsToResource",
+    "CancelSchemaExtension",
+    "ConnectDirectory",
+    "CreateAlias",
+    "CreateComputer",
+    "CreateConditionalForwarder",
+    "CreateDirectory",
+    "CreateHybridAD",
+    "CreateLogSubscription",
+    "CreateMicrosoftAD",
+    "CreateSnapshot",
+    "CreateTrust",
+    "DeleteADAssessment",
+    "DeleteConditionalForwarder",
+    "DeleteDirectory",
+    "DeleteLogSubscription",
+    "DeleteSnapshot",
+    "DeleteTrust",
+    "DeregisterCertificate",
+    "DeregisterEventTopic",
+    "DescribeADAssessment",
+    "DescribeCAEnrollmentPolicy",
+    "DescribeCertificate",
+    "DescribeClientAuthenticationSettings",
+    "DescribeConditionalForwarders",
+    "DescribeDirectoryDataAccess",
+    "DescribeDomainControllers",
+    "DescribeHybridADUpdate",
+    "DescribeLDAPSSettings",
+    "DescribeRegions",
+    "DescribeSettings",
+    "DescribeSharedDirectories",
+    "DescribeUpdateDirectory",
+    "DisableCAEnrollmentPolicy",
+    "DisableClientAuthentication",
+    "DisableDirectoryDataAccess",
+    "DisableLDAPS",
+    "DisableRadius",
+    "DisableSso",
+    "EnableCAEnrollmentPolicy",
+    "EnableClientAuthentication",
+    "EnableDirectoryDataAccess",
+    "EnableLDAPS",
+    "EnableRadius",
+    "EnableSso",
+    "GetSnapshotLimits",
+    "ListCertificates",
+    "ListIpRoutes",
+    "ListSchemaExtensions",
+    "ListTagsForResource",
+    "RegisterCertificate",
+    "RegisterEventTopic",
+    "RejectSharedDirectory",
+    "RemoveIpRoutes",
+    "RemoveRegion",
+    "RemoveTagsFromResource",
+    "ResetUserPassword",
+    "RestoreFromSnapshot",
+    "ShareDirectory",
+    "StartSchemaExtension",
+    "UnshareDirectory",
+    "UpdateConditionalForwarder",
+    "UpdateDirectorySetup",
+    "UpdateHybridAD",
+    "UpdateNumberOfDomainControllers",
+    "UpdateRadius",
+    "UpdateSettings",
+    "UpdateTrust",
+    "VerifyTrust",
+];

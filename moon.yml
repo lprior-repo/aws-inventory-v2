@@ -7,6 +7,8 @@ tasks:
     command: [cargo, run, --locked, --release, -p, inventory-harness, --bin, inventory-harness, --, catalog, bootstrap, --root, '.']
   check:
     command: [cargo, check, --locked, --workspace, --all-targets, --all-features]
+  clippy:
+    command: [cargo, clippy, --locked, --workspace, --lib, --bins, --examples, --all-features, --no-deps, --, -D, warnings]
   test:
     command: [cargo, run, --locked, -p, inventory-harness, --bin, inventory-harness, --, postgres, fixture, --, cargo, test, --locked, --workspace]
   test-fleet-e2e:

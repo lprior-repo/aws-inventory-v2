@@ -87,6 +87,12 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             },
         ),
         (
+            "GetBasePathMappings",
+            deferred(
+                "GetDomainNames includes PRIVATE endpoint domains, but GetBasePathMappings is supported only for public custom domains and this binding cannot filter by endpoint type.",
+            ),
+        ),
+        (
             "GetDomainName",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
@@ -224,6 +230,33 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
+        (
+            "GetModels",
+            OperationOverlay {
+                class: Some(OverlayClass::Expand),
+                bind: [(
+                    path("restApiId")?,
+                    Binding::From {
+                        operation: name("GetRestApis")?,
+                        path: path("id")?,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                exclude_response_members: vec![path("items.schema")?],
+                queryable: vec![path("name")?],
+                ..read(
+                    "items",
+                    Identity::CorrelatedKey(vec![
+                        IdentityField::Request(path("restApiId")?),
+                        IdentityField::Selected(path("name")?),
+                    ]),
+                    Scope::Region,
+                    token("position", "position")?,
+                )?
+            },
+        ),
+        ("GetUsagePlanKeys", denied(DenyReason::Secret)),
     ])
 }
 
@@ -363,7 +396,6 @@ pub(in crate::overlay) const MODEL_DEFERRALS: &[&str] = &[
     "GetApiKey",
     "GetAuthorizer",
     "GetBasePathMapping",
-    "GetBasePathMappings",
     "GetClientCertificate",
     "GetDeployment",
     "GetDeployments",
@@ -380,7 +412,6 @@ pub(in crate::overlay) const MODEL_DEFERRALS: &[&str] = &[
     "GetMethodResponse",
     "GetModel",
     "GetModelTemplate",
-    "GetModels",
     "GetRequestValidator",
     "GetResource",
     "GetSdk",
@@ -390,7 +421,6 @@ pub(in crate::overlay) const MODEL_DEFERRALS: &[&str] = &[
     "GetTags",
     "GetUsage",
     "GetUsagePlanKey",
-    "GetUsagePlanKeys",
     "ImportApiKeys",
     "ImportDocumentationParts",
     "ImportRestApi",

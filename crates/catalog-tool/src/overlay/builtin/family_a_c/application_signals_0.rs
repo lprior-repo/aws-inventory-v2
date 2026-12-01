@@ -138,9 +138,14 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListGroupingAttributeDefinitions",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is GroupingAttributeDefinitions, UpdatedAt; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns the current grouping configuration for this account, including all custom grouping attribute definitions that have been configured. These definitions determine how services are logically grouped based on telemetry…",
-            ),
+            OperationOverlay {
+                ..read(
+                    "GroupingAttributeDefinitions",
+                    Identity::Key(vec![path("GroupingName")?]),
+                    Scope::Region,
+                    token("NextToken", "NextToken")?,
+                )?
+            },
         ),
         (
             "ListInstrumentationConfigurations",
@@ -165,9 +170,8 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListServiceLevelObjectiveExclusionWindows",
-            deferred_missing_binding(
-                &["Id"],
-                "Retrieves all exclusion windows configured for a specific SLO.",
+            deferred(
+                "ExclusionWindow has no modeled unique ID; StartTime and RecurrenceRule are optional, while required Window.Duration and Window.DurationUnit can repeat across distinct windows, so List items cannot receive a guaranteed unique inventory identity.",
             ),
         ),
         (

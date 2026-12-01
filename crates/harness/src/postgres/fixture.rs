@@ -74,7 +74,11 @@ pub(super) async fn run(program: &str, args: &[String]) -> Result<ExitCode, Harn
         pg_ctl(&data)
             .arg("-l")
             .arg(root.path().join("postgres.log"))
-            .args(["-o", &format!("-p {port}"), "start"]),
+            .args([
+                "-o",
+                &format!("-p {port} -c max_locks_per_transaction=1024"),
+                "start",
+            ]),
     )
     .await;
     let result = async {

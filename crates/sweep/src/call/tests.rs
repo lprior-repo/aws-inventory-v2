@@ -32,6 +32,141 @@ fn given_code_free_service_error_when_classified_then_status_is_reported() {
     ));
 }
 
+fn classified_error(code: Option<&str>, class: aws_wire::response::errors::ErrorClass) -> ApiError {
+    classify_service(
+        aws_wire::response::errors::ServiceError {
+            class,
+            code: code.map(str::to_owned),
+            retry_after: None,
+        },
+        http::StatusCode::BAD_REQUEST,
+    )
+}
+
+fn classified_transport(error: aws_wire::transport::TransportError) -> ApiError {
+    super::transport(error)
+}
+
+fn is_retryable_error(error: &ApiError) -> bool {
+    matches!(
+        error,
+        ApiError::Timeout
+            | ApiError::Throttled(_)
+            | ApiError::Transient(_)
+            | ApiError::RetryAfter { .. }
+    )
+}
+
+#[test]
+fn given_deterministic_aws_errors_when_model_marks_retryable_then_classifier_stops() {
+    use aws_wire::response::errors::ErrorClass;
+    [
+        "AccessDeniedException",
+        "UnrecognizedClientException",
+        "OptInRequired",
+        "InvalidAction",
+        "UnknownOperation",
+        "ValidationException",
+    ]
+    .into_iter()
+    .for_each(|code| {
+        assert!(!is_retryable_error(&classified_error(
+            Some(code),
+            ErrorClass::Retryable
+        )));
+    });
+}
+
+#[test]
+fn given_throttle_codes_or_server_status_when_classified_then_errors_are_retryable() {
+    use aws_wire::response::errors::ErrorClass;
+    [
+        "ThrottlingException",
+        "TooManyRequestsException",
+        "RequestLimitExceeded",
+    ]
+    .into_iter()
+    .for_each(|code| {
+        assert!(matches!(
+            classified_error(Some(code), ErrorClass::Fatal),
+            ApiError::Throttled(_)
+        ));
+    });
+    let error = aws_wire::response::errors::ServiceError {
+        class: ErrorClass::Fatal,
+        code: None,
+        retry_after: None,
+    };
+    assert!(matches!(
+        classify_service(error, http::StatusCode::INTERNAL_SERVER_ERROR),
+        ApiError::Transient(_)
+    ));
+}
+
+#[test]
+fn given_modeled_retryable_400_or_expired_credentials_when_classified_then_retry_is_allowed() {
+    use aws_wire::response::errors::ErrorClass;
+    [
+        (Some("RetryableFailure"), ErrorClass::Retryable),
+        (Some("ExpiredToken"), ErrorClass::ExpiredToken),
+        (Some("ExpiredSignature"), ErrorClass::ExpiredSignature),
+    ]
+    .into_iter()
+    .for_each(|(code, class)| {
+        assert!(matches!(
+            classified_error(code, class),
+            ApiError::Transient(_)
+        ));
+    });
+}
+
+#[test]
+fn given_authoritative_missing_endpoint_when_mapped_then_scope_is_unobserved() {
+    let missing = classified_transport(aws_wire::transport::TransportError::NameResolution);
+    assert!(matches!(missing, ApiError::EndpointAbsent));
+    assert!(!is_retryable_error(&missing));
+    let resolver_error = classified_transport(aws_wire::transport::TransportError::Resolver(
+        Box::new(std::io::Error::other("SERVFAIL")),
+    ));
+    assert!(matches!(resolver_error, ApiError::Transient(_)));
+}
+
+#[test]
+fn given_timeout_refused_connection_or_tls_handshake_eof_then_retry_is_allowed() {
+    let timeout = aws_wire::transport::TransportError::Timeout;
+    assert!(matches!(classified_transport(timeout), ApiError::Timeout));
+    let read_timeout = aws_wire::transport::TransportError::Io(Box::new(std::io::Error::from(
+        std::io::ErrorKind::TimedOut,
+    )));
+    assert!(matches!(
+        classified_transport(read_timeout),
+        ApiError::Timeout
+    ));
+    let refused = aws_wire::transport::TransportError::Connect(Box::new(std::io::Error::from(
+        std::io::ErrorKind::ConnectionRefused,
+    )));
+    assert!(matches!(
+        classified_transport(refused),
+        ApiError::Transient(_)
+    ));
+    let tls_eof = aws_wire::transport::TransportError::Tls(Box::new(std::io::Error::from(
+        std::io::ErrorKind::UnexpectedEof,
+    )));
+    assert!(matches!(
+        classified_transport(tls_eof),
+        ApiError::Transient(_)
+    ));
+}
+
+#[test]
+fn given_invalid_endpoint_when_transport_fails_then_retry_is_not_allowed() {
+    let endpoint = aws_wire::transport::TransportError::InvalidRequest("URI authority");
+    assert!(matches!(
+        classified_transport(endpoint),
+        ApiError::Permanent(_)
+    ));
+}
+
 const FIREHOSE_OMITTED: &str = r#"{"DeliveryStreamNames":["alpha"]}"#;
 const FIREHOSE_FALSE: &str = r#"{"DeliveryStreamNames":["alpha"],"HasMoreDeliveryStreams":false}"#;
 const FIREHOSE_TRUE: &str = r#"{"DeliveryStreamNames":["alpha"],"HasMoreDeliveryStreams":true}"#;
@@ -281,5 +416,61 @@ fn given_standard_path_s3_list_buckets_when_signed_then_empty_hash_is_outgoing_a
         .and_then(|value| value.split(',').next())
         .ok_or("signed header list absent")?;
     assert_eq!(signed_headers, "host;x-amz-content-sha256;x-amz-date");
+    Ok(())
+}
+#[test]
+fn given_explicit_truncation_flags_when_decoded_then_record_bytes_match_plain_decode() -> TestResult
+{
+    let firehose = fixture::compile("firehose", "2015-08-04", &["ListDeliveryStreams"])?;
+    compare_decode_bytes(
+        &firehose,
+        "firehose",
+        "ListDeliveryStreams",
+        FIREHOSE_FALSE.as_bytes(),
+    )?;
+    compare_decode_bytes(
+        &firehose,
+        "firehose",
+        "ListDeliveryStreams",
+        FIREHOSE_TRUE.as_bytes(),
+    )?;
+    let iam = fixture::compile("iam", "2010-05-08", &["ListRoles"])?;
+    for value in ["false", "true"] {
+        let body = format!("{IAM_ROLES_OPEN}<IsTruncated>{value}</IsTruncated>{IAM_ROLES_CLOSE}");
+        compare_decode_bytes(&iam, "iam", "ListRoles", body.as_bytes())?;
+    }
+    Ok(())
+}
+
+fn compare_decode_bytes(
+    compiled: &fixture::Compiled,
+    service_name: &str,
+    operation_name: &str,
+    body: &[u8],
+) -> TestResult {
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    let plan = catalog
+        .lookup(service_name, operation_name)
+        .ok_or("enumeration plan missing")?;
+    let response = Response {
+        status: http::StatusCode::OK,
+        headers: http::HeaderMap::new(),
+        body: bytes::Bytes::copy_from_slice(body),
+        version: http::Version::HTTP_11,
+    };
+    let actual = decode_record(plan, &response, false, false)?;
+    let limits =
+        aws_wire::response::DecodeLimits::default().excluding_members(plan.excluded_members());
+    let context = aws_wire::response::ResponseContext {
+        service: plan.service(),
+        operation: plan.operation(),
+        protocol: protocol(plan.protocol()),
+        body,
+        headers: &response.headers,
+        status: response.status,
+        limits,
+    };
+    let expected = aws_wire::response::decode(context)?;
+    assert_eq!(actual.as_bytes(), expected.as_bytes());
     Ok(())
 }

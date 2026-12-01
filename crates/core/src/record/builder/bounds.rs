@@ -1,5 +1,5 @@
 use super::{
-    BuildError, Entry, MAX_NODES,
+    BuildError, Entry,
     encoding::{header_size, unsigned_size},
 };
 use crate::record::{Key, KeyRef, MAX_DEPTH, MAX_RECORD_BYTES};
@@ -12,7 +12,7 @@ pub(super) fn validate_limits(
     if max_bytes == 0 || max_bytes > MAX_RECORD_BYTES {
         return Err(BuildError::Limit("bytes"));
     }
-    if max_nodes == 0 || max_nodes > MAX_NODES {
+    if max_nodes == 0 || max_nodes > MAX_RECORD_BYTES {
         return Err(BuildError::Limit("nodes"));
     }
     if max_depth == 0 || max_depth > MAX_DEPTH {

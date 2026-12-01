@@ -35,6 +35,7 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 super::apigatewayv2_0::part_1()?,
                 super::apigatewayv2_0::part_2()?,
                 super::apigatewayv2_0::part_3()?,
+                super::apigatewayv2_0::part_4()?,
             ],
             super::apigatewayv2_0::MODEL_DEFERRALS,
         )?,
@@ -45,16 +46,14 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .flatten()
                 .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "appconfig",
             [
                 super::appconfig_0::part_0()?,
                 super::appconfig_0::part_1()?,
                 super::appconfig_0::part_2()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::appconfig_0::MODEL_DEFERRALS,
         )?,
         service(
             "appconfigdata",

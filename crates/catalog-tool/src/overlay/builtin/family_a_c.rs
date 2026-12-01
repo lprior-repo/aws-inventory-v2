@@ -25,6 +25,7 @@ mod application_discovery_service_0;
 mod application_insights_0;
 mod application_signals_0;
 mod applicationcostprofiler_0;
+mod appmonetization_0;
 mod apprunner_0;
 mod appstream_0;
 mod appsync_0;
@@ -70,6 +71,7 @@ mod cleanroomsml_0;
 mod cloud9_0;
 mod cloudcontrol_0;
 mod clouddirectory_0;
+mod cloudextensions_0;
 mod cloudformation_0;
 mod cloudformation_1;
 mod cloudformation_2;
@@ -208,4 +210,39 @@ pub(in crate::overlay) const MODEL_DEFERRALS: &[(&str, &[&str])] = &[
         "cognito-identity-provider",
         cognito_identity_provider_0::MODEL_DEFERRALS,
     ),
+    ("cleanrooms", cleanrooms_0::MODEL_DEFERRALS),
+    ("codecommit", codecommit_0::MODEL_DEFERRALS),
+    ("backup", backup_0::MODEL_DEFERRALS),
+    ("chime-sdk-voice", chime_sdk_voice_0::MODEL_DEFERRALS),
+    ("cloudwatch-logs", cloudwatch_logs_0::MODEL_DEFERRALS),
+    ("bedrock", bedrock_0::MODEL_DEFERRALS),
+    ("bedrock-agent", bedrock_agent_0::MODEL_DEFERRALS),
+    ("config-service", config_service_0::MODEL_DEFERRALS),
+    ("appstream", appstream_0::MODEL_DEFERRALS),
+    ("athena", athena_0::MODEL_DEFERRALS),
+    ("cloudformation", cloudformation_0::MODEL_DEFERRALS),
+    ("auditmanager", auditmanager_0::MODEL_DEFERRALS),
+    ("appsync", appsync_0::MODEL_DEFERRALS),
+    ("chime", chime_0::MODEL_DEFERRALS),
+    ("clouddirectory", clouddirectory_0::MODEL_DEFERRALS),
+    ("appconfig", appconfig_0::MODEL_DEFERRALS),
+    ("auto-scaling", auto_scaling_0::MODEL_DEFERRALS),
+    ("cloudtrail", cloudtrail_0::MODEL_DEFERRALS),
+    ("codebuild", codebuild_0::MODEL_DEFERRALS),
+    ("cloudwatch-events", cloudwatch_events_0::MODEL_DEFERRALS),
+    (
+        "chime-sdk-messaging",
+        chime_sdk_messaging_0::MODEL_DEFERRALS,
+    ),
+    ("codepipeline", codepipeline_0::MODEL_DEFERRALS),
+    ("codedeploy", codedeploy_0::MODEL_DEFERRALS),
+    ("codeartifact", codeartifact_0::MODEL_DEFERRALS),
+    ("amp", amp_0::MODEL_DEFERRALS),
+    ("accessanalyzer", accessanalyzer_0::MODEL_DEFERRALS),
+    ("connectcases", connectcases_0::MODEL_DEFERRALS),
+    ("acm", acm_0::MODEL_DEFERRALS),
+    ("billingconductor", billingconductor_0::MODEL_DEFERRALS),
+    ("billing", billing_0::MODEL_DEFERRALS),
+    ("appmonetization", appmonetization_0::MODEL_DEFERRALS),
+    ("cloudextensions", cloudextensions_0::MODEL_DEFERRALS),
 ];

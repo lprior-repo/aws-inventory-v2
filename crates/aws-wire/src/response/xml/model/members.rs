@@ -1,7 +1,7 @@
 use super::{Entries, Items, Key, Model, Task, Value, schema};
 use crate::response::{
     DecodeError, defaults, headers,
-    xml::{http, index::Token, scalar},
+    xml::{http, scalar},
 };
 use inventory_core::{
     catalog::{HttpBinding, Member, Shape},
@@ -17,7 +17,8 @@ enum Layout {
 impl<'a, 'd> Model<'a, 'd, '_> {
     pub(super) fn structure(
         &mut self,
-        node: usize,
+        node: Option<usize>,
+        shape_index: usize,
         shape: Shape<'a>,
         key: Key<'d>,
     ) -> Result<(), DecodeError> {
@@ -25,7 +26,7 @@ impl<'a, 'd> Model<'a, 'd, '_> {
         self.builder.begin_map(key.reference())?;
         self.push(Task::End)?;
         let count = shape.members()?.try_fold(0_usize, |count, item| {
-            let present = self.member(node, item?, layout)?;
+            let present = self.member(node, shape_index, item?, layout)?;
             count
                 .checked_add(usize::from(present))
                 .ok_or(DecodeError::Limit("XML members"))
@@ -46,7 +47,8 @@ impl<'a, 'd> Model<'a, 'd, '_> {
 
     fn member(
         &mut self,
-        node: usize,
+        node: Option<usize>,
+        shape_index: usize,
         member: Member<'a>,
         layout: Layout,
     ) -> Result<bool, DecodeError> {
@@ -58,20 +60,25 @@ impl<'a, 'd> Model<'a, 'd, '_> {
                 headers::decode_member(self.context, member, self.builder)?;
                 Ok(false)
             }
-            HttpBinding::Payload => self.payload(node, member),
+            HttpBinding::Payload => self.payload(node, shape_index, member),
             HttpBinding::Document
             | HttpBinding::Label
             | HttpBinding::Query(_)
-            | HttpBinding::QueryParams => self.body_member(node, member, layout),
+            | HttpBinding::QueryParams => self.body_member(node, shape_index, member, layout),
         }
     }
 
-    fn payload(&mut self, node: usize, member: Member<'a>) -> Result<bool, DecodeError> {
-        if !self.document.has_root {
-            return self.absent(member);
-        }
+    fn payload(
+        &mut self,
+        node: Option<usize>,
+        shape_index: usize,
+        member: Member<'a>,
+    ) -> Result<bool, DecodeError> {
+        let Some(node) = node else {
+            return self.absent(shape_index, member);
+        };
         self.push(Task::Value(Value {
-            node,
+            node: Some(node),
             target: member.target,
             key: Key::Field(member.id),
             timestamp: member.wire()?.timestamp_format()?,
@@ -79,9 +86,10 @@ impl<'a, 'd> Model<'a, 'd, '_> {
         Ok(true)
     }
 
-    fn absent(&mut self, member: Member<'a>) -> Result<bool, DecodeError> {
+    fn absent(&mut self, shape_index: usize, member: Member<'a>) -> Result<bool, DecodeError> {
         defaults::apply_member(
             self.builder,
+            shape_index,
             member,
             self.context.service,
             self.context.limits,
@@ -91,45 +99,41 @@ impl<'a, 'd> Model<'a, 'd, '_> {
 
     fn body_member(
         &mut self,
-        node: usize,
+        node: Option<usize>,
+        shape_index: usize,
         member: Member<'a>,
         layout: Layout,
     ) -> Result<bool, DecodeError> {
         if member.wire()?.xml_attribute()? {
-            return self.attribute(node, member);
+            return self.attribute(node, shape_index, member);
         }
         if matches!(layout, Layout::Unwrapped) {
-            return self.payload(node, member);
+            return self.payload(node, shape_index, member);
         }
-        let nodes = schema::matching_children(self.document, node, schema::member_name(member)?)?;
+        let name = schema::member_name(member)?;
+        let shape = schema::target_shape(self.context, member.target)?;
+        if !(member.wire()?.xml_flattened()? || schema::flattened_collection(shape)?) {
+            let Some(node) = schema::sole_child(self.document, node, name)? else {
+                return self.absent(shape_index, member);
+            };
+            self.document
+                .validate_namespace(node, member.wire()?.xml_namespace()?)?;
+            self.push(Task::Value(Value {
+                node: Some(node),
+                target: member.target,
+                key: Key::Field(member.id),
+                timestamp: member.wire()?.timestamp_format()?,
+            }))?;
+            return Ok(true);
+        }
+        let nodes = schema::matching_children(self.document, node, name)?;
         if nodes.is_empty() {
-            return self.absent(member);
+            return self.absent(shape_index, member);
         }
-        let task = self.bound_member(member, nodes)?;
+        let shape = shape.ok_or(DecodeError::Invalid("XML collection"))?;
+        let task = self.flattened_member(member, shape, nodes)?;
         self.push(task)?;
         Ok(true)
-    }
-
-    fn bound_member(
-        &self,
-        member: Member<'a>,
-        nodes: Vec<usize>,
-    ) -> Result<Task<'a, 'd>, DecodeError> {
-        let shape = schema::target_shape(self.context, member.target)?;
-        if member.wire()?.xml_flattened()? || schema::flattened_collection(shape)? {
-            let shape = shape.ok_or(DecodeError::Invalid("XML collection"))?;
-            return self.flattened_member(member, shape, nodes);
-        }
-        schema::validate_nodes(self.document, &nodes, member.wire()?.xml_namespace()?)?;
-        if nodes.len() != 1 {
-            return Err(DecodeError::Invalid("duplicate XML member"));
-        }
-        Ok(Task::Value(Value {
-            node: schema::only_node(&nodes)?,
-            target: member.target,
-            key: Key::Field(member.id),
-            timestamp: member.wire()?.timestamp_format()?,
-        }))
     }
 
     fn flattened_member(
@@ -177,14 +181,16 @@ impl<'a, 'd> Model<'a, 'd, '_> {
         }))
     }
 
-    fn attribute(&mut self, node: usize, member: Member<'a>) -> Result<bool, DecodeError> {
-        if !self.document.has_root {
-            return self.absent(member);
-        }
-        let start = match self.document.tokens.get(node) {
-            Some(Token::Start(start) | Token::Empty(start)) => start,
-            _ => return Err(DecodeError::Invalid("XML structure")),
+    fn attribute(
+        &mut self,
+        node: Option<usize>,
+        shape_index: usize,
+        member: Member<'a>,
+    ) -> Result<bool, DecodeError> {
+        let Some(node) = node else {
+            return self.absent(shape_index, member);
         };
+        let start = self.document.start(node)?;
         for attribute in start.attributes().with_checks(true) {
             let attribute = attribute.map_err(|_| DecodeError::Invalid("XML attribute"))?;
             if attribute.key.local_name().as_ref() == schema::member_name(member)? {
@@ -192,7 +198,7 @@ impl<'a, 'd> Model<'a, 'd, '_> {
                 return Ok(true);
             }
         }
-        self.absent(member)
+        self.absent(shape_index, member)
     }
 
     fn attribute_value(

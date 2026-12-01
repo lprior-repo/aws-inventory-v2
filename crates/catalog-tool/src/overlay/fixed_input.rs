@@ -321,7 +321,7 @@ impl<'a> BoundWalk<'a> {
                 values.iter().try_for_each(|(key, value)| {
                     text_bound(key.len(), &mut self.bytes)?;
                     self.pending.push((value, depth.saturating_add(1)));
-                    Ok(())
+                    Ok::<(), ()>(())
                 })?;
             }
         }

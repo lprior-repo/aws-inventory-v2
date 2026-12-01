@@ -33,7 +33,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "ListMonitorEvaluations",
-        "Requires MonitorArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns a list of the monitoring evaluation results and predictor events collected by the monitor resource during different windows of time.",
+        "Requires MonitorArn available from ListMonitors.MonitorArn, but evaluation records are monitoring results/events, not independently owned Forecast inventory resources. Pinned operation: Returns a list of the monitoring evaluation results and predictor events collected by the monitor resource during different windows of time.",
     ),
     (
         "ListTagsForResource",

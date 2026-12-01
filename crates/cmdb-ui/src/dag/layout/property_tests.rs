@@ -151,6 +151,30 @@ proptest! {
     }
 
     #[test]
+    fn viewport_and_pick_match_full_scan(
+        spec in graph_strategy(200, 400),
+        x in -200.0f32..1800.0,
+        y in -100.0f32..1800.0,
+        width in 0.0f32..1600.0,
+        height in 0.0f32..1200.0,
+    ) {
+        let layout = DagLayout::compute(&build_graph(spec.node_count, spec.edges));
+        let bounds = LayoutRect { x, y, width, height };
+        let expected: Vec<_> = layout.order().iter().copied().filter(|&node| {
+            layout.rect(node).is_some_and(|rect| rect.intersects(bounds))
+        }).collect();
+        let visible: Vec<_> = layout.visible_columns(bounds)
+            .flat_map(|column| layout.visible_rows(column, bounds))
+            .filter_map(|slot| layout.order().get(slot).copied())
+            .collect();
+        prop_assert_eq!(visible, expected);
+        let picked = layout.order().iter().rev().copied().find(|&node| {
+            layout.rect(node).is_some_and(|rect| rect.contains(x, y))
+        });
+        prop_assert_eq!(layout.hit_test(x, y), picked);
+    }
+
+    #[test]
     fn edge_consistency_holds(spec in graph_strategy(100, 200)) {
         let graph = build_graph(spec.node_count, spec.edges);
         let layout = DagLayout::compute(&graph);
@@ -262,4 +286,30 @@ fn graph_at_node_cap_places_every_node() {
     for index in 0..MAX_LAYOUT_NODES {
         assert!(layout.rect(index).is_some(), "node {} has no rect", index);
     }
+}
+
+#[test]
+fn viewport_and_pick_include_card_boundaries_but_not_gutters() -> Result<(), &'static str> {
+    let layout = DagLayout::compute(&build_graph(3, vec![(0, 1), (0, 2)]));
+    let card = layout.rect(1).ok_or("missing first child")?;
+    let next = layout.rect(2).ok_or("missing second child")?;
+    let bottom = card.y + card.height;
+
+    assert_eq!(layout.hit_test(card.right(), bottom), Some(1));
+    assert_eq!(layout.hit_test(card.right().next_up(), bottom), None);
+    assert_eq!(layout.hit_test(card.right(), bottom.next_up()), None);
+
+    let bounds = LayoutRect {
+        x: card.right(),
+        y: bottom,
+        width: 0.0,
+        height: next.y - bottom,
+    };
+    let visible: Vec<_> = layout
+        .visible_columns(bounds)
+        .flat_map(|column| layout.visible_rows(column, bounds))
+        .filter_map(|slot| layout.order().get(slot).copied())
+        .collect();
+    assert_eq!(visible, vec![1, 2]);
+    Ok(())
 }

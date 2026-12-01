@@ -8,7 +8,7 @@ pub(in crate::response::json) fn decode_payload(
         return Ok(());
     }
     if context.body.is_empty() {
-        return crate::response::defaults::apply_member(
+        return crate::response::defaults::apply_member_unscoped(
             builder,
             member,
             context.service,

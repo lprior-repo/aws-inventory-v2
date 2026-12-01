@@ -31,28 +31,20 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 &["scanConfigurationArn"],
             )?,
         ),
-        (
+        policy::regional_query(
             "ListCodeSecurityScanConfigurations",
-            policy::query(
-                policy::enumerate(
-                    "configurations",
-                    policy::arn("scanConfigurationArn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["scanConfigurationArn"],
-            )?,
-        ),
-        (
+            "configurations",
+            policy::arn("scanConfigurationArn")?,
+            Some(("nextToken", "nextToken")),
+            &["scanConfigurationArn"],
+        )?,
+        policy::regional_query(
             "ListCodeSecurityIntegrations",
-            policy::query(
-                policy::enumerate(
-                    "integrations",
-                    policy::arn("integrationArn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["integrationArn"],
-            )?,
-        ),
+            "integrations",
+            policy::arn("integrationArn")?,
+            Some(("nextToken", "nextToken")),
+            &["integrationArn"],
+        )?,
         (
             "ListConnectors",
             policy::query(
@@ -72,27 +64,23 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
         ),
-        (
+        policy::regional_query(
             "ListConnectorScanConfigurations",
-            policy::query(
-                policy::enumerate(
-                    "scanConfigurations",
-                    policy::arn("awsConfigConnectorArn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &[
-                    "awsConfigConnectorArn",
-                    "connectorArns",
-                    "scanConfiguration",
-                ],
-            )?,
-        ),
+            "scanConfigurations",
+            policy::arn("awsConfigConnectorArn")?,
+            Some(("nextToken", "nextToken")),
+            &[
+                "awsConfigConnectorArn",
+                "connectorArns",
+                "scanConfiguration",
+            ],
+        )?,
     ];
     policy::finish(
         "inspector2",
         approved,
         DEFERRED,
-        "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved.",
+        "Filter, scan-configuration/integration and connector metadata are approved without optional filters. Full connector scope/health and scan duration structures contain IDs, enums, status and dates, not credentials or findings. Scan configuration is keyed by its AWS Config connector reference, not a fabricated Inspector ARN. Findings, code snippets, coverage and organization traversal stay unapproved. GetCisScanResultDetails requires scanArn, targetResourceId and accountId without a single approved parent supplying them, and returns findings content. GetClustersForImage requires a dynamic filter and returns scanned-image findings, not owned inventory. ListAccountPermissions exposes permission/reference data, not owned resources. ListCisScanResultsAggregatedByChecks and ListCisScanResultsAggregatedByTargetResource require scanArn from deferred ListCisScans and return finding aggregates. ListCisScans returns scan activity, not owned resources. ListCoverage and ListCoverageStatistics return scan coverage/statistics, not owned resources. ListDelegatedAdminAccounts and ListMembers expose organization/account membership, not owned resources. ListFindingAggregations and ListFindings return findings content. ListOnDemandScans requires resourceId and resourceType without a complete callable parent binding and returns scan activity. ListUsageTotals returns usage metrics, not owned resources. SearchVulnerabilities requires caller-specific filterCriteria and searches a vulnerability reference catalog.",
         &[
             (policy::DenyReason::Mutating, MUTATING),
             (policy::DenyReason::Content, CONTENT),

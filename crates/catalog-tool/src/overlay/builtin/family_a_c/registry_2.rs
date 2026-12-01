@@ -53,6 +53,11 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .flatten()
                 .collect(),
         )?,
+        super::support::model_deferred_service(
+            "appmonetization",
+            [super::appmonetization_0::part_0()?],
+            super::appmonetization_0::MODEL_DEFERRALS,
+        )?,
         service(
             "apprunner",
             [
@@ -64,28 +69,24 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             .flatten()
             .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "appstream",
             [
                 super::appstream_0::part_0()?,
                 super::appstream_0::part_1()?,
                 super::appstream_0::part_2()?,
                 super::appstream_0::part_3()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::appstream_0::MODEL_DEFERRALS,
         )?,
-        service(
+        super::support::model_deferred_service(
             "appsync",
             [
                 super::appsync_0::part_0()?,
                 super::appsync_0::part_1()?,
                 super::appsync_0::part_2()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::appsync_0::MODEL_DEFERRALS,
         )?,
     ])
 }

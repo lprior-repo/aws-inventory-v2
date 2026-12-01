@@ -33,7 +33,7 @@ fn add_payload(
         return Ok(());
     }
     if context.body.is_empty() {
-        return defaults::apply_member(builder, payload, context.service, context.limits);
+        return defaults::apply_member_unscoped(builder, payload, context.service, context.limits);
     }
     let (kind, _) = http::scalar_target(context, payload.target)?;
     let key = Some(KeyRef::Field(payload.id));

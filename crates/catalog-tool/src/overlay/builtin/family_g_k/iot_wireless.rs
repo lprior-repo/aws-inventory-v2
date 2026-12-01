@@ -3,116 +3,76 @@ use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        (
+        policy::regional_query(
             "ListWirelessDevices",
-            policy::query(
-                policy::enumerate(
-                    "WirelessDeviceList",
-                    policy::arn("Arn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["Arn"],
-            )?,
-        ),
-        (
+            "WirelessDeviceList",
+            policy::arn("Arn")?,
+            Some(("NextToken", "NextToken")),
+            &["Arn"],
+        )?,
+        policy::regional_query(
             "ListWirelessGateways",
-            policy::query(
-                policy::enumerate(
-                    "WirelessGatewayList",
-                    policy::arn("Arn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["Arn"],
-            )?,
-        ),
-        (
+            "WirelessGatewayList",
+            policy::arn("Arn")?,
+            Some(("NextToken", "NextToken")),
+            &["Arn"],
+        )?,
+        policy::regional_query(
             "ListDeviceProfiles",
-            policy::query(
-                policy::enumerate(
-                    "DeviceProfileList",
-                    policy::arn("Arn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["Arn"],
-            )?,
-        ),
-        (
+            "DeviceProfileList",
+            policy::arn("Arn")?,
+            Some(("NextToken", "NextToken")),
+            &["Arn"],
+        )?,
+        policy::regional_query(
             "ListServiceProfiles",
-            policy::query(
-                policy::enumerate(
-                    "ServiceProfileList",
-                    policy::arn("Arn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["Arn"],
-            )?,
-        ),
-        (
+            "ServiceProfileList",
+            policy::arn("Arn")?,
+            Some(("NextToken", "NextToken")),
+            &["Arn"],
+        )?,
+        policy::regional_query(
             "ListDestinations",
-            policy::query(
-                policy::enumerate(
-                    "DestinationList",
-                    policy::arn("Arn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["Arn"],
-            )?,
-        ),
-        (
+            "DestinationList",
+            policy::arn("Arn")?,
+            Some(("NextToken", "NextToken")),
+            &["Arn"],
+        )?,
+        policy::regional_query(
             "ListMulticastGroups",
-            policy::query(
-                policy::enumerate(
-                    "MulticastGroupList",
-                    policy::arn("Arn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["Arn"],
-            )?,
-        ),
-        (
+            "MulticastGroupList",
+            policy::arn("Arn")?,
+            Some(("NextToken", "NextToken")),
+            &["Arn"],
+        )?,
+        policy::regional_query(
             "ListFuotaTasks",
-            policy::query(
-                policy::enumerate(
-                    "FuotaTaskList",
-                    policy::arn("Arn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["Arn"],
-            )?,
-        ),
-        (
+            "FuotaTaskList",
+            policy::arn("Arn")?,
+            Some(("NextToken", "NextToken")),
+            &["Arn"],
+        )?,
+        policy::regional_query(
             "ListNetworkAnalyzerConfigurations",
-            policy::query(
-                policy::enumerate(
-                    "NetworkAnalyzerConfigurationList",
-                    policy::arn("Arn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["Arn", "Name"],
-            )?,
-        ),
-        (
+            "NetworkAnalyzerConfigurationList",
+            policy::arn("Arn")?,
+            Some(("NextToken", "NextToken")),
+            &["Arn", "Name"],
+        )?,
+        policy::regional_query(
             "ListWirelessDeviceImportTasks",
-            policy::query(
-                policy::enumerate(
-                    "WirelessDeviceImportTaskList",
-                    policy::arn("Arn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["Arn", "Id"],
-            )?,
-        ),
-        (
+            "WirelessDeviceImportTaskList",
+            policy::arn("Arn")?,
+            Some(("NextToken", "NextToken")),
+            &["Arn", "Id"],
+        )?,
+        policy::regional_query(
             "ListWirelessGatewayTaskDefinitions",
-            policy::query(
-                policy::enumerate(
-                    "TaskDefinitions",
-                    policy::arn("Arn")?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                &["Arn", "Id"],
-            )?,
-        ),
+            "TaskDefinitions",
+            policy::arn("Arn")?,
+            Some(("NextToken", "NextToken")),
+            &["Arn", "Id"],
+        )?,
     ];
     policy::finish(
         "iot-wireless",

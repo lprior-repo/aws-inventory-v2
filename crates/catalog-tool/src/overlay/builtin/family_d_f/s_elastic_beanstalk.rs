@@ -1,8 +1,8 @@
-use super::support::{arn, inventory, queried, reviewed, token};
+use super::support::{arn, inventory, queried, reviewed_with_model_deferrals, token};
 use crate::overlay::{NameError, Paginator, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed(
+    reviewed_with_model_deferrals(
         "elastic-beanstalk",
         vec![
             queried(
@@ -49,5 +49,33 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             super::s_elastic_beanstalk_decisions_1::ENTRIES,
         ],
         &[],
+        MODEL_DEFERRALS,
     )
 }
+
+// Explicit deferrals; use the pinned model only to render their diagnostics.
+pub(super) const MODEL_DEFERRALS: &[&str] = &[
+    "ApplyEnvironmentManagedAction",
+    "AssociateEnvironmentOperationsRole",
+    "CheckDNSAvailability",
+    "CreateApplication",
+    "CreateApplicationVersion",
+    "CreateConfigurationTemplate",
+    "CreateEnvironment",
+    "CreatePlatformVersion",
+    "DeleteApplication",
+    "DeleteApplicationVersion",
+    "DeleteConfigurationTemplate",
+    "DeleteEnvironmentConfiguration",
+    "DescribeConfigurationSettings",
+    "DisassociateEnvironmentOperationsRole",
+    "ListTagsForResource",
+    "RequestEnvironmentInfo",
+    "RetrieveEnvironmentInfo",
+    "UpdateApplication",
+    "UpdateApplicationResourceLifecycle",
+    "UpdateApplicationVersion",
+    "UpdateConfigurationTemplate",
+    "UpdateTagsForResource",
+    "ValidateConfigurationSettings",
+];

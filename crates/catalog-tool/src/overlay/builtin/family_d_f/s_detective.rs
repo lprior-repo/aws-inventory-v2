@@ -1,8 +1,10 @@
-use super::support::{arn, bound, excluded, inventory, key, queried, reviewed, token};
+use super::support::{
+    arn, bound, excluded, inventory, key, queried, reviewed_with_model_deferrals, token,
+};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed(
+    reviewed_with_model_deferrals(
         "detective",
         vec![
             queried(
@@ -53,5 +55,33 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         ],
         &[super::s_detective_decisions_0::ENTRIES],
         &[],
+        MODEL_DEFERRALS,
     )
 }
+
+// Explicit deferrals; use the pinned model only to render their diagnostics.
+pub(super) const MODEL_DEFERRALS: &[&str] = &[
+    "AcceptInvitation",
+    "BatchGetGraphMemberDatasources",
+    "BatchGetMembershipDatasources",
+    "CreateMembers",
+    "DeleteGraph",
+    "DeleteMembers",
+    "DescribeOrganizationConfiguration",
+    "DisassociateMembership",
+    "EnableOrganizationAdminAccount",
+    "GetInvestigation",
+    "GetMembers",
+    "ListDatasourcePackages",
+    "ListIndicators",
+    "ListInvestigations",
+    "ListTagsForResource",
+    "RejectInvitation",
+    "StartInvestigation",
+    "StartMonitoringMember",
+    "TagResource",
+    "UntagResource",
+    "UpdateDatasourcePackages",
+    "UpdateInvestigationState",
+    "UpdateOrganizationConfiguration",
+];

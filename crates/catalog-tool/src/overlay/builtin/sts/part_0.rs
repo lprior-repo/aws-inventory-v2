@@ -27,6 +27,10 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         class: Some(OverlayClass::Deny(DenyReason::Secret)),
         ..empty()
     }),
+("GetScopedCredentials", OperationOverlay {
+        class: Some(OverlayClass::Deny(DenyReason::Secret)),
+        ..empty()
+    }),
 ("GetWebIdentityToken", OperationOverlay {
         class: Some(OverlayClass::Deny(DenyReason::Secret)),
         ..empty()

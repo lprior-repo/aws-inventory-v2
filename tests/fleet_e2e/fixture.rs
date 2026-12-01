@@ -231,13 +231,7 @@ impl Fixture {
         started: Instant,
     ) -> Result<Collected> {
         let mut command = self.command(peer, database, "run");
-        command.args([
-            "--resume",
-            "fresh",
-            "--copy-min-rows",
-            "64",
-            "--direct-copy",
-        ]);
+        command.args(["--resume", "fresh", "--copy-min-rows", "64"]);
         let output = collect_child(command.spawn().context("launching fleet CLI")?).await?;
         ensure!(
             matches!(output.status.code(), Some(0 | 2)),

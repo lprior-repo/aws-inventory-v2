@@ -1,8 +1,10 @@
-use super::support::{arn, bound, inventory, queried, reviewed, tagged, token};
+use super::support::{
+    arn, bound, inventory, key, queried, reviewed_with_model_deferrals, tagged, token,
+};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed(
+    reviewed_with_model_deferrals(
         "drs",
         vec![
             queried(
@@ -110,6 +112,23 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
+                bound(
+                    inventory(
+                        "DescribeRecoverySnapshots",
+                        "items",
+                        key(&["snapshotID"])?,
+                        token("nextToken", "nextToken")?,
+                    )?,
+                    &[("sourceServerID", "DescribeSourceServers", "sourceServerID")],
+                )?,
+                &[
+                    "snapshotID",
+                    "sourceServerID",
+                    "timestamp",
+                    "expectedTimestamp",
+                ],
+            )?,
+            queried(
                 inventory(
                     "ListRecoveryPlans",
                     "recoveryPlans",
@@ -161,5 +180,65 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             super::s_drs_decisions_1::ENTRIES,
         ],
         &[],
+        MODEL_DEFERRALS,
     )
 }
+
+pub(super) const MODEL_DEFERRALS: &[&str] = &[
+    "AssociateSourceNetworkStack",
+    "CancelRecoveryPlanExecution",
+    "CreateExtendedSourceServer",
+    "CreateRecoveryPlan",
+    "CreateRecoveryPlanStep",
+    "CreateReplicationConfigurationTemplate",
+    "CreateSourceNetwork",
+    "DeleteJob",
+    "DeleteLaunchAction",
+    "DeleteLaunchConfigurationTemplate",
+    "DeleteRecoveryInstance",
+    "DeleteRecoveryPlan",
+    "DeleteRecoveryPlanExecution",
+    "DeleteRecoveryPlanStep",
+    "DeleteReplicationConfigurationTemplate",
+    "DeleteSourceNetwork",
+    "DeleteSourceServer",
+    "DescribeJobLogItems",
+    "DisconnectRecoveryInstance",
+    "DisconnectSourceServer",
+    "ExportSourceNetworkCfnTemplate",
+    "GetFailbackReplicationConfiguration",
+    "GetLaunchConfiguration",
+    "GetRecoveryPlan",
+    "GetRecoveryPlanExecution",
+    "GetRecoveryPlanExecutionStep",
+    "GetRecoveryPlanStep",
+    "GetReplicationConfiguration",
+    "ListExtensibleSourceServers",
+    "ListLaunchActions",
+    "ListTagsForResource",
+    "PutLaunchAction",
+    "ReorderRecoveryPlanSteps",
+    "RetryDataReplication",
+    "RetryRecoveryPlanExecutionStep",
+    "ReverseReplication",
+    "StartFailbackLaunch",
+    "StartRecovery",
+    "StartRecoveryPlanExecution",
+    "StartReplication",
+    "StartSourceNetworkRecovery",
+    "StartSourceNetworkReplication",
+    "StopFailback",
+    "StopReplication",
+    "StopSourceNetworkReplication",
+    "TagResource",
+    "TerminateRecoveryInstances",
+    "UntagResource",
+    "UpdateFailbackReplicationConfiguration",
+    "UpdateLaunchConfiguration",
+    "UpdateLaunchConfigurationTemplate",
+    "UpdateRecoveryPlan",
+    "UpdateRecoveryPlanExecutionStep",
+    "UpdateRecoveryPlanStep",
+    "UpdateReplicationConfiguration",
+    "UpdateReplicationConfigurationTemplate",
+];

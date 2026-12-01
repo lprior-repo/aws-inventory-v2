@@ -3,12 +3,12 @@ use super::policy::{Group, Id, Input, Resource, compile};
 use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "AssociateOriginationIdentity",
             "AssociateProtectConfiguration",
             "CreateConfigurationSet",
@@ -87,16 +87,11 @@ const GROUPS: &[Group] = &[
             "UpdateRcsAgent",
             "UpdateSenderId",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["CarrierLookup"],
-        class: OverlayClass::Deny(DenyReason::Paid),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::deny(&["CarrierLookup"], DenyReason::Paid),
+    Group::defer(
+        &[
             "DescribeAccountAttributes",
             "DescribeAccountLimits",
             "DescribeNotifyTemplates",
@@ -105,95 +100,59 @@ const GROUPS: &[Group] = &[
             "DescribeSpendLimits",
             "ListNotifyCountries",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &["DescribeKeywords"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (OriginationIdentity); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeOptedOutNumbers"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (OptOutListName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeRcsAgentCountryLaunchStatus"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (RcsAgentId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
+    ),
+    Group::defer(
+        &["DescribeKeywords"],
+        "Expansion requires request context (OriginationIdentity); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeOptedOutNumbers"],
+        "Expansion requires request context (OptOutListName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeRcsAgentCountryLaunchStatus"],
+        "Expansion requires request context (RcsAgentId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "DescribeRegistrationFieldDefinitions",
             "DescribeRegistrationSectionDefinitions",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (RegistrationType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "Expansion requires request context (RegistrationType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "DescribeRegistrationFieldValues",
             "DescribeRegistrationVersions",
             "ListRegistrationAssociations",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (RegistrationId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetProtectConfigurationCountryRuleSet"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ProtectConfigurationId, NumberCapability); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetResourcePolicy", "ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListAvailablePhoneNumbers"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (IsoCountryCode, NumberCapabilities, NumberType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListPoolOriginationIdentities"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (PoolId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListProtectConfigurationRuleSetNumberOverrides"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ProtectConfigurationId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["VerifyDestinationNumber"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (VerifiedDestinationNumberId, VerificationCode); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        "Expansion requires request context (RegistrationId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetProtectConfigurationCountryRuleSet"],
+        "Expansion requires request context (ProtectConfigurationId, NumberCapability); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetResourcePolicy", "ListTagsForResource"],
+        "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListAvailablePhoneNumbers"],
+        "Expansion requires request context (IsoCountryCode, NumberCapabilities, NumberType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListPoolOriginationIdentities"],
+        "Expansion requires request context (PoolId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListProtectConfigurationRuleSetNumberOverrides"],
+        "Expansion requires request context (ProtectConfigurationId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["VerifyDestinationNumber"],
+        "Expansion requires request context (VerifiedDestinationNumberId, VerificationCode); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[

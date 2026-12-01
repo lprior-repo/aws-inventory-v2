@@ -1,8 +1,10 @@
-use super::support::{arn, bound, describe, inventory, key, queried, reviewed, scoped, token};
+use super::support::{
+    arn, bound, describe, inventory, key, queried, reviewed_with_model_deferrals, scoped, token,
+};
 use crate::overlay::{NameError, Scope, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed(
+    reviewed_with_model_deferrals(
         "eventbridge",
         vec![
             queried(
@@ -131,5 +133,51 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             super::s_eventbridge_decisions_1::ENTRIES,
         ],
         &[],
+        MODEL_DEFERRALS,
     )
 }
+
+// Explicit deferrals; use the pinned model only to render their diagnostics.
+pub(super) const MODEL_DEFERRALS: &[&str] = &[
+    "ActivateEventSource",
+    "CancelReplay",
+    "CreateApiDestination",
+    "CreateArchive",
+    "CreateConnection",
+    "CreateEndpoint",
+    "CreateEventBus",
+    "CreatePartnerEventSource",
+    "DeactivateEventSource",
+    "DeauthorizeConnection",
+    "DeleteApiDestination",
+    "DeleteArchive",
+    "DeleteConnection",
+    "DeleteEndpoint",
+    "DeleteEventBus",
+    "DeletePartnerEventSource",
+    "DeleteRule",
+    "DescribeApiDestination",
+    "DescribeArchive",
+    "DescribeConnection",
+    "DescribePartnerEventSource",
+    "DescribeReplay",
+    "DisableRule",
+    "EnableRule",
+    "ListPartnerEventSourceAccounts",
+    "ListPartnerEventSources",
+    "ListRuleNamesByTarget",
+    "ListTagsForResource",
+    "PutEvents",
+    "PutPartnerEvents",
+    "PutRule",
+    "PutTargets",
+    "RemoveTargets",
+    "StartReplay",
+    "TagResource",
+    "TestEventPattern",
+    "UntagResource",
+    "UpdateApiDestination",
+    "UpdateArchive",
+    "UpdateConnection",
+    "UpdateEndpoint",
+];

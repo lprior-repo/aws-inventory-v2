@@ -93,4 +93,14 @@ pub(super) const CALLS: &[Inventory] = &[
         tags: None,
         queryable: &[],
     },
+    Inventory {
+        operation: "ListClusterNodes",
+        items: "ClusterNodeSummaries",
+        identity: ResourceIdentity::Correlated("ClusterName", &["InstanceId"]),
+        token: Some(("NextToken", "NextToken")),
+        scope: Scope::Region,
+        input: &[Input::Parent("ClusterName", "ListClusters", "ClusterName")],
+        tags: None,
+        queryable: &[],
+    },
 ];

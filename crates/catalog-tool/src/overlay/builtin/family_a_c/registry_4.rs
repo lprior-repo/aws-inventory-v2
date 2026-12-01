@@ -45,7 +45,7 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .flatten()
                 .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "bedrock",
             [
                 super::bedrock_0::part_0()?,
@@ -53,21 +53,18 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 super::bedrock_0::part_2()?,
                 super::bedrock_0::part_3()?,
                 super::bedrock_0::part_4()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+                super::bedrock_0::part_5()?,
+            ],
+            super::bedrock_0::MODEL_DEFERRALS,
         )?,
-        service(
+        super::support::model_deferred_service(
             "bedrock-agent",
             [
                 super::bedrock_agent_0::part_0()?,
                 super::bedrock_agent_0::part_1()?,
                 super::bedrock_agent_0::part_2()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::bedrock_agent_0::MODEL_DEFERRALS,
         )?,
         service(
             "bedrock-agent-runtime",

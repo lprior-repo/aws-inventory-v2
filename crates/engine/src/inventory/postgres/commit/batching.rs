@@ -167,18 +167,10 @@ impl Outcome {
         (result, kept)
     }
 
-    pub fn borrowed(self, page: &PageCommit) -> (CommitResult, Option<WorkLease>) {
-        let result = self.result(page);
-        let kept = self
-            .keep_until
-            .map(|until| page.lease.clone().continued(page.next_token.clone(), until));
-        (result, kept)
-    }
-
-    pub fn work(self, item: &WorkCommit) -> WorkCommitResult {
+    pub fn work(self, item: WorkCommit) -> WorkCommitResult {
         match item {
             WorkCommit::Page(item) => {
-                let (result, kept) = self.borrowed(&item.page);
+                let (result, kept) = self.owned(item.page);
                 WorkCommitResult::Page {
                     result,
                     kept: kept.map(Box::new),

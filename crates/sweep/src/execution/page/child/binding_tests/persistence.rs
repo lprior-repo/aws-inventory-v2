@@ -7,7 +7,7 @@ use crate::execution::{
 use inventory_engine::inventory::{PageCommit, PgStore, SchemaRegistry, WorkLease};
 use inventory_harness::postgres::TestDatabase;
 pub(super) use projection::{Edge, Resource, assert_state, key, unbranched_source};
-use std::{collections::BTreeSet, path::Path};
+use std::collections::BTreeSet;
 
 async fn seed(
     store: &PgStore,

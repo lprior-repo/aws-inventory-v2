@@ -4,7 +4,15 @@ use regex::Regex;
 use serde_json::Value;
 
 pub(in crate::overlay) const REASON: &str = "No complete safe request/identity binding is approved for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied.";
+pub(in crate::overlay) const PARENT_BINDING_REASON: &str = "No reviewed complete parent binding and selected-item resource identity is authorized for this operation.";
 const EXCERPT_LIMIT: usize = 230;
+const FIRST_SENTENCE_LIMIT: usize = 200;
+
+#[derive(Clone, Copy)]
+pub(super) enum DiagnosticFormat {
+    ModelExcerpt,
+    PinnedFirstSentence,
+}
 
 pub(super) fn deferred() -> OperationOverlay {
     OperationOverlay {
@@ -20,6 +28,7 @@ pub(super) fn add_diagnostics(
     policy: &mut ServiceOverlay,
     value: &Value,
     names: &[&str],
+    format: DiagnosticFormat,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let model = Model::parse(value, &policy.service)?;
     let tags = Regex::new(r"<[^>]*>")?;
@@ -31,7 +40,7 @@ pub(super) fn add_diagnostics(
         if let Some(entry) = policy.operations.get_mut(name)
             && entry.class == Some(OverlayClass::Defer)
         {
-            entry.defer_reason = Some(reason(&model, id, operation, &tags)?);
+            entry.defer_reason = Some(reason(&model, id, operation, &tags, format)?);
         }
     }
     Ok(())
@@ -42,6 +51,7 @@ fn reason(
     id: &str,
     operation: &Value,
     tags: &Regex,
+    format: DiagnosticFormat,
 ) -> Result<String, crate::plans::Error> {
     let required = model
         .members(id, "input")?
@@ -51,29 +61,65 @@ fn reason(
         .map(|(name, _)| name.as_str())
         .collect::<Vec<_>>()
         .join(", ");
+    let doc = operation
+        .pointer("/traits/smithy.api#documentation")
+        .and_then(Value::as_str);
+    Ok(match format {
+        DiagnosticFormat::ModelExcerpt => model_excerpt(&required, tags, doc),
+        DiagnosticFormat::PinnedFirstSentence => pinned_first_sentence(&required, tags, doc),
+    })
+}
+
+fn model_excerpt(required: &str, tags: &Regex, doc: Option<&str>) -> String {
     let mut text = if required.is_empty() {
         REASON.to_owned()
     } else {
         format!("Model requires {required}. {REASON}")
     };
-    if let Some(doc) = operation
-        .pointer("/traits/smithy.api#documentation")
-        .and_then(Value::as_str)
-        && let Some(excerpt) = excerpt(tags, doc)
-    {
+    if let Some(excerpt) = doc.and_then(|doc| excerpt(tags, doc)) {
         text.push_str(" Model: ");
         text.push_str(&excerpt);
     }
-    Ok(text)
+    text
+}
+
+fn pinned_first_sentence(required: &str, tags: &Regex, doc: Option<&str>) -> String {
+    let mut text = if required.is_empty() {
+        PARENT_BINDING_REASON.to_owned()
+    } else {
+        let reason = PARENT_BINDING_REASON
+            .strip_prefix("No ")
+            .unwrap_or(PARENT_BINDING_REASON);
+        format!("Requires {required}; no {reason}")
+    };
+    if let Some(excerpt) = doc.and_then(|doc| first_sentence(tags, doc)) {
+        text.push_str(" Pinned operation: ");
+        text.push_str(&excerpt);
+    }
+    text
+}
+
+fn first_sentence(tags: &Regex, doc: &str) -> Option<String> {
+    let plain = tags.replace_all(doc, " ");
+    let normalized = normalize(&plain, FIRST_SENTENCE_LIMIT + 2);
+    let text = normalized.trim_end();
+    let sentence = text
+        .split_once(". ")
+        .map_or_else(|| text.to_owned(), |(first, _)| format!("{first}."));
+    let sentence: String = sentence.chars().take(FIRST_SENTENCE_LIMIT).collect();
+    (!sentence.is_empty() && !sentence.chars().any(char::is_control)).then_some(sentence)
+}
+
+fn normalize(text: &str, limit: usize) -> String {
+    text.split_whitespace()
+        .flat_map(|word| word.chars().chain(std::iter::once(' ')))
+        .take(limit)
+        .collect()
 }
 
 fn excerpt(tags: &Regex, doc: &str) -> Option<String> {
     let plain = tags.replace_all(doc, "");
-    let text: String = plain
-        .split_whitespace()
-        .flat_map(|word| word.chars().chain(std::iter::once(' ')))
-        .take(EXCERPT_LIMIT + 2)
-        .collect();
+    let text = normalize(&plain, EXCERPT_LIMIT + 2);
     let text = text.trim_end();
     if text.is_empty() || text.chars().any(char::is_control) {
         return None;

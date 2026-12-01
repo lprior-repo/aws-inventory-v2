@@ -239,7 +239,7 @@ async fn list_page(store: &PgStore, source: i64, values: Value) -> TestResult<Pa
 
 async fn assert_edges(store: &PgStore, expected: &[(&str, EdgeSource)]) -> TestResult {
     let actual =
-        projection_reads::projection_edges_for(&store, &resource("source")?, None, 10).await?;
+        projection_reads::projection_edges_for(store, &resource("source")?, None, 10).await?;
     let edges = expected
         .iter()
         .map(|(id, source)| {

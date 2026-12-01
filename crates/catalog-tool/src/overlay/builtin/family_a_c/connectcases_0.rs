@@ -3,31 +3,10 @@ use super::support::*;
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
         (
-            "BatchCreateRelatedItem",
-            deferred_missing_binding(
-                &["domainId", "content", "cases"],
-                "Creates a comment and associates it with multiple cases in a single request. All cases must belong to the same domain. This operation supports only the Comment related item type. Each case is processed independently. If some…",
-            ),
-        ),
-        (
             "BatchGetCaseRule",
             deferred_missing_binding(
                 &["domainId", "caseRules"],
                 "Gets a batch of case rules. In the Connect Customer admin website, case rules are known as case field conditions . For more information about case field conditions, see Add case field conditions to a case template .",
-            ),
-        ),
-        (
-            "BatchGetField",
-            deferred_missing_binding(
-                &["domainId", "fields"],
-                "Returns the description for the list of fields in the request parameters.",
-            ),
-        ),
-        (
-            "BatchPutFieldOptions",
-            deferred_missing_binding(
-                &["domainId", "fieldId", "options"],
-                "Creates and updates a set of field options for a single select field in a Cases domain.",
             ),
         ),
         (
@@ -52,27 +31,6 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         (
-            "CreateDomain",
-            deferred_missing_binding(
-                &["name"],
-                "Creates a domain, which is a container for all case data, such as cases, fields, templates and layouts. Each Connect Customer instance can be associated with only one Cases domain. This will not associate your connect instance to…",
-            ),
-        ),
-        (
-            "CreateField",
-            deferred_missing_binding(
-                &["domainId", "name", "type"],
-                "Creates a field in the Cases domain. This field is used to define the case object model (that is, defines what data can be captured on cases) in a Cases domain.",
-            ),
-        ),
-        (
-            "CreateLayout",
-            deferred_missing_binding(
-                &["domainId", "name", "content"],
-                "Creates a layout in the Cases domain. Layouts define the following configuration in the top section and More Info tab of the Cases user interface: Fields to display to the users Field ordering Title and Status fields cannot be…",
-            ),
-        ),
-        (
             "CreateRelatedItem",
             deferred_missing_binding(
                 &["domainId", "caseId", "type", "content"],
@@ -80,31 +38,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         (
-            "CreateTemplate",
-            deferred_missing_binding(
-                &["domainId", "name"],
-                "Creates a template in the Cases domain. This template is used to define the case object model (that is, to define what data can be captured on cases) in a Cases domain. A template must have a unique name within a domain, and it…",
-            ),
-        ),
-        (
-            "DeleteCase",
-            deferred_missing_binding(
-                &["domainId", "caseId"],
-                "The DeleteCase API permanently deletes a case and all its associated resources from the cases data store. After a successful deletion, you cannot: Retrieve related items Access audit history Perform any operations that require…",
-            ),
-        ),
-        (
             "DeleteCaseRule",
             deferred_missing_binding(
                 &["domainId", "caseRuleId"],
                 "Deletes a case rule. In the Connect Customer admin website, case rules are known as case field conditions . For more information about case field conditions, see Add case field conditions to a case template .",
-            ),
-        ),
-        (
-            "DeleteDomain",
-            deferred_missing_binding(
-                &["domainId"],
-                "Deletes a Cases domain. After deleting your domain you must disassociate the deleted domain from your Connect Customer instance with another API call before being able to use Cases again with this Connect Customer instance. See…",
             ),
         ),
         (
@@ -122,38 +59,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         (
-            "DeleteRelatedItem",
-            deferred_missing_binding(
-                &["domainId", "caseId", "relatedItemId"],
-                "Deletes the related item resource under a case. This API cannot be used on a FILE type related attachment. To delete this type of file, use the DeleteAttachedFile API If the case is the secondary case of a merge that is running,…",
-            ),
-        ),
-        (
             "DeleteTemplate",
             deferred_missing_binding(
                 &["domainId", "templateId"],
                 "Deletes a Cases template. You can delete up to 100 templates per domain. After a Cases template is deleted: You can still retrieve the template by calling GetTemplate . You cannot update the template. You cannot create a case by…",
-            ),
-        ),
-        (
-            "GetCase",
-            deferred_missing_binding(
-                &["caseId", "domainId", "fields"],
-                "Returns information about a specific case if it exists.",
-            ),
-        ),
-        (
-            "GetCaseAuditEvents",
-            deferred_missing_binding(
-                &["caseId", "domainId"],
-                "Returns the audit history about a specific case if it exists.",
-            ),
-        ),
-        (
-            "GetCaseEventConfiguration",
-            deferred_missing_binding(
-                &["domainId"],
-                "Returns the case event publishing configuration.",
             ),
         ),
         (
@@ -180,13 +89,6 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             },
         ),
         (
-            "GetLayout",
-            deferred_missing_binding(
-                &["domainId", "layoutId"],
-                "Returns the details for the requested layout.",
-            ),
-        ),
-        (
             "GetMergeCasesStatus",
             deferred_missing_binding(
                 &["domainId", "caseId"],
@@ -194,24 +96,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         (
-            "GetTemplate",
-            deferred_missing_binding(
-                &["domainId", "templateId"],
-                "Returns the details for the requested template. Other template APIs are: CreateTemplate DeleteTemplate ListTemplates UpdateTemplate",
-            ),
-        ),
-        (
             "ListCaseRules",
             deferred_missing_binding(
                 &["domainId"],
                 "Lists all case rules in a Cases domain. In the Connect Customer admin website, case rules are known as case field conditions . For more information about case field conditions, see Add case field conditions to a case template .",
-            ),
-        ),
-        (
-            "ListCasesForContact",
-            deferred_missing_binding(
-                &["domainId", "contactArn"],
-                "Lists cases for a given contact.",
             ),
         ),
         (
@@ -225,17 +113,6 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     token("nextToken", "nextToken")?,
                 )?
             },
-        ),
-        (
-            "ListFieldOptions",
-            deferred_missing_binding(
-                &["domainId", "fieldId"],
-                "Lists all of the field options for a field identifier in the domain.",
-            ),
-        ),
-        (
-            "ListFields",
-            deferred_missing_binding(&["domainId"], "Lists all fields in a Cases domain."),
         ),
     ])
 }
@@ -263,10 +140,6 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     token("nextToken", "nextToken")?,
                 )?
             },
-        ),
-        (
-            "ListTagsForResource",
-            deferred_missing_binding(&["arn"], "Lists tags for a resource."),
         ),
         (
             "ListTemplates",
@@ -298,42 +171,6 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         (
-            "SearchAllRelatedItems",
-            deferred_missing_binding(
-                &["domainId"],
-                "Searches for related items across all cases within a domain. This is a global search operation that returns related items from multiple cases, unlike the case-specific SearchRelatedItems API. Use cases Following are common uses…",
-            ),
-        ),
-        (
-            "SearchCases",
-            deferred_missing_binding(
-                &["domainId"],
-                "Searches for cases within their associated Cases domain. Search results are returned as a paginated list of abridged case documents. For customer_id you must provide the full customer profile ARN in this format:…",
-            ),
-        ),
-        (
-            "SearchRelatedItems",
-            deferred_missing_binding(
-                &["domainId", "caseId"],
-                "Searches for related items that are associated with a case. If no filters are provided, this returns all related items associated with a case.",
-            ),
-        ),
-        (
-            "StartMergeCases",
-            deferred_missing_binding(
-                &["domainId", "caseId", "secondaryCaseIds"],
-                "Merges a secondary case into a primary case. The primary case, which you specify in the request URI, remains active. Both cases must belong to the same domain. The merge runs asynchronously. To track its progress, call…",
-            ),
-        ),
-        (
-            "TagResource",
-            deferred_missing_binding(&["arn", "tags"], "Adds tags to a resource."),
-        ),
-        (
-            "UntagResource",
-            deferred_missing_binding(&["arn", "tagKeys"], "Untags a resource."),
-        ),
-        (
             "UpdateCase",
             deferred_missing_binding(
                 &["domainId", "caseId", "fields"],
@@ -348,27 +185,6 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         (
-            "UpdateField",
-            deferred_missing_binding(
-                &["domainId", "fieldId"],
-                "Updates the properties of an existing field.",
-            ),
-        ),
-        (
-            "UpdateLayout",
-            deferred_missing_binding(
-                &["domainId", "layoutId"],
-                "Updates the attributes of an existing layout. If the action is successful, the service sends back an HTTP 200 response with an empty HTTP body. A ValidationException is returned when you add non-existent fieldIds to a layout.…",
-            ),
-        ),
-        (
-            "UpdateRelatedItem",
-            deferred_missing_binding(
-                &["domainId", "caseId", "relatedItemId", "content"],
-                "Updates the content of a related item associated with a case. The following related item types are supported: Comment - Update the text content of an existing comment Custom - Update the fields of a custom related item. You can…",
-            ),
-        ),
-        (
             "UpdateTemplate",
             deferred_missing_binding(
                 &["domainId", "templateId"],
@@ -377,3 +193,34 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
     ])
 }
+
+pub(super) const MODEL_DEFERRALS: &[&str] = &[
+    "BatchCreateRelatedItem",
+    "BatchGetField",
+    "BatchPutFieldOptions",
+    "CreateDomain",
+    "CreateField",
+    "CreateLayout",
+    "CreateTemplate",
+    "DeleteCase",
+    "DeleteDomain",
+    "DeleteRelatedItem",
+    "GetCase",
+    "GetCaseAuditEvents",
+    "GetCaseEventConfiguration",
+    "GetLayout",
+    "GetTemplate",
+    "ListCasesForContact",
+    "ListFieldOptions",
+    "ListFields",
+    "ListTagsForResource",
+    "SearchAllRelatedItems",
+    "SearchCases",
+    "SearchRelatedItems",
+    "StartMergeCases",
+    "TagResource",
+    "UntagResource",
+    "UpdateField",
+    "UpdateLayout",
+    "UpdateRelatedItem",
+];

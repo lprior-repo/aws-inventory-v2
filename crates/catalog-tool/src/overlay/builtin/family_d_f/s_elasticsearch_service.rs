@@ -1,4 +1,4 @@
-use super::support::{inventory, key, queried, reviewed, token};
+use super::support::{inventory, key, queried, reviewed_with_model_deferrals, token};
 use crate::overlay::{FixedValue, NameError, Paginator, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
@@ -15,7 +15,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         super::super::path("EngineType")?,
         FixedValue::String("Elasticsearch".to_owned()),
     );
-    reviewed(
+    reviewed_with_model_deferrals(
         "elasticsearch-service",
         vec![
             domains,
@@ -69,10 +69,54 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
         ],
-        &[
-            super::s_elasticsearch_service_decisions_0::ENTRIES,
-            super::s_elasticsearch_service_decisions_1::ENTRIES,
-        ],
+        &[super::s_elasticsearch_service_decisions_0::ENTRIES],
         &[],
+        MODEL_DEFERRALS,
     )
 }
+
+// Explicit deferrals; use the pinned model only to render their diagnostics.
+pub(super) const MODEL_DEFERRALS: &[&str] = &[
+    "AcceptInboundCrossClusterSearchConnection",
+    "AddTags",
+    "AssociatePackage",
+    "AuthorizeVpcEndpointAccess",
+    "CancelDomainConfigChange",
+    "CancelElasticsearchServiceSoftwareUpdate",
+    "CreateElasticsearchDomain",
+    "CreateOutboundCrossClusterSearchConnection",
+    "CreatePackage",
+    "CreateVpcEndpoint",
+    "DeleteElasticsearchDomain",
+    "DeleteInboundCrossClusterSearchConnection",
+    "DeleteOutboundCrossClusterSearchConnection",
+    "DeletePackage",
+    "DeleteVpcEndpoint",
+    "DescribeDomainAutoTunes",
+    "DescribeDomainChangeProgress",
+    "DescribeElasticsearchDomain",
+    "DescribeElasticsearchDomainConfig",
+    "DescribeElasticsearchDomains",
+    "DescribeElasticsearchInstanceTypeLimits",
+    "DescribeVpcEndpoints",
+    "DissociatePackage",
+    "GetPackageVersionHistory",
+    "GetUpgradeHistory",
+    "GetUpgradeStatus",
+    "ListDomainsForPackage",
+    "ListElasticsearchInstanceTypes",
+    "ListPackagesForDomain",
+    "ListTags",
+    "ListVpcEndpointAccess",
+    "ListVpcEndpointsForDomain",
+    "PurchaseReservedElasticsearchInstanceOffering",
+    "RejectInboundCrossClusterSearchConnection",
+    "RemoveTags",
+    "RevokeVpcEndpointAccess",
+    "StartElasticsearchServiceSoftwareUpdate",
+    "UpdateClone",
+    "UpdateElasticsearchDomainConfig",
+    "UpdatePackage",
+    "UpdateVpcEndpoint",
+    "UpgradeElasticsearchDomain",
+];

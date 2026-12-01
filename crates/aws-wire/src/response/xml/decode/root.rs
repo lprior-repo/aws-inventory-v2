@@ -1,6 +1,5 @@
 use super::{
-    DecodeError, Document, HttpBinding, Member, Protocol, ResponseContext, Shape, Target,
-    element_name, shape,
+    DecodeError, Document, HttpBinding, Member, Protocol, ResponseContext, Shape, Target, shape,
 };
 use inventory_core::catalog::XmlNamespace;
 
@@ -8,34 +7,35 @@ pub(super) fn content(
     document: &Document<'_>,
     context: ResponseContext<'_>,
     output: Shape<'_>,
-) -> Result<usize, DecodeError> {
-    if !document.has_root {
-        return Ok(document.root);
-    }
+) -> Result<Option<usize>, DecodeError> {
+    let Some(root) = document.root() else {
+        return Ok(None);
+    };
     match context.protocol {
-        Protocol::AwsQuery | Protocol::Ec2Query => query(document, context),
-        Protocol::RestXml => rest(document, context, output),
+        Protocol::AwsQuery | Protocol::Ec2Query => query(document, context, root).map(Some),
+        Protocol::RestXml => rest(document, context, output, root).map(Some),
         _ => Err(DecodeError::Unsupported("non-XML protocol")),
     }
 }
 
-fn query(document: &Document<'_>, context: ResponseContext<'_>) -> Result<usize, DecodeError> {
-    document.validate_namespace(document.root, context.service.wire()?.xml_namespace()?)?;
+fn query(
+    document: &Document<'_>,
+    context: ResponseContext<'_>,
+    root: usize,
+) -> Result<usize, DecodeError> {
+    document.validate_namespace(root, context.service.wire()?.xml_namespace()?)?;
     let operation = context.operation.name()?;
-    if element_name(document, document.root)?.strip_suffix("Response") != Some(operation) {
+    if document.local_name(root)?.strip_suffix("Response") != Some(operation) {
         return Err(DecodeError::Invalid("query response root"));
     }
     if context.protocol == Protocol::Ec2Query {
-        return Ok(document.root);
+        return Ok(root);
     }
-    let cursor = document
-        .root
-        .checked_add(1)
-        .ok_or(DecodeError::Invalid("XML element"))?;
     let child = document
-        .next_child(document.root, cursor)
+        .children(root)
+        .next()
         .ok_or(DecodeError::Invalid("query result wrapper"))?;
-    if element_name(document, child)?.strip_suffix("Result") != Some(operation) {
+    if document.local_name(child)?.strip_suffix("Result") != Some(operation) {
         return Err(DecodeError::Invalid("query result wrapper"));
     }
     Ok(child)
@@ -45,14 +45,15 @@ fn rest(
     document: &Document<'_>,
     context: ResponseContext<'_>,
     output: Shape<'_>,
+    root: usize,
 ) -> Result<usize, DecodeError> {
     let payload = payload(output)?;
     let expected = expected_name(context, output, payload)?;
-    document.validate_namespace(document.root, namespace(context, output, payload)?)?;
-    if element_name(document, document.root)? != expected {
+    document.validate_namespace(root, namespace(context, output, payload)?)?;
+    if document.local_name(root)? != expected {
         return Err(DecodeError::Invalid("REST XML root"));
     }
-    Ok(document.root)
+    Ok(root)
 }
 
 fn payload(output: Shape<'_>) -> Result<Option<Member<'_>>, DecodeError> {

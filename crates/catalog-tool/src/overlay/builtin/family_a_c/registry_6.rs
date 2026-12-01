@@ -26,39 +26,33 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .flatten()
                 .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "chime-sdk-messaging",
             [
                 super::chime_sdk_messaging_0::part_0()?,
                 super::chime_sdk_messaging_0::part_1()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::chime_sdk_messaging_0::MODEL_DEFERRALS,
         )?,
-        service(
+        super::support::model_deferred_service(
             "chime-sdk-voice",
             [
                 super::chime_sdk_voice_0::part_0()?,
                 super::chime_sdk_voice_0::part_1()?,
                 super::chime_sdk_voice_0::part_2()?,
                 super::chime_sdk_voice_0::part_3()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::chime_sdk_voice_0::MODEL_DEFERRALS,
         )?,
-        service(
+        super::support::model_deferred_service(
             "cleanrooms",
             [
                 super::cleanrooms_0::part_0()?,
                 super::cleanrooms_0::part_1()?,
                 super::cleanrooms_0::part_2()?,
                 super::cleanrooms_0::part_3()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::cleanrooms_0::MODEL_DEFERRALS,
         )?,
         service(
             "cleanroomsml",
@@ -81,15 +75,13 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
                 .flatten()
                 .collect(),
         )?,
-        service(
+        super::support::model_deferred_service(
             "clouddirectory",
             [
                 super::clouddirectory_0::part_0()?,
                 super::clouddirectory_0::part_1()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
+            super::clouddirectory_0::MODEL_DEFERRALS,
         )?,
     ])
 }

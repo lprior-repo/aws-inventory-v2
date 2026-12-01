@@ -89,4 +89,40 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         kind: "AWS::ApiOnly::FSxBackup",
         reason: "Pinned API resource has no equivalent CFN resource or is an unspecialized polymorphic summary; do not invent a CFN kind.",
     },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::FSxClusterPeer",
+        reason: "FSx for ONTAP cluster peers have distinct peering identifiers and are not FSx file systems.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::FSxSnapmirrorPolicy",
+        reason: "FSx SnapMirror policies are file-system configuration resources with no exact pinned CFN type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::FSxSnapmirrorRelationship",
+        reason: "FSx SnapMirror relationships are replication configuration resources, distinct from their source and destination volumes.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::FSxSnapshotPolicy",
+        reason: "FSx snapshot policies are ONTAP configuration resources with no exact pinned CFN type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::FSxStorageVirtualMachinePeer",
+        reason: "FSx storage virtual machine peers are distinct peering resources, not the storage virtual machine itself.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::EventBridgeV2ResourcePolicy",
+        reason: "An EventBridge V2 event-bus resource policy summary is an account-owned security configuration distinct from its event bus; the pinned CFN registry has no policy resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::EVSVmEntitlement",
+        reason: "An EVS VM entitlement is an account-owned license assignment distinct from its environment and connector; the pinned CFN registry has no entitlement resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::Ec2Ipv6PoolCidrAssociation",
+        reason: "An EC2 IPv6 pool CIDR association is an account-owned address allocation of a CIDR within an IPv6 pool; the pinned CFN registry has no standalone pool-association resource type.",
+    },
+    ApiOnlyMapping {
+        kind: "AWS::ApiOnly::Ec2CapacityReservationGroupAssociation",
+        reason: "An EC2 capacity reservation group association is an account-owned membership of a capacity reservation in a capacity reservation group; the pinned CFN registry has no standalone group-association resource type.",
+    },
 ];

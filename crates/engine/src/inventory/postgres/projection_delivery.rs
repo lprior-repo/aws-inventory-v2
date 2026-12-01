@@ -19,6 +19,11 @@ impl ProjectionDelivery for PgDelivery {
 }
 
 pub(super) async fn acquire(store: &PgStore) -> Result<PgDelivery, StoreError> {
+    if store.config.max_connections() < 2 {
+        return Err(StoreError::Invalid(
+            "PostgreSQL projection requires at least two pool connections",
+        ));
+    }
     let mut tx = store.pool.begin().await?;
     let owned: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(14,3)")
         .fetch_one(&mut *tx)

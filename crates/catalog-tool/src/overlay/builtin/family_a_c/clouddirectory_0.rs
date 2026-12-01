@@ -3,46 +3,6 @@ use super::support::*;
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
         (
-            "AddFacetToObject",
-            deferred_missing_binding(
-                &["DirectoryArn", "SchemaFacet", "ObjectReference"],
-                "Adds a new Facet to an object. An object can have more than one facet applied on it.",
-            ),
-        ),
-        (
-            "ApplySchema",
-            deferred_missing_binding(
-                &["PublishedSchemaArn", "DirectoryArn"],
-                "Copies the input published schema, at the specified version, into the Directory with the same name and version as that of the published schema.",
-            ),
-        ),
-        (
-            "AttachObject",
-            deferred_missing_binding(
-                &[
-                    "DirectoryArn",
-                    "ParentReference",
-                    "ChildReference",
-                    "LinkName",
-                ],
-                "Attaches an existing object to another object. An object can be accessed in two ways: Using the path Using ObjectIdentifier",
-            ),
-        ),
-        (
-            "AttachPolicy",
-            deferred_missing_binding(
-                &["DirectoryArn", "PolicyReference", "ObjectReference"],
-                "Attaches a policy object to a regular object. An object can have a limited number of attached policies.",
-            ),
-        ),
-        (
-            "AttachToIndex",
-            deferred_missing_binding(
-                &["DirectoryArn", "IndexReference", "TargetReference"],
-                "Attaches the specified object to the specified index.",
-            ),
-        ),
-        (
             "AttachTypedLink",
             deferred_missing_binding(
                 &[
@@ -56,38 +16,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         (
-            "BatchRead",
-            deferred_missing_binding(
-                &["DirectoryArn", "Operations"],
-                "Performs all the read operations in a batch.",
-            ),
-        ),
-        (
-            "BatchWrite",
-            deferred_missing_binding(
-                &["DirectoryArn", "Operations"],
-                "Performs all the write operations in a batch. Either all the operations succeed or none.",
-            ),
-        ),
-        (
             "CreateDirectory",
             deferred_missing_binding(
                 &["Name", "SchemaArn"],
                 "Creates a Directory by copying the published schema into the directory. A directory cannot be created without a schema. You can also quickly create a directory using a managed schema, called the QuickStartSchema . For more…",
-            ),
-        ),
-        (
-            "CreateFacet",
-            deferred_missing_binding(
-                &["SchemaArn", "Name"],
-                "Creates a new Facet in a schema. Facet creation is allowed only in development or applied schemas.",
-            ),
-        ),
-        (
-            "CreateIndex",
-            deferred_missing_binding(
-                &["DirectoryArn", "OrderedIndexedAttributeList", "IsUnique"],
-                "Creates an index object. See Indexing and search for more information.",
             ),
         ),
         (
@@ -98,24 +30,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         (
-            "CreateSchema",
-            deferred_missing_binding(
-                &["Name"],
-                "Creates a new schema in a development state. A schema can exist in three phases: Development: This is a mutable phase of the schema. All new schemas are in the development phase. Once the schema is finalized, it can be published.…",
-            ),
-        ),
-        (
             "CreateTypedLinkFacet",
             deferred_missing_binding(
                 &["SchemaArn", "Facet"],
                 "Creates a TypedLinkFacet . For more information, see Typed Links .",
-            ),
-        ),
-        (
-            "DeleteDirectory",
-            deferred_missing_binding(
-                &["DirectoryArn"],
-                "Deletes a directory. Only disabled directories can be deleted. A deleted directory cannot be undone. Exercise extreme caution when deleting directories.",
             ),
         ),
         (
@@ -126,45 +44,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         (
-            "DeleteObject",
-            deferred_missing_binding(
-                &["DirectoryArn", "ObjectReference"],
-                "Deletes an object and its associated attributes. Only objects with no children and no parents can be deleted. The maximum number of attributes that can be deleted during an object deletion is 30. For more information, see Amazon…",
-            ),
-        ),
-        (
-            "DeleteSchema",
-            deferred_missing_binding(
-                &["SchemaArn"],
-                "Deletes a given schema. Schemas in a development and published state can only be deleted.",
-            ),
-        ),
-        (
             "DeleteTypedLinkFacet",
             deferred_missing_binding(
                 &["SchemaArn", "Name"],
                 "Deletes a TypedLinkFacet . For more information, see Typed Links .",
-            ),
-        ),
-        (
-            "DetachFromIndex",
-            deferred_missing_binding(
-                &["DirectoryArn", "IndexReference", "TargetReference"],
-                "Detaches the specified object from the specified index.",
-            ),
-        ),
-        (
-            "DetachObject",
-            deferred_missing_binding(
-                &["DirectoryArn", "ParentReference", "LinkName"],
-                "Detaches a given object from the parent object. The object that is to be detached from the parent is specified by the link name.",
-            ),
-        ),
-        (
-            "DetachPolicy",
-            deferred_missing_binding(
-                &["DirectoryArn", "PolicyReference", "ObjectReference"],
-                "Detaches a policy from an object.",
             ),
         ),
         (
@@ -175,31 +58,6 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         (
-            "DisableDirectory",
-            deferred_missing_binding(
-                &["DirectoryArn"],
-                "Disables the specified directory. Disabled directories cannot be read or written to. Only enabled directories can be disabled. Disabled directories may be reenabled.",
-            ),
-        ),
-        (
-            "EnableDirectory",
-            deferred_missing_binding(
-                &["DirectoryArn"],
-                "Enables the specified directory. Only disabled directories can be enabled. Once enabled, the directory can then be read and written to.",
-            ),
-        ),
-        (
-            "GetAppliedSchemaVersion",
-            deferred_missing_binding(
-                &["SchemaArn"],
-                "Returns current applied schema version ARN, including the minor version in use.",
-            ),
-        ),
-        (
-            "GetDirectory",
-            deferred_missing_binding(&["DirectoryArn"], "Retrieves metadata about a directory."),
-        ),
-        (
             "GetFacet",
             deferred_missing_binding(
                 &["SchemaArn", "Name"],
@@ -207,57 +65,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         (
-            "GetLinkAttributes",
-            deferred_missing_binding(
-                &["DirectoryArn", "TypedLinkSpecifier", "AttributeNames"],
-                "Retrieves attributes that are associated with a typed link.",
-            ),
-        ),
-        (
-            "GetObjectAttributes",
-            deferred_missing_binding(
-                &[
-                    "DirectoryArn",
-                    "ObjectReference",
-                    "SchemaFacet",
-                    "AttributeNames",
-                ],
-                "Retrieves attributes within a facet that are associated with an object.",
-            ),
-        ),
-        (
-            "GetObjectInformation",
-            deferred_missing_binding(
-                &["DirectoryArn", "ObjectReference"],
-                "Retrieves metadata about an object.",
-            ),
-        ),
-        (
-            "GetSchemaAsJson",
-            deferred_missing_binding(
-                &["SchemaArn"],
-                "Retrieves a JSON representation of the schema. See JSON Schema Format for more information.",
-            ),
-        ),
-        (
             "GetTypedLinkFacetInformation",
             deferred_missing_binding(
                 &["SchemaArn", "Name"],
                 "Returns the identity attribute order for a specific TypedLinkFacet . For more information, see Typed Links .",
-            ),
-        ),
-        (
-            "ListAppliedSchemaArns",
-            deferred_missing_binding(
-                &["DirectoryArn"],
-                "Lists schema major versions applied to a directory. If SchemaArn is provided, lists the minor version.",
-            ),
-        ),
-        (
-            "ListAttachedIndices",
-            deferred_missing_binding(
-                &["DirectoryArn", "TargetReference"],
-                "Lists indices attached to the specified object.",
             ),
         ),
         (
@@ -290,31 +101,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             },
         ),
         (
-            "ListFacetAttributes",
-            deferred_missing_binding(
-                &["SchemaArn", "Name"],
-                "Retrieves attributes attached to the facet.",
-            ),
-        ),
-        (
-            "ListFacetNames",
-            deferred_missing_binding(
-                &["SchemaArn"],
-                "Retrieves the names of facets that exist in a schema.",
-            ),
-        ),
-        (
             "ListIncomingTypedLinks",
             deferred_missing_binding(
                 &["DirectoryArn", "ObjectReference"],
                 "Returns a paginated list of all the incoming TypedLinkSpecifier information for an object. It also supports filtering by typed link facet and identity attributes. For more information, see Typed Links .",
-            ),
-        ),
-        (
-            "ListIndex",
-            deferred_missing_binding(
-                &["DirectoryArn", "IndexReference"],
-                "Lists objects attached to the specified index.",
             ),
         ),
         (
@@ -325,13 +115,6 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         ("ListObjectAttributes", denied(DenyReason::Content)),
         (
-            "ListObjectChildren",
-            deferred_missing_binding(
-                &["DirectoryArn", "ObjectReference"],
-                "Returns a paginated list of child objects that are associated with a given object.",
-            ),
-        ),
-        (
             "ListObjectParentPaths",
             deferred_missing_binding(
                 &["DirectoryArn", "ObjectReference"],
@@ -339,31 +122,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         (
-            "ListObjectParents",
-            deferred_missing_binding(
-                &["DirectoryArn", "ObjectReference"],
-                "Lists parent objects that are associated with a given object in pagination fashion.",
-            ),
-        ),
-        (
-            "ListObjectPolicies",
-            deferred_missing_binding(
-                &["DirectoryArn", "ObjectReference"],
-                "Returns policies attached to an object in pagination fashion.",
-            ),
-        ),
-        (
             "ListOutgoingTypedLinks",
             deferred_missing_binding(
                 &["DirectoryArn", "ObjectReference"],
                 "Returns a paginated list of all the outgoing TypedLinkSpecifier information for an object. It also supports filtering by typed link facet and identity attributes. For more information, see Typed Links .",
-            ),
-        ),
-        (
-            "ListPolicyAttachments",
-            deferred_missing_binding(
-                &["DirectoryArn", "PolicyReference"],
-                "Returns all of the ObjectIdentifiers to which a given policy is attached.",
             ),
         ),
         (
@@ -377,13 +139,6 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     token("NextToken", "NextToken")?,
                 )?
             },
-        ),
-        (
-            "ListTagsForResource",
-            deferred_missing_binding(
-                &["ResourceArn"],
-                "Returns tags for a resource. Tagging is currently supported only for directories with a limit of 50 tags per directory. All 50 tags are returned for a given directory with this API call.",
-            ),
         ),
         (
             "ListTypedLinkFacetAttributes",
@@ -400,48 +155,6 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         (
-            "LookupPolicy",
-            deferred_missing_binding(
-                &["DirectoryArn", "ObjectReference"],
-                "Lists all policies from the root of the Directory to the object specified. If there are no policies present, an empty list is returned. If policies are present, and if some objects don't have the policies attached, it returns the…",
-            ),
-        ),
-        (
-            "PublishSchema",
-            deferred_missing_binding(
-                &["DevelopmentSchemaArn", "Version"],
-                "Publishes a development schema with a major version and a recommended minor version.",
-            ),
-        ),
-        (
-            "PutSchemaFromJson",
-            deferred_missing_binding(
-                &["SchemaArn", "Document"],
-                "Allows a schema to be updated using JSON upload. Only available for development schemas. See JSON Schema Format for more information.",
-            ),
-        ),
-        (
-            "RemoveFacetFromObject",
-            deferred_missing_binding(
-                &["DirectoryArn", "SchemaFacet", "ObjectReference"],
-                "Removes the specified facet from the specified object.",
-            ),
-        ),
-        (
-            "TagResource",
-            deferred_missing_binding(
-                &["ResourceArn", "Tags"],
-                "An API operation for adding tags to a resource.",
-            ),
-        ),
-        (
-            "UntagResource",
-            deferred_missing_binding(
-                &["ResourceArn", "TagKeys"],
-                "An API operation for removing tags from a resource.",
-            ),
-        ),
-        (
             "UpdateFacet",
             deferred_missing_binding(
                 &["SchemaArn", "Name"],
@@ -453,20 +166,6 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             deferred_missing_binding(
                 &["DirectoryArn", "TypedLinkSpecifier", "AttributeUpdates"],
                 "Updates a given typed link’s attributes. Attributes to be updated must not contribute to the typed link’s identity, as defined by its IdentityAttributeOrder .",
-            ),
-        ),
-        (
-            "UpdateObjectAttributes",
-            deferred_missing_binding(
-                &["DirectoryArn", "ObjectReference", "AttributeUpdates"],
-                "Updates a given object's attributes.",
-            ),
-        ),
-        (
-            "UpdateSchema",
-            deferred_missing_binding(
-                &["SchemaArn", "Name"],
-                "Updates the schema name with a new name. Only development schema names can be updated.",
             ),
         ),
         (
@@ -497,3 +196,49 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
     ])
 }
+
+// Explicit review decisions; Smithy supplies diagnostic text only.
+pub(super) const MODEL_DEFERRALS: &[&str] = &[
+    "AddFacetToObject",
+    "ApplySchema",
+    "AttachObject",
+    "AttachPolicy",
+    "AttachToIndex",
+    "BatchRead",
+    "BatchWrite",
+    "CreateFacet",
+    "CreateIndex",
+    "CreateSchema",
+    "DeleteDirectory",
+    "DeleteObject",
+    "DeleteSchema",
+    "DetachFromIndex",
+    "DetachObject",
+    "DetachPolicy",
+    "DisableDirectory",
+    "EnableDirectory",
+    "GetAppliedSchemaVersion",
+    "GetDirectory",
+    "GetLinkAttributes",
+    "GetObjectAttributes",
+    "GetObjectInformation",
+    "GetSchemaAsJson",
+    "ListAppliedSchemaArns",
+    "ListAttachedIndices",
+    "ListFacetAttributes",
+    "ListFacetNames",
+    "ListIndex",
+    "ListObjectChildren",
+    "ListObjectParents",
+    "ListObjectPolicies",
+    "ListPolicyAttachments",
+    "ListTagsForResource",
+    "LookupPolicy",
+    "PublishSchema",
+    "PutSchemaFromJson",
+    "RemoveFacetFromObject",
+    "TagResource",
+    "UntagResource",
+    "UpdateObjectAttributes",
+    "UpdateSchema",
+];

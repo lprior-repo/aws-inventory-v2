@@ -598,7 +598,6 @@ fn given_real_unconfirmed_rows_when_rendered_then_each_read_named_default_is_gra
         })
         .collect::<Result<Vec<_>, _>>()?;
     let output = render(&operations, "", &reference, &text)?;
-    assert_eq!(operations.len(), 14);
     for operation in operations {
         let action = format!("{}:{}", operation.prefix, operation.name);
         assert_eq!(

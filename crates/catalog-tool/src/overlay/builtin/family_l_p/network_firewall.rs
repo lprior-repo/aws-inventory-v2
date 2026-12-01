@@ -70,7 +70,6 @@ const GROUPS: &[Group] = &[
             "DescribeRuleGroupSummary",
             "DescribeTLSInspectionConfiguration",
             "ListAnalysisReports",
-            "ListFirewallPoliciesV2",
         ],
         class: OverlayClass::Defer,
         reason: Some(
@@ -112,6 +111,11 @@ const GROUPS: &[Group] = &[
             "Expansion requires request context (FirewallArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
         ),
     },
+    Group {
+        operations: &["ListContextStores", "ListResourcesInContextStore"],
+        class: OverlayClass::Defer,
+        reason: Some("No ARN member or modeled identifiers provide a reviewed inventory identity."),
+    },
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -129,6 +133,17 @@ const RESOURCES: &[Resource] = &[
     Resource {
         operation: "ListFirewallPolicies",
         items: "FirewallPolicies",
+        id: Id::Arn("Arn"),
+        scope: Scope::Region,
+        tokens: Some(("NextToken", "NextToken")),
+        query: &["Arn", "Name"],
+        tags: None,
+        bindings: &[],
+        fixed: &[],
+    },
+    Resource {
+        operation: "ListFirewallPoliciesV2",
+        items: "FirewallPoliciesV2",
         id: Id::Arn("Arn"),
         scope: Scope::Region,
         tokens: Some(("NextToken", "NextToken")),

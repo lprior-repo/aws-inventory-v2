@@ -10,7 +10,7 @@ fn invalid_connection_caps_are_rejected_before_pool_construction() {
             ..config()
         });
     }
-    for pool_idle_per_host in [0, 129] {
+    for pool_idle_per_host in [0, 4_097] {
         invalid(Config {
             pool_idle_per_host,
             ..config()

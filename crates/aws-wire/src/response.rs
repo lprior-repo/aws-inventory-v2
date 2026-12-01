@@ -10,11 +10,9 @@ use crate::request::Protocol;
 use http::{HeaderMap, StatusCode};
 use inventory_core::{
     catalog::{CatalogError, Operation, Service},
-    record::{BuildError, MAX_DEPTH, MAX_RECORD_BYTES, RecordError},
+    record::{BuildError, FieldId, MAX_DEPTH, MAX_RECORD_BYTES, RecordError},
 };
 use std::collections::TryReserveError;
-
-const MAX_NODES: usize = 65_536;
 
 #[derive(Clone, Copy, Debug)]
 pub struct DecodeLimits {
@@ -23,6 +21,7 @@ pub struct DecodeLimits {
     depth: usize,
     preserve_fields: bool,
     json_null_root_field: Option<inventory_core::record::FieldId>,
+    truncation_false_presence: Option<(usize, FieldId)>,
     raw_values: bool,
     emulator_numeric_timestamps: bool,
     excluded_members: inventory_core::record::MemberExclusions,
@@ -33,7 +32,7 @@ impl DecodeLimits {
         if body_bytes == 0 || body_bytes > MAX_RECORD_BYTES {
             return Err(DecodeError::Limit("response body"));
         }
-        if nodes == 0 || nodes > MAX_NODES {
+        if nodes == 0 || nodes > MAX_RECORD_BYTES {
             return Err(DecodeError::Limit("response nodes"));
         }
         if depth == 0 || depth > MAX_DEPTH {
@@ -45,6 +44,7 @@ impl DecodeLimits {
             depth,
             preserve_fields: false,
             json_null_root_field: None,
+            truncation_false_presence: None,
             raw_values: false,
             emulator_numeric_timestamps: false,
             excluded_members: inventory_core::record::MemberExclusions::default(),
@@ -73,6 +73,19 @@ impl DecodeLimits {
         self.json_null_root_field = Some(field);
         self
     }
+    /// Preserve absence when a false pagination marker would otherwise be synthesized.
+    pub fn preserve_false_truncation_presence(
+        mut self,
+        shape_index: usize,
+        field: FieldId,
+    ) -> Self {
+        self.truncation_false_presence = Some((shape_index, field));
+        self
+    }
+
+    pub(super) fn truncation_false_presence(self, shape_index: usize, field: FieldId) -> bool {
+        self.truncation_false_presence == Some((shape_index, field))
+    }
 
     pub fn preserve_raw_values(mut self) -> Self {
         self.preserve_fields = true;
@@ -98,11 +111,12 @@ impl Default for DecodeLimits {
     fn default() -> Self {
         Self {
             body_bytes: MAX_RECORD_BYTES,
-            nodes: MAX_NODES,
+            nodes: MAX_RECORD_BYTES,
             depth: MAX_DEPTH,
             preserve_fields: false,
             json_null_root_field: None,
             raw_values: false,
+            truncation_false_presence: None,
             emulator_numeric_timestamps: false,
             excluded_members: inventory_core::record::MemberExclusions::default(),
         }
