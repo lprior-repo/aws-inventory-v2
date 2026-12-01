@@ -1,3 +1,4 @@
+use catalog_tool::overlay;
 use super::{
     Server, TestResult,
     server::target,
@@ -200,5 +201,108 @@ fn given_receipt_for_another_describe_when_compiled_then_skip_is_refused() -> Te
         "2026-11-24",
     )?;
     assert!(identity_pool_catalog(Some(&evidence)).is_err());
+    Ok(())
+}
+
+fn identity_pool_catalog(evidence: Option<&overlay::SkipEvidence>) -> TestResult<Vec<u8>> {
+    let services = [
+        ("sts", "sts", "2011-06-15", &["GetCallerIdentity"][..]),
+        ("ec2", "ec2", "2016-11-15", &["DescribeRegions"][..]),
+        (
+            "cognito-identity",
+            "cognito-identity",
+            "2014-06-30",
+            &["ListIdentityPools", "DescribeIdentityPool"][..],
+        ),
+    ];
+    super::catalog::compile_services(&services, |service, operation, plan| {
+        if service != "cognito-identity" || operation != "ListIdentityPools" {
+            return Ok(());
+        }
+        if let Some(evidence) = evidence {
+            let child = overlay::OperationName::new("DescribeIdentityPool")?;
+            plan.skip.push(child.clone());
+            plan.skip_evidence.insert(child, evidence.clone());
+        }
+        Ok(())
+    })
+}
+
+fn identity_pool_catalog_with_skip() -> TestResult<Vec<u8>> {
+    let ordinary = identity_pool_catalog(None)?;
+    let catalog = RuntimeCatalog::from_bytes(&ordinary)?;
+    let fingerprint = overlay::SkipEvidence::fingerprint(
+        &catalog,
+        "cognito-identity",
+        "ListIdentityPools",
+        "DescribeIdentityPool",
+    )?;
+    let evidence = overlay::SkipEvidence::new(
+        "cognito-identity",
+        "ListIdentityPools",
+        "DescribeIdentityPool",
+        &fingerprint,
+        "ListIdentityPools.IdentityPools == DescribeIdentityPool.IdentityPoolId; modeled describe members and raw values",
+        1,
+        "2026-11-24",
+    )?;
+    identity_pool_catalog(Some(&evidence))
+}
+
+async fn identity_pool_requests(bytes: &[u8]) -> TestResult<Vec<String>> {
+    let catalog = RuntimeCatalog::from_bytes(bytes)?;
+    let server = Server::new().await?;
+    let client = Client::new(Config {
+        extra_ca_bundle: Some(server.ca.clone()),
+        ..Config::default()
+    })?;
+    let executor = ApiExecutor::new(ExecutorConfig {
+        max_attempts: 1,
+        ..ExecutorConfig::default()
+    })?;
+    let region = RegionId::parse("us-east-1")?;
+    let endpoint = server.endpoint()?;
+    let (_, requests) = server
+        .capture_with(
+            async {
+                Ok(inventory_harness::probe::run(
+                    &catalog,
+                    &TestCredentials,
+                    &client,
+                    &executor,
+                    &region,
+                    &endpoint,
+                    &[],
+                )
+                .await?)
+            },
+            |request| match target(request)? {
+                "GetCallerIdentity" => Ok((200, r#"{"Account":"123456789012"}"#)),
+                "DescribeRegions" => Ok((200, r#"{"Regions":[{"RegionName":"us-east-1"}]}"#)),
+                "ListIdentityPools" => Ok((200, r#"{"IdentityPools":[{"IdentityPoolId":"us-east-1:one"}]}"#)),
+                "DescribeIdentityPool" => Ok((200, r#"{"IdentityPoolId":"us-east-1:one"}"#)),
+                _ => Err("unexpected probe operation".into()),
+            },
+        )
+        .await?;
+    requests
+        .iter()
+        .map(|request| target(request).map(str::to_owned))
+        .collect()
+}
+
+#[tokio::test]
+async fn given_real_identity_pool_when_child_is_not_skipped_then_describe_runs_once() -> TestResult {
+    let targets = identity_pool_requests(&identity_pool_catalog(None)?).await?;
+    assert_eq!(targets.iter().filter(|t| *t == "ListIdentityPools").count(), 1);
+    assert_eq!(targets.iter().filter(|t| *t == "DescribeIdentityPool").count(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn given_real_identity_pool_skip_evidence_when_probing_then_describe_is_never_called() -> TestResult {
+    let targets = identity_pool_requests(&identity_pool_catalog_with_skip()?).await?;
+    assert_eq!(targets.iter().filter(|t| *t == "ListIdentityPools").count(), 1);
+    assert_eq!(targets.iter().filter(|t| *t == "DescribeIdentityPool").count(), 0);
     Ok(())
 }
