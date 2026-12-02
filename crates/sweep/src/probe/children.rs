@@ -421,7 +421,7 @@ impl Sample<'_> {
         else {
             return Ok(None);
         };
-        let base = input::merge_input(&child::empty_record()?, &fields)?;
+        let base = input::merge_input(&input::empty_record()?, &fields)?;
         Ok(Some(Bound {
             plan,
             branch: ordinal,
