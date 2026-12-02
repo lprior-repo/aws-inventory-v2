@@ -5,9 +5,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use sha2::{Digest, Sha256};
 use thiserror::Error;
 
+use crate::hash::sha256_hex;
 use crate::report::{self, ReportError, ReportMode};
 
 pub const REPORT_PATH: &str = "catalog/coverage-denominator.report";
@@ -146,7 +146,7 @@ pub fn build(root: &Path) -> Result<Report, Error> {
     let owner_table = Input::load(root, OWNER_TABLE)?;
 
     let inputs = [&models, &plans, &classes, &overlay, &owner_table];
-    let digest = digest_inputs(&inputs)?;
+    let digest = digest_inputs(&inputs);
 
     let funnels = vec![
         operation_funnel(&models, &classes, &plans, &overlay)?,
@@ -171,14 +171,12 @@ pub fn build(root: &Path) -> Result<Report, Error> {
     })
 }
 
-fn digest_inputs(inputs: &[&Input]) -> Result<String, Error> {
+fn digest_inputs(inputs: &[&Input]) -> String {
     let manifest: String = inputs
         .iter()
         .map(|input| format!("{} {}\n", input.path, input.sha256))
         .collect();
-    hex(&Sha256::digest(manifest.as_bytes()))
-        .map_err(ReportError::Formatting)
-        .map_err(Error::from)
+    sha256_hex(manifest.as_bytes())
 }
 
 struct Input {
@@ -194,7 +192,7 @@ impl Input {
             file: file.clone(),
             source,
         })?;
-        let sha256 = hex(&Sha256::digest(&bytes)).map_err(ReportError::Formatting)?;
+        let sha256 = sha256_hex(&bytes);
         let text = String::from_utf8(bytes).map_err(|error| Error::Io {
             file,
             source: io::Error::new(io::ErrorKind::InvalidData, error),
@@ -216,16 +214,6 @@ impl Input {
             Err(self.invalid(format!("{what}: {actual} != {expected}")))
         }
     }
-}
-
-fn hex(bytes: &[u8]) -> Result<String, fmt::Error> {
-    bytes.iter().try_fold(
-        String::with_capacity(bytes.len().saturating_mul(2)),
-        |mut text, byte| {
-            write!(text, "{byte:02x}")?;
-            Ok(text)
-        },
-    )
 }
 
 fn sum(values: &[u64]) -> u64 {
@@ -517,7 +505,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn owner_table_bytes_are_part_of_catalog_digest() -> Result<(), Error> {
+    fn owner_table_bytes_are_part_of_catalog_digest() {
         let base = Input {
             path: OWNER_TABLE,
             text: String::new(),
@@ -528,7 +516,6 @@ mod tests {
             text: String::new(),
             sha256: "second".to_owned(),
         };
-        assert_ne!(digest_inputs(&[&base])?, digest_inputs(&[&changed])?);
-        Ok(())
+        assert_ne!(digest_inputs(&[&base]), digest_inputs(&[&changed]));
     }
 }

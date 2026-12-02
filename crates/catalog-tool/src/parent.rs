@@ -6,7 +6,6 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use sha2::{Digest, Sha256};
 use zip::ZipArchive;
 
 use inference::{infer, names_by_suffix, reviewed_parents};
@@ -14,6 +13,8 @@ use model::{
     Candidate, Report, ReviewedCatalog, Signal, Source, Summary, UniversalCatalog, UniversalRow,
 };
 use schema::{Archive, schema_filename, schema_required};
+
+use crate::hash::sha256_hex;
 
 const UNIVERSAL: &str = "catalog/cloudcontrol-universal.json";
 const REVIEWED: &str = "catalog/cloudcontrol-parent-resources.toml";
@@ -93,7 +94,7 @@ fn type_names(universal: &UniversalCatalog) -> Vec<&str> {
 
 fn open_archive(root: &Path) -> Result<(String, Archive), Box<dyn std::error::Error>> {
     let bytes = fs::read(root.join(ARCHIVE))?;
-    let digest = hex(&Sha256::digest(&bytes));
+    let digest = sha256_hex(&bytes);
     let archive = ZipArchive::new(std::io::Cursor::new(bytes))?;
     Ok((digest, archive))
 }
@@ -199,10 +200,6 @@ fn mismatch_count(candidates: &[Candidate]) -> usize {
         .filter(|row| row.reviewed_parent.is_some())
         .filter(|row| row.proposed_parent.is_some() && row.proposed_parent != row.reviewed_parent)
         .count()
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 #[cfg(test)]
