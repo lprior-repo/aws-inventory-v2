@@ -1,11 +1,11 @@
 use super::super::{name, path};
 use super::policy::{Group, Id, Resource, compile};
 use crate::classes::DenyReason;
-use crate::overlay::{ExecutionBranch, FixedValue, NameError, OverlayClass, Scope, ServiceOverlay};
+use crate::overlay::{ExecutionBranch, FixedValue, NameError, Scope, ServiceOverlay};
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "AcceptAgreementCancellationRequest",
             "AcceptAgreementPaymentRequest",
             "AcceptAgreementRequest",
@@ -24,85 +24,57 @@ const GROUPS: &[Group] = &[
             "RejectAgreementApproval",
             "StartAgreementApprovals",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &[
             "DescribeAgreement",
             "GetAgreementEntitlements",
             "GetAgreementTerms",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (agreementId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetAgreementCancellationRequest"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (agreementCancellationRequestId, agreementId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetAgreementPaymentRequest"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (paymentRequestId, agreementId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetBillingAdjustmentRequest"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (agreementId, billingAdjustmentRequestId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "Expansion requires request context (agreementId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetAgreementCancellationRequest"],
+        "Expansion requires request context (agreementCancellationRequestId, agreementId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetAgreementPaymentRequest"],
+        "Expansion requires request context (paymentRequestId, agreementId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetBillingAdjustmentRequest"],
+        "Expansion requires request context (agreementId, billingAdjustmentRequestId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "ListAgreementCancellationRequests",
             "ListAgreementPaymentRequests",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (partyType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListAgreementCharges", "ListBillingAdjustmentRequests"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &["ListAgreementInvoiceLineItems"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (agreementId, groupBy); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "Expansion requires request context (partyType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListAgreementCharges", "ListBillingAdjustmentRequests"],
+        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
+    ),
+    Group::defer(
+        &["ListAgreementInvoiceLineItems"],
+        "Expansion requires request context (agreementId, groupBy); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "GetAgreementApproval",
             "GetAgreementContacts",
             "GetAgreementRequest",
             "GetAgreementRequestApprovalPlans",
             "GetAgreementRequestTerms",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Requires agreement/request identifiers not produced by the reviewed SearchAgreements inventory binding; contact and request data remain unapproved.",
-        ),
-    },
-    Group {
-        operations: &["ListAgreementApprovals", "ListAgreementRequests"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Requires partyType and agreement-request context not supplied by a reviewed inventory root; no complete resource identity contract is approved.",
-        ),
-    },
+        "Requires agreement/request identifiers not produced by the reviewed SearchAgreements inventory binding; contact and request data remain unapproved.",
+    ),
+    Group::defer(
+        &["ListAgreementApprovals", "ListAgreementRequests"],
+        "Requires partyType and agreement-request context not supplied by a reviewed inventory root; no complete resource identity contract is approved.",
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[Resource {
