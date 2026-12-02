@@ -1,6 +1,10 @@
 use crate::inventory::StoreError;
 use std::num::NonZeroUsize;
 
+/// Changed rows per page at which writes switch from UNNEST binds to COPY staging.
+/// Smaller pages skip the per-commit temporary-table setup COPY staging needs.
+const DEFAULT_COPY_MIN_ROWS: usize = 256;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PgWriteConfig {
     max_connections: u32,
@@ -11,7 +15,7 @@ impl Default for PgWriteConfig {
     fn default() -> Self {
         Self {
             max_connections: 8,
-            copy_min_rows: 64,
+            copy_min_rows: DEFAULT_COPY_MIN_ROWS,
         }
     }
 }
@@ -27,7 +31,7 @@ impl PgWriteConfig {
         }
         Ok(Self {
             max_connections,
-            copy_min_rows: 64,
+            copy_min_rows: DEFAULT_COPY_MIN_ROWS,
         })
     }
 
