@@ -1,4 +1,4 @@
-use super::super::{empty, name, path};
+use super::super::{empty, lowering, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
     Binding, Identity, IdentityField, ItemSelector, NameError, OperationOverlay, OverlayClass,
@@ -136,13 +136,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         defer_reason: Some("Requires Resource ARN and returns only a Tags map; no response identity and no paginator. Need input-inherited attachment identity, tag merge semantics, and union fan-out across function/event-source-mapping/code-signing-config/capacity-provider/network-connector resource types accepted by TaggableResource. Current single-source binding cannot express the complete resource union.".to_owned()),
         ..empty()
     }),
-("AddLayerVersionPermission", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("AddPermission", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    })
+("AddLayerVersionPermission", lowering::denied(DenyReason::Mutating)),
+("AddPermission", lowering::denied(DenyReason::Mutating))
     ])
 }

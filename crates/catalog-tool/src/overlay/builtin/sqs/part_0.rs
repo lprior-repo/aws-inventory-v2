@@ -1,4 +1,4 @@
-use super::super::{empty, name, path};
+use super::super::{empty, lowering, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
     ArnResourceKind, Binding, Emission, FixedValue, Identity, ItemSelector, MapKeyExclusion,
@@ -8,38 +8,14 @@ use crate::overlay::{
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-("AddPermission", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("CancelMessageMoveTask", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("ChangeMessageVisibility", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("ChangeMessageVisibilityBatch", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("CreateQueue", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("DeleteMessage", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("DeleteMessageBatch", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("DeleteQueue", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
+("AddPermission", lowering::denied(DenyReason::Mutating)),
+("CancelMessageMoveTask", lowering::denied(DenyReason::Mutating)),
+("ChangeMessageVisibility", lowering::denied(DenyReason::Mutating)),
+("ChangeMessageVisibilityBatch", lowering::denied(DenyReason::Mutating)),
+("CreateQueue", lowering::denied(DenyReason::Mutating)),
+("DeleteMessage", lowering::denied(DenyReason::Mutating)),
+("DeleteMessageBatch", lowering::denied(DenyReason::Mutating)),
+("DeleteQueue", lowering::denied(DenyReason::Mutating)),
 ("GetQueueAttributes", OperationOverlay {
         class: Some(OverlayClass::Expand),
         scope: Some(Scope::Region),
@@ -86,29 +62,11 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
         ..empty()
     }),
-("PurgeQueue", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("ReceiveMessage", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("RemovePermission", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("SendMessage", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("SendMessageBatch", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("SetQueueAttributes", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    })
+("PurgeQueue", lowering::denied(DenyReason::Mutating)),
+("ReceiveMessage", lowering::denied(DenyReason::Mutating)),
+("RemovePermission", lowering::denied(DenyReason::Mutating)),
+("SendMessage", lowering::denied(DenyReason::Mutating)),
+("SendMessageBatch", lowering::denied(DenyReason::Mutating)),
+("SetQueueAttributes", lowering::denied(DenyReason::Mutating))
     ])
 }
