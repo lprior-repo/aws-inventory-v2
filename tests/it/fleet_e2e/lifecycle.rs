@@ -9,7 +9,7 @@ use anyhow::{Context, Result, ensure};
 use inventory_control::JobState;
 use serde_json::{Value, json};
 
-use crate::{
+use crate::fleet_e2e::{
     DEADLINE, FIRST, SECOND,
     fixture::number,
     peer::{Behavior, Phase, Script},
@@ -148,8 +148,10 @@ async fn changed_and_denied(
         "denied continuation advanced absence or deleted a prior resource"
     );
     ensure!(
-        crate::fixture::outcome(denied.report.get("fleet").context("fleet report")?, SECOND)?
-            == "complete",
+        crate::fleet_e2e::fixture::outcome(
+            denied.report.get("fleet").context("fleet report")?,
+            SECOND
+        )? == "complete",
         "denied account blocked its sibling"
     );
     evidence.push(json!({"phase":"denied_missing","terminal_partial_state_verified_us":denied.started.elapsed().as_micros(),"missing_complete":1,"complete":false}));

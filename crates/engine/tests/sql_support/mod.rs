@@ -1,4 +1,4 @@
-use crate::postgres_support::{TestResult, registry};
+use super::postgres_support::{TestResult, registry};
 use futures_util::FutureExt;
 use inventory_engine::{
     inventory::{DatabaseUrl, PgStore, PgWriteConfig},

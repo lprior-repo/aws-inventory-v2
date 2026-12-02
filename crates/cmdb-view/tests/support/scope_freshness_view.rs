@@ -1,4 +1,4 @@
-use crate::script::{Expected, TestResult};
+use super::script::{Expected, TestResult};
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Row};
 

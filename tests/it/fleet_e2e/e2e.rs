@@ -19,7 +19,7 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 
-use crate::{
+use crate::fleet_e2e::{
     FIRST, SECOND, fixture,
     lifecycle::assertions::{self, Image},
     peer::{Behavior, Phase, Script},

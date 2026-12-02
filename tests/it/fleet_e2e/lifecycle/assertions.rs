@@ -5,7 +5,7 @@ use inventory_core::record::{MapRef, ValueRef};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::{FIRST, SECOND, catalog, fixture::number, peer, read, state::Session};
+use crate::fleet_e2e::{FIRST, SECOND, catalog, fixture::number, peer, read, state::Session};
 
 pub(crate) type Checkpoint = (String, Option<Vec<u8>>, i64, i64, i64, i64);
 

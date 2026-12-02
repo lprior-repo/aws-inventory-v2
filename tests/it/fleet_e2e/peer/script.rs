@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use super::{Request, Scenario, protocol};
-use crate::{FIRST, SECOND};
+use crate::fleet_e2e::{FIRST, SECOND};
 
 const ATTEMPT_LIMIT: usize = 256;
 
@@ -118,7 +118,7 @@ impl Script {
     }
 
     pub(crate) async fn blocked(&self) -> Result<()> {
-        tokio::time::timeout(crate::DEADLINE, self.gate.entered.cancelled()).await?;
+        tokio::time::timeout(crate::fleet_e2e::DEADLINE, self.gate.entered.cancelled()).await?;
         Ok(())
     }
 
