@@ -1,69 +1,41 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation(
-        "sesv2",
-        "ListDeliverabilityTestReports",
-        "AWS::ApiOnly::SESDeliverabilityTestReport",
-    ),
-    operation(
-        "sesv2",
-        "ListRecommendations",
-        "AWS::ApiOnly::SESRecommendation",
-    ),
-    operation(
-        "shield",
-        "ListProtectionGroups",
-        "AWS::Shield::ProtectionGroup",
-    ),
-    operation("shield", "ListProtections", "AWS::Shield::Protection"),
-    operation("shield", "ListAttacks", "AWS::ApiOnly::ShieldAttack"),
-    operation(
-        "signer",
-        "ListSigningProfiles",
-        "AWS::Signer::SigningProfile",
-    ),
-    operation(
-        "signer",
-        "ListSigningJobs",
-        "AWS::ApiOnly::SignerSigningJob",
-    ),
-    operation("simpledbv2", "ListExports", "AWS::ApiOnly::SimpleDBExport"),
-    operation(
-        "snow-device-management",
-        "ListDevices",
-        "AWS::ApiOnly::SnowDevice",
-    ),
-    operation(
-        "snow-device-management",
-        "ListTasks",
-        "AWS::ApiOnly::SnowDeviceTask",
-    ),
-    operation("snowball", "ListClusters", "AWS::ApiOnly::SnowballCluster"),
-    operation("snowball", "ListJobs", "AWS::ApiOnly::SnowballJob"),
-    operation(
-        "snowball",
-        "ListLongTermPricing",
-        "AWS::ApiOnly::SnowballLongTermRental",
-    ),
-    operation(
-        "socialmessaging",
-        "ListLinkedWhatsAppBusinessAccounts",
-        "AWS::ApiOnly::WhatsAppBusinessAccount",
-    ),
-    operation(
-        "ssm",
-        "DescribeInstanceInformation",
-        "AWS::ApiOnly::SSMManagedInstance",
-    ),
-    operation(
-        "ssm",
-        "DescribeMaintenanceWindows",
-        "AWS::SSM::MaintenanceWindow",
-    ),
-    operation("ssm", "DescribeParameters", "AWS::SSM::Parameter"),
-    operation("ssm", "DescribePatchBaselines", "AWS::SSM::PatchBaseline"),
-    operation("ssm", "ListAssociations", "AWS::SSM::Association"),
-    operation("ssm", "ListOpsMetadata", "AWS::ApiOnly::SSMOpsMetadata"),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "sesv2" => {
+        "ListDeliverabilityTestReports" => "AWS::ApiOnly::SESDeliverabilityTestReport",
+        "ListRecommendations" => "AWS::ApiOnly::SESRecommendation",
+    },
+    "shield" => {
+        "ListProtectionGroups" => "AWS::Shield::ProtectionGroup",
+        "ListProtections" => "AWS::Shield::Protection",
+        "ListAttacks" => "AWS::ApiOnly::ShieldAttack",
+    },
+    "signer" => {
+        "ListSigningProfiles" => "AWS::Signer::SigningProfile",
+        "ListSigningJobs" => "AWS::ApiOnly::SignerSigningJob",
+    },
+    "simpledbv2" => {
+        "ListExports" => "AWS::ApiOnly::SimpleDBExport",
+    },
+    "snow-device-management" => {
+        "ListDevices" => "AWS::ApiOnly::SnowDevice",
+        "ListTasks" => "AWS::ApiOnly::SnowDeviceTask",
+    },
+    "snowball" => {
+        "ListClusters" => "AWS::ApiOnly::SnowballCluster",
+        "ListJobs" => "AWS::ApiOnly::SnowballJob",
+        "ListLongTermPricing" => "AWS::ApiOnly::SnowballLongTermRental",
+    },
+    "socialmessaging" => {
+        "ListLinkedWhatsAppBusinessAccounts" => "AWS::ApiOnly::WhatsAppBusinessAccount",
+    },
+    "ssm" => {
+        "DescribeInstanceInformation" => "AWS::ApiOnly::SSMManagedInstance",
+        "DescribeMaintenanceWindows" => "AWS::SSM::MaintenanceWindow",
+        "DescribeParameters" => "AWS::SSM::Parameter",
+        "DescribePatchBaselines" => "AWS::SSM::PatchBaseline",
+        "ListAssociations" => "AWS::SSM::Association",
+        "ListOpsMetadata" => "AWS::ApiOnly::SSMOpsMetadata",
+    },
 ];

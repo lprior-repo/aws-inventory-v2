@@ -1,101 +1,33 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation(
-        "redshift",
-        "DescribeTableRestoreStatus",
-        "AWS::ApiOnly::RedshiftTableRestore",
-    ),
-    operation(
-        "redshift",
-        "DescribeClusterDbRevisions",
-        "AWS::Redshift::Cluster",
-    ),
-    operation(
-        "redshift",
-        "ListRecommendations",
-        "AWS::ApiOnly::RedshiftRecommendation",
-    ),
-    operation(
-        "redshift-serverless",
-        "ListNamespaces",
-        "AWS::RedshiftServerless::Namespace",
-    ),
-    operation(
-        "redshift-serverless",
-        "ListWorkgroups",
-        "AWS::RedshiftServerless::Workgroup",
-    ),
-    operation(
-        "redshift-serverless",
-        "ListSnapshots",
-        "AWS::RedshiftServerless::Snapshot",
-    ),
-    operation(
-        "redshift-serverless",
-        "ListEndpointAccess",
-        "AWS::ApiOnly::RedshiftServerlessEndpointAccess",
-    ),
-    operation(
-        "redshift-serverless",
-        "ListScheduledActions",
-        "AWS::ApiOnly::RedshiftServerlessScheduledAction",
-    ),
-    operation(
-        "redshift-serverless",
-        "ListUsageLimits",
-        "AWS::ApiOnly::RedshiftServerlessUsageLimit",
-    ),
-    operation(
-        "redshift-serverless",
-        "ListReservations",
-        "AWS::ApiOnly::RedshiftServerlessReservation",
-    ),
-    operation(
-        "redshift-serverless",
-        "ListCustomDomainAssociations",
-        "AWS::ApiOnly::RedshiftServerlessCustomDomainAssociation",
-    ),
-    operation(
-        "redshift-serverless",
-        "ListManagedWorkgroups",
-        "AWS::ApiOnly::RedshiftServerlessManagedWorkgroup",
-    ),
-    operation(
-        "redshift-serverless",
-        "ListRecoveryPoints",
-        "AWS::ApiOnly::RedshiftServerlessRecoveryPoint",
-    ),
-    operation(
-        "redshift-serverless",
-        "ListSnapshotCopyConfigurations",
-        "AWS::ApiOnly::RedshiftServerlessSnapshotCopyConfiguration",
-    ),
-    operation(
-        "redshift-serverless",
-        "ListTableRestoreStatus",
-        "AWS::ApiOnly::RedshiftServerlessTableRestore",
-    ),
-    operation(
-        "rekognition",
-        "ListCollections",
-        "AWS::Rekognition::Collection",
-    ),
-    operation(
-        "rekognition",
-        "DescribeProjects",
-        "AWS::Rekognition::Project",
-    ),
-    operation(
-        "rekognition",
-        "ListStreamProcessors",
-        "AWS::Rekognition::StreamProcessor",
-    ),
-    operation(
-        "rekognition",
-        "ListMediaAnalysisJobs",
-        "AWS::ApiOnly::RekognitionMediaAnalysisJob",
-    ),
-    operation("repostspace", "ListSpaces", "AWS::ApiOnly::RePostSpace"),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "redshift" => {
+        "DescribeTableRestoreStatus" => "AWS::ApiOnly::RedshiftTableRestore",
+        "DescribeClusterDbRevisions" => "AWS::Redshift::Cluster",
+        "ListRecommendations" => "AWS::ApiOnly::RedshiftRecommendation",
+    },
+    "redshift-serverless" => {
+        "ListNamespaces" => "AWS::RedshiftServerless::Namespace",
+        "ListWorkgroups" => "AWS::RedshiftServerless::Workgroup",
+        "ListSnapshots" => "AWS::RedshiftServerless::Snapshot",
+        "ListEndpointAccess" => "AWS::ApiOnly::RedshiftServerlessEndpointAccess",
+        "ListScheduledActions" => "AWS::ApiOnly::RedshiftServerlessScheduledAction",
+        "ListUsageLimits" => "AWS::ApiOnly::RedshiftServerlessUsageLimit",
+        "ListReservations" => "AWS::ApiOnly::RedshiftServerlessReservation",
+        "ListCustomDomainAssociations" => "AWS::ApiOnly::RedshiftServerlessCustomDomainAssociation",
+        "ListManagedWorkgroups" => "AWS::ApiOnly::RedshiftServerlessManagedWorkgroup",
+        "ListRecoveryPoints" => "AWS::ApiOnly::RedshiftServerlessRecoveryPoint",
+        "ListSnapshotCopyConfigurations" => "AWS::ApiOnly::RedshiftServerlessSnapshotCopyConfiguration",
+        "ListTableRestoreStatus" => "AWS::ApiOnly::RedshiftServerlessTableRestore",
+    },
+    "rekognition" => {
+        "ListCollections" => "AWS::Rekognition::Collection",
+        "DescribeProjects" => "AWS::Rekognition::Project",
+        "ListStreamProcessors" => "AWS::Rekognition::StreamProcessor",
+        "ListMediaAnalysisJobs" => "AWS::ApiOnly::RekognitionMediaAnalysisJob",
+    },
+    "repostspace" => {
+        "ListSpaces" => "AWS::ApiOnly::RePostSpace",
+    },
 ];

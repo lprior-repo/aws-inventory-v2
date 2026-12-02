@@ -1,100 +1,54 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation(
-        "pinpoint-sms-voice-v2",
-        "DescribeVerifiedDestinationNumbers",
-        "AWS::SMSVOICE::VerifiedDestinationNumber",
-    ),
-    operation(
-        "pinpoint-sms-voice",
-        "ListConfigurationSets",
-        "AWS::ApiOnly::PinpointSmsVoiceConfigurationSet",
-    ),
-    operation("pinpoint", "GetApps", "AWS::Pinpoint::App"),
-    operation(
-        "pinpoint",
-        "GetRecommenderConfigurations",
-        "AWS::ApiOnly::PinpointRecommenderConfiguration",
-    ),
-    operation("pipes", "ListPipes", "AWS::Pipes::Pipe"),
-    operation("proton", "ListComponents", "AWS::ApiOnly::ProtonComponent"),
-    operation(
-        "proton",
-        "ListEnvironmentTemplates",
-        "AWS::Proton::EnvironmentTemplate",
-    ),
-    operation(
-        "proton",
-        "ListEnvironments",
-        "AWS::ApiOnly::ProtonEnvironment",
-    ),
-    operation(
-        "proton",
-        "ListRepositories",
-        "AWS::ApiOnly::ProtonRepository",
-    ),
-    operation(
-        "proton",
-        "ListServiceInstances",
-        "AWS::ApiOnly::ProtonServiceInstance",
-    ),
-    operation(
-        "proton",
-        "ListServiceTemplates",
-        "AWS::Proton::ServiceTemplate",
-    ),
-    operation("proton", "ListServices", "AWS::ApiOnly::ProtonService"),
-    operation("polly", "ListLexicons", "AWS::ApiOnly::PollyLexicon"),
-    operation(
-        "marketplace-agreement",
-        "SearchAgreements",
-        "AWS::ApiOnly::MarketplaceAgreement",
-    ),
-    operation(
-        "partnercentral-revenue-measurement",
-        "ListRevenueAttributions",
-        "AWS::ApiOnly::PartnerRevenueAttribution",
-    ),
-    operation(
-        "partnercentral-revenue-measurement",
-        "ListMarketplaceRevenueShares",
-        "AWS::ApiOnly::PartnerMarketplaceRevenueShare",
-    ),
-    operation(
-        "partnercentral-selling",
-        "ListSolutions",
-        "AWS::ApiOnly::PartnerSolution",
-    ),
-    operation(
-        "partnercentral-selling",
-        "ListEngagements",
-        "AWS::ApiOnly::PartnerEngagement",
-    ),
-    operation(
-        "pricing-plan-manager",
-        "ListSubscriptions",
-        "AWS::ApiOnly::FlatRatePricingSubscription",
-    ),
-    operation(
-        "network-firewall",
-        "ListContainerAssociations",
-        "AWS::NetworkFirewall::ContainerAssociation",
-    ),
-    operation(
-        "personalize",
-        "ListSolutionVersions",
-        "AWS::ApiOnly::PersonalizeSolutionVersion",
-    ),
-    operation(
-        "pinpoint-sms-voice-v2",
-        "DescribeNotifyConfigurations",
-        "AWS::SMSVOICE::NotifyConfiguration",
-    ),
-    operation(
-        "pinpoint-sms-voice-v2",
-        "DescribeRcsAgents",
-        "AWS::SMSVOICE::RcsAgent",
-    ),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "pinpoint-sms-voice-v2" => {
+        "DescribeVerifiedDestinationNumbers" => "AWS::SMSVOICE::VerifiedDestinationNumber",
+    },
+    "pinpoint-sms-voice" => {
+        "ListConfigurationSets" => "AWS::ApiOnly::PinpointSmsVoiceConfigurationSet",
+    },
+    "pinpoint" => {
+        "GetApps" => "AWS::Pinpoint::App",
+        "GetRecommenderConfigurations" => "AWS::ApiOnly::PinpointRecommenderConfiguration",
+    },
+    "pipes" => {
+        "ListPipes" => "AWS::Pipes::Pipe",
+    },
+    "proton" => {
+        "ListComponents" => "AWS::ApiOnly::ProtonComponent",
+        "ListEnvironmentTemplates" => "AWS::Proton::EnvironmentTemplate",
+        "ListEnvironments" => "AWS::ApiOnly::ProtonEnvironment",
+        "ListRepositories" => "AWS::ApiOnly::ProtonRepository",
+        "ListServiceInstances" => "AWS::ApiOnly::ProtonServiceInstance",
+        "ListServiceTemplates" => "AWS::Proton::ServiceTemplate",
+        "ListServices" => "AWS::ApiOnly::ProtonService",
+    },
+    "polly" => {
+        "ListLexicons" => "AWS::ApiOnly::PollyLexicon",
+    },
+    "marketplace-agreement" => {
+        "SearchAgreements" => "AWS::ApiOnly::MarketplaceAgreement",
+    },
+    "partnercentral-revenue-measurement" => {
+        "ListRevenueAttributions" => "AWS::ApiOnly::PartnerRevenueAttribution",
+        "ListMarketplaceRevenueShares" => "AWS::ApiOnly::PartnerMarketplaceRevenueShare",
+    },
+    "partnercentral-selling" => {
+        "ListSolutions" => "AWS::ApiOnly::PartnerSolution",
+        "ListEngagements" => "AWS::ApiOnly::PartnerEngagement",
+    },
+    "pricing-plan-manager" => {
+        "ListSubscriptions" => "AWS::ApiOnly::FlatRatePricingSubscription",
+    },
+    "network-firewall" => {
+        "ListContainerAssociations" => "AWS::NetworkFirewall::ContainerAssociation",
+    },
+    "personalize" => {
+        "ListSolutionVersions" => "AWS::ApiOnly::PersonalizeSolutionVersion",
+    },
+    "pinpoint-sms-voice-v2" => {
+        "DescribeNotifyConfigurations" => "AWS::SMSVOICE::NotifyConfiguration",
+        "DescribeRcsAgents" => "AWS::SMSVOICE::RcsAgent",
+    },
 ];

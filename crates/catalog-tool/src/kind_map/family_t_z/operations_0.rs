@@ -1,75 +1,41 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation("textract", "ListAdapters", "AWS::Textract::Adapter"),
-    operation(
-        "textract",
-        "ListAdapterVersions",
-        "AWS::ApiOnly::TextractAdapterVersion",
-    ),
-    operation("textract", "ListProjects", "AWS::ApiOnly::TextractProject"),
-    operation(
-        "timestream-influxdb",
-        "ListDbBackups",
-        "AWS::Timestream::InfluxDBBackup",
-    ),
-    operation(
-        "timestream-influxdb",
-        "ListDbClusters",
-        "AWS::Timestream::InfluxDBCluster",
-    ),
-    operation(
-        "timestream-influxdb",
-        "ListDbInstances",
-        "AWS::Timestream::InfluxDBInstance",
-    ),
-    operation(
-        "timestream-influxdb",
-        "ListDbParameterGroups",
-        "AWS::ApiOnly::TimestreamInfluxDBParameterGroup",
-    ),
-    operation(
-        "transcribe",
-        "ListVocabularies",
-        "AWS::Transcribe::Vocabulary",
-    ),
-    operation(
-        "transcribe",
-        "ListMedicalVocabularies",
-        "AWS::Transcribe::MedicalVocabulary",
-    ),
-    operation(
-        "transcribe",
-        "ListVocabularyFilters",
-        "AWS::Transcribe::VocabularyFilter",
-    ),
-    operation("transfer", "DescribeAgreement", "AWS::Transfer::Agreement"),
-    operation("transfer", "ListCertificates", "AWS::Transfer::Certificate"),
-    operation("transfer", "ListConnectors", "AWS::Transfer::Connector"),
-    operation("transfer", "ListProfiles", "AWS::Transfer::Profile"),
-    operation("transfer", "ListServers", "AWS::Transfer::Server"),
-    operation("transfer", "ListWebApps", "AWS::Transfer::WebApp"),
-    operation("transfer", "ListWorkflows", "AWS::Transfer::Workflow"),
-    operation(
-        "translate",
-        "ListParallelData",
-        "AWS::Translate::ParallelData",
-    ),
-    operation(
-        "translate",
-        "ListTerminologies",
-        "AWS::Translate::Terminology",
-    ),
-    operation(
-        "verifiedpermissions",
-        "ListPolicyStores",
-        "AWS::VerifiedPermissions::PolicyStore",
-    ),
-    operation(
-        "verifiedpermissions",
-        "ListPolicyStoreAliases",
-        "AWS::VerifiedPermissions::PolicyStoreAlias",
-    ),
-    operation("voice-id", "ListDomains", "AWS::VoiceID::Domain"),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "textract" => {
+        "ListAdapters" => "AWS::Textract::Adapter",
+        "ListAdapterVersions" => "AWS::ApiOnly::TextractAdapterVersion",
+        "ListProjects" => "AWS::ApiOnly::TextractProject",
+    },
+    "timestream-influxdb" => {
+        "ListDbBackups" => "AWS::Timestream::InfluxDBBackup",
+        "ListDbClusters" => "AWS::Timestream::InfluxDBCluster",
+        "ListDbInstances" => "AWS::Timestream::InfluxDBInstance",
+        "ListDbParameterGroups" => "AWS::ApiOnly::TimestreamInfluxDBParameterGroup",
+    },
+    "transcribe" => {
+        "ListVocabularies" => "AWS::Transcribe::Vocabulary",
+        "ListMedicalVocabularies" => "AWS::Transcribe::MedicalVocabulary",
+        "ListVocabularyFilters" => "AWS::Transcribe::VocabularyFilter",
+    },
+    "transfer" => {
+        "DescribeAgreement" => "AWS::Transfer::Agreement",
+        "ListCertificates" => "AWS::Transfer::Certificate",
+        "ListConnectors" => "AWS::Transfer::Connector",
+        "ListProfiles" => "AWS::Transfer::Profile",
+        "ListServers" => "AWS::Transfer::Server",
+        "ListWebApps" => "AWS::Transfer::WebApp",
+        "ListWorkflows" => "AWS::Transfer::Workflow",
+    },
+    "translate" => {
+        "ListParallelData" => "AWS::Translate::ParallelData",
+        "ListTerminologies" => "AWS::Translate::Terminology",
+    },
+    "verifiedpermissions" => {
+        "ListPolicyStores" => "AWS::VerifiedPermissions::PolicyStore",
+        "ListPolicyStoreAliases" => "AWS::VerifiedPermissions::PolicyStoreAlias",
+    },
+    "voice-id" => {
+        "ListDomains" => "AWS::VoiceID::Domain",
+    },
 ];

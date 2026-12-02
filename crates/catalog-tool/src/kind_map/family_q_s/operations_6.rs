@@ -1,85 +1,27 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation(
-        "sagemaker",
-        "ListNotebookInstanceLifecycleConfigs",
-        "AWS::SageMaker::NotebookInstanceLifecycleConfig",
-    ),
-    operation("sagemaker", "ListDomains", "AWS::SageMaker::Domain"),
-    operation(
-        "sagemaker",
-        "ListUserProfiles",
-        "AWS::SageMaker::UserProfile",
-    ),
-    operation("sagemaker", "ListSpaces", "AWS::SageMaker::Space"),
-    operation(
-        "sagemaker",
-        "ListFeatureGroups",
-        "AWS::SageMaker::FeatureGroup",
-    ),
-    operation(
-        "sagemaker",
-        "ListModelPackageGroups",
-        "AWS::SageMaker::ModelPackageGroup",
-    ),
-    operation("sagemaker", "ListPipelines", "AWS::SageMaker::Pipeline"),
-    operation(
-        "sagemaker",
-        "ListExperiments",
-        "AWS::ApiOnly::SageMakerExperiment",
-    ),
-    operation("sagemaker", "ListTrials", "AWS::ApiOnly::SageMakerTrial"),
-    operation("sagemaker", "ListImages", "AWS::SageMaker::Image"),
-    operation(
-        "sagemaker",
-        "ListClusters",
-        "AWS::ApiOnly::SageMakerCluster",
-    ),
-    operation(
-        "sagemaker",
-        "ListDeviceFleets",
-        "AWS::SageMaker::DeviceFleet",
-    ),
-    operation(
-        "sagemaker",
-        "ListMlflowTrackingServers",
-        "AWS::SageMaker::MlflowTrackingServer",
-    ),
-    operation(
-        "sagemaker",
-        "ListMlflowApps",
-        "AWS::ApiOnly::SageMakerMlflowApp",
-    ),
-    operation(
-        "sagemaker",
-        "ListInferenceComponents",
-        "AWS::SageMaker::InferenceComponent",
-    ),
-    operation(
-        "sagemaker",
-        "ListAlgorithms",
-        "AWS::ApiOnly::SageMakerAlgorithm",
-    ),
-    operation(
-        "sagemaker",
-        "ListAutoMLJobs",
-        "AWS::ApiOnly::SageMakerAutoMLJob",
-    ),
-    operation(
-        "sagemaker",
-        "ListClusterSchedulerConfigs",
-        "AWS::SageMaker::ClusterSchedulerConfig",
-    ),
-    operation(
-        "sagemaker",
-        "ListCompilationJobs",
-        "AWS::ApiOnly::SageMakerCompilationJob",
-    ),
-    operation(
-        "sagemaker",
-        "ListComputeQuotas",
-        "AWS::SageMaker::ComputeQuota",
-    ),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "sagemaker" => {
+        "ListNotebookInstanceLifecycleConfigs" => "AWS::SageMaker::NotebookInstanceLifecycleConfig",
+        "ListDomains" => "AWS::SageMaker::Domain",
+        "ListUserProfiles" => "AWS::SageMaker::UserProfile",
+        "ListSpaces" => "AWS::SageMaker::Space",
+        "ListFeatureGroups" => "AWS::SageMaker::FeatureGroup",
+        "ListModelPackageGroups" => "AWS::SageMaker::ModelPackageGroup",
+        "ListPipelines" => "AWS::SageMaker::Pipeline",
+        "ListExperiments" => "AWS::ApiOnly::SageMakerExperiment",
+        "ListTrials" => "AWS::ApiOnly::SageMakerTrial",
+        "ListImages" => "AWS::SageMaker::Image",
+        "ListClusters" => "AWS::ApiOnly::SageMakerCluster",
+        "ListDeviceFleets" => "AWS::SageMaker::DeviceFleet",
+        "ListMlflowTrackingServers" => "AWS::SageMaker::MlflowTrackingServer",
+        "ListMlflowApps" => "AWS::ApiOnly::SageMakerMlflowApp",
+        "ListInferenceComponents" => "AWS::SageMaker::InferenceComponent",
+        "ListAlgorithms" => "AWS::ApiOnly::SageMakerAlgorithm",
+        "ListAutoMLJobs" => "AWS::ApiOnly::SageMakerAutoMLJob",
+        "ListClusterSchedulerConfigs" => "AWS::SageMaker::ClusterSchedulerConfig",
+        "ListCompilationJobs" => "AWS::ApiOnly::SageMakerCompilationJob",
+        "ListComputeQuotas" => "AWS::SageMaker::ComputeQuota",
+    },
 ];

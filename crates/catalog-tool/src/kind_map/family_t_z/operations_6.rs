@@ -1,85 +1,31 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation("waf", "GetXssMatchSet", "AWS::WAF::XssMatchSet"),
-    operation(
-        "waf-regional",
-        "GetByteMatchSet",
-        "AWS::WAFRegional::ByteMatchSet",
-    ),
-    operation(
-        "waf-regional",
-        "GetGeoMatchSet",
-        "AWS::WAFRegional::GeoMatchSet",
-    ),
-    operation("waf-regional", "GetIPSet", "AWS::WAFRegional::IPSet"),
-    operation(
-        "waf-regional",
-        "GetRateBasedRule",
-        "AWS::WAFRegional::RateBasedRule",
-    ),
-    operation(
-        "waf-regional",
-        "GetRegexMatchSet",
-        "AWS::ApiOnly::WAFRegionalRegexMatchSet",
-    ),
-    operation(
-        "waf-regional",
-        "GetRegexPatternSet",
-        "AWS::WAFRegional::RegexPatternSet",
-    ),
-    operation(
-        "waf-regional",
-        "GetRuleGroup",
-        "AWS::ApiOnly::WAFRegionalRuleGroup",
-    ),
-    operation("waf-regional", "GetRule", "AWS::WAFRegional::Rule"),
-    operation(
-        "waf-regional",
-        "GetSizeConstraintSet",
-        "AWS::WAFRegional::SizeConstraintSet",
-    ),
-    operation(
-        "waf-regional",
-        "GetSqlInjectionMatchSet",
-        "AWS::WAFRegional::SqlInjectionMatchSet",
-    ),
-    operation("waf-regional", "GetWebACL", "AWS::WAFRegional::WebACL"),
-    operation(
-        "waf-regional",
-        "GetXssMatchSet",
-        "AWS::WAFRegional::XssMatchSet",
-    ),
-    operation(
-        "vpc-lattice",
-        "GetDomainVerification",
-        "AWS::VpcLattice::DomainVerification",
-    ),
-    operation(
-        "vpc-lattice",
-        "GetResourceConfiguration",
-        "AWS::VpcLattice::ResourceConfiguration",
-    ),
-    operation(
-        "vpc-lattice",
-        "GetResourceGateway",
-        "AWS::VpcLattice::ResourceGateway",
-    ),
-    operation(
-        "vpc-lattice",
-        "GetServiceNetworkResourceAssociation",
-        "AWS::VpcLattice::ServiceNetworkResourceAssociation",
-    ),
-    operation(
-        "vpc-lattice",
-        "GetServiceNetwork",
-        "AWS::VpcLattice::ServiceNetwork",
-    ),
-    operation("vpc-lattice", "GetService", "AWS::VpcLattice::Service"),
-    operation(
-        "vpc-lattice",
-        "GetTargetGroup",
-        "AWS::VpcLattice::TargetGroup",
-    ),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "waf" => {
+        "GetXssMatchSet" => "AWS::WAF::XssMatchSet",
+    },
+    "waf-regional" => {
+        "GetByteMatchSet" => "AWS::WAFRegional::ByteMatchSet",
+        "GetGeoMatchSet" => "AWS::WAFRegional::GeoMatchSet",
+        "GetIPSet" => "AWS::WAFRegional::IPSet",
+        "GetRateBasedRule" => "AWS::WAFRegional::RateBasedRule",
+        "GetRegexMatchSet" => "AWS::ApiOnly::WAFRegionalRegexMatchSet",
+        "GetRegexPatternSet" => "AWS::WAFRegional::RegexPatternSet",
+        "GetRuleGroup" => "AWS::ApiOnly::WAFRegionalRuleGroup",
+        "GetRule" => "AWS::WAFRegional::Rule",
+        "GetSizeConstraintSet" => "AWS::WAFRegional::SizeConstraintSet",
+        "GetSqlInjectionMatchSet" => "AWS::WAFRegional::SqlInjectionMatchSet",
+        "GetWebACL" => "AWS::WAFRegional::WebACL",
+        "GetXssMatchSet" => "AWS::WAFRegional::XssMatchSet",
+    },
+    "vpc-lattice" => {
+        "GetDomainVerification" => "AWS::VpcLattice::DomainVerification",
+        "GetResourceConfiguration" => "AWS::VpcLattice::ResourceConfiguration",
+        "GetResourceGateway" => "AWS::VpcLattice::ResourceGateway",
+        "GetServiceNetworkResourceAssociation" => "AWS::VpcLattice::ServiceNetworkResourceAssociation",
+        "GetServiceNetwork" => "AWS::VpcLattice::ServiceNetwork",
+        "GetService" => "AWS::VpcLattice::Service",
+        "GetTargetGroup" => "AWS::VpcLattice::TargetGroup",
+    },
 ];
