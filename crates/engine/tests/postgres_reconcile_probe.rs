@@ -4,7 +4,7 @@ mod postgres_support;
 
 use inventory_core::inventory::{Observation, ScopeOutcome};
 use inventory_core::record::{Exclusions, Value};
-use inventory_engine::inventory::{DatabaseUrl, PgStore};
+use inventory_engine::inventory::PgStore;
 use postgres_support::{TestResult, registry};
 use sqlx::PgPool;
 use std::time::Instant;
@@ -19,7 +19,7 @@ async fn reference_free_changed_page_probe() -> TestResult {
     pages::run(measure).await
 }
 
-async fn measure(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn measure(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     sqlx::query("CREATE EXTENSION pg_stat_statements")
         .execute(pool)
         .await?;
@@ -93,7 +93,7 @@ async fn reference_free_updates_do_not_pay_for_empty_graph_staging() -> TestResu
     pages::run(statement_budget).await
 }
 
-async fn statement_budget(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn statement_budget(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     sqlx::query("CREATE EXTENSION pg_stat_statements")
         .execute(pool)
         .await?;

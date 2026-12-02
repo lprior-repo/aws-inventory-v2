@@ -1,7 +1,7 @@
 use super::{TestResult, pages};
 use inventory_core::inventory::{Tag, TagCoverage, TagObservation};
 use inventory_core::record::Exclusions;
-use inventory_engine::inventory::{DatabaseUrl, PageCommit, PgStore, StoreError, WorkLease};
+use inventory_engine::inventory::{PageCommit, PgStore, StoreError, WorkLease};
 use sqlx::PgPool;
 
 #[tokio::test]
@@ -11,7 +11,7 @@ async fn given_late_queue_failure_when_page_commits_then_every_page_write_rolls_
     pages::run(rollback).await
 }
 
-async fn rollback(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn rollback(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let lease = pages::seed(store, "rollback").await?;
     sqlx::query(
         "ALTER TABLE inventory.work_queue ADD CONSTRAINT reject_page_token CHECK(token IS NULL)",
@@ -86,7 +86,7 @@ async fn given_repeated_digest_when_page_commits_then_scope_is_partial_and_stops
     pages::run(repeated).await
 }
 
-async fn repeated(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn repeated(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let lease = pages::seed(store, "repeated").await?;
     let observation = pages::observation("same", [], Exclusions::none())?;
     store
@@ -119,7 +119,7 @@ async fn given_expired_generation_when_page_commits_then_stale_writer_cannot_mut
     pages::run(stale).await
 }
 
-async fn stale(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn stale(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let expired = pages::seed(store, "stale").await?;
     let current = pages::claim(store, "stale", 10_002).await?;
     let observation = pages::observation("stale", [], Exclusions::none())?;

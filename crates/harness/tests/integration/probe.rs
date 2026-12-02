@@ -41,7 +41,7 @@ use inventory_core::catalog::runtime::RuntimeCatalog;
 use server::{Server, TestResult};
 
 const PROTOCOL_TOTAL: &str =
-    "protocol awsJson1_1 items 2 empty 1 unsupported 1 failed 1 skipped-child 0";
+    "protocol awsJson1_1 items 1 empty 1 unsupported 1 failed 1 skipped-child 0";
 
 fn sorted_targets(requests: &[String]) -> TestResult<Vec<&str>> {
     let mut targets = requests
@@ -55,7 +55,7 @@ fn sorted_targets(requests: &[String]) -> TestResult<Vec<&str>> {
 fn assert_outcome_report(report: &str) -> TestResult {
     let mut rows = report.lines();
     for prefix in [
-        "cognito-identity-provider ListIdentityProviders awsJson1_1 failed decode shape=Output ",
+        "cognito-identity-provider ListIdentityProviders awsJson1_1 failed decode shape=ListIdentityProvidersResponse ",
         "cognito-identity-provider ListResourceServers awsJson1_1 unsupported ",
     ] {
         let row = rows.next().ok_or("outcome report omitted a failure row")?;
@@ -75,7 +75,7 @@ fn assert_outcome_report(report: &str) -> TestResult {
     assert_eq!(
         rows.collect::<Vec<_>>(),
         [
-            "total items 2",
+            "total items 1",
             "total empty 1",
             "total unsupported 1",
             "total failed 1",
@@ -185,7 +185,7 @@ async fn given_report_symlink_to_future_receipt_when_comparing_then_neither_is_w
         "2026-11-24T00:00:00Z",
     ]);
     let bodies = [
-        r#"{"Account":"123456789012"}"#,
+        "<GetCallerIdentityResponse><GetCallerIdentityResult><Account>123456789012</Account></GetCallerIdentityResult></GetCallerIdentityResponse>",
         r#"{"VpcConnectors":[{"VpcConnectorArn":"arn-fixture"}]}"#,
         r#"{"VpcConnector":{"VpcConnectorArn":"arn-fixture"}}"#,
     ];

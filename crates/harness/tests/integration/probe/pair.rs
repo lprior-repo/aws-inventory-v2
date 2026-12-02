@@ -66,27 +66,9 @@ async fn assert_sdk_values<'catalog>(
         return Err("describe is not a structure".into());
     };
     let name = Key::Field(FieldId::new(30078)?);
-    let listed_connector = list
-        .get(&Key::Field(FieldId::new(30080)?))
-        .and_then(|value| match value {
-            Value::List(items) => items.first(),
-            _ => None,
-        })
-        .and_then(|value| match value {
-            Value::Map(fields) => Some(fields),
-            _ => None,
-        })
-        .ok_or("listed connector missing")?;
-    assert!(!listed_connector.contains_key(&name));
-    let described_connector = describe
-        .get(&Key::Field(FieldId::new(30076)?))
-        .and_then(|value| match value {
-            Value::Map(fields) => Some(fields),
-            _ => None,
-        })
-        .ok_or("described connector missing")?;
+    assert!(!list.contains_key(&name));
     assert!(matches!(
-        described_connector.get(&name),
+        describe.get(&name),
         Some(Value::Text(value)) if value == "filled"
     ));
     Ok(())

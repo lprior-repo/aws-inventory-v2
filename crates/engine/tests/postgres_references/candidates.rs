@@ -10,7 +10,7 @@ async fn an_alternative_candidate_kind_resolves_when_its_target_arrives() -> Tes
     .await
 }
 
-async fn alternative_kind(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn alternative_kind(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let target_arn = arn(B);
     let mut source = page(
         store,

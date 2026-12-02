@@ -33,7 +33,7 @@ use support::*;
 
 struct BranchFixture {
     database: TestDatabase,
-    url: DatabaseUrl,
+    url: String,
     store: PgStore,
     pool: PgPool,
 }
@@ -72,14 +72,14 @@ async fn branch_fixture(base_discovery: bool) -> TestResult<BranchFixture> {
         .connect(database.url())
         .await?;
     Ok(BranchFixture {
+        url: database.url().to_owned(),
         database,
-        url,
         store,
         pool,
     })
 }
 
-async fn reopen(url: &DatabaseUrl) -> TestResult<PgStore> {
+async fn reopen(url: &str) -> TestResult<PgStore> {
     Ok(crate::branch_relation_authority::catalog_store::open_store(url, PgWriteConfig::default()).await?)
 }
 

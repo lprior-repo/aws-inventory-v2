@@ -70,13 +70,13 @@ fn given_service_selection_when_validated_then_unselected_invalid_file_is_not_lo
     Ok(())
 }
 
-const DOCUMENT: &str = "format=1\nservice='bedrock-runtime'\n[[step]]\nid='invoke'\noperation='StartAsyncInvoke'\nkind='AWS::Bedrock::AsyncInvoke'\nidentity='invocationArn'\n[step.input]\nmodelId='amazon.nova-reel-v1:0'\nmodelInput={taskType='TEXT_VIDEO',frames=[{enabled=true,ids=[1,2]}]}\noutputDataConfig={s3OutputDataConfig={s3Uri='s3://inventory-seed/output'}}\n";
+const DOCUMENT: &str = "format=1\nservice='controltower'\n[[step]]\nid='landing'\noperation='CreateLandingZone'\nkind='AWS::ControlTower::LandingZone'\nidentity='arn'\n[step.input]\nversion='3.0'\nmanifest={taskType='TEXT_VIDEO',frames=[{enabled=true,ids=[1,2]}]}\n";
 
 #[test]
 fn given_nested_document_when_validated_offline_then_arbitrary_members_are_supported() -> TestResult
 {
     let directory = tempfile::tempdir()?;
-    let path = directory.path().join("bedrock-runtime.toml");
+    let path = directory.path().join("controltower.toml");
     std::fs::write(&path, DOCUMENT)?;
     let output = command(directory.path()).output()?;
     assert!(
@@ -95,8 +95,8 @@ fn given_nested_document_when_validated_offline_then_arbitrary_members_are_suppo
 fn given_unknown_member_outside_document_when_validated_then_it_remains_invalid() -> TestResult {
     let directory = tempfile::tempdir()?;
     std::fs::write(
-        directory.path().join("bedrock-runtime.toml"),
-        DOCUMENT.replace("modelId=", "unknownMember="),
+        directory.path().join("controltower.toml"),
+        DOCUMENT.replace("version=", "unknownMember="),
     )?;
     let output = command(directory.path()).output()?;
     assert!(!output.status.success());
@@ -107,9 +107,9 @@ fn given_unknown_member_outside_document_when_validated_then_it_remains_invalid(
 #[test]
 fn given_rsa_certificate_over_one_kib_when_validated_then_modeled_text_is_accepted() -> TestResult {
     let directory = tempfile::tempdir()?;
-    let path = directory.path().join("cloudhsm.toml");
+    let path = directory.path().join("iam.toml");
     let recipe = format!(
-        "format=1\nservice='cloudhsm'\n[[step]]\nid='client'\noperation='CreateLunaClient'\nkind='AWS::CloudHSM::LunaClient'\nidentity='ClientArn'\n[step.input]\nCertificate='''{CERTIFICATE}'''\n"
+        "format=1\nservice='iam'\n[[step]]\nid='cert'\noperation='UploadServerCertificate'\nkind='AWS::IAM::ServerCertificate'\nidentity='ServerCertificateMetadata.Arn'\n[step.input]\nServerCertificateName='inventory-seed'\nCertificateBody='''{CERTIFICATE}'''\n"
     );
     std::fs::write(&path, recipe)?;
     let output = command(directory.path()).output()?;

@@ -1,7 +1,7 @@
 use super::{TestResult, pages};
 use inventory_core::inventory::{Tag, TagCoverage, TagObservation};
 use inventory_core::record::Exclusions;
-use inventory_engine::inventory::{DatabaseUrl, PgStore};
+use inventory_engine::inventory::{PgStore};
 use sqlx::PgPool;
 
 #[tokio::test]
@@ -11,7 +11,7 @@ async fn given_complete_tags_when_later_coverage_is_incomplete_then_contents_are
     pages::run(retention).await
 }
 
-async fn retention(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn retention(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let lease = pages::seed(store, "tags").await?;
     let observation = pages::observation("tagged", [], Exclusions::none())?;
     store

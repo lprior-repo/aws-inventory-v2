@@ -1,7 +1,7 @@
 use super::{TestResult, pages};
 use inventory_core::inventory::{Observation, ScopeOutcome};
 use inventory_core::record::{Exclusions, Value};
-use inventory_engine::inventory::{DatabaseUrl, PgStore, WorkLease};
+use inventory_engine::inventory::{PgStore, WorkLease};
 use sqlx::PgPool;
 
 #[tokio::test]
@@ -11,7 +11,7 @@ async fn given_retained_facets_when_source_is_unchanged_then_payloads_stay_and_m
     pages::run(refresh).await
 }
 
-async fn refresh(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn refresh(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let (lease, other) = seed(store).await?;
     let before = versions(pool).await?;
     sqlx::query("UPDATE inventory.resource_scopes SET missing_complete=1 WHERE id='shared'")
@@ -40,7 +40,7 @@ async fn given_retained_facets_when_current_source_changes_and_removes_fields_th
     pages::run(change).await
 }
 
-async fn change(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn change(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let (lease, other) = seed(store).await?;
     let (result, lease) = store
         .commit_page_keeping(
@@ -73,7 +73,7 @@ async fn given_repeated_resource_in_one_page_when_replaced_then_retained_sources
     pages::run(repeated).await
 }
 
-async fn repeated(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn repeated(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let (lease, other) = seed(store).await?;
     let (result, lease) = store
         .commit_page_keeping(

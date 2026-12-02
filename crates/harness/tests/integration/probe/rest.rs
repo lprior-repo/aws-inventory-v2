@@ -10,6 +10,7 @@ const PARENT: &str = r#"{"items":[{"apiId":"first-api","tags":{"env":"test"}}]}"
 const API: &str = r#"{"apiId":"first-api","name":"fixture"}"#;
 const PARENT_LINE: &str = "GET /v2/apis?maxResults=20 HTTP/1.1";
 const CHILD_LINE: &str = "GET /v2/apis/first-api HTTP/1.1";
+const GROUPS: &str = r#"{"GroupIdentifiers":[{"GroupArn":"arn:aws:resource-groups:us-east-1:111122223333:group/fixture"}]}"#;
 
 #[tokio::test]
 async fn given_rest_child_when_probed_then_sdk_places_bound_values_on_path_and_query() -> TestResult
@@ -25,17 +26,28 @@ async fn given_rest_child_when_probed_then_sdk_places_bound_values_on_path_and_q
 #[tokio::test]
 async fn given_tag_plan_when_probed_then_dedicated_binding_is_skipped_without_a_request()
 -> TestResult {
-    let (report, requests) = probe().await?;
-    assert_eq!(request_lines(&requests), [PARENT_LINE, CHILD_LINE]);
+    let bytes = catalog::resource_groups_tag_catalog()?;
+    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    let server = Server::new().await?;
+    let context = Context::new(&server)?;
+    let (report, requests) = server
+        .capture_with(context.report(&catalog), |request| {
+            match request.lines().next().unwrap_or_default() {
+                line if line.starts_with("POST /groups-list") => Ok((200, GROUPS)),
+                _ => Err("unexpected Resource Groups request".into()),
+            }
+        })
+        .await?;
+    assert_eq!(
+        request_lines(&requests),
+        ["POST /groups-list?maxResults=50 HTTP/1.1"],
+        "only the parent enumeration may reach the wire; the tag binding sends no GetTags request"
+    );
     assert_row(
         &report,
-        "apigatewayv2 GetTags restJson1 skipped child tag endpoint uses dedicated resource tag binding",
+        "resource-groups GetTags restJson1 skipped child tag endpoint uses dedicated resource tag binding",
     );
     assert_row(&report, "total skipped-child 1");
-    assert_row(
-        &report,
-        "protocol restJson1 items 2 empty 0 unsupported 0 failed 0 skipped-child 1",
-    );
     Ok(())
 }
 

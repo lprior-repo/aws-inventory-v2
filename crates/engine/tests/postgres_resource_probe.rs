@@ -6,7 +6,7 @@ mod postgres_support;
 
 use inventory_core::inventory::{Observation, ScopeOutcome};
 use inventory_core::record::{Exclusions, Value};
-use inventory_engine::inventory::{DatabaseUrl, PgStore, PgWriteConfig, WorkLease};
+use inventory_engine::inventory::{PgStore, PgWriteConfig, WorkLease};
 use postgres_support::{TestResult, registry};
 use sqlx::PgPool;
 use std::num::NonZeroUsize;
@@ -30,7 +30,7 @@ async fn run(facets: u16) -> TestResult {
     pages::run(async |_, pool, url| run_open(pool, url, facets).await).await
 }
 
-async fn run_open(pool: &PgPool, url: &DatabaseUrl, facets: u16) -> TestResult {
+async fn run_open(pool: &PgPool, url: &str, facets: u16) -> TestResult {
     let config = PgWriteConfig::default()
         .with_copy_min_rows(NonZeroUsize::new(64).ok_or("copy threshold is zero")?);
     let store = crate::postgres_resource_probe::catalog_store::open_store(url, config).await?;

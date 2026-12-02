@@ -34,26 +34,64 @@ pub(super) fn apprunner_compare_catalog() -> TestResult<Vec<u8>> {
     )
 }
 
-pub(super) fn cognito_account_catalog() -> TestResult<Vec<u8>> {
+pub(super) fn organizations_account_catalog() -> TestResult<Vec<u8>> {
     compile(
-        "cognito-identity-provider",
-        "cognito-identity-provider",
-        "2016-04-18",
-        &["DescribeUserPool"],
+        "organizations",
+        "organizations",
+        "2016-11-28",
+        &["DescribeAccount"],
         |_, plan| {
             plan.class = Some(overlay::OverlayClass::Enumerate);
             plan.defer_reason = None;
-            plan.items = Some(overlay::ItemSelector::parse("UserPool")?);
+            plan.items = Some(overlay::ItemSelector::parse("Account")?);
             plan.identity = Some(overlay::Identity::Key(vec![overlay::MemberPath::new(
                 "Id",
             )?]));
             plan.scope = Some(overlay::Scope::Account);
             plan.paginator = Some(overlay::Paginator::None);
             plan.bind.insert(
-                overlay::MemberPath::new("UserPoolId")?,
+                overlay::MemberPath::new("AccountId")?,
                 overlay::Binding::Account,
             );
             Ok(())
+        },
+    )
+}
+
+pub(super) fn resource_groups_tag_catalog() -> TestResult<Vec<u8>> {
+    compile(
+        "resource-groups",
+        "resource-groups",
+        "2017-11-27",
+        &["ListGroups", "GetTags"],
+        |operation, plan| match operation {
+            "ListGroups" => {
+                plan.class = Some(overlay::OverlayClass::Enumerate);
+                plan.defer_reason = None;
+                plan.items = Some(overlay::ItemSelector::parse("GroupIdentifiers")?);
+                plan.identity = Some(overlay::Identity::Key(vec![overlay::MemberPath::new(
+                    "GroupArn",
+                )?]));
+                plan.scope = Some(overlay::Scope::Region);
+                Ok(())
+            }
+            "GetTags" => {
+                *plan = overlay::TagEndpoint {
+                    parents: vec![overlay::TagEndpointParent {
+                        operation: overlay::OperationName::new("ListGroups")?,
+                        request: overlay::TagEndpointRequest::Member {
+                            input: overlay::MemberPath::new("Arn")?,
+                            parent: overlay::MemberPath::new("GroupArn")?,
+                        },
+                    }],
+                    selector: overlay::TagEndpointSelector::Map {
+                        path: overlay::MemberPath::new("Tags")?,
+                    },
+                }
+                .operation(overlay::Scope::Region, overlay::Paginator::None)?;
+                Ok(())
+            }
+            _ => Err("unexpected resource-groups test operation".into()),
         },
     )
 }
@@ -99,7 +137,7 @@ pub(super) fn cognito_outcomes_catalog() -> TestResult<Vec<u8>> {
 }
 
 pub(super) fn apigateway_catalog() -> TestResult<Vec<u8>> {
-    let operations = ["GetApi", "GetApis", "GetTags"];
+    let operations = ["GetApi", "GetApis"];
     compile(
         "apigatewayv2",
         "apigatewayv2",
@@ -121,7 +159,6 @@ pub(super) fn apigateway_catalog() -> TestResult<Vec<u8>> {
                 Ok(())
             }
             "GetApi" => configure_api_expansion(plan),
-            "GetTags" => configure_api_tags(plan),
             _ => Err("unexpected API Gateway test operation".into()),
         },
     )
@@ -142,23 +179,6 @@ fn configure_api_expansion(plan: &mut overlay::OperationOverlay) -> TestResult<(
             path: overlay::MemberPath::new("ApiId")?,
         },
     );
-    Ok(())
-}
-
-fn configure_api_tags(plan: &mut overlay::OperationOverlay) -> TestResult<()> {
-    *plan = overlay::TagEndpoint {
-        parents: vec![overlay::TagEndpointParent {
-            operation: overlay::OperationName::new("GetApis")?,
-            request: overlay::TagEndpointRequest::Member {
-                input: overlay::MemberPath::new("ResourceArn")?,
-                parent: overlay::MemberPath::new("ApiId")?,
-            },
-        }],
-        selector: overlay::TagEndpointSelector::Map {
-            path: overlay::MemberPath::new("Tags")?,
-        },
-    }
-    .operation(overlay::Scope::Region, overlay::Paginator::None)?;
     Ok(())
 }
 

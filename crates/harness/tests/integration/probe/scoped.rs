@@ -1,11 +1,12 @@
 use super::{
+    catalog,
     context::Context,
     server::{Server, TestResult},
 };
 use inventory_core::{catalog::runtime::RuntimeCatalog, inventory::AccountId};
 
 fn catalog_bytes() -> TestResult<Vec<u8>> {
-    Ok(super::catalog::cognito_account_catalog()?)
+    Ok(catalog::organizations_account_catalog()?)
 }
 
 async fn probe(
@@ -16,19 +17,14 @@ async fn probe(
     let context = Context::new(server)?;
     let call = async {
         Ok(context
-            .once(
-                catalog,
-                "cognito-identity-provider",
-                "DescribeUserPool",
-                Some(account),
-            )
+            .once(catalog, "organizations", "DescribeAccount", Some(account))
             .await??)
     };
     server
         .capture_with(call, |_| {
             Ok((
                 200,
-                r#"{"UserPool":{"Id":"pool-1","Name":"account-scoped"}}"#,
+                r#"{"Account":{"Id":"111122223333","Name":"account-scoped"}}"#,
             ))
         })
         .await
@@ -47,7 +43,7 @@ async fn given_account_bound_root_when_probed_then_signed_body_contains_real_acc
     assert!(
         requests
             .first()
-            .is_some_and(|request| request.contains(r#""UserPoolId":"111122223333""#))
+            .is_some_and(|request| request.contains(r#""AccountId":"111122223333""#))
     );
     Ok(())
 }
@@ -60,12 +56,7 @@ async fn given_account_bound_root_without_account_when_probed_then_no_request_is
     let server = Server::new().await?;
     let context = Context::new(&server)?;
     let result = context
-        .once(
-            &catalog,
-            "cognito-identity-provider",
-            "DescribeUserPool",
-            None,
-        )
+        .once(&catalog, "organizations", "DescribeAccount", None)
         .await?;
     assert!(matches!(
         result,

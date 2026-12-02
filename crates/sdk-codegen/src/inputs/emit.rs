@@ -348,20 +348,28 @@ fn blob_body(shape: &ShapeModel) -> Result<String, CodegenError> {
 }
 
 fn float_body(shape: &ShapeModel) -> Result<String, CodegenError> {
-    let conversion = match shape.sdk_type.as_str() {
-        "f64" => format!(
-            "{{ let number = value.to_f64(); if number.is_finite() {{ Ok(number) }} else {{ Err(input_value_error({name:?})) }} }}",
-            name = shape.name
+    let name = &shape.name;
+    let (from_float, from_int) = match shape.sdk_type.as_str() {
+        "f64" => (
+            format!(
+                "{{ let number = value.to_f64(); if number.is_finite() {{ Ok(number) }} else {{ Err(input_value_error({name:?})) }} }}"
+            ),
+            format!(
+                "inventory_sdk_runtime::exact_f64(*value).ok_or_else(|| input_value_error({name:?}))"
+            ),
         ),
-        "f32" => format!(
-            "inventory_sdk_runtime::narrow_f32(value.to_f64()).ok_or_else(|| input_value_error({name:?}))",
-            name = shape.name
+        "f32" => (
+            format!(
+                "inventory_sdk_runtime::narrow_f32(value.to_f64()).ok_or_else(|| input_value_error({name:?}))"
+            ),
+            format!(
+                "inventory_sdk_runtime::exact_f32(*value).ok_or_else(|| input_value_error({name:?}))"
+            ),
         ),
-        kind => return Err(unsupported(&shape.name, kind)),
+        kind => return Err(unsupported(name, kind)),
     };
     Ok(format!(
-        "match value {{ inventory_core::record::Value::Float(value) => {conversion}, _ => Err(input_value_error({:?})) }}",
-        shape.name
+        "match value {{ inventory_core::record::Value::Float(value) => {from_float}, inventory_core::record::Value::Int(value) => {from_int}, _ => Err(input_value_error({name:?})) }}"
     ))
 }
 

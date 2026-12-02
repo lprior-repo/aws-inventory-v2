@@ -7,7 +7,7 @@ use aws_smithy_runtime_api::client::result::SdkError;
 use aws_smithy_types::error::display::DisplayErrorContext;
 use aws_smithy_types::error::metadata::ProvideErrorMetadata;
 use aws_smithy_types::retry::{ErrorKind, ProvideErrorKind};
-use http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode};
+use http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use inventory_engine::limiter::{ApiError, RetryAfter, RetryKind};
 
 #[cfg(test)]
@@ -400,6 +400,33 @@ fn credential_failure_kind(source: &(dyn Error + 'static)) -> Option<SdkErrorKin
     }
 }
 
+/// Converts an integer to `f64` only when `f64` represents it exactly.
+pub fn exact_f64(value: i64) -> Option<f64> {
+    if !fits_significand(value, f64::MANTISSA_DIGITS) {
+        return None;
+    }
+    let high = i32::try_from(value >> 32).ok()?;
+    let low = u32::try_from(value & 0xffff_ffff).ok()?;
+    Some(f64::from(high).mul_add(4_294_967_296.0, f64::from(low)))
+}
+
+/// Converts an integer to `f32` only when `f32` represents it exactly.
+pub fn exact_f32(value: i64) -> Option<f32> {
+    if !fits_significand(value, f32::MANTISSA_DIGITS) {
+        return None;
+    }
+    exact_f64(value).and_then(narrow_f32)
+}
+
+/// True when the magnitude's odd part needs at most `digits` binary digits,
+/// i.e. the integer is exactly representable with a `digits`-bit significand.
+fn fits_significand(value: i64, digits: u32) -> bool {
+    let magnitude = value.unsigned_abs();
+    magnitude
+        .checked_shr(magnitude.trailing_zeros())
+        .is_none_or(|odd| odd >> digits == 0)
+}
+
 /// Narrows a finite `f64` only when the value is representable as `f32`.
 pub fn narrow_f32(value: f64) -> Option<f32> {
     if !value.is_finite() || value < f64::from(f32::MIN) || value > f64::from(f32::MAX) {
@@ -606,10 +633,41 @@ fn error_kind(kind: RetryKind) -> SdkErrorKind {
 mod tests {
     use std::time::Duration;
 
-    use http::{header::RETRY_AFTER, HeaderValue};
+    use http::{HeaderValue, header::RETRY_AFTER};
     use inventory_engine::limiter::{ApiError, RetryAfter, RetryKind};
 
-    use super::{SdkErrorKind, SdkServiceError};
+    use super::{SdkErrorKind, SdkServiceError, exact_f32, exact_f64};
+
+    #[test]
+    fn given_integers_when_converted_then_only_exact_f64_values_are_returned() {
+        let limit = 1_i64 << 53;
+        assert_eq!(exact_f64(1), Some(1.0));
+        assert_eq!(exact_f64(-7), Some(-7.0));
+        assert_eq!(exact_f64(0), Some(0.0));
+        assert_eq!(exact_f64(limit), Some(9_007_199_254_740_992.0));
+        assert_eq!(exact_f64(-limit), Some(-9_007_199_254_740_992.0));
+        assert_eq!(exact_f64(limit - 1), Some(9_007_199_254_740_991.0));
+        assert_eq!(exact_f64(limit + 1), None);
+        assert_eq!(exact_f64(-limit - 1), None);
+        assert_eq!(exact_f64(limit + 2), Some(9_007_199_254_740_994.0));
+        assert_eq!(exact_f64(i64::MIN), Some(-9_223_372_036_854_775_808.0));
+        assert_eq!(exact_f64(i64::MAX), None);
+        assert_eq!(exact_f64((1_i64 << 40) + 3), Some(1_099_511_627_779.0));
+        assert_eq!(exact_f64(1_i64 << 62), Some(4_611_686_018_427_387_904.0));
+    }
+
+    #[test]
+    fn given_integers_when_converted_then_only_exact_f32_values_are_returned() {
+        let limit = 1_i64 << 24;
+        assert_eq!(exact_f32(1), Some(1.0));
+        assert_eq!(exact_f32(-3), Some(-3.0));
+        assert_eq!(exact_f32(limit), Some(16_777_216.0));
+        assert_eq!(exact_f32(limit + 1), None);
+        assert_eq!(exact_f32(-limit - 1), None);
+        assert_eq!(exact_f32(limit + 2), Some(16_777_218.0));
+        assert_eq!(exact_f32(i64::MIN), Some(-9_223_372_036_854_775_808.0));
+        assert_eq!(exact_f32(i64::MAX), None);
+    }
 
     #[derive(Debug)]
     struct TestModeledError;
@@ -772,8 +830,8 @@ mod tests {
     }
 
     #[test]
-    fn retry_after_is_retained_when_mapping_raw_sdk_responses(
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    fn retry_after_is_retained_when_mapping_raw_sdk_responses()
+    -> Result<(), Box<dyn std::error::Error>> {
         use aws_smithy_runtime_api::client::{orchestrator::HttpResponse, result::SdkError};
         use aws_smithy_runtime_api::http::StatusCode as RuntimeStatusCode;
         use aws_smithy_types::body::SdkBody;
@@ -803,8 +861,8 @@ mod tests {
     }
 
     #[test]
-    fn sdk_response_errors_mark_operator_detail_as_decode_class(
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    fn sdk_response_errors_mark_operator_detail_as_decode_class()
+    -> Result<(), Box<dyn std::error::Error>> {
         use aws_smithy_runtime_api::client::{orchestrator::HttpResponse, result::SdkError};
         use aws_smithy_runtime_api::http::StatusCode;
         use aws_smithy_types::body::SdkBody;

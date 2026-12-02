@@ -1,7 +1,7 @@
 use super::{TestResult, pages};
 use inventory_core::inventory::Observation;
 use inventory_core::record::Exclusions;
-use inventory_engine::inventory::{DatabaseUrl, PgStore};
+use inventory_engine::inventory::{PgStore};
 use sqlx::PgPool;
 use std::time::Instant;
 
@@ -19,7 +19,7 @@ async fn given_fifty_thousand_unchanged_resources_when_page_commits_then_bounded
     pages::run(unchanged).await
 }
 
-async fn unchanged(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn unchanged(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let before = initial(store, pool).await?;
     let lease = pages::claim(store, "scale", 3).await?;
     let page = pages::page(lease, observations()?, 2, 4);

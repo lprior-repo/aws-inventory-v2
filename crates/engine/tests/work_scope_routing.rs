@@ -29,11 +29,11 @@ use pages::key as resource;
 use postgres_support::{TestResult, branch_registry, registry};
 use std::collections::{BTreeMap, BTreeSet};
 
-async fn run(check: impl AsyncFnOnce(PgStore, &DatabaseUrl) -> TestResult) -> TestResult {
+async fn run(check: impl AsyncFnOnce(PgStore, &str) -> TestResult) -> TestResult {
     let database = TestDatabase::create(&admin_url()?).await?;
     let url = DatabaseUrl::parse(database.url())?;
     let store = PgStore::create(&url, branch_registry()?, PgWriteConfig::default()).await?;
-    let result = check(store, &url).await;
+    let result = check(store, database.url()).await;
     database.finish().await?;
     result
 }

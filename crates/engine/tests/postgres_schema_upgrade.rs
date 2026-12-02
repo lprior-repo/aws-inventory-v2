@@ -1,7 +1,6 @@
-#[path = "postgres_support/catalog_store.rs"]
-mod catalog_store;
 mod postgres_support;
 
+use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_core::{
     inventory::{
         AccountId, Kind, MAX_TAG_KEY_CHARS, MAX_TAG_VALUE_CHARS, Observation, OperationId, Region,
@@ -125,7 +124,9 @@ async fn lookup_index(pool: &PgPool) -> TestResult<i64> {
 }
 
 async fn reopen(url: &DatabaseUrl) -> TestResult {
-    crate::postgres_schema_upgrade::catalog_store::open_store(url, PgWriteConfig::default())
+    let (_, catalog) = registry(1, None)?;
+    let runtime = RuntimeCatalog::from_bytes(&catalog)?;
+    PgStore::open(url, PgWriteConfig::default(), &runtime)
         .await?
         .close()
         .await;

@@ -87,6 +87,10 @@ fn values(sample: &Sample) -> Result<Vec<(&'static str, Option<u64>)>, String> {
             "P9.cold_writer_rows_per_second",
             ratio(get("rows")?, 1_000_000_000, get("store_commit_ns")?)?,
         ),
+        (
+            "P10.cold_decode_ppm_of_user_cpu",
+            ratio(get("decode_ns")?, 1, get("cpu_user_ms")?)?,
+        ),
     ])
 }
 pub(crate) fn rows(samples: &[Sample]) -> Result<Vec<Row>, String> {
@@ -216,10 +220,11 @@ mod tests {
         let system = times(20)?;
         let rss = times(1000)?;
         let commit_ns = times(100_000_000)?;
+        let decode_ns = times(10_000_000)?;
         let commits = times(4)?;
         let requests_reused = attempts.saturating_sub(n);
         let summary = format!(
-            "resource_writes_scope=invocation resource_writes={rows} rows={rows} scopes=1 complete=1 partial=0 inaccessible=0 unsupported=0 failed=0 unobserved=0 graph_pending=0 work_remaining=0\nmetrics bootstrap_ms=1 seed_ms=1 drain_ms=1 api_attempts={attempts} api_retries={retries} api_throttles={n} connections_opened={n} requests_sent={attempts} requests_reused={requests_reused} http2_requests=0 bytes_read={response_bytes} handshake_ns=0 hosts={n} request_errors={request_errors} pages={commits} decode_ns=0 store_commit_ns={commit_ns} store_commits={commits} claims=1 progress_dropped=0 child_requests_skipped=0 cpu_user_ms={user} cpu_system_ms={system} peak_rss_kb={rss} process_metrics=available"
+            "resource_writes_scope=invocation resource_writes={rows} rows={rows} scopes=1 complete=1 partial=0 inaccessible=0 unsupported=0 failed=0 unobserved=0 graph_pending=0 work_remaining=0\nmetrics bootstrap_ms=1 seed_ms=1 drain_ms=1 api_attempts={attempts} api_retries={retries} api_throttles={n} connections_opened={n} requests_sent={attempts} requests_reused={requests_reused} http2_requests=0 bytes_read={response_bytes} handshake_ns=0 hosts={n} request_errors={request_errors} pages={commits} decode_ns={decode_ns} store_commit_ns={commit_ns} store_commits={commits} claims=1 progress_dropped=0 child_requests_skipped=0 cpu_user_ms={user} cpu_system_ms={system} peak_rss_kb={rss} process_metrics=available"
         );
         Ok(Sample {
             cold_wall_ms: times(2000)?,
@@ -255,6 +260,7 @@ mod tests {
             ("P8.warm_rows_unlogged", 18),
             ("P9.cold_store_commits", 8),
             ("P9.cold_writer_rows_per_second", 4000),
+            ("P10.cold_decode_ppm_of_user_cpu", 100000),
         ];
         assert_eq!(rows.len(), expected.len());
         expected.iter().try_for_each(|(name, median)| {

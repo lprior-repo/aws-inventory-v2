@@ -17,7 +17,7 @@ async fn given_equal_seeded_pair_when_cli_compares_then_receipt_is_stored_with_o
     ]);
     let (completed, completion) = tokio::sync::oneshot::channel();
     let bodies = [
-        r#"{"Account":"123456789012"}"#,
+        "<GetCallerIdentityResponse><GetCallerIdentityResult><Account>123456789012</Account></GetCallerIdentityResult></GetCallerIdentityResponse>",
         r#"{"VpcConnectors":[{"VpcConnectorArn":"arn-fixture"}]}"#,
         r#"{"VpcConnector":{"VpcConnectorArn":"arn-fixture"}}"#,
     ];
@@ -102,7 +102,7 @@ async fn run_comparison(work: &std::path::Path) -> TestResult<std::process::Outp
     ]);
     let (completed, completion) = tokio::sync::oneshot::channel();
     let bodies = [
-        r#"{"Account":"123456789012"}"#,
+        "<GetCallerIdentityResponse><GetCallerIdentityResult><Account>123456789012</Account></GetCallerIdentityResult></GetCallerIdentityResponse>",
         r#"{"VpcConnectors":[{"VpcConnectorArn":"arn-fixture"}]}"#,
         r#"{"VpcConnector":{"VpcConnectorArn":"arn-fixture"}}"#,
     ];

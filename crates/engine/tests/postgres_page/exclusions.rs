@@ -2,7 +2,7 @@ use super::TestResult;
 use super::pages::{claim, key, observation, run, terminal_page, work};
 use inventory_core::inventory::{Region, ScopeKey};
 use inventory_core::record::Exclusions;
-use inventory_engine::inventory::{DatabaseUrl, PgStore, SweepId, WorkSpec};
+use inventory_engine::inventory::{PgStore, SweepId, WorkSpec};
 use sqlx::PgPool;
 
 #[tokio::test]
@@ -14,7 +14,7 @@ async fn unavailable_child_does_not_block_sweep_completion() -> TestResult {
 async fn complete_with_excluded_child(
     store: &PgStore,
     pool: &PgPool,
-    _: &DatabaseUrl,
+    _: &str,
 ) -> TestResult {
     let sweep = start(store, "excluded-child").await?;
     let lease = claim(store, sweep.as_str(), 100).await?;
@@ -38,7 +38,7 @@ async fn unavailable_child_does_not_prevent_retirement_after_second_authoritativ
     run(retire_with_excluded_child).await
 }
 
-async fn retire_with_excluded_child(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn retire_with_excluded_child(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let observed = start(store, "observed").await?;
     let lease = claim(store, observed.as_str(), 100).await?;
     let row = observation("retired", [], Exclusions::default())?;
@@ -136,7 +136,7 @@ async fn exclusions_do_not_complete_a_queue_with_a_runnable_root() -> TestResult
 async fn complete_with_excluded_roots(
     store: &PgStore,
     pool: &PgPool,
-    _: &DatabaseUrl,
+    _: &str,
 ) -> TestResult {
     let observed = start(store, "observed").await?;
     let lease = claim(store, observed.as_str(), 100).await?;

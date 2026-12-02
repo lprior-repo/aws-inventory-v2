@@ -87,7 +87,7 @@ async fn given_rejected_parent_when_running_then_dependents_skip_and_sorted_orac
     );
     assert!(matches!(first.outcomes.as_slice(), [StepOutcome::Accepted,
         StepOutcome::Rejected { code, message }, StepOutcome::Skipped { .. }, StepOutcome::Accepted]
-        if code == "UnsupportedOperation" && message == "not served"));
+        if code == "UnsupportedOperation" && message.ends_with("(UnsupportedOperation): not served")));
     let scenario = load(SCENARIO)?;
     let labels = ["accepted", "rejected", "dependent", "independent"].map(String::from);
     let rows = first.matrix_rows(scenario.steps(), &labels)?;

@@ -200,7 +200,7 @@ fn reference(value: &str, mode: RelationTargetMode) -> TestResult<UnresolvedRefe
 
 async fn with_list_store(
     catalog: &[u8],
-    check: impl AsyncFnOnce(&PgStore, &PgPool, &DatabaseUrl) -> TestResult,
+    check: impl AsyncFnOnce(&PgStore, &PgPool, &str) -> TestResult,
 ) -> TestResult {
     let database = TestDatabase::create(&admin_url()?).await?;
     let url = DatabaseUrl::parse(database.url())?;
@@ -208,7 +208,7 @@ async fn with_list_store(
     let runtime = RuntimeCatalog::from_bytes(catalog)?;
     let registry = SchemaRegistry::new(catalog, runtime.schemas().to_vec())?;
     let store = PgStore::create(&url, registry, PgWriteConfig::default()).await?;
-    let result = check(&store, &pool, &url).await;
+    let result = check(&store, &pool, database.url()).await;
     store.close().await;
     pool.close().await;
     database.finish().await?;

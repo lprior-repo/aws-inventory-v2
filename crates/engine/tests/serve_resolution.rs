@@ -1,9 +1,8 @@
-#[path = "postgres_support/catalog_store.rs"]
-mod catalog_store;
 mod postgres_support;
 
 use std::time::Duration;
 
+use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_core::inventory::{
     AccountId, OperationId, Region, ScopeKey, ScopeOutcome, ServiceId,
 };
@@ -46,12 +45,13 @@ async fn restart_in<T>(
     check: impl AsyncFn(&PgStore) -> TestResult,
 ) -> TestResult {
     let url = DatabaseUrl::parse(database.url())?;
-    let (registry, _) = registry(1, None)?;
+    let (registry, catalog) = registry(1, None)?;
     let store = PgStore::create(&url, registry, PgWriteConfig::default()).await?;
     let seeded = seed(&store).await;
     store.close().await;
     seeded?;
-    let reopened = crate::serve_resolution::catalog_store::open_store(&url, PgWriteConfig::default()).await?;
+    let runtime = RuntimeCatalog::from_bytes(&catalog)?;
+    let reopened = PgStore::open(&url, PgWriteConfig::default(), &runtime).await?;
     let result = check(&reopened).await;
     reopened.close().await;
     result

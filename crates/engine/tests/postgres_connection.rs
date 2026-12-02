@@ -50,20 +50,19 @@ async fn postgres_given_wrong_digest_when_opened_then_refused() -> TestResult {
     with_database(check_digest).await
 }
 
-async fn with_database(check: impl AsyncFn(&DatabaseUrl, &PgPool) -> TestResult) -> TestResult {
+async fn with_database(check: impl AsyncFn(&str, &PgPool) -> TestResult) -> TestResult {
     let database = TestDatabase::create(&admin_url()?).await?;
-    let url = DatabaseUrl::parse(database.url())?;
     let pool = PgPool::connect(database.url()).await?;
-    let result = check(&url, &pool).await;
+    let result = check(database.url(), &pool).await;
     pool.close().await;
     database.finish().await?;
     result
 }
 
-async fn check_reopen(url: &DatabaseUrl, _: &PgPool) -> TestResult {
+async fn check_reopen(url: &str, _: &PgPool) -> TestResult {
     let (registry, bytes) = registry(1, None)?;
     let expected = *registry.digest();
-    let store = PgStore::create(url, registry, PgWriteConfig::default()).await?;
+    let store = PgStore::create(&DatabaseUrl::parse(url)?, registry, PgWriteConfig::default()).await?;
     store.validate_catalog(&bytes).await?;
     check_runtime_identity(&store, &bytes).await?;
     assert!(matches!(
@@ -97,7 +96,7 @@ async fn check_runtime_identity(store: &impl InventoryStore, bytes: &[u8]) -> Te
     Ok(())
 }
 
-async fn check_empty(url: &DatabaseUrl, _: &PgPool) -> TestResult {
+async fn check_empty(url: &str, _: &PgPool) -> TestResult {
     assert!(
         crate::postgres_connection::catalog_store::open_store(url, PgWriteConfig::default())
             .await
@@ -106,16 +105,16 @@ async fn check_empty(url: &DatabaseUrl, _: &PgPool) -> TestResult {
     Ok(())
 }
 
-async fn create(url: &DatabaseUrl) -> TestResult {
+async fn create(url: &str) -> TestResult {
     let (registry, _) = registry(1, None)?;
-    PgStore::create(url, registry, PgWriteConfig::default())
+    PgStore::create(&DatabaseUrl::parse(url)?, registry, PgWriteConfig::default())
         .await?
         .close()
         .await;
     Ok(())
 }
 
-async fn check_version(url: &DatabaseUrl, pool: &PgPool) -> TestResult {
+async fn check_version(url: &str, pool: &PgPool) -> TestResult {
     create(url).await?;
     sqlx::query("UPDATE inventory.metadata SET value=$1 WHERE key='schema_version'")
         .bind(b"99".as_slice())
@@ -130,7 +129,7 @@ async fn check_version(url: &DatabaseUrl, pool: &PgPool) -> TestResult {
     Ok(())
 }
 
-async fn check_digest(url: &DatabaseUrl, pool: &PgPool) -> TestResult {
+async fn check_digest(url: &str, pool: &PgPool) -> TestResult {
     create(url).await?;
     sqlx::query("UPDATE inventory.metadata SET value=$1 WHERE key='catalog_digest'")
         .bind(vec![0_u8; 32])
@@ -152,8 +151,7 @@ async fn postgres_given_connection_error_when_reported_then_password_is_absent()
         "postgresql://user:secret@localhost/db?host={}",
         directory.path().display()
     );
-    let url = DatabaseUrl::parse(&address)?;
-    let error = match crate::postgres_connection::catalog_store::open_store(&url, PgWriteConfig::default()).await {
+    let error = match crate::postgres_connection::catalog_store::open_store(&address, PgWriteConfig::default()).await {
         Err(error) => error,
         Ok(store) => {
             store.close().await;

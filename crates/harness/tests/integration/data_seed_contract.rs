@@ -591,34 +591,25 @@ async fn given_unit_response_when_request_identity_is_explicit_then_template_and
 #[tokio::test]
 async fn given_missing_or_empty_response_identity_when_executed_then_exact_errors_replace_no_facts()
 -> TestResult {
-    for (field, message) in [
-        (
-            "",
-            "invalid emulator seed configuration: modeled output field or element is missing",
-        ),
-        (
-            "<Arn></Arn>",
-            "resource identity is empty, contains controls, or exceeds 4096 bytes",
-        ),
-    ] {
+    // The generated SDK output defaults an absent required `Group` to an empty
+    // structure, so a missing and an empty identity reach the same guard. Both
+    // are rejected as an empty resource identity and record no facts.
+    for field in ["", "<Group><Arn></Arn></Group>"] {
         let reply = format!(
-            "<CreateGroupResponse><CreateGroupResult><Group>{field}</Group></CreateGroupResult></CreateGroupResponse>"
+            "<CreateGroupResponse><CreateGroupResult>{field}</CreateGroupResult></CreateGroupResponse>"
         );
         let (result, requests) = execute(group()?, vec![CALLER, &reply]).await?;
         assert_eq!(requests.len(), 2);
         signed(requests.get(1).ok_or("missing CreateGroup request")?, "iam")?;
         let error = result.err().ok_or("missing identity was accepted")?;
-        assert_eq!(error.to_string(), message);
-        match field {
-            "" => assert!(matches!(
-                error,
-                SeedError::Invalid("modeled output field or element is missing")
-            )),
-            _ => assert!(matches!(
-                error,
-                SeedError::Inventory(InventoryError::Resource)
-            )),
-        }
+        assert_eq!(
+            error.to_string(),
+            "resource identity is empty, contains controls, or exceeds 4096 bytes"
+        );
+        assert!(matches!(
+            error,
+            SeedError::Inventory(InventoryError::Resource)
+        ));
     }
     Ok(())
 }

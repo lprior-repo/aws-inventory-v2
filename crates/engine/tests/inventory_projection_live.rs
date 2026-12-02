@@ -2,7 +2,7 @@
 mod catalog_store;
 mod postgres_support;
 
-use inventory_engine::inventory::{DatabaseUrl, PgWriteConfig, ProjectionStore, run_projection};
+use inventory_engine::inventory::{PgWriteConfig, ProjectionStore, run_projection};
 use std::env;
 
 static LIVE_DATABASE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -16,7 +16,7 @@ async fn live_falkor_delivery_acknowledges_only_sent_revisions()
     let endpoint = env::var("AWS_INVENTORY_PROJECTION_URL")?;
     let graph = env::var("AWS_INVENTORY_PROJECTION_GRAPH")?;
     let store =
-        crate::inventory_projection_live::catalog_store::open_store(&DatabaseUrl::parse(&database)?, PgWriteConfig::default())
+        crate::inventory_projection_live::catalog_store::open_store(&database, PgWriteConfig::default())
             .await?;
     let result = connected(&store, &endpoint, &graph).await;
     store.close().await;
@@ -46,7 +46,7 @@ async fn offline_falkor_keeps_every_pending_revision() -> Result<(), Box<dyn std
     let _database_owner = LIVE_DATABASE.lock().await;
     let database = env::var("AWS_INVENTORY_PROJECTION_DATABASE")?;
     let store =
-        crate::inventory_projection_live::catalog_store::open_store(&DatabaseUrl::parse(&database)?, PgWriteConfig::default())
+        crate::inventory_projection_live::catalog_store::open_store(&database, PgWriteConfig::default())
             .await?;
     let result = offline(&store).await;
     store.close().await;

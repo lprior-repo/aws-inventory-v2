@@ -308,8 +308,9 @@ fn given_receipt_for_another_describe_when_compiled_then_skip_is_refused() -> Te
         .ok_or("receipt for another describe accepted")?;
     assert!(matches!(
         error.downcast_ref::<RuntimeCatalogCompileError>(),
-        Some(RuntimeCatalogCompileError::CapabilityContext { operation, .. })
-            if operation == "ListIdentityPools"
+        Some(RuntimeCatalogCompileError::CapabilityContext { path, .. })
+            if path.contains("cognito-identity/ListIdentityPools skip=DescribeIdentityPool")
+                && path.contains("skip receipt is for a different operation pair")
     ));
     Ok(())
 }
@@ -378,46 +379,34 @@ async fn given_reviewed_skip_when_full_sweep_runs_then_no_child_call_and_kind_ro
 #[tokio::test]
 async fn given_reviewed_skip_when_probing_then_child_is_called_with_the_listed_identifier()
 -> TestResult {
-    let catalog_bytes = skip_runtime::catalog(Case::Skipped)?;
+    let catalog_bytes = identity_pool_catalog_with_skip()?;
     let catalog = RuntimeCatalog::from_bytes(&catalog_bytes)?;
     let server = Server::new().await?;
     let context = Context::new(&server)?;
     let (report, requests) = server
         .capture_with(
             async { Ok::<_, Box<dyn std::error::Error>>(context.report(&catalog).await?) },
-            skip_runtime_respond,
+            identity_pool_respond,
         )
         .await?;
     assert_eq!(
-        json_targets(&requests)?,
-        [
-            "Skipruntime.DescribeRegions",
-            "Skipruntime.DescribeThing",
-            "Skipruntime.GetCallerIdentity",
-            "Skipruntime.ListThings",
-        ]
+        sorted_targets(&requests)?,
+        ["DescribeRegions", "GetCallerIdentity", "ListIdentityPools"],
+        "the reviewed skip must keep DescribeIdentityPool off the wire"
     );
-    let describes = requests
-        .iter()
-        .filter(|request| {
-            matches!(
-                header(request, "x-amz-target"),
-                Ok("Skipruntime.DescribeThing")
-            )
-        })
-        .collect::<Vec<_>>();
-    let [request] = describes.as_slice() else {
-        return Err(format!("expected one DescribeThing, saw {}", describes.len()).into());
-    };
-    let (_, body) = request
-        .split_once("\r\n\r\n")
-        .ok_or("missing request body")?;
-    assert_eq!(
-        serde_json::from_str::<serde_json::Value>(body)?,
-        serde_json::json!({"Id":"one"})
+    assert!(
+        report
+            .lines()
+            .any(|line| line == "cognito-identity DescribeIdentityPool awsJson1_1 skipped child no parent items"),
+        "{report}"
     );
-    let expected = "skipruntime DescribeThing awsJson1_1 items 1";
-    assert!(report.lines().any(|line| line == expected), "{report}");
+    assert!(
+        report
+            .lines()
+            .any(|line| line == "cognito-identity ListIdentityPools awsJson1_1 items 1"),
+        "{report}"
+    );
+    assert!(report.lines().any(|line| line == "total skipped-child 1"), "{report}");
     Ok(())
 }
 

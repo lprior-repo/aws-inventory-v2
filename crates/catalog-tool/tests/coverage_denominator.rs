@@ -7,11 +7,12 @@ use catalog_tool::{
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-const INPUTS: [&str; 4] = [
+const INPUTS: [&str; 5] = [
     "catalog/aws-models.report",
     "catalog/aws-plans.report",
     "catalog/aws-classes.report",
     "catalog/aws-overlay.report",
+    "catalog/cloudcontrol-resources.toml",
 ];
 
 fn real_root() -> PathBuf {

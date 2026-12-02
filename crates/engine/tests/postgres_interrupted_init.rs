@@ -15,13 +15,14 @@ use sqlx::PgPool;
 async fn given_interrupted_batch_when_created_again_then_initialization_resumes() -> TestResult {
     let database = TestDatabase::create(&admin_url()?).await?;
     let pool = PgPool::connect(database.url()).await?;
-    let result = check(&pool, &DatabaseUrl::parse(database.url())?).await;
+    let result = check(&pool, database.url()).await;
     pool.close().await;
     database.finish().await?;
     result
 }
 
-async fn check(pool: &PgPool, url: &DatabaseUrl) -> TestResult {
+async fn check(pool: &PgPool, url: &str) -> TestResult {
+    let parsed = DatabaseUrl::parse(url)?;
     let config = PgWriteConfig::default();
     // Fail the last table, the only one in the second 200-table batch, after the
     // first batch has committed.
@@ -44,10 +45,10 @@ async fn check(pool: &PgPool, url: &DatabaseUrl) -> TestResult {
         .execute(pool)
         .await?;
 
-    assert!(PgStore::create(url, registry, config).await.is_err());
+    assert!(PgStore::create(&parsed, registry, config).await.is_err());
 
     assert!(
-        PgStore::is_ready(url, config, &local_catalog)
+        PgStore::is_ready(&parsed, config, &local_catalog)
             .await?
             .is_none()
     );
@@ -64,7 +65,7 @@ async fn check(pool: &PgPool, url: &DatabaseUrl) -> TestResult {
 
     let (other, _) = registry_with_other_digest()?;
     assert!(matches!(
-        PgStore::create(url, other, config).await,
+        PgStore::create(&parsed, other, config).await,
         Err(StoreError::CatalogMismatch)
     ));
 
@@ -72,10 +73,10 @@ async fn check(pool: &PgPool, url: &DatabaseUrl) -> TestResult {
         .execute(pool)
         .await?;
     let (registry, _) = self::registry(201, None)?;
-    PgStore::create(url, registry, config).await?.close().await;
+    PgStore::create(&parsed, registry, config).await?.close().await;
 
     assert!(
-        PgStore::is_ready(url, config, &local_catalog)
+        PgStore::is_ready(&parsed, config, &local_catalog)
             .await?
             .is_some()
     );
@@ -84,7 +85,7 @@ async fn check(pool: &PgPool, url: &DatabaseUrl) -> TestResult {
     reopened.close().await;
     let (registry, _) = self::registry(201, None)?;
     assert!(matches!(
-        PgStore::create(url, registry, config).await,
+        PgStore::create(&parsed, registry, config).await,
         Err(StoreError::Invalid("inventory schema already exists"))
     ));
     Ok(())

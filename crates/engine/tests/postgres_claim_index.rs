@@ -38,20 +38,20 @@ async fn legacy_migration_does_not_wait_for_read_transactions() -> TestResult {
     with_database(check_read_transaction).await
 }
 
-async fn with_database(check: impl AsyncFn(&DatabaseUrl, &PgPool) -> TestResult) -> TestResult {
+async fn with_database(check: impl AsyncFn(&str, &PgPool) -> TestResult) -> TestResult {
     let database = TestDatabase::create(&admin_url()?).await?;
     let url = DatabaseUrl::parse(database.url())?;
     let pool = PgPool::connect(database.url()).await?;
     let (registry, _) = registry(1, None)?;
     let store = PgStore::create(&url, registry, PgWriteConfig::default()).await?;
     store.close().await;
-    let result = check(&url, &pool).await;
+    let result = check(database.url(), &pool).await;
     pool.close().await;
     database.finish().await?;
     result
 }
 
-async fn check_fresh(_: &DatabaseUrl, pool: &PgPool) -> TestResult {
+async fn check_fresh(_: &str, pool: &PgPool) -> TestResult {
     ordered_index(pool).await.map(|_| ())
 }
 
@@ -75,7 +75,7 @@ async fn ordered_index(pool: &PgPool) -> TestResult<i64> {
     Ok(oid)
 }
 
-async fn upgrade(url: &DatabaseUrl, pool: &PgPool) -> TestResult {
+async fn upgrade(url: &str, pool: &PgPool) -> TestResult {
     seed(url, pool).await?;
     let before = snapshot(pool).await?;
     install_legacy(pool).await?;
@@ -119,7 +119,7 @@ async fn install_legacy(pool: &PgPool) -> TestResult {
     Ok(())
 }
 
-async fn check_read_transaction(url: &DatabaseUrl, pool: &PgPool) -> TestResult {
+async fn check_read_transaction(url: &str, pool: &PgPool) -> TestResult {
     seed(url, pool).await?;
     install_legacy(pool).await?;
     let mut reader = pool.begin().await?;
@@ -160,7 +160,7 @@ async fn release_after_both_wait(pool: &PgPool, blocker: Transaction<'_, Postgre
     Ok(())
 }
 
-async fn check_fast_reopen(url: &DatabaseUrl, pool: &PgPool) -> TestResult {
+async fn check_fast_reopen(url: &str, pool: &PgPool) -> TestResult {
     let before = ordered_index(pool).await?;
     let mut blocker = pool.begin().await?;
     sqlx::query(SCHEMA_LOCK).execute(&mut *blocker).await?;
@@ -175,7 +175,7 @@ async fn check_fast_reopen(url: &DatabaseUrl, pool: &PgPool) -> TestResult {
     Ok(())
 }
 
-async fn seed(url: &DatabaseUrl, pool: &PgPool) -> TestResult {
+async fn seed(url: &str, pool: &PgPool) -> TestResult {
     let works = (1..=5).map(work).collect::<TestResult<Vec<_>>>()?;
     let store = crate::postgres_claim_index::catalog_store::open_store(url, PgWriteConfig::default()).await?;
     let seeded = store.seed_works(&works).await;
