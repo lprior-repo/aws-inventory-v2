@@ -70,13 +70,12 @@ const GROUPS: &[Group] = &[
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "ListEnvironments",
-        items: "EnvironmentSummaryList",
-        id: Id::Arn("Arn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &[
+    Resource::regional_inventory(
+        "ListEnvironments",
+        "EnvironmentSummaryList",
+        Id::Arn("Arn"),
+        Some(("NextToken", "NextToken")),
+        &[
             "Arn",
             "Name",
             "EnvironmentId",
@@ -85,10 +84,8 @@ const RESOURCES: &[Resource] = &[
             "TransitGatewayId",
             "State",
         ],
-        tags: Some("Tags"),
-        bindings: &[],
-        fixed: &[],
-    },
+        Some("Tags"),
+    ),
     Resource {
         operation: "ListApplications",
         items: "ApplicationSummaryList",

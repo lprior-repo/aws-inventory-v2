@@ -55,17 +55,14 @@ const GROUPS: &[Group] = &[
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "ListClusters",
-        items: "clusters",
-        id: Id::Arn("arn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["arn", "name", "id", "status"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
+    Resource::regional_inventory(
+        "ListClusters",
+        "clusters",
+        Id::Arn("arn"),
+        Some(("nextToken", "nextToken")),
+        &["arn", "name", "id", "status"],
+        None,
+    ),
     Resource {
         operation: "ListComputeNodeGroups",
         items: "computeNodeGroups",

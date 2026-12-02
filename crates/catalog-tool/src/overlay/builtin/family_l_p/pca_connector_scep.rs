@@ -47,17 +47,14 @@ const GROUPS: &[Group] = &[
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "ListConnectors",
-        items: "Connectors",
-        id: Id::Arn("Arn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["Arn", "CertificateAuthorityArn", "Type", "Status"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
+    Resource::regional_inventory(
+        "ListConnectors",
+        "Connectors",
+        Id::Arn("Arn"),
+        Some(("NextToken", "NextToken")),
+        &["Arn", "CertificateAuthorityArn", "Type", "Status"],
+        None,
+    ),
     Resource {
         operation: "ListChallengeMetadata",
         items: "Challenges",

@@ -156,30 +156,26 @@ const GROUPS: &[Group] = &[
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "DescribeConfigurationSets",
-        items: "ConfigurationSets",
-        id: Id::Arn("ConfigurationSetArn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &[
+    Resource::regional_inventory(
+        "DescribeConfigurationSets",
+        "ConfigurationSets",
+        Id::Arn("ConfigurationSetArn"),
+        Some(("NextToken", "NextToken")),
+        &[
             "ConfigurationSetArn",
             "ConfigurationSetName",
             "DefaultMessageType",
             "DefaultSenderId",
             "ProtectConfigurationId",
         ],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "DescribeNotifyConfigurations",
-        items: "NotifyConfigurations",
-        id: Id::Arn("NotifyConfigurationArn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &[
+        None,
+    ),
+    Resource::regional_inventory(
+        "DescribeNotifyConfigurations",
+        "NotifyConfigurations",
+        Id::Arn("NotifyConfigurationArn"),
+        Some(("NextToken", "NextToken")),
+        &[
             "NotifyConfigurationArn",
             "NotifyConfigurationId",
             "DisplayName",
@@ -187,10 +183,8 @@ const RESOURCES: &[Resource] = &[
             "Status",
             "PoolId",
         ],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
+        None,
+    ),
     Resource {
         operation: "DescribeOptOutLists",
         items: "OptOutLists",
@@ -241,17 +235,14 @@ const RESOURCES: &[Resource] = &[
         bindings: &[],
         fixed: &[Input::String("Owner", "SELF")],
     },
-    Resource {
-        operation: "DescribeProtectConfigurations",
-        items: "ProtectConfigurations",
-        id: Id::Arn("ProtectConfigurationArn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["ProtectConfigurationArn", "ProtectConfigurationId"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
+    Resource::regional_inventory(
+        "DescribeProtectConfigurations",
+        "ProtectConfigurations",
+        Id::Arn("ProtectConfigurationArn"),
+        Some(("NextToken", "NextToken")),
+        &["ProtectConfigurationArn", "ProtectConfigurationId"],
+        None,
+    ),
     Resource {
         operation: "DescribeRcsAgents",
         items: "RcsAgents",
@@ -269,22 +260,19 @@ const RESOURCES: &[Resource] = &[
         bindings: &[],
         fixed: &[Input::String("Owner", "SELF")],
     },
-    Resource {
-        operation: "DescribeRegistrations",
-        items: "Registrations",
-        id: Id::Arn("RegistrationArn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &[
+    Resource::regional_inventory(
+        "DescribeRegistrations",
+        "Registrations",
+        Id::Arn("RegistrationArn"),
+        Some(("NextToken", "NextToken")),
+        &[
             "RegistrationArn",
             "RegistrationId",
             "RegistrationType",
             "RegistrationStatus",
         ],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
+        None,
+    ),
     Resource {
         operation: "DescribeSenderIds",
         items: "SenderIds",
@@ -296,22 +284,19 @@ const RESOURCES: &[Resource] = &[
         bindings: &[],
         fixed: &[Input::String("Owner", "SELF")],
     },
-    Resource {
-        operation: "DescribeVerifiedDestinationNumbers",
-        items: "VerifiedDestinationNumbers",
-        id: Id::Arn("VerifiedDestinationNumberArn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &[
+    Resource::regional_inventory(
+        "DescribeVerifiedDestinationNumbers",
+        "VerifiedDestinationNumbers",
+        Id::Arn("VerifiedDestinationNumberArn"),
+        Some(("NextToken", "NextToken")),
+        &[
             "VerifiedDestinationNumberArn",
             "VerifiedDestinationNumberId",
             "Status",
             "RcsAgentId",
         ],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
+        None,
+    ),
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {

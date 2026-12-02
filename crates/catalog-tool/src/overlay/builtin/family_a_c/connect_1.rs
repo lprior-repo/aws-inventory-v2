@@ -4,47 +4,11 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "ListContactFlowModules",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("InstanceId")?,
-                    Binding::From {
-                        operation: name("ListInstances")?,
-                        path: path("Id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("Arn")?],
-                ..read(
-                    "ContactFlowModulesSummaryList",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
+            list_instance_items("ContactFlowModulesSummaryList")?,
         ),
         (
             "ListContactFlows",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("InstanceId")?,
-                    Binding::From {
-                        operation: name("ListInstances")?,
-                        path: path("Id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("Arn")?],
-                ..read(
-                    "ContactFlowSummaryList",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
+            list_instance_items("ContactFlowSummaryList")?,
         ),
         (
             "ListContactReferences",
@@ -57,25 +21,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ("ListDataTableValues", denied(DenyReason::Content)),
         (
             "ListHoursOfOperations",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("InstanceId")?,
-                    Binding::From {
-                        operation: name("ListInstances")?,
-                        path: path("Id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("Arn")?],
-                ..read(
-                    "HoursOfOperationSummaryList",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
+            list_instance_items("HoursOfOperationSummaryList")?,
         ),
     ])
 }
@@ -114,71 +60,11 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
-            "ListPrompts",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("InstanceId")?,
-                    Binding::From {
-                        operation: name("ListInstances")?,
-                        path: path("Id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("Arn")?],
-                ..read(
-                    "PromptSummaryList",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListQueues",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("InstanceId")?,
-                    Binding::From {
-                        operation: name("ListInstances")?,
-                        path: path("Id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("Arn")?],
-                ..read(
-                    "QueueSummaryList",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
+        ("ListPrompts", list_instance_items("PromptSummaryList")?),
+        ("ListQueues", list_instance_items("QueueSummaryList")?),
         (
             "ListQuickConnects",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("InstanceId")?,
-                    Binding::From {
-                        operation: name("ListInstances")?,
-                        path: path("Id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("Arn")?],
-                ..read(
-                    "QuickConnectSummaryList",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
+            list_instance_items("QuickConnectSummaryList")?,
         ),
         (
             "ListRealtimeContactAnalysisSegmentsV2",
@@ -191,25 +77,7 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "ListRoutingProfiles",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("InstanceId")?,
-                    Binding::From {
-                        operation: name("ListInstances")?,
-                        path: path("Id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("Arn")?],
-                ..read(
-                    "RoutingProfileSummaryList",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
+            list_instance_items("RoutingProfileSummaryList")?,
         ),
         (
             "ListSecurityProfilePermissions",
@@ -220,25 +88,7 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListSecurityProfiles",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("InstanceId")?,
-                    Binding::From {
-                        operation: name("ListInstances")?,
-                        path: path("Id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("Arn")?],
-                ..read(
-                    "SecurityProfileSummaryList",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
+            list_instance_items("SecurityProfileSummaryList")?,
         ),
         (
             "ListTagsForResource",
@@ -261,48 +111,9 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListUserHierarchyGroups",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("InstanceId")?,
-                    Binding::From {
-                        operation: name("ListInstances")?,
-                        path: path("Id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("Arn")?],
-                ..read(
-                    "UserHierarchyGroupSummaryList",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
+            list_instance_items("UserHierarchyGroupSummaryList")?,
         ),
-        (
-            "ListUsers",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("InstanceId")?,
-                    Binding::From {
-                        operation: name("ListInstances")?,
-                        path: path("Id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("Arn")?],
-                ..read(
-                    "UserSummaryList",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
+        ("ListUsers", list_instance_items("UserSummaryList")?),
         (
             "ListViews",
             OperationOverlay {
@@ -399,4 +210,26 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
     ])
+}
+
+fn list_instance_items(items: &str) -> Result<OperationOverlay, NameError> {
+    Ok(OperationOverlay {
+        class: Some(OverlayClass::Expand),
+        bind: [(
+            path("InstanceId")?,
+            Binding::From {
+                operation: name("ListInstances")?,
+                path: path("Id")?,
+            },
+        )]
+        .into_iter()
+        .collect(),
+        queryable: vec![path("Arn")?],
+        ..read(
+            items,
+            Identity::Arn(path("Arn")?),
+            Scope::Region,
+            token("NextToken", "NextToken")?,
+        )?
+    })
 }

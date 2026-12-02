@@ -37,17 +37,14 @@ const GROUPS: &[Group] = &[
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "ListMonitors",
-        items: "monitors",
-        id: Id::Arn("monitorArn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["monitorArn", "monitorName", "state"],
-        tags: Some("tags"),
-        bindings: &[],
-        fixed: &[],
-    },
+    Resource::regional_inventory(
+        "ListMonitors",
+        "monitors",
+        Id::Arn("monitorArn"),
+        Some(("nextToken", "nextToken")),
+        &["monitorArn", "monitorName", "state"],
+        Some("tags"),
+    ),
     Resource {
         operation: "GetMonitor",
         items: "probes",

@@ -99,103 +99,17 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
-            "ListApplications",
-            OperationOverlay {
-                queryable: vec![path("Id")?],
-                ..read(
-                    "Items",
-                    Identity::Key(vec![path("Id")?]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListConfigurationProfiles",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("ApplicationId")?,
-                    Binding::From {
-                        operation: name("ListApplications")?,
-                        path: path("Id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("ApplicationId")?, path("Id")?],
-                ..read(
-                    "Items",
-                    Identity::Key(vec![path("ApplicationId")?, path("Id")?]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListDeploymentStrategies",
-            OperationOverlay {
-                queryable: vec![path("Id")?],
-                ..read(
-                    "Items",
-                    Identity::Key(vec![path("Id")?]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListEnvironments",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("ApplicationId")?,
-                    Binding::From {
-                        operation: name("ListApplications")?,
-                        path: path("Id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("ApplicationId")?, path("Id")?],
-                ..read(
-                    "Items",
-                    Identity::Key(vec![path("ApplicationId")?, path("Id")?]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
+        ("ListApplications", list_items_by_id()?),
+        ("ListConfigurationProfiles", list_application_items()?),
+        ("ListDeploymentStrategies", list_items_by_id()?),
+        ("ListEnvironments", list_application_items()?),
     ])
 }
 
 pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
-            "ListExperimentDefinitions",
-            OperationOverlay {
-                queryable: vec![path("Id")?],
-                ..read(
-                    "Items",
-                    Identity::Key(vec![path("Id")?]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListExtensionAssociations",
-            OperationOverlay {
-                queryable: vec![path("Id")?],
-                ..read(
-                    "Items",
-                    Identity::Key(vec![path("Id")?]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
+        ("ListExperimentDefinitions", list_items_by_id()?),
+        ("ListExtensionAssociations", list_items_by_id()?),
         (
             "ListExtensions",
             deferred(
@@ -230,6 +144,40 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
     ])
+}
+
+fn list_items_by_id() -> Result<OperationOverlay, NameError> {
+    Ok(OperationOverlay {
+        queryable: vec![path("Id")?],
+        ..read(
+            "Items",
+            Identity::Key(vec![path("Id")?]),
+            Scope::Region,
+            token("NextToken", "NextToken")?,
+        )?
+    })
+}
+
+fn list_application_items() -> Result<OperationOverlay, NameError> {
+    Ok(OperationOverlay {
+        class: Some(OverlayClass::Expand),
+        bind: [(
+            path("ApplicationId")?,
+            Binding::From {
+                operation: name("ListApplications")?,
+                path: path("Id")?,
+            },
+        )]
+        .into_iter()
+        .collect(),
+        queryable: vec![path("ApplicationId")?, path("Id")?],
+        ..read(
+            "Items",
+            Identity::Key(vec![path("ApplicationId")?, path("Id")?]),
+            Scope::Region,
+            token("NextToken", "NextToken")?,
+        )?
+    })
 }
 
 // Explicit review decisions; Smithy supplies diagnostic text only.

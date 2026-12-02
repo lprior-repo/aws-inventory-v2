@@ -55,6 +55,29 @@ pub(super) struct Resource {
     pub fixed: &'static [Input],
 }
 
+impl Resource {
+    pub(super) const fn regional_inventory(
+        operation: &'static str,
+        items: &'static str,
+        id: Id,
+        tokens: Option<(&'static str, &'static str)>,
+        query: &'static [&'static str],
+        tags: Option<&'static str>,
+    ) -> Self {
+        Self {
+            operation,
+            items,
+            id,
+            scope: Scope::Region,
+            tokens,
+            query,
+            tags,
+            bindings: &[],
+            fixed: &[],
+        }
+    }
+}
+
 pub(super) fn compile(
     service_name: &str,
     groups: &[Group],

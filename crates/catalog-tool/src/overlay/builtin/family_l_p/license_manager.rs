@@ -108,13 +108,12 @@ const GROUPS: &[Group] = &[
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "ListLicenseConfigurations",
-        items: "LicenseConfigurations",
-        id: Id::Arn("LicenseConfigurationArn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &[
+    Resource::regional_inventory(
+        "ListLicenseConfigurations",
+        "LicenseConfigurations",
+        Id::Arn("LicenseConfigurationArn"),
+        Some(("NextToken", "NextToken")),
+        &[
             "LicenseConfigurationArn",
             "LicenseConfigurationId",
             "Name",
@@ -122,10 +121,8 @@ const RESOURCES: &[Resource] = &[
             "Status",
             "OwnerAccountId",
         ],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
+        None,
+    ),
     Resource {
         operation: "GetLicenseConfiguration",
         items: "$",
@@ -148,49 +145,40 @@ const RESOURCES: &[Resource] = &[
         )],
         fixed: &[],
     },
-    Resource {
-        operation: "ListLicenses",
-        items: "Licenses",
-        id: Id::Arn("LicenseArn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &[
+    Resource::regional_inventory(
+        "ListLicenses",
+        "Licenses",
+        Id::Arn("LicenseArn"),
+        Some(("NextToken", "NextToken")),
+        &[
             "LicenseArn",
             "LicenseName",
             "ProductName",
             "HomeRegion",
             "Status",
         ],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListLicenseManagerReportGenerators",
-        items: "ReportGenerators",
-        id: Id::Arn("LicenseManagerReportGeneratorArn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &[
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListLicenseManagerReportGenerators",
+        "ReportGenerators",
+        Id::Arn("LicenseManagerReportGeneratorArn"),
+        Some(("NextToken", "NextToken")),
+        &[
             "LicenseManagerReportGeneratorArn",
             "ReportGeneratorName",
             "LastRunStatus",
         ],
-        tags: Some("Tags"),
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListLicenseAssetGroups",
-        items: "LicenseAssetGroups",
-        id: Id::Arn("LicenseAssetGroupArn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["LicenseAssetGroupArn", "Name", "Status"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
+        Some("Tags"),
+    ),
+    Resource::regional_inventory(
+        "ListLicenseAssetGroups",
+        "LicenseAssetGroups",
+        Id::Arn("LicenseAssetGroupArn"),
+        Some(("NextToken", "NextToken")),
+        &["LicenseAssetGroupArn", "Name", "Status"],
+        None,
+    ),
     Resource {
         operation: "GetLicense",
         items: "License",

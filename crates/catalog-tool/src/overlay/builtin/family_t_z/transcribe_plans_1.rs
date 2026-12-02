@@ -1,3 +1,4 @@
+pub(super) use self::list_vocabularies as list_medical_vocabularies;
 use super::{bind, inventory, path, paths, token};
 use crate::overlay::{Identity, NameError, OperationOverlay, Paginator, Scope};
 
@@ -57,131 +58,103 @@ pub(super) fn list_call_analytics_categories() -> Result<OperationOverlay, NameE
 }
 
 pub(super) fn list_call_analytics_jobs() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+    paged_list(
         "CallAnalyticsJobSummaries",
-        Identity::Key(paths(&["CallAnalyticsJobName"])?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
         "CallAnalyticsJobName",
-        "LanguageCode",
-        "CallAnalyticsJobStatus",
-        "FailureReason",
-    ])?;
-    operation.page_size = Some(100);
-    Ok(operation)
+        &[
+            "CallAnalyticsJobName",
+            "LanguageCode",
+            "CallAnalyticsJobStatus",
+            "FailureReason",
+        ],
+    )
 }
 
 pub(super) fn list_language_models() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+    paged_list(
         "Models",
-        Identity::Key(paths(&["ModelName"])?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
         "ModelName",
-        "LanguageCode",
-        "BaseModelName",
-        "ModelStatus",
-        "UpgradeAvailability",
-        "FailureReason",
-    ])?;
-    operation.page_size = Some(100);
-    Ok(operation)
+        &[
+            "ModelName",
+            "LanguageCode",
+            "BaseModelName",
+            "ModelStatus",
+            "UpgradeAvailability",
+            "FailureReason",
+        ],
+    )
 }
 
 pub(super) fn list_medical_scribe_jobs() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+    paged_list(
         "MedicalScribeJobSummaries",
-        Identity::Key(paths(&["MedicalScribeJobName"])?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
         "MedicalScribeJobName",
-        "LanguageCode",
-        "MedicalScribeJobStatus",
-        "FailureReason",
-    ])?;
-    operation.page_size = Some(100);
-    Ok(operation)
+        &[
+            "MedicalScribeJobName",
+            "LanguageCode",
+            "MedicalScribeJobStatus",
+            "FailureReason",
+        ],
+    )
 }
 
 pub(super) fn list_medical_transcription_jobs() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+    paged_list(
         "MedicalTranscriptionJobSummaries",
-        Identity::Key(paths(&["MedicalTranscriptionJobName"])?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
         "MedicalTranscriptionJobName",
-        "LanguageCode",
-        "TranscriptionJobStatus",
-        "FailureReason",
-        "OutputLocationType",
-        "Specialty",
-        "ContentIdentificationType",
-        "Type",
-    ])?;
-    operation.page_size = Some(100);
-    Ok(operation)
-}
-
-pub(super) fn list_medical_vocabularies() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "Vocabularies",
-        Identity::Key(paths(&["VocabularyName"])?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&["VocabularyName", "LanguageCode", "VocabularyState"])?;
-    operation.page_size = Some(100);
-    Ok(operation)
+        &[
+            "MedicalTranscriptionJobName",
+            "LanguageCode",
+            "TranscriptionJobStatus",
+            "FailureReason",
+            "OutputLocationType",
+            "Specialty",
+            "ContentIdentificationType",
+            "Type",
+        ],
+    )
 }
 
 pub(super) fn list_transcription_jobs() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+    paged_list(
         "TranscriptionJobSummaries",
-        Identity::Key(paths(&["TranscriptionJobName"])?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
         "TranscriptionJobName",
-        "LanguageCode",
-        "TranscriptionJobStatus",
-        "FailureReason",
-        "OutputLocationType",
-        "IdentifyLanguage",
-        "IdentifyMultipleLanguages",
-    ])?;
-    operation.page_size = Some(100);
-    Ok(operation)
+        &[
+            "TranscriptionJobName",
+            "LanguageCode",
+            "TranscriptionJobStatus",
+            "FailureReason",
+            "OutputLocationType",
+            "IdentifyLanguage",
+            "IdentifyMultipleLanguages",
+        ],
+    )
 }
 
 pub(super) fn list_vocabularies() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+    paged_list(
         "Vocabularies",
-        Identity::Key(paths(&["VocabularyName"])?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&["VocabularyName", "LanguageCode", "VocabularyState"])?;
-    operation.page_size = Some(100);
-    Ok(operation)
+        "VocabularyName",
+        &["VocabularyName", "LanguageCode", "VocabularyState"],
+    )
 }
 
 pub(super) fn list_vocabulary_filters() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+    paged_list(
         "VocabularyFilters",
-        Identity::Key(paths(&["VocabularyFilterName"])?),
+        "VocabularyFilterName",
+        &["VocabularyFilterName", "LanguageCode"],
+    )
+}
+
+fn paged_list(items: &str, key: &str, queryable: &[&str]) -> Result<OperationOverlay, NameError> {
+    let mut operation = inventory(
+        items,
+        Identity::Key(paths(&[key])?),
         token("NextToken", "NextToken")?,
         Scope::Region,
     )?;
-    operation.queryable = paths(&["VocabularyFilterName", "LanguageCode"])?;
+    operation.queryable = paths(queryable)?;
     operation.page_size = Some(100);
     Ok(operation)
 }
