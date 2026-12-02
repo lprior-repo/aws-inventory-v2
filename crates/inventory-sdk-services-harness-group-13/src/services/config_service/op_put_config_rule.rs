@@ -73,7 +73,7 @@ if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) =>
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4944).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_config_rule(Some(convert_configrule_436f6e66696752756c65_10(field_value)?)), None => return Err(input_value_error("missing required field ConfigRule")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(27120).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_tags(Some(convert_tagslist_546167734c697374_8(field_value)?)), None => builder, };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
-    let output = context.await_sdk(async {
+    context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
     }).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;

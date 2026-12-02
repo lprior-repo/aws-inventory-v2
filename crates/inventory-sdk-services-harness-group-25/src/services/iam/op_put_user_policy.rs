@@ -23,7 +23,7 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(19568).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_policy_name(Some(convert_policynametype_706f6c6963794e616d6554797065_14(field_value)?)), None => return Err(input_value_error("missing required field PolicyName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(29443).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_user_name(Some(convert_existingusernametype_6578697374696e67557365724e616d6554797065_20(field_value)?)), None => return Err(input_value_error("missing required field UserName")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
-    let output = context.await_sdk(async {
+    context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
     }).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;

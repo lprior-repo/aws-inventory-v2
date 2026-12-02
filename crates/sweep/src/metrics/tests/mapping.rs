@@ -16,7 +16,6 @@ fn given_sdk_statistics_when_snapshotted_then_supported_counts_are_reported() {
         connections_opened: 4,
         connections_closed: 2,
         requests_reused: 5,
-        connections_closed: 2,
         http2_requests: 6,
         handshake_ns: 7,
         handshake_p99_ns: 3,

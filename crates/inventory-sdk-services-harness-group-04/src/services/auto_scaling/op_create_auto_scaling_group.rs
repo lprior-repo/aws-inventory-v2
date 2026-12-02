@@ -226,7 +226,7 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(28352).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_traffic_sources(Some(convert_trafficsources_54726166666963536f7572636573_14(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(29547).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_vpc_zone_identifier(Some(convert_xmlstringmaxlen5000_586d6c537472696e674d61784c656e35303030_19(field_value)?)), None => builder, };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
-    let output = context.await_sdk(async {
+    context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
     }).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;

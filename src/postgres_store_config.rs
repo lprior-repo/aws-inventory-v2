@@ -78,6 +78,7 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(feature = "sweep")]
     #[test]
     fn given_sweep_pool_size_and_copy_threshold_when_configured_then_both_are_applied() -> Result<()>
     {
@@ -91,6 +92,7 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(feature = "sweep")]
     #[test]
     fn given_out_of_range_sweep_pool_size_when_configured_then_configuration_fails() {
         assert!(write_config_with_connections(None, 65).is_err());

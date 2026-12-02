@@ -28,7 +28,7 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(36680).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_event_type_name(Some(convert_identifier_6964656e746966696572_10(field_value)?)), None => return Err(input_value_error("missing required field eventTypeName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(46936).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_tags(Some(convert_taglist_7461674c697374_7(field_value)?)), None => builder, };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
-    let output = context.await_sdk(async {
+    context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
     }).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;

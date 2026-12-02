@@ -239,7 +239,7 @@ async fn execute(
     );
     let mut requests = Vec::with_capacity(replies.len());
     let result = tokio::time::timeout(DEADLOCK_GUARD, async {
-        let seed = run_data_scenario(&catalog, fixture.config, &credentials, scenario);
+        let seed = run_data_scenario(&catalog, &fixture.config, &credentials, scenario);
         tokio::pin!(seed);
         tokio::select! {
             biased;

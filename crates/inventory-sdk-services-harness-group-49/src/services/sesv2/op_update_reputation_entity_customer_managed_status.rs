@@ -23,7 +23,7 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(21945).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_reputation_entity_type(Some(convert_reputationentitytype_52657075746174696f6e456e7469747954797065_20(field_value)?)), None => return Err(input_value_error("missing required field ReputationEntityType")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(24337).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_sending_status(Some(convert_sendingstatus_53656e64696e67537461747573_13(field_value)?)), None => return Err(input_value_error("missing required field SendingStatus")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
-    let output = context.await_sdk(async {
+    context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
     }).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;

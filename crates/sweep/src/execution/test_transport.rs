@@ -121,6 +121,7 @@ impl Resources {
                 idle_timeout: None,
                 pool_idle_per_host: None,
                 slice_timeout_secs: None,
+                max_page_size: None,
                 catalog_loaded_ms: 0,
                 phase_origin: None,
             },

@@ -21,7 +21,7 @@ if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) =>
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(40168).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_log_group_name(Some(convert_loggroupname_4c6f6747726f75704e616d65_12(field_value)?)), None => return Err(input_value_error("missing required field logGroupName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(40190).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_log_stream_name(Some(convert_logstreamname_4c6f6753747265616d4e616d65_13(field_value)?)), None => return Err(input_value_error("missing required field logStreamName")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
-    let output = context.await_sdk(async {
+    context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
     }).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;

@@ -21,7 +21,7 @@ if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) =>
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(944).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_alias_name(Some(convert_aliasnametype_416c6961734e616d6554797065_13(field_value)?)), None => return Err(input_value_error("missing required field AliasName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(27256).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_target_key_id(Some(convert_keyidtype_4b6579496454797065_9(field_value)?)), None => return Err(input_value_error("missing required field TargetKeyId")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
-    let output = context.await_sdk(async {
+    context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
     }).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;

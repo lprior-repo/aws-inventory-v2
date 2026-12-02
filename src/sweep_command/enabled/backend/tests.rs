@@ -43,7 +43,7 @@ fn given_transport_flags_when_parsed_then_sweep_receives_the_pool_settings() -> 
         "--pool-idle-per-host",
         "32",
     ])?;
-    let config = config(&parsed.sweep);
+    let config = config(&parsed.sweep, 0, std::time::Instant::now());
     assert_eq!(
         config.idle_timeout,
         Some(std::time::Duration::from_secs(10))
@@ -60,7 +60,7 @@ fn given_child_transport_environment_when_parsed_then_sweep_receives_the_pool_se
     const MARKER: &str = "INVENTORY_TEST_TRANSPORT_ENV";
     if std::env::var_os(MARKER).is_some() {
         let parsed = options("unused")?;
-        let config = config(&parsed);
+        let config = config(&parsed, 0, std::time::Instant::now());
         assert_eq!(
             config.idle_timeout,
             Some(std::time::Duration::from_secs(10))

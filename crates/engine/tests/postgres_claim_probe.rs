@@ -64,7 +64,11 @@ async fn measure(store: &PgStore, pool: &PgPool, count: u32, mixed: bool) -> Tes
         // Each 1ms lease expires at the next logical timestamp, keeping both
         // APIs on the same priority prefix without a queue reset.
         let now = i64::from(sample).saturating_mul(2).saturating_add(1_000);
-        let pending = if mixed { count.saturating_sub(count / 4) } else { count };
+        let pending = if mixed {
+            count.saturating_sub(count / 4)
+        } else {
+            count
+        };
         let start = Instant::now();
         let (first, rest) = legacy_claim(store, &sweep, now, LIMIT).await?;
         let legacy_ns = start.elapsed().as_nanos();
@@ -76,7 +80,7 @@ async fn measure(store: &PgStore, pool: &PgPool, count: u32, mixed: bool) -> Tes
             .await?;
         let ns = start.elapsed().as_nanos();
         let generation = i64::from(sample).saturating_add(1).saturating_mul(2);
-        let scopes = verify_batched_claim(&leases, pending, generation, legacy_scopes);
+        let scopes = verify_batched_claim(&leases, u64::from(pending), generation, legacy_scopes);
         if let Some(expected) = &expected {
             assert_eq!(
                 &scopes, expected,

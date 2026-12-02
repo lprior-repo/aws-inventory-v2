@@ -1,6 +1,6 @@
 use std::net::{Ipv4Addr, Ipv6Addr};
 
-use inventory_core::{inventory::RegionId, DEFAULT_MAX_PAGES};
+use inventory_core::{DEFAULT_MAX_PAGES, inventory::RegionId};
 
 use super::{SweepConfig, SweepError};
 
@@ -152,6 +152,8 @@ mod tests {
             pool_idle_per_host: None,
             slice_timeout_secs: None,
             max_page_size: None,
+            catalog_loaded_ms: 0,
+            phase_origin: None,
         }
         .validate()
     }
@@ -177,6 +179,8 @@ mod tests {
                 pool_idle_per_host: None,
                 slice_timeout_secs: None,
                 max_page_size: None,
+                catalog_loaded_ms: 0,
+                phase_origin: None,
             }
         };
         assert!(config.validate().is_err());

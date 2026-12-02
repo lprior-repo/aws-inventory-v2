@@ -137,7 +137,7 @@ impl NativeRuntime {
         }
         let catalog = RuntimeCatalog::from_bytes(&self.catalog)?;
         let config = SeedConfig::new(self.emulator.endpoint(), self.emulator.ca_bundle(), REGION)?;
-        let oracle = run_data_scenario(&catalog, config, &self.credentials, scenario).await?;
+        let oracle = run_data_scenario(&catalog, &config, &self.credentials, scenario).await?;
         assert_eq!(oracle.account_id.as_str(), ACCOUNT);
         assert_eq!(oracle.region.as_str(), REGION);
         Ok(oracle)

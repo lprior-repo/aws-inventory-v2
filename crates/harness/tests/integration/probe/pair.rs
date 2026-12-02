@@ -7,6 +7,7 @@ use inventory_core::{
 use inventory_sweep::{ProbeScope, ProbeSession, probe_pair};
 use std::time::Duration;
 
+#[tokio::test]
 async fn given_bound_parent_row_when_pair_is_probed_then_sdk_normalizes_null_and_preserves_filled_values()
 -> TestResult {
     let bytes = super::catalog::apprunner_compare_catalog()?;

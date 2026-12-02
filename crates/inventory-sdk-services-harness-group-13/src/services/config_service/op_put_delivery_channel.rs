@@ -28,7 +28,7 @@ let allowed_field_ids: &[u32] = &[7399];
 if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(7399).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_delivery_channel(Some(convert_deliverychannel_44656c69766572794368616e6e656c_15(field_value)?)), None => return Err(input_value_error("missing required field DeliveryChannel")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
-    let output = context.await_sdk(async {
+    context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
     }).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
