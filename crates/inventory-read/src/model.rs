@@ -224,6 +224,23 @@ pub struct GraphNode {
     pub id: String,
 }
 
+impl GraphNode {
+    pub fn resource_key(&self) -> Result<ResourceKey, StoreError> {
+        resource_key([&self.account, &self.region, &self.kind, &self.id])
+    }
+}
+
+impl From<&ResourceKey> for GraphNode {
+    fn from(key: &ResourceKey) -> Self {
+        Self {
+            account: key.account.as_str().to_owned(),
+            region: key.region.as_str().to_owned(),
+            kind: key.kind.as_str().to_owned(),
+            id: key.id.as_str().to_owned(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GraphEdge {
     pub from: GraphNode,
