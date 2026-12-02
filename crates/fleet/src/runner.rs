@@ -172,6 +172,7 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
         target: &Target,
         store: &impl InventoryStore,
         cancel: CancellationToken,
+        multiplexed: bool,
     ) -> Result<AccountReport, RunFailure> {
         let started = Instant::now();
         let credentials = self.credentials.target(target, &self.gate, &cancel).await?;
@@ -204,7 +205,14 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
         let quota = self.quotas.target(target, &account, &config).await?;
         let summary = self
             .shared
-            .run_with_quota(store, config, &credentials, scope, control, quota)
+            .run_with_quota_mode(
+                store,
+                config,
+                &credentials,
+                scope,
+                control,
+                (quota, multiplexed),
+            )
             .await
             .map_err(|error| {
                 tracing::warn!(account = target.account(), %error, "account sweep failed");
@@ -272,6 +280,25 @@ impl AccountRunner for PgRunner<'_, '_> {
         target: &Target,
         cancel: CancellationToken,
     ) -> Result<AccountReport, RunFailure> {
+        self.run_account(target, cancel, false).await
+    }
+
+    async fn run_multiplexed(
+        &self,
+        target: &Target,
+        cancel: CancellationToken,
+    ) -> Result<AccountReport, RunFailure> {
+        self.run_account(target, cancel, true).await
+    }
+}
+
+impl PgRunner<'_, '_> {
+    async fn run_account(
+        &self,
+        target: &Target,
+        cancel: CancellationToken,
+        multiplexed: bool,
+    ) -> Result<AccountReport, RunFailure> {
         if self
             .plan
             .target(target.id())
@@ -303,11 +330,11 @@ impl AccountRunner for PgRunner<'_, '_> {
             let result = match &self.options.writer {
                 Some(writer) => {
                     let store = writer.fleet_store(&lease);
-                    Box::pin(self.collect(target, &store, work_cancel.clone())).await
+                    Box::pin(self.collect(target, &store, work_cancel.clone(), multiplexed)).await
                 }
                 None => {
                     let store = self.store.fleet_store(&lease);
-                    Box::pin(self.collect(target, &store, work_cancel.clone())).await
+                    Box::pin(self.collect(target, &store, work_cancel.clone(), multiplexed)).await
                 }
             };
             // An accepted page outlives a cancelled ticket. Settle the lane

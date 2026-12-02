@@ -78,6 +78,7 @@ impl Driver {
                 metrics: &Default::default(),
                 resolved_endpoints: &Default::default(),
                 shutdown_grace: std::time::Duration::from_secs(30),
+                cooperative_pages: false,
             },
             store: &scenario.store,
             account: scenario.account.clone(),

@@ -162,7 +162,7 @@ async fn worker(
     grace: Duration,
 ) -> inventory_fleet_core::Result<Vec<(TargetId, AccountReport)>> {
     let jobs = stream::iter(std::iter::from_fn(|| queue.next()))
-        .map(|target| execute(target, runner, cancel, timeout, grace))
+        .map(|target| execute(target, runner, cancel, timeout, grace, active > 1))
         .buffer_unordered(active);
     tokio::pin!(jobs);
     let mut reports = Vec::new();

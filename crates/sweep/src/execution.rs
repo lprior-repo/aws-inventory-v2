@@ -54,6 +54,7 @@ pub(super) struct BootstrapContext<'a, 'catalog, C: CredentialSource> {
     pub metrics: &'a crate::metrics::Accumulators,
     pub resolved_endpoints: &'a resolved_endpoints::ResolvedEndpoints,
     pub shutdown_grace: Duration,
+    pub cooperative_pages: bool,
 }
 
 pub(super) struct RuntimeContext<'a, 'catalog, C: CredentialSource, S: InventoryStore> {

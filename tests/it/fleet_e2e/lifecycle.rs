@@ -21,6 +21,16 @@ use assertions::Image;
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB; actual CLI with local TLS AWS protocol fixture"]
 async fn warm_lifecycle_retries_changes_and_deletes_only_after_two_complete_scans() -> Result<()> {
+    warm_lifecycle(false).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB; actual CLI with local TLS AWS protocol fixture"]
+async fn multiplexed_worker_completes_durable_warm_lifecycle() -> Result<()> {
+    warm_lifecycle(true).await
+}
+
+async fn warm_lifecycle(multiplexed: bool) -> Result<()> {
     let script = Script::new(Phase::InitialRetry);
     let session = Session::new(
         &[FIRST.to_owned(), SECOND.to_owned()],
@@ -30,6 +40,9 @@ async fn warm_lifecycle_retries_changes_and_deletes_only_after_two_complete_scan
     )
     .await?;
     let result = async {
+        if multiplexed {
+            session.fixture.multiplex_pages()?;
+        }
         let worker = Worker::launch(&session).await?;
         let exercised = tokio::time::timeout(DEADLINE, exercise(&session, &worker, &script)).await;
         let exercised = match exercised { Ok(result) => result, Err(error) => Err(error.into()) };

@@ -15,6 +15,7 @@ pub(super) struct Resources {
     metrics: Accumulators,
     resolved_endpoints: super::resolved_endpoints::ResolvedEndpoints,
     shared_transport: bool,
+    pub(super) cooperative_pages: bool,
     shutdown_grace: Duration,
 }
 
@@ -69,6 +70,7 @@ impl Resources {
             metrics: Accumulators::default(),
             resolved_endpoints: Default::default(),
             shared_transport,
+            cooperative_pages: false,
             shutdown_grace: Duration::from_millis(LEASE_MARGIN_MS),
         })
     }
@@ -115,6 +117,7 @@ impl Resources {
             metrics: &self.metrics,
             resolved_endpoints: &self.resolved_endpoints,
             shutdown_grace: self.shutdown_grace,
+            cooperative_pages: self.cooperative_pages,
         }
     }
 }

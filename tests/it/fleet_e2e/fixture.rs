@@ -183,6 +183,19 @@ impl Fixture {
         Ok(())
     }
 
+    pub(super) fn multiplex_pages(&self) -> Result<()> {
+        let mut plan: Value = serde_json::from_slice(&std::fs::read(&self.plan)?)?;
+        let budget = plan
+            .get_mut("budget")
+            .and_then(Value::as_object_mut)
+            .context("fleet budget")?;
+        budget.insert("execution_workers".to_owned(), json!(1));
+        budget.insert("active_accounts".to_owned(), json!(2));
+        budget.insert("account_execution_workers".to_owned(), json!(4));
+        std::fs::write(&self.plan, serde_json::to_vec(&plan)?)?;
+        Ok(())
+    }
+
     pub(super) fn configure_probe(
         &mut self,
         roots: u16,

@@ -22,6 +22,15 @@ pub trait AccountRunner: Sync {
         cancel: CancellationToken,
     ) -> impl Future<Output = std::result::Result<AccountReport, RunFailure>> + Send;
 
+    /// Use a nonblocking execution path when accounts share a polling thread.
+    fn run_multiplexed(
+        &self,
+        target: &Target,
+        cancel: CancellationToken,
+    ) -> impl Future<Output = std::result::Result<AccountReport, RunFailure>> + Send {
+        self.run(target, cancel)
+    }
+
     fn transport_report(&self) -> Option<crate::TransportReport> {
         None
     }
@@ -66,7 +75,7 @@ pub async fn run(
     let local = cancel.child_token();
     let mut failure = None;
     let jobs = stream::iter(plan.selected(shard))
-        .map(|target| execute(target, runner, &local, timeout, grace))
+        .map(|target| execute(target, runner, &local, timeout, grace, true))
         .buffer_unordered(usize::from(budget.active_accounts));
     tokio::pin!(jobs);
     // Only constant-time accounting occurs between polls. Output is emitted by
@@ -109,6 +118,7 @@ pub(crate) async fn execute(
     parent: &CancellationToken,
     timeout: Duration,
     grace: Duration,
+    multiplexed: bool,
 ) -> (inventory_fleet_core::TargetId, AccountReport) {
     let started = Instant::now();
     if parent.is_cancelled() {
@@ -147,7 +157,11 @@ pub(crate) async fn execute(
                 code: "cancelled_before_start",
             });
         }
-        runner.run(target, cancel.clone()).await
+        if multiplexed {
+            runner.run_multiplexed(target, cancel.clone()).await
+        } else {
+            runner.run(target, cancel.clone()).await
+        }
     };
     tokio::pin!(work);
     // Observe work settlement before joining the independent deadline watcher.

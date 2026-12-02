@@ -240,6 +240,7 @@ impl TestResources {
             metrics: &self.metrics,
             resolved_endpoints: &self.endpoints,
             shutdown_grace: std::time::Duration::from_secs(30),
+            cooperative_pages: false,
         }
     }
 }

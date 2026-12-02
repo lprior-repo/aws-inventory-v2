@@ -179,14 +179,29 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
         control: crate::SweepControl,
         quota: &AccountQuotaState,
     ) -> Result<AccountSweepSummary, SweepError> {
+        self.run_with_quota_mode(store, config, credentials, target, control, (quota, false))
+            .await
+    }
+
+    /// Account tasks that share a worker must not synchronously join page threads.
+    pub async fn run_with_quota_mode<S: InventoryStore>(
+        &self,
+        store: &S,
+        config: SweepConfig,
+        credentials: &impl CredentialSource,
+        target: SweepTarget<'_>,
+        control: crate::SweepControl,
+        (quota, cooperative_pages): (&AccountQuotaState, bool),
+    ) -> Result<AccountSweepSummary, SweepError> {
         validate_target(&config, target)?;
         let executor = quota.begin(target.account, &config)?;
-        let runtime = collection::Resources::with_client_executor(
+        let mut runtime = collection::Resources::with_client_executor(
             &config,
             credentials,
             self.client.clone(),
             executor,
         )?;
+        runtime.cooperative_pages = cooperative_pages;
         self.run_resources(store, config, credentials, target, control, runtime)
             .await
     }
@@ -204,7 +219,7 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
         runtime.set_shutdown_grace(control.shutdown_grace);
         runtime.set_attempts(control.attempts);
         let progress = crate::control::Progress::new(control.progress);
-        let collection = collection::collect_shared(
+        let collection = Box::pin(collection::collect_shared(
             self,
             store,
             &config,
@@ -212,7 +227,7 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
             &runtime,
             target,
             &progress,
-        );
+        ));
         let mut summary =
             super::supervise(&runtime.executor, collection, control.cancel.cancelled()).await?;
         summary.aws_limits = runtime.executor.bucket_limits();
