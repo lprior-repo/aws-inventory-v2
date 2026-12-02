@@ -57,6 +57,140 @@ async fn fleet_e2e_command_publishes_verified_account_exports_after_durable_comp
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB; actual fleet e2e CLI"]
+async fn fleet_e2e_fresh_reader_observes_new_completed_generation() -> Result<()> {
+    let script = Script::new(Phase::Unchanged);
+    let mut session = Session::new(
+        &[FIRST.to_owned(), SECOND.to_owned()],
+        2,
+        3,
+        Behavior::Scripted(Arc::clone(&script)),
+    )
+    .await?;
+    let result = async {
+        // This is a readiness oracle, not a worker throughput benchmark.
+        session.fixture.configure_probe(
+            1,
+            &json!({"execution_workers":1,"active_accounts":1,"account_execution_workers":1}),
+            None,
+            &json!({}),
+        )?;
+        let baseline = session
+            .fixture
+            .collect(&session.peer, session.database.url())
+            .await?;
+        ensure!(baseline.code == Some(0), "fresh-reader baseline failed");
+        let previous = assertions::settled(&session, true).await?;
+        let previous = previous.first().context("missing baseline FIRST sweep")?;
+        let original = "t3.micro";
+        fresh_reader_generation(&session, previous, original).await?;
+
+        script.set_phase(Phase::Recovered)?;
+        let directory = session.fixture.root.path().join("fresh-reader-e2e");
+        let (output, started) = run_options(&session, &directory, &["--skip-export"]).await?;
+        let process_elapsed = started.elapsed();
+        ensure!(
+            output.status.code() == Some(0),
+            "fresh-reader e2e failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let current = assertions::settled(&session, true).await?;
+        let current = current.first().context("missing current FIRST sweep")?;
+        ensure!(current != previous, "refresh reused the baseline sweep");
+        let changed = "t3.small";
+        ensure!(changed != original, "fixture sentinel did not change");
+        fresh_reader_generation(&session, current, changed).await?;
+        let verified_elapsed = started.elapsed();
+
+        let report = artifacts::receipt(&directory, &output).await?;
+        artifacts::status(&report, "complete", 2, true, true, false)?;
+        artifacts::fleet_outcomes(&directory, &report, "complete", "complete").await?;
+        artifacts::timings(&report, process_elapsed)?;
+        println!(
+            "{}",
+            json!({
+                "proof": "fresh_reader_completed_generation",
+                "spawn_to_sql_verified_us": verified_elapsed.as_micros(),
+            })
+        );
+        Ok(())
+    }
+    .await;
+    session.finish(result).await
+}
+
+async fn fresh_reader_generation(
+    session: &Session,
+    expected_sweep: &str,
+    expected_value: &str,
+) -> Result<()> {
+    use inventory_core::{
+        inventory::{AccountId, Kind, Region, ResourceId, ResourceKey},
+        record::{MapRef, ValueRef},
+    };
+    use inventory_read::{QuerySpec, Reader, ReaderOptions};
+    use sqlx::Connection;
+    use tokio_util::sync::CancellationToken;
+
+    let url = session.database.url();
+    let mut observer = sqlx::PgConnection::connect(url).await?;
+    let completed: String = sqlx::query_scalar(
+        "SELECT sweep_id FROM inventory.sweeps WHERE account=$1 AND completed=1 \
+         ORDER BY ended_at DESC,sweep_id DESC LIMIT 1",
+    )
+    .bind(FIRST)
+    .fetch_one(&mut observer)
+    .await?;
+    ensure!(
+        completed == expected_sweep,
+        "unexpected completed FIRST sweep"
+    );
+
+    let kind = crate::fleet_e2e::catalog::KIND;
+    let key = ResourceKey {
+        account: AccountId::parse(FIRST)?,
+        region: Region::parse(super::REGION)?,
+        kind: Kind::parse(kind)?,
+        id: ResourceId::parse(super::lifecycle::CHANGED_INSTANCE_ID)?,
+    };
+    let observed: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM inventory.resource_scopes
+         WHERE account=$1 AND region=$2 AND kind=$3 AND id=$4 AND observed_sweep=$5)",
+    )
+    .bind(key.account.as_str())
+    .bind(key.region.as_str())
+    .bind(key.kind.as_str())
+    .bind(key.id.as_str())
+    .bind(expected_sweep)
+    .fetch_one(&mut observer)
+    .await?;
+    ensure!(observed, "sentinel was not observed in the completed sweep");
+
+    let reader = Reader::open(url, ReaderOptions::default()).await?;
+    let query = reader.prepare(QuerySpec {
+        account: Some(FIRST.to_owned()),
+        ..QuerySpec::default()
+    })?;
+    let detail = reader
+        .detail(&query, &key, 65_536, &CancellationToken::new())
+        .await?
+        .context("fresh reader did not find the sentinel")?;
+    ensure!(detail.key == key, "fresh reader returned a different key");
+    let record = MapRef::from_bytes(detail.record.as_bytes())?;
+    let id = crate::fleet_e2e::catalog::field("InstanceId")?;
+    let value = crate::fleet_e2e::catalog::field("InstanceType")?;
+    ensure!(
+        matches!(record.get_field(id)?, Some(ValueRef::Text(found)) if found == key.id.as_str()),
+        "fresh reader returned a different record identity"
+    );
+    ensure!(
+        matches!(record.get_field(value)?, Some(ValueRef::Text(found)) if found == expected_value),
+        "fresh reader returned the wrong revision"
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB; actual fleet e2e CLI"]
 async fn fleet_e2e_uses_cached_aws_login_without_static_credentials() -> Result<()> {
     let session = Session::new(&[FIRST.to_owned()], 2, 2, Behavior::Complete).await?;
     let result = async {
