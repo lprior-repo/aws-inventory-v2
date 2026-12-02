@@ -36,10 +36,7 @@ impl Counts {
     }
 
     fn diagnostics(&mut self, facts: &OperationFacts<'_>, class: Class) -> Result<(), Error> {
-        if !crate::smithy::READ_PREFIXES
-            .iter()
-            .any(|p| facts.name.starts_with(p))
-        {
+        if !super::has_read_verb(facts.name) {
             if class != Class::Denied(super::DenyReason::Mutating) {
                 return Err(Error::CountMismatch);
             }

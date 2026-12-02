@@ -168,14 +168,7 @@ fn valid_key(key: &str) -> bool {
 }
 
 fn parse_reason(reason: &str, line: usize) -> Result<DenyReason, ParseError> {
-    match reason {
-        "content" => Ok(DenyReason::Content),
-        "secret" => Ok(DenyReason::Secret),
-        "paid" => Ok(DenyReason::Paid),
-        "mutating" => Ok(DenyReason::Mutating),
-        "reference-data" => Ok(DenyReason::ReferenceData),
-        _ => Err(failure(line, ParseErrorKind::UnknownReason)),
-    }
+    reason.parse().map_err(|kind| failure(line, kind))
 }
 
 const fn failure(line: usize, kind: ParseErrorKind) -> ParseError {
