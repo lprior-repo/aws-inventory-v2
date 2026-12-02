@@ -88,7 +88,12 @@ pub(super) async fn refresh_page(
     match result {
         Ok(Ok((counts, rows, total, next))) => {
             let event = WorkerEvent::Snapshot {
-                counts: Counts::from(counts),
+                counts: Counts {
+                    accounts: counts.accounts,
+                    regions: counts.regions,
+                    services: counts.services,
+                    resources: counts.resources,
+                },
                 rows,
                 total,
                 has_more: next.is_some(),
@@ -191,15 +196,4 @@ pub(super) async fn query_graph(state: &mut WorkerState, node: Option<GraphNode>
         Err(_) => Some("Database snapshot detail query timed out after 2 seconds".to_owned()),
     };
     WorkerEvent::Graph { graph, error }
-}
-
-impl From<inventory_read::model::DatabaseCounts> for Counts {
-    fn from(value: inventory_read::model::DatabaseCounts) -> Self {
-        Self {
-            accounts: value.accounts,
-            regions: value.regions,
-            services: value.services,
-            resources: value.resources,
-        }
-    }
 }
