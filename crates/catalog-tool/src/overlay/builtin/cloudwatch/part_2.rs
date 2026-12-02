@@ -1,141 +1,30 @@
-use super::super::empty;
+use super::super::lowering::denied;
 use crate::classes::DenyReason;
-use crate::overlay::{NameError, OperationOverlay, OverlayClass};
+use crate::overlay::{NameError, OperationOverlay};
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
-            "PutAnomalyDetector",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "PutCompositeAlarm",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "PutDashboard",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "PutInsightRule",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "PutLogAlarm",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "PutManagedInsightRules",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "PutMetricAlarm",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "PutMetricData",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "PutMetricDataQueryDefinition",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "PutMetricStream",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "SetAlarmState",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "StartMetricStreams",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "StartOTelEnrichment",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "StopMetricStreams",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "StopOTelEnrichment",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "TagResource",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "UntagResource",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "UpdateOTelEnrichment",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("PutAnomalyDetector", denied(DenyReason::Mutating)),
+        ("PutCompositeAlarm", denied(DenyReason::Mutating)),
+        ("PutDashboard", denied(DenyReason::Mutating)),
+        ("PutInsightRule", denied(DenyReason::Mutating)),
+        ("PutLogAlarm", denied(DenyReason::Mutating)),
+        ("PutManagedInsightRules", denied(DenyReason::Mutating)),
+        ("PutMetricAlarm", denied(DenyReason::Mutating)),
+        ("PutMetricData", denied(DenyReason::Mutating)),
+        ("PutMetricDataQueryDefinition", denied(DenyReason::Mutating)),
+        ("PutMetricStream", denied(DenyReason::Mutating)),
+        ("SetAlarmState", denied(DenyReason::Mutating)),
+        ("StartMetricStreams", denied(DenyReason::Mutating)),
+        ("StartOTelEnrichment", denied(DenyReason::Mutating)),
+        ("StopMetricStreams", denied(DenyReason::Mutating)),
+        ("StopOTelEnrichment", denied(DenyReason::Mutating)),
+        ("TagResource", denied(DenyReason::Mutating)),
+        ("UntagResource", denied(DenyReason::Mutating)),
+        ("UpdateOTelEnrichment", denied(DenyReason::Mutating)),
         (
             "UpdateResourceMetricsConfiguration",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
     ])
 }
