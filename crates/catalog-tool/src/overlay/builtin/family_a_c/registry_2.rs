@@ -1,4 +1,4 @@
-use super::support::{NameError, ServiceOverlay, service};
+use super::support::{NameError, ServiceOverlay, reviewed_service};
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     Ok(vec![
@@ -15,59 +15,41 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             ],
             super::appintegrations_0::MODEL_DEFERRALS,
         )?,
-        service(
+        reviewed_service(
             "application-auto-scaling",
-            [super::application_auto_scaling_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::application_auto_scaling_0::part_0()?],
         )?,
-        service(
+        reviewed_service(
             "application-discovery-service",
-            [super::application_discovery_service_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::application_discovery_service_0::part_0()?],
         )?,
-        service(
+        reviewed_service(
             "application-insights",
             [
                 super::application_insights_0::part_0()?,
                 super::application_insights_0::part_1()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
         )?,
-        service(
+        reviewed_service(
             "application-signals",
-            [super::application_signals_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::application_signals_0::part_0()?],
         )?,
-        service(
+        reviewed_service(
             "applicationcostprofiler",
-            [super::applicationcostprofiler_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::applicationcostprofiler_0::part_0()?],
         )?,
         super::support::model_deferred_service(
             "appmonetization",
             [super::appmonetization_0::part_0()?],
             super::appmonetization_0::MODEL_DEFERRALS,
         )?,
-        service(
+        reviewed_service(
             "apprunner",
             [
                 super::apprunner_0::part_0()?,
                 super::apprunner_0::part_1()?,
                 super::apprunner_0::part_2()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
         )?,
         super::support::model_deferred_service(
             "appstream",

@@ -1,4 +1,4 @@
-use super::support::{NameError, ServiceOverlay, service};
+use super::support::{NameError, ServiceOverlay, reviewed_service};
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     Ok(vec![
@@ -18,20 +18,11 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             ],
             super::codeconnections_0::MODEL_DEFERRALS,
         )?,
-        service(
+        reviewed_service(
             "codestar-notifications",
-            [super::codestar_notifications_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::codestar_notifications_0::part_0()?],
         )?,
-        service(
-            "cognito-identity",
-            [super::cognito_identity_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
-        )?,
+        reviewed_service("cognito-identity", [super::cognito_identity_0::part_0()?])?,
         super::support::model_deferred_service(
             "cognito-identity-provider",
             [
@@ -42,24 +33,15 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             ],
             super::cognito_identity_provider_0::MODEL_DEFERRALS,
         )?,
-        service(
-            "cognito-sync",
-            [super::cognito_sync_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
-        )?,
-        service(
+        reviewed_service("cognito-sync", [super::cognito_sync_0::part_0()?])?,
+        reviewed_service(
             "comprehend",
             [
                 super::comprehend_0::part_0()?,
                 super::comprehend_0::part_1()?,
                 super::comprehend_0::part_2()?,
                 super::comprehend_0::part_3()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
         )?,
         super::support::model_deferred_service(
             "comprehendmedical",
@@ -69,13 +51,7 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             ],
             super::comprehendmedical_0::MODEL_DEFERRALS,
         )?,
-        service(
-            "compute-optimizer",
-            [super::compute_optimizer_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
-        )?,
+        reviewed_service("compute-optimizer", [super::compute_optimizer_0::part_0()?])?,
         super::support::model_deferred_service(
             "compute-optimizer-automation",
             [super::compute_optimizer_automation_0::part_0()?],
