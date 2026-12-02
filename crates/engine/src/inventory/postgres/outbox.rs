@@ -51,9 +51,7 @@ impl Pending {
             .map(resource_bytes)
             .collect::<Result<Vec<_>, _>>()?;
         let deleted: Vec<_> = self.entries.values().copied().collect();
-        sqlx::query("SELECT pg_advisory_xact_lock(14,1)")
-            .execute(&mut **tx)
-            .await?;
+        lock_revision(tx).await?;
         if self.full_rebuild {
             return reset_outbox(tx).await;
         }
@@ -102,9 +100,7 @@ pub(super) async fn ack(store: &PgStore, ack: ProjectionAck) -> Result<u64, Stor
         None => vec![0],
     };
     let mut tx = store.pool.begin().await?;
-    sqlx::query("SELECT pg_advisory_xact_lock(14,1)")
-        .execute(&mut *tx)
-        .await?;
+    lock_revision(&mut tx).await?;
     let affected =
         sqlx::query("DELETE FROM projection_outbox WHERE resource_key=$1 AND revision=$2")
             .bind(key)
@@ -121,18 +117,18 @@ pub(super) async fn ack(store: &PgStore, ack: ProjectionAck) -> Result<u64, Stor
 }
 
 pub(super) async fn request_rebuild(store: &PgStore) -> Result<(), StoreError> {
-    let mut tx = rebuild_transaction(store).await?;
+    let mut tx = store.pool.begin().await?;
+    lock_revision(&mut tx).await?;
     reset_outbox(&mut tx).await?;
     tx.commit().await?;
     Ok(())
 }
 
-async fn rebuild_transaction(store: &PgStore) -> Result<Transaction<'_, Postgres>, StoreError> {
-    let mut tx = store.pool.begin().await?;
+async fn lock_revision(tx: &mut Transaction<'_, Postgres>) -> Result<(), StoreError> {
     sqlx::query("SELECT pg_advisory_xact_lock(14,1)")
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
-    Ok(tx)
+    Ok(())
 }
 
 async fn reset_outbox(tx: &mut Transaction<'_, Postgres>) -> Result<(), StoreError> {
