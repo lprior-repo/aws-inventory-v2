@@ -9,6 +9,48 @@ pub mod sigv4;
 pub mod uring;
 pub mod xml;
 
+/// Whether this CPU has the SIMD backend: AVX2 (+BMI1/BMI2/POPCNT) on
+/// x86_64, NEON on aarch64 (always present there). Cached after first call.
+pub fn simd_supported() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        #[cfg(target_arch = "x86_64")]
+        {
+            std::is_x86_feature_detected!("avx2")
+                && std::is_x86_feature_detected!("bmi1")
+                && std::is_x86_feature_detected!("bmi2")
+                && std::is_x86_feature_detected!("popcnt")
+        }
+        #[cfg(target_arch = "aarch64")]
+        {
+            true
+        }
+        #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+        {
+            false
+        }
+    })
+}
+
+/// SIMD backend in use: supported by the CPU and not disabled with `FASTPATH_SIMD=0`.
+pub fn simd_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        simd_supported() && std::env::var_os("FASTPATH_SIMD").is_none_or(|v| v != "0")
+    })
+}
+
+/// Name of the scanner backend `decode_page` will use.
+pub fn backend() -> &'static str {
+    if !simd_enabled() {
+        "portable (SWAR)"
+    } else if cfg!(target_arch = "x86_64") {
+        "AVX2"
+    } else {
+        "NEON"
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Page {
     pub rows: u32,

@@ -418,6 +418,7 @@ async fn run(client: &str, op: Op, items: i64, concurrency: usize, requests: u64
 }
 
 /// io_uring driver: one thread, `concurrency` connections, batched submission.
+#[cfg(target_os = "linux")]
 struct UringBench {
     op: Op,
     items: i64,
@@ -432,6 +433,7 @@ struct UringBench {
     t0: Option<(Instant, (Duration, Duration), u64)>,
 }
 
+#[cfg(target_os = "linux")]
 impl fastpath::uring::Handler for UringBench {
     fn request(&mut self, conn: usize, wbuf: &mut Vec<u8>) -> bool {
         if self.issued == self.total {
@@ -463,6 +465,7 @@ impl fastpath::uring::Handler for UringBench {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn run_uring(op: Op, items: i64, concurrency: usize, requests: u64, ep: Endpoint) {
     let warm = (requests / 4).max(concurrency as u64 * 8);
     let mut h = UringBench {
@@ -772,6 +775,7 @@ fn main() {
                 Endpoint::parse(a(6)),
             ));
         }
+        #[cfg(target_os = "linux")]
         "uring" => run_uring(
             Op::parse(a(1)),
             a(2).parse().unwrap(),
