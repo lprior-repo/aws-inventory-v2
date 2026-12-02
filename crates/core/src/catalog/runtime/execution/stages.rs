@@ -45,12 +45,7 @@ impl<'a> Stages<'a> {
     ) -> Result<(), ExecutionIndexError> {
         self.add_bootstrap(id, plan.purpose(), limits.max_plans)?;
         let start = self.items.len();
-        for branch in plan
-            .branches()
-            .iter()
-            .map(Some)
-            .chain(plan.branches().is_empty().then_some(None))
-        {
+        for branch in plan.execution_scopes() {
             let dependent = plan
                 .effective_bindings(branch)
                 .try_fold(false, |found, binding| {

@@ -97,10 +97,7 @@ fn validate_child(
 
 fn bound_child(parent: &CallablePlan<'_>, child: &CallablePlan<'_>) -> bool {
     child
-        .branches()
-        .iter()
-        .map(Some)
-        .chain(std::iter::once(None).filter(|_| child.branches().is_empty()))
+        .execution_scopes()
         .all(|scope| child.has_exclusive_skip_bindings(parent, scope))
 }
 
