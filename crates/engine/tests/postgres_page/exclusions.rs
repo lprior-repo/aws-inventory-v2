@@ -1,5 +1,5 @@
-use crate::TestResult;
-use crate::pages::{claim, key, observation, run, terminal_page, work};
+use super::TestResult;
+use super::pages::{claim, key, observation, run, terminal_page, work};
 use inventory_core::inventory::{Region, ScopeKey};
 use inventory_core::record::Exclusions;
 use inventory_engine::inventory::{DatabaseUrl, PgStore, SweepId, WorkSpec};

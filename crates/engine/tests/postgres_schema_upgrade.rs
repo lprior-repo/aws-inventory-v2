@@ -125,7 +125,7 @@ async fn lookup_index(pool: &PgPool) -> TestResult<i64> {
 }
 
 async fn reopen(url: &DatabaseUrl) -> TestResult {
-    crate::catalog_store::open_store(url, PgWriteConfig::default())
+    crate::postgres_schema_upgrade::catalog_store::open_store(url, PgWriteConfig::default())
         .await?
         .close()
         .await;

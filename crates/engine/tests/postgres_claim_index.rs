@@ -82,8 +82,8 @@ async fn upgrade(url: &DatabaseUrl, pool: &PgPool) -> TestResult {
     let mut blocker = pool.begin().await?;
     sqlx::query(SCHEMA_LOCK).execute(&mut *blocker).await?;
     let (left, right, released) = tokio::join!(
-        crate::catalog_store::open_store(url, PgWriteConfig::default()),
-        crate::catalog_store::open_store(url, PgWriteConfig::default()),
+        crate::postgres_claim_index::catalog_store::open_store(url, PgWriteConfig::default()),
+        crate::postgres_claim_index::catalog_store::open_store(url, PgWriteConfig::default()),
         release_after_both_wait(pool, blocker),
     );
     let left = left?;
@@ -94,7 +94,7 @@ async fn upgrade(url: &DatabaseUrl, pool: &PgPool) -> TestResult {
     ordered_index(pool).await?;
     assert_eq!(snapshot(pool).await?, before);
     check_fast_reopen(url, pool).await?;
-    let store = crate::catalog_store::open_store(url, PgWriteConfig::default()).await?;
+    let store = crate::postgres_claim_index::catalog_store::open_store(url, PgWriteConfig::default()).await?;
     let claimed = store
         .claim_batch(&SweepId::new("upgrade".to_owned())?, 1000, 1000, 10)
         .await;
@@ -129,7 +129,7 @@ async fn check_read_transaction(url: &DatabaseUrl, pool: &PgPool) -> TestResult 
     assert_eq!(count, 5);
     let opened = tokio::time::timeout(
         Duration::from_secs(10),
-        crate::catalog_store::open_store(url, PgWriteConfig::default()),
+        crate::postgres_claim_index::catalog_store::open_store(url, PgWriteConfig::default()),
     )
     .await;
     reader.rollback().await?;
@@ -166,7 +166,7 @@ async fn check_fast_reopen(url: &DatabaseUrl, pool: &PgPool) -> TestResult {
     sqlx::query(SCHEMA_LOCK).execute(&mut *blocker).await?;
     let reopened = tokio::time::timeout(
         Duration::from_secs(5),
-        crate::catalog_store::open_store(url, PgWriteConfig::default()),
+        crate::postgres_claim_index::catalog_store::open_store(url, PgWriteConfig::default()),
     )
     .await;
     blocker.rollback().await?;
@@ -177,7 +177,7 @@ async fn check_fast_reopen(url: &DatabaseUrl, pool: &PgPool) -> TestResult {
 
 async fn seed(url: &DatabaseUrl, pool: &PgPool) -> TestResult {
     let works = (1..=5).map(work).collect::<TestResult<Vec<_>>>()?;
-    let store = crate::catalog_store::open_store(url, PgWriteConfig::default()).await?;
+    let store = crate::postgres_claim_index::catalog_store::open_store(url, PgWriteConfig::default()).await?;
     let seeded = store.seed_works(&works).await;
     store.close().await;
     seeded?;

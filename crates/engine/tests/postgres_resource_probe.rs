@@ -33,7 +33,7 @@ async fn run(facets: u16) -> TestResult {
 async fn run_open(pool: &PgPool, url: &DatabaseUrl, facets: u16) -> TestResult {
     let config = PgWriteConfig::default()
         .with_copy_min_rows(NonZeroUsize::new(64).ok_or("copy threshold is zero")?);
-    let store = crate::catalog_store::open_store(url, config).await?;
+    let store = crate::postgres_resource_probe::catalog_store::open_store(url, config).await?;
     let result = measure(&store, pool, facets).await;
     store.close().await;
     result

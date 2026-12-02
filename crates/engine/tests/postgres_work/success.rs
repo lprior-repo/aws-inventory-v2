@@ -1,5 +1,5 @@
+use super::postgres_support::TestResult;
 use super::{claim, run, work};
-use crate::postgres_support::TestResult;
 use inventory_core::inventory::ScopeOutcome;
 use inventory_engine::inventory::{DatabaseUrl, PgStore, SweepId};
 use sqlx::PgPool;

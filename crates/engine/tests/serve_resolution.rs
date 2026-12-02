@@ -51,7 +51,7 @@ async fn restart_in<T>(
     let seeded = seed(&store).await;
     store.close().await;
     seeded?;
-    let reopened = crate::catalog_store::open_store(&url, PgWriteConfig::default()).await?;
+    let reopened = crate::serve_resolution::catalog_store::open_store(&url, PgWriteConfig::default()).await?;
     let result = check(&reopened).await;
     reopened.close().await;
     result

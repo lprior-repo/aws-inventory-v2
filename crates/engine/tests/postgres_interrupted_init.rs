@@ -51,7 +51,7 @@ async fn check(pool: &PgPool, url: &DatabaseUrl) -> TestResult {
             .await?
             .is_none()
     );
-    let open_result = crate::catalog_store::open_store(url, config).await;
+    let open_result = crate::postgres_interrupted_init::catalog_store::open_store(url, config).await;
     assert!(matches!(
         open_result,
         Err(error) if error.downcast_ref::<StoreError>()
@@ -79,7 +79,7 @@ async fn check(pool: &PgPool, url: &DatabaseUrl) -> TestResult {
             .await?
             .is_some()
     );
-    let reopened = crate::catalog_store::open_store(url, config).await?;
+    let reopened = crate::postgres_interrupted_init::catalog_store::open_store(url, config).await?;
     assert_eq!(reopened.registry().schemas().len(), 201);
     reopened.close().await;
     let (registry, _) = self::registry(201, None)?;

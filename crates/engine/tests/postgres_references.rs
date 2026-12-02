@@ -126,7 +126,7 @@ async fn concurrent_insertion(store: &PgStore, pool: &PgPool, url: &DatabaseUrl)
         false,
     )
     .await?;
-    let peer = crate::catalog_store::open_store(url, PgWriteConfig::default()).await?;
+    let peer = crate::postgres_references::catalog_store::open_store(url, PgWriteConfig::default()).await?;
     let mut outbox = pool.begin().await?;
     let publication_pid = pid(&mut outbox).await?;
     sqlx::query("SELECT pg_advisory_xact_lock(14,1)")
