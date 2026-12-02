@@ -18,7 +18,9 @@ fn text(out: &mut CopyBuf, v: Option<&str>) {
 
 fn timestamp(out: &mut CopyBuf, v: Option<&DateTime>) {
     match v {
-        Some(t) => out.timestamptz_us((t.secs() - PG_EPOCH_UNIX) * 1_000_000 + i64::from(t.subsec_nanos() / 1000)),
+        Some(t) => out.timestamptz_us(
+            (t.secs() - PG_EPOCH_UNIX) * 1_000_000 + i64::from(t.subsec_nanos() / 1000),
+        ),
         None => out.null(),
     }
 }
@@ -69,7 +71,10 @@ fn properties_json(out: &mut Vec<u8>, props: &[ResourceProperty]) {
         }
         if let Some(t) = p.last_reported_at() {
             key(out, b"\"LastReportedAt\":");
-            write_string(out, t.fmt(Format::DateTime).expect("formattable").as_bytes());
+            write_string(
+                out,
+                t.fmt(Format::DateTime).expect("formattable").as_bytes(),
+            );
         }
         if let Some(n) = p.name() {
             key(out, b"\"Name\":");

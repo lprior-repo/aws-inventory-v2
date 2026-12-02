@@ -18,7 +18,11 @@ pub enum Stream {
 }
 
 impl AsyncRead for Stream {
-    fn poll_read(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
         match self.get_mut() {
             Stream::Plain(s) => Pin::new(s).poll_read(cx, buf),
             Stream::Tls(s) => Pin::new(s.as_mut()).poll_read(cx, buf),
@@ -27,7 +31,11 @@ impl AsyncRead for Stream {
 }
 
 impl AsyncWrite for Stream {
-    fn poll_write(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
         match self.get_mut() {
             Stream::Plain(s) => Pin::new(s).poll_write(cx, buf),
             Stream::Tls(s) => Pin::new(s.as_mut()).poll_write(cx, buf),
@@ -49,11 +57,13 @@ impl AsyncWrite for Stream {
 
 /// rustls client config with the aws-lc-rs provider, trusting `roots`.
 pub fn tls_config(roots: rustls::RootCertStore) -> Arc<rustls::ClientConfig> {
-    let mut cfg = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
-        .with_safe_default_protocol_versions()
-        .expect("protocol versions")
-        .with_root_certificates(roots)
-        .with_no_client_auth();
+    let mut cfg = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .expect("protocol versions")
+    .with_root_certificates(roots)
+    .with_no_client_auth();
     cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
     Arc::new(cfg)
 }
@@ -75,15 +85,25 @@ impl Conn {
         Ok(Self::with(Stream::Plain(stream)))
     }
 
-    pub async fn connect_tls(addr: std::net::SocketAddr, name: rustls::pki_types::ServerName<'static>, cfg: Arc<rustls::ClientConfig>) -> io::Result<Self> {
+    pub async fn connect_tls(
+        addr: std::net::SocketAddr,
+        name: rustls::pki_types::ServerName<'static>,
+        cfg: Arc<rustls::ClientConfig>,
+    ) -> io::Result<Self> {
         let tcp = TcpStream::connect(addr).await?;
         tcp.set_nodelay(true)?;
-        let tls = tokio_rustls::TlsConnector::from(cfg).connect(name, tcp).await?;
+        let tls = tokio_rustls::TlsConnector::from(cfg)
+            .connect(name, tcp)
+            .await?;
         Ok(Self::with(Stream::Tls(Box::new(tls))))
     }
 
     fn with(stream: Stream) -> Self {
-        Self { stream, rbuf: Vec::with_capacity(256 * 1024), wbuf: Vec::with_capacity(4096) }
+        Self {
+            stream,
+            rbuf: Vec::with_capacity(256 * 1024),
+            wbuf: Vec::with_capacity(4096),
+        }
     }
 
     /// Send `wbuf` and return `(status, body)`; the body borrows the read buffer.
@@ -99,18 +119,27 @@ impl Conn {
             }
             let mut headers = [httparse::EMPTY_HEADER; 32];
             let mut resp = httparse::Response::new(&mut headers);
-            match resp.parse(&self.rbuf).map_err(|_| invalid("malformed HTTP response"))? {
+            match resp
+                .parse(&self.rbuf)
+                .map_err(|_| invalid("malformed HTTP response"))?
+            {
                 httparse::Status::Partial => continue,
                 httparse::Status::Complete(head) => {
                     let mut length = None;
                     for h in resp.headers.iter() {
                         if h.name.eq_ignore_ascii_case("content-length") {
-                            length = std::str::from_utf8(h.value).ok().and_then(|v| v.trim().parse::<usize>().ok());
+                            length = std::str::from_utf8(h.value)
+                                .ok()
+                                .and_then(|v| v.trim().parse::<usize>().ok());
                         } else if h.name.eq_ignore_ascii_case("transfer-encoding") {
                             return Err(invalid("chunked responses are not supported"));
                         }
                     }
-                    break (resp.code.unwrap_or(0), head, length.ok_or_else(|| invalid("missing content-length"))?);
+                    break (
+                        resp.code.unwrap_or(0),
+                        head,
+                        length.ok_or_else(|| invalid("missing content-length"))?,
+                    );
                 }
             }
         };

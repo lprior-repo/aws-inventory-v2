@@ -47,7 +47,11 @@ pub struct Span {
 }
 
 impl Span {
-    pub const MISSING: Span = Span { start: 0, end: 0, kind: Kind::Missing };
+    pub const MISSING: Span = Span {
+        start: 0,
+        end: 0,
+        kind: Kind::Missing,
+    };
 }
 
 /// `SIMD = true` selects the AVX2 scanners; it must only be instantiated
@@ -56,7 +60,6 @@ pub struct Cursor<'a, const SIMD: bool = false> {
     b: &'a [u8],
     i: usize,
 }
-
 
 /// 64-byte block classification (AVX2). Bit i of each mask is byte i of the block.
 #[cfg(target_arch = "x86_64")]
@@ -81,9 +84,12 @@ mod simd {
             let v = _mm256_loadu_si256(p.as_ptr().cast());
             let folded = _mm256_or_si256(v, _mm256_set1_epi8(0x20));
             let q = _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, _mm256_set1_epi8(b'"' as i8))) as u32;
-            let b = _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, _mm256_set1_epi8(b'\\' as i8))) as u32;
-            let o = _mm256_movemask_epi8(_mm256_cmpeq_epi8(folded, _mm256_set1_epi8(b'{' as i8))) as u32;
-            let c = _mm256_movemask_epi8(_mm256_cmpeq_epi8(folded, _mm256_set1_epi8(b'}' as i8))) as u32;
+            let b =
+                _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, _mm256_set1_epi8(b'\\' as i8))) as u32;
+            let o = _mm256_movemask_epi8(_mm256_cmpeq_epi8(folded, _mm256_set1_epi8(b'{' as i8)))
+                as u32;
+            let c = _mm256_movemask_epi8(_mm256_cmpeq_epi8(folded, _mm256_set1_epi8(b'}' as i8)))
+                as u32;
             (q, b, o, c)
         }
     }
@@ -94,7 +100,12 @@ mod simd {
         let (q0, b0, o0, c0) = half(lo.try_into().unwrap_or(&[0; 32]));
         let (q1, b1, o1, c1) = half(hi.try_into().unwrap_or(&[0; 32]));
         let j = |a: u32, b: u32| a as u64 | ((b as u64) << 32);
-        Masks { quote: j(q0, q1), backslash: j(b0, b1), open: j(o0, o1), close: j(c0, c1) }
+        Masks {
+            quote: j(q0, q1),
+            backslash: j(b0, b1),
+            open: j(o0, o1),
+            close: j(c0, c1),
+        }
     }
 
     /// Quote and backslash bits in a 32-byte window.
@@ -103,7 +114,8 @@ mod simd {
         unsafe {
             let v = _mm256_loadu_si256(p.as_ptr().cast());
             let q = _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, _mm256_set1_epi8(b'"' as i8))) as u32;
-            let b = _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, _mm256_set1_epi8(b'\\' as i8))) as u32;
+            let b =
+                _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, _mm256_set1_epi8(b'\\' as i8))) as u32;
             (q, b)
         }
     }
@@ -280,7 +292,9 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
         let mut at = start;
         let mut esc = false;
         loop {
-            let Some(w) = self.b.get(at..at + 32) else { return self.string_tail(start, at, esc) };
+            let Some(w) = self.b.get(at..at + 32) else {
+                return self.string_tail(start, at, esc);
+            };
             let (q, bs) = simd::string_window(w.try_into().unwrap_or(&[0; 32]));
             if q == 0 && bs == 0 {
                 at += 32;
@@ -300,7 +314,12 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
 
     /// Portable (SWAR) string scan; also the AVX2 path's tail under 32 bytes.
     #[inline(always)]
-    fn string_tail(&mut self, start: usize, at: usize, esc: bool) -> Result<(usize, usize, bool), DecodeError> {
+    fn string_tail(
+        &mut self,
+        start: usize,
+        at: usize,
+        esc: bool,
+    ) -> Result<(usize, usize, bool), DecodeError> {
         let mut at = at;
         let mut esc = esc;
         loop {
@@ -343,7 +362,11 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
     pub fn capture(&mut self) -> Result<Span, DecodeError> {
         let c = self.peek()?;
         let start = self.i;
-        let span = |s: usize, e: usize, kind| Span { start: s as u32, end: e as u32, kind };
+        let span = |s: usize, e: usize, kind| Span {
+            start: s as u32,
+            end: e as u32,
+            kind,
+        };
         match c {
             b'"' => {
                 self.i += 1;
@@ -410,7 +433,11 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
             let block: &[u8; 64] = match self.b.get(at..at + 64) {
                 Some(b) => b.try_into().unwrap_or(&pad),
                 None => {
-                    let rest = self.b.get(at..).filter(|r| !r.is_empty()).ok_or(DecodeError::Eof)?;
+                    let rest = self
+                        .b
+                        .get(at..)
+                        .filter(|r| !r.is_empty())
+                        .ok_or(DecodeError::Eof)?;
                     pad = [b' '; 64];
                     pad[..rest.len()].copy_from_slice(rest);
                     &pad
@@ -629,7 +656,14 @@ pub fn write_string(out: &mut Vec<u8>, s: &[u8]) {
             0..=0x1f => {
                 out.extend_from_slice(&s[last..i]);
                 let hexd = b"0123456789abcdef";
-                out.extend_from_slice(&[b'\\', b'u', b'0', b'0', hexd[(c >> 4) as usize], hexd[(c & 15) as usize]]);
+                out.extend_from_slice(&[
+                    b'\\',
+                    b'u',
+                    b'0',
+                    b'0',
+                    hexd[(c >> 4) as usize],
+                    hexd[(c & 15) as usize],
+                ]);
                 i += 1;
                 last = i;
                 continue;
@@ -679,7 +713,8 @@ mod tests {
 
     #[test]
     fn captures_and_skips() {
-        let mut c: Cursor<'_> = Cursor::new(br#" { "a" : [1, {"x":"]}"}, "q\""], "b": -1.5e3 , "c":null } "#);
+        let mut c: Cursor<'_> =
+            Cursor::new(br#" { "a" : [1, {"x":"]}"}, "q\""], "b": -1.5e3 , "c":null } "#);
         c.expect(b'{').unwrap();
         assert_eq!(c.key().unwrap(), b"a");
         let s = c.capture().unwrap();
@@ -705,7 +740,8 @@ mod tests {
     fn skips_containers_with_escapes_across_blocks() {
         // Valid JSON with escaped quotes/backslashes and brackets inside strings,
         // shifted across every 64-byte block alignment.
-        const TEMPLATE: &str = r#"[{"a":"PAD\\"},"q\"]}[{\\\"","PAD",{"z":[1,2,{}],"w":"\\\\\""},"tail"]"#;
+        const TEMPLATE: &str =
+            r#"[{"a":"PAD\\"},"q\"]}[{\\\"","PAD",{"z":[1,2,{}],"w":"\\\\\""},"tail"]"#;
         for pad in 0..140 {
             let filler = "x".repeat(pad);
             let doc = format!("{} trailing", TEMPLATE.replace("PAD", &filler));
@@ -713,7 +749,11 @@ mod tests {
             let mut c: Cursor<'_, false> = Cursor::new(doc.as_bytes());
             let s = c.capture().unwrap();
             assert_eq!(s.kind, Kind::Container, "pad {pad}");
-            assert_eq!(&doc.as_bytes()[s.start as usize..s.end as usize], body, "pad {pad}");
+            assert_eq!(
+                &doc.as_bytes()[s.start as usize..s.end as usize],
+                body,
+                "pad {pad}"
+            );
             #[cfg(target_arch = "x86_64")]
             if std::is_x86_feature_detected!("avx2") {
                 // SAFETY: AVX2 detected at runtime.
@@ -730,7 +770,10 @@ mod tests {
         assert_eq!(out, br#""a\"b\\\n\u0001""#);
         for n in 0..40 {
             let mut src = vec![b'z'; n];
-            if n > 3 { src[n - 2] = b'"'; src[1] = 0x1f; }
+            if n > 3 {
+                src[n - 2] = b'"';
+                src[1] = 0x1f;
+            }
             let mut a = Vec::new();
             write_string(&mut a, &src);
             let mut back = Vec::new();

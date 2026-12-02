@@ -1,95 +1,121 @@
-# fastpath: generated AWS list decoders that write PGCOPY directly
+# fastpath: generated AWS decoders that write PGCOPY directly
 
 A prototype of the "generate per-operation decoders from the Smithy models and
-write PostgreSQL binary COPY tuples straight from the response bytes" path,
-benchmarked head-to-head against the official Rust SDK.
+write PostgreSQL binary COPY tuples straight from the response bytes" path for
+JSON **and** XML AWS protocols, with tokio and io_uring transports, benchmarked
+head-to-head against the official Rust SDK.
 
 ```
 Smithy JSON AST ──codegen (build.rs)──▶ per-operation Rust:
-   encode_body()  request bytes into a reused buffer
+   encode_body()  request bytes (JSON or form-encoded query) into a reused buffer
    decode_page()  response bytes ──single pass──▶ PGCOPY tuples (+ next token)
    COLUMNS / create_table()
 ```
+
+Operations generated today (from the pinned `aws/api-models-aws` models):
+Resource Explorer `ListViews`, `ListResources` (restJson1), IAM `ListRoles`
+(awsQuery), EC2 `DescribeInstances` (ec2Query). Adding an operation is one line
+in `fastpath/build.rs`.
 
 ## What is in here
 
 | crate | role |
 |---|---|
-| `codegen` | Smithy JSON AST → Rust. JSON protocols (restJson1, awsJson1.0/1.1), paginated list operations. Scalars map to native PG types; nested data (structures, lists, documents) becomes `jsonb` by slicing raw response bytes. |
-| `fastpath` | Runtime the generated code calls: JSON cursor (AVX2 64-byte block scanner with simdjson's escape/in-string masks, runtime-dispatched, SWAR fallback), PGCOPY writer, SigV4, keep-alive HTTP/1.1 over TCP or rustls/aws-lc-rs TLS. |
-| `fixtures`, `mockserver` | Deterministic paginated Resource Explorer responses (escapes, missing members, empty lists, nested documents, surrogate pairs) served over HTTP and HTTPS. |
-| `bench` | Official SDK client + adapter to identical rows; correctness check; benchmarks. |
+| `codegen` | Smithy JSON AST → Rust for restJson1, awsJson1.0/1.1, awsQuery and ec2Query paginated list operations. Scalars map to native PG types. Nested JSON is stored as `jsonb` by slicing raw response bytes; nested XML is transcoded to JSON in the same pass by generated per-shape functions (60 for EC2 `DescribeInstances`). |
+| `fastpath` | Runtime the generated code calls: JSON cursor (AVX2 64-byte block scanner with simdjson's escape/in-string masks), XML cursor (AVX2 `<`/`&` windows, known-length close-tag jumps), speculative member matching (learned element order, one fixed-width compare per member), wild-copy PGCOPY writer, SigV4 with cached key and pre-hashed constant prefixes, keep-alive HTTP/1.1 over TCP or rustls/aws-lc-rs, and an io_uring driver (`uring.rs`). Every SIMD path is runtime-dispatched with a portable fallback. |
+| `fixtures`, `mockserver` | Deterministic paginated responses (JSON and pretty-printed XML: escapes, entities, empty elements, missing members, nested lists, surrogate pairs; EC2 instances are ~9 KB of XML each, like real ones) served over HTTP and HTTPS. |
+| `bench` | JSON head-to-head (generated vs SDK), correctness dump, tokio and io_uring runners. |
+| `sdkxml` | XML head-to-head against `aws-sdk-iam` and `aws-sdk-ec2`, in one binary so both clients share build settings. |
 
 ## Correctness
 
 * `bench sigv4`: signatures are byte-identical to the official `aws-sigv4` crate.
-* `scripts/verify.sh`: both clients follow every continuation token for
-  ListViews and ListResources at 1/16/100/1000 items per page, over HTTP and
-  HTTPS. ListViews COPY streams are byte-identical; all rows are loaded into
-  PostgreSQL and `EXCEPT ALL` in both directions returns 0 differing rows
-  (jsonb compares semantically; the SDK re-serializes documents in a different key order).
-* Unit tests cover unescaping, block-boundary escapes at every alignment
-  (AVX2 vs portable must agree), timestamps, and the request string writer.
+* `scripts/verify.sh` (28 cases, all passing): both clients follow every continuation token over HTTP and HTTPS.
+  * JSON: ListViews COPY streams are byte-identical; ListViews and ListResources rows at 1/16/100/1000 items per page load into PostgreSQL and `EXCEPT ALL` in both directions returns 0 rows (jsonb compares semantically).
+  * XML: every role and every EC2 instance is projected from the generated `jsonb` with SQL — scalars, entity-decoded text, empty elements, timestamps, tags, security groups, all private IPs across NICs, EBS volume ids, NIC attachment times, product codes — and compared with `EXCEPT ALL` against the same values read from the SDK's typed structs: 0 differences.
+* Unit tests cover JSON and XML scanning at every 64-byte alignment (AVX2 and portable must agree), entities, comments, attributes, timestamps and the request writers.
 
 ## Results
 
 2 vCPU Firecracker VM (Xeon @ 2.1 GHz, AVX-512, SHA-NI). Client pinned to core
-0, mock server to core 1. Default rustflags for both clients (see note below).
-Reproduce with `FASTPATH_MODELS=<api-models-aws>/models ./scripts/bench.sh`.
+0, mock server to core 1. Reproduce: `FASTPATH_MODELS=<api-models-aws>/models ./scripts/verify.sh && ./scripts/bench.sh`.
+
+The SDK baseline gets a **free pass on nested XML data**: it pays for full typed
+deserialization (its real cost) but writes only scalar columns, leaving nested
+columns NULL, so the XML speedups below understate the gap.
 
 ### Client CPU per request, in-process (no network), best of rounds
 
-| case | generated | official SDK | speedup | generated req/s/core |
-|---|---|---|---|---|
-| ListViews ×1 | 1.10 µs | 34.5 µs | **31×** | 912,409 |
-| ListViews ×16 | 1.35 µs | 39.0 µs | **29×** | 739,098 |
-| ListResources ×1 | 1.37 µs | 40.9 µs | **30×** | 730,994 |
-| ListResources ×16 | 3.90 µs | 104.4 µs | **27×** | 256,279 |
-| ListResources ×100 | 17.50 µs | 382.9 µs | **22×** | 57,149 |
+| case | protocol | generated | official SDK | speedup | generated throughput |
+|---|---|---|---|---|---|
+| ListViews ×1 | restJson1 | 0.96 µs | 29.2 µs | **30×** | 1,042,753 req/s/core |
+| ListViews ×16 | restJson1 | 1.18 µs | 33.3 µs | **28×** | 850,340 req/s/core |
+| ListResources ×1 | restJson1 | 1.18 µs | 33.9 µs | **29×** | 844,595 req/s/core |
+| ListResources ×16 | restJson1 | 3.40 µs | 85.0 µs | **25×** | 294,031 req/s/core |
+| ListResources ×100 | restJson1 | 15.36 µs | 326.4 µs | **21×** | 65,096 req/s/core |
+| ListRoles ×16 | awsQuery (XML) | 7.76 µs | 159.7 µs | **21×** | 128,833 req/s/core (2.2 GB/s) |
+| ListRoles ×100 | awsQuery (XML) | 44.05 µs | 772.6 µs | **18×** | 22,703 req/s/core (2.3 GB/s) |
+| DescribeInstances ×16 | ec2Query (XML) | 87.61 µs | 1998.2 µs | **23×** | 11,414 req/s/core (2.6 GB/s) |
 
-### End-to-end loopback HTTP, concurrency 16, 1 client core (best of rounds)
-
-| case | client | req/s | CPU µs/req (user+sys) | p50 | p99 | timed requests |
-|---|---|---|---|---|---|---|
-| ListViews ×16 | generated | 137,167 | 7.1 (3.0+4.1) | 114 µs | 232 µs | 120,000 |
-| ListViews ×16 | SDK | 11,990 | 83.0 (69.5+13.6) | 1379 µs | 2047 µs | 15,000 |
-| ListResources ×16 | generated | 56,909 | 17.2 (7.8+9.4) | 302 µs | 431 µs | 120,000 |
-| ListResources ×16 | SDK | 5,815 | 169.1 (144.2+24.9) | 2786 µs | 4356 µs | 15,000 |
-| ListResources ×100 | generated | 24,186 | 41.1 (24.9+16.2) | 683 µs | 1047 µs | 120,000 |
-| ListResources ×100 | SDK | 1,897 | 525.2 (502.7+22.4) | 8601 µs | 14747 µs | 15,000 |
-
-### End-to-end loopback HTTPS (rustls/aws-lc-rs), concurrency 16, 1 client core (best of rounds)
+### End-to-end loopback HTTP, concurrency 16, one client core (best of rounds)
 
 | case | client | req/s | CPU µs/req (user+sys) | p50 | p99 | timed requests |
 |---|---|---|---|---|---|---|
-| ListViews ×16 | generated | 110,348 | 8.9 (3.6+5.2) | 148 µs | 221 µs | 120,000 |
-| ListViews ×16 | SDK | 11,677 | 85.2 (64.5+20.7) | 1420 µs | 1950 µs | 15,000 |
-| ListResources ×16 | generated | 46,410 | 21.0 (11.5+9.5) | 369 µs | 567 µs | 120,000 |
-| ListResources ×16 | SDK | 5,732 | 171.8 (158.4+13.4) | 2845 µs | 4241 µs | 15,000 |
-| ListResources ×100 | generated | 18,429 | 53.6 (38.0+15.7) | 893 µs | 1322 µs | 120,000 |
-| ListResources ×100 | SDK | 1,753 | 566.4 (538.9+27.6) | 9297 µs | 14888 µs | 15,000 |
+| ListViews ×16 | generated, tokio | 142,086 | 7.0 (2.6+4.4) | 114 µs | 210 µs | 120,000 |
+| ListViews ×16 | generated, io_uring | 146,131 | 6.6 (2.0+4.5) | 105 µs | 216 µs | 120,000 |
+| ListViews ×16 | SDK | 11,718 | 85.2 (67.7+17.4) | 1382 µs | 2196 µs | 15,000 |
+| ListResources ×16 | generated, tokio | 58,989 | 16.5 (6.7+9.8) | 292 µs | 499 µs | 120,000 |
+| ListResources ×16 | generated, io_uring | 94,500 | 10.5 (3.5+7.0) | 163 µs | 247 µs | 120,000 |
+| ListResources ×16 | SDK | 6,444 | 154.6 (140.2+14.4) | 2568 µs | 3662 µs | 15,000 |
+| ListResources ×100 | generated, tokio | 23,296 | 42.7 (25.3+17.4) | 702 µs | 1159 µs | 120,000 |
+| ListResources ×100 | generated, io_uring | 34,503 | 28.4 (17.6+10.8) | 442 µs | 853 µs | 120,000 |
+| ListResources ×100 | SDK | 2,083 | 475.8 (438.4+37.4) | 7806 µs | 15694 µs | 15,000 |
+| ListRoles ×16 | generated, tokio | 35,576 | 27.6 (14.8+12.8) | 456 µs | 703 µs | 60,000 |
+| ListRoles ×16 | generated, io_uring | 59,185 | 16.8 (11.0+5.8) | 267 µs | 354 µs | 60,000 |
+| ListRoles ×16 | SDK | 4,558 | 218.7 (207.0+11.8) | 3683 µs | 4298 µs | 6,000 |
+| DescribeInstances ×16 | generated, tokio | 6,375 | 156.2 (110.3+45.9) | 2617 µs | 3375 µs | 12,000 |
+| DescribeInstances ×16 | generated, io_uring | 6,260 | 158.6 (126.5+32.2) | 2571 µs | 3033 µs | 12,000 |
+| DescribeInstances ×16 | SDK | 419 | 2314.9 (2219.4+95.5) | 39302 µs | 57951 µs | 1,500 |
+
+### End-to-end loopback HTTPS (rustls/aws-lc-rs), concurrency 16, one client core (best of rounds)
+
+| case | client | req/s | CPU µs/req (user+sys) | p50 | p99 | timed requests |
+|---|---|---|---|---|---|---|
+| ListViews ×16 | generated, tokio | 103,680 | 9.2 (4.1+5.2) | 145 µs | 355 µs | 120,000 |
+| ListViews ×16 | generated, io_uring | 106,800 | 8.3 (3.2+5.1) | 131 µs | 428 µs | 120,000 |
+| ListViews ×16 | SDK | 12,177 | 82.1 (70.1+12.0) | 1351 µs | 1892 µs | 15,000 |
+| ListResources ×16 | generated, tokio | 58,507 | 17.0 (8.5+8.6) | 271 µs | 440 µs | 120,000 |
+| ListResources ×16 | generated, io_uring | 79,992 | 12.3 (6.4+5.9) | 192 µs | 312 µs | 120,000 |
+| ListResources ×16 | SDK | 5,966 | 164.6 (143.3+21.3) | 2692 µs | 4533 µs | 15,000 |
+| ListResources ×100 | generated, tokio | 16,841 | 57.9 (36.7+21.2) | 939 µs | 1848 µs | 120,000 |
+| ListResources ×100 | generated, io_uring | 21,250 | 45.9 (33.4+12.5) | 655 µs | 1363 µs | 120,000 |
+| ListResources ×100 | SDK | 1,980 | 501.5 (472.0+29.5) | 8286 µs | 13095 µs | 15,000 |
+| ListRoles ×16 | generated, tokio | 29,917 | 33.0 (17.8+15.2) | 580 µs | 761 µs | 60,000 |
+| ListRoles ×16 | generated, io_uring | 48,376 | 20.5 (15.0+5.5) | 322 µs | 482 µs | 60,000 |
+| ListRoles ×16 | SDK | 4,274 | 233.8 (217.8+16.0) | 3918 µs | 4661 µs | 6,000 |
+| DescribeInstances ×16 | generated, tokio | 4,967 | 200.9 (146.8+54.0) | 3363 µs | 4251 µs | 12,000 |
+| DescribeInstances ×16 | generated, io_uring | 5,416 | 183.9 (148.9+35.0) | 2856 µs | 3902 µs | 12,000 |
+| DescribeInstances ×16 | SDK | 444 | 2252.6 (2196.8+55.8) | 38144 µs | 40959 µs | 1,500 |
 
 ## Where the time goes now (generated path)
 
-* Decode: ~150–165 ns/row on ListResources (≈2.7–3.0 GB/s of JSON in, PGCOPY out), structural scan ~10 GB/s.
-* Request: encode 45 ns, encode+SigV4+framing ~1.0 µs (about ten mandatory SHA-256 blocks at SHA-NI speed; constant canonical/string-to-sign prefixes are pre-hashed).
-* Per request on loopback: exactly one `writev` + one `recvfrom`; `epoll_wait` is amortized across connections. For small pages, kernel TCP time is now the largest cost.
-* The SDK spends ~60% of its CPU in `aws-sigv4` (re-deriving the signing key every request, RustCrypto SHA-256).
+* JSON decode: ~150–165 ns/row on ListResources (≈2.7–3.0 GB/s in, PGCOPY out); structural scan ~10 GB/s.
+* XML decode: ≈2.2–2.5 GB/s including the XML→JSON transcode of every nested member (EC2 `DescribeInstances`, 225 KB page with 24 instances, ≈95–100 µs).
+* Request: encode ≈45 ns, encode+SigV4+framing ≈1.0 µs (about ten mandatory SHA-256 blocks at SHA-NI speed).
+* tokio transport: one `writev` + one `recvfrom` per request. io_uring: ≈0.13–0.2 `io_uring_enter` per request (≈5–8 requests per syscall), registered file descriptors.
+* The SDK spends ~60% of its CPU in `aws-sigv4` (re-deriving the signing key on every request, RustCrypto SHA-256).
 
-## Notes and limits
+## Findings worth knowing
 
-* **Build flags matter for the SDK:** with any `-C target-feature`/`target-cpu=native`
-  flag, `sha2` 0.11 (used by `aws-sigv4`) got 4–5× slower here (SDK in-process 43 µs → 190–245 µs).
-  All numbers above use default flags; the fast path selects AVX2 at runtime instead.
-* Only JSON-protocol services are generated so far. XML protocols (EC2, IAM, S3, RDS,
-  CloudFormation, …) need an XML scanner in the same style.
+* **Build flags change the SDK by 4–5×.** With any `-C target-feature`/`target-cpu=native` flag, `sha2` 0.11 (used by `aws-sigv4`) got 4–5× slower here (SDK in-process 43 µs → 190–245 µs). Everything is built with default flags; the fast path picks AVX2 at runtime.
+* **Intrinsics only inline inside `#[target_feature]` functions.** The first XML version spent 73% of its time calling `_mm256_cmpeq_epi8` & co. as real functions because the transcoders were ordinary functions. The generator now emits two copies of every transcoder (portable, and AVX2 under `#[target_feature]`) and dispatches once per page: EC2 decode went 250 µs → ~100 µs.
+* **io_uring + TLS pays one extra copy.** With rustls' buffered API, ciphertext received by io_uring must be copied into rustls (`read_tls`), whereas tokio-rustls reads the socket straight into rustls' buffer. On 225 KB EC2 pages that copy roughly cancels the syscall savings (one single run lost by ~9%, the best-of-3 matrix above won by ~8%: within this VM's noise). rustls 0.23's unbuffered API does not help: `next_record` still copies plaintext into an internal queue (upstream TODO). kTLS removes the copy entirely.
+* `aws-sdk-ec2` needs more than 7 GB of RAM to compile at `opt-level=3`; the `sdk` Cargo profile (thin LTO, 16 codegen units) plus a temporary swap file was needed here.
+
+## Not done, and why
+
+* **kTLS** (kernel decrypts into the io_uring receive buffer, zero user-space crypto copies): this VM's kernel has no `tls` ULP (`/proc/sys/net/ipv4/tcp_available_ulp` lists only `mptcp`), so it cannot be tested here. On a stock distro kernel: rustls handshake, `dangerous_extract_secrets`, `setsockopt(TCP_ULP, "tls")` + `TLS_TX`/`TLS_RX` (e.g. via the `ktls` crate), then the plain-HTTP io_uring path.
+* **HTTP/2**: no documentation found that the EC2/IAM API endpoints negotiate h2 (the SDK uses HTTP/1.1 for them), and io_uring already amortizes ~5–8 requests per syscall, which is most of what multiplexing would save locally.
+* **restXml** (S3, Route 53, CloudFront) and nested pagination paths are not generated yet.
 * Responses must carry `Content-Length` (chunked is rejected, not mishandled).
-* Loopback mock, not live AWS. Against real endpoints a request costs 50–300 ms of
-  round trip, so per-request CPU is not what limits a single-account sweep; it sets the
-  ceiling for how many requests one core can keep in flight.
-
-## Further headroom (not done)
-
-* rustls unbuffered API to decrypt in place into the read buffer (removes a memmove + per-record frees, ~10% on large pages).
-* io_uring with batched submission across connections; kTLS.
-* HTTP/2 multiplexing where AWS endpoints support it.
+* Loopback mock, not live AWS. Against real endpoints each request costs 50–300 ms of round trip, so per-request CPU is not what limits a single-account sweep; it sets how many requests one core can keep in flight.

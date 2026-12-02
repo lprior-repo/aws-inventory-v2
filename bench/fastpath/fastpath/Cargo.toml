@@ -15,3 +15,6 @@ tokio-rustls.workspace = true
 
 [build-dependencies]
 fastpath-codegen = { path = "../codegen" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+io-uring = "0.7"

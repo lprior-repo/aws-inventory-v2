@@ -77,7 +77,13 @@ impl CopyBuf {
     /// past `end` (bounded by `src`) and write past the field into reserved
     /// capacity, which the next field or `set_len` overwrites/ignores.
     #[inline(always)]
-    fn field(&mut self, prefix: Option<u8>, src: &[u8], start: usize, end: usize) -> Result<(), DecodeError> {
+    fn field(
+        &mut self,
+        prefix: Option<u8>,
+        src: &[u8],
+        start: usize,
+        end: usize,
+    ) -> Result<(), DecodeError> {
         let body = end - start;
         let len = body + prefix.is_some() as usize;
         let wire = i32::try_from(len).map_err(|_| DecodeError::TooLarge)?;
@@ -102,7 +108,8 @@ impl CopyBuf {
             if body <= 256 && start + chunks * 32 <= src.len() {
                 for k in 0..chunks {
                     let o = k * 32;
-                    (d.add(o) as *mut [u8; 32]).write_unaligned((s.add(o) as *const [u8; 32]).read_unaligned());
+                    (d.add(o) as *mut [u8; 32])
+                        .write_unaligned((s.add(o) as *const [u8; 32]).read_unaligned());
                 }
             } else {
                 std::ptr::copy_nonoverlapping(s, d, body);
@@ -139,7 +146,8 @@ impl CopyBuf {
                 Ok(())
             }
             Kind::Num => {
-                let v = parse_i64(&src[s.start as usize..s.end as usize]).ok_or(DecodeError::Number(s.start as usize))?;
+                let v = parse_i64(&src[s.start as usize..s.end as usize])
+                    .ok_or(DecodeError::Number(s.start as usize))?;
                 self.buf.extend_from_slice(&8i32.to_be_bytes());
                 self.buf.extend_from_slice(&v.to_be_bytes());
                 Ok(())
@@ -203,7 +211,8 @@ impl CopyBuf {
                 Ok(())
             }
             Kind::Str => {
-                let us = rfc3339_to_pg_us(&src[s.start as usize..s.end as usize]).ok_or(DecodeError::Timestamp(s.start as usize))?;
+                let us = rfc3339_to_pg_us(&src[s.start as usize..s.end as usize])
+                    .ok_or(DecodeError::Timestamp(s.start as usize))?;
                 self.timestamptz_us(us);
                 Ok(())
             }
@@ -219,7 +228,8 @@ impl CopyBuf {
                 Ok(())
             }
             Kind::Num => {
-                let us = epoch_to_pg_us(&src[s.start as usize..s.end as usize]).ok_or(DecodeError::Timestamp(s.start as usize))?;
+                let us = epoch_to_pg_us(&src[s.start as usize..s.end as usize])
+                    .ok_or(DecodeError::Timestamp(s.start as usize))?;
                 self.timestamptz_us(us);
                 Ok(())
             }
@@ -241,6 +251,102 @@ impl CopyBuf {
             _ => (s.start as usize, s.end as usize),
         };
         self.field(Some(1), src, a, b)
+    }
+}
+
+impl CopyBuf {
+    // ---- XML scalar columns (spans from `xml::XmlCursor::text`) ----
+
+    #[inline(always)]
+    pub fn xml_text(&mut self, src: &[u8], s: Span) -> Result<(), DecodeError> {
+        match s.kind {
+            Kind::Missing => {
+                self.null();
+                Ok(())
+            }
+            Kind::StrEsc => {
+                let at = self.buf.len();
+                self.buf.extend_from_slice(&[0; 4]);
+                crate::xml::unescape_into(&src[s.start as usize..s.end as usize], &mut self.buf)?;
+                self.patch_len(at)
+            }
+            _ => self.field(None, src, s.start as usize, s.end as usize),
+        }
+    }
+
+    #[inline(always)]
+    fn xml_scalar<'s>(src: &'s [u8], s: Span) -> Option<&'s [u8]> {
+        match s.kind {
+            Kind::Missing => None,
+            _ => Some(crate::xml::trim(&src[s.start as usize..s.end as usize]))
+                .filter(|v| !v.is_empty()),
+        }
+    }
+
+    #[inline(always)]
+    pub fn xml_int8(&mut self, src: &[u8], s: Span) -> Result<(), DecodeError> {
+        match Self::xml_scalar(src, s) {
+            None => self.null(),
+            Some(v) => {
+                let n = parse_i64(v).ok_or(DecodeError::Number(s.start as usize))?;
+                self.buf.extend_from_slice(&8i32.to_be_bytes());
+                self.buf.extend_from_slice(&n.to_be_bytes());
+            }
+        }
+        Ok(())
+    }
+
+    #[inline(always)]
+    pub fn xml_boolean(&mut self, src: &[u8], s: Span) -> Result<(), DecodeError> {
+        match Self::xml_scalar(src, s) {
+            None => self.null(),
+            Some(b"true") => self.buf.extend_from_slice(&[0, 0, 0, 1, 1]),
+            Some(b"false") => self.buf.extend_from_slice(&[0, 0, 0, 1, 0]),
+            Some(_) => return Err(DecodeError::Type(s.start as usize)),
+        }
+        Ok(())
+    }
+
+    #[inline(always)]
+    pub fn xml_float8(&mut self, src: &[u8], s: Span) -> Result<(), DecodeError> {
+        match Self::xml_scalar(src, s) {
+            None => self.null(),
+            Some(v) => {
+                let f: f64 = std::str::from_utf8(v)
+                    .ok()
+                    .and_then(|t| t.parse().ok())
+                    .ok_or(DecodeError::Number(s.start as usize))?;
+                self.buf.extend_from_slice(&8i32.to_be_bytes());
+                self.buf.extend_from_slice(&f.to_bits().to_be_bytes());
+            }
+        }
+        Ok(())
+    }
+
+    #[inline(always)]
+    pub fn xml_timestamptz(&mut self, src: &[u8], s: Span) -> Result<(), DecodeError> {
+        match Self::xml_scalar(src, s) {
+            None => self.null(),
+            Some(v) => {
+                let us = rfc3339_to_pg_us(v)
+                    .or_else(|| epoch_to_pg_us(v))
+                    .ok_or(DecodeError::Timestamp(s.start as usize))?;
+                self.timestamptz_us(us);
+            }
+        }
+        Ok(())
+    }
+
+    /// jsonb column from JSON text the decoder produced in `scratch`.
+    #[inline(always)]
+    pub fn jsonb_scratch(&mut self, scratch: &[u8], s: Span) -> Result<(), DecodeError> {
+        match s.kind {
+            Kind::Missing => {
+                self.null();
+                Ok(())
+            }
+            _ => self.field(Some(1), scratch, s.start as usize, s.end as usize),
+        }
     }
 }
 
@@ -267,7 +373,11 @@ fn parse_i64(b: &[u8]) -> Option<i64> {
 fn num2(b: &[u8], at: usize) -> Option<i64> {
     let x = *b.get(at)?;
     let y = *b.get(at + 1)?;
-    if x.is_ascii_digit() && y.is_ascii_digit() { Some(((x - b'0') * 10 + (y - b'0')) as i64) } else { None }
+    if x.is_ascii_digit() && y.is_ascii_digit() {
+        Some(((x - b'0') * 10 + (y - b'0')) as i64)
+    } else {
+        None
+    }
 }
 
 /// Days since 1970-01-01 for a proleptic Gregorian date (Hinnant's algorithm).
@@ -286,11 +396,23 @@ pub fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
 /// Sub-microsecond digits are truncated.
 #[inline(always)]
 pub fn rfc3339_to_pg_us(b: &[u8]) -> Option<i64> {
-    if b.len() < 20 || b[4] != b'-' || b[7] != b'-' || !matches!(b[10], b'T' | b't' | b' ') || b[13] != b':' || b[16] != b':' {
+    if b.len() < 20
+        || b[4] != b'-'
+        || b[7] != b'-'
+        || !matches!(b[10], b'T' | b't' | b' ')
+        || b[13] != b':'
+        || b[16] != b':'
+    {
         return None;
     }
     let year = num2(b, 0)? * 100 + num2(b, 2)?;
-    let (mon, day, hour, min, sec) = (num2(b, 5)?, num2(b, 8)?, num2(b, 11)?, num2(b, 14)?, num2(b, 17)?);
+    let (mon, day, hour, min, sec) = (
+        num2(b, 5)?,
+        num2(b, 8)?,
+        num2(b, 11)?,
+        num2(b, 14)?,
+        num2(b, 17)?,
+    );
     if !(1..=12).contains(&mon) || !(1..=31).contains(&day) || hour > 23 || min > 59 || sec > 60 {
         return None;
     }
@@ -372,7 +494,10 @@ mod tests {
         assert_eq!(rfc3339_to_pg_us(b"2000-01-01T00:00:00Z"), Some(0));
         assert_eq!(rfc3339_to_pg_us(b"2000-01-01T00:00:01.5Z"), Some(1_500_000));
         assert_eq!(rfc3339_to_pg_us(b"2000-01-01T01:00:00+01:00"), Some(0));
-        assert_eq!(rfc3339_to_pg_us(b"2026-11-30T12:34:56.789123456Z"), Some((1_796_042_096 - PG_EPOCH_UNIX) * 1_000_000 + 789_123));
+        assert_eq!(
+            rfc3339_to_pg_us(b"2026-11-30T12:34:56.789123456Z"),
+            Some((1_796_042_096 - PG_EPOCH_UNIX) * 1_000_000 + 789_123)
+        );
         assert_eq!(rfc3339_to_pg_us(b"2026-11-30"), None);
     }
 

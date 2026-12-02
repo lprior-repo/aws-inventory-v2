@@ -1,0 +1,564 @@
+//! Single-pass XML cursor for AWS query/restXml responses, used by generated
+//! decoders. No tree, no allocation: elements are walked in document order,
+//! scalar text is captured as spans into the response buffer, and nested
+//! structures are transcoded straight to JSON text by generated code.
+//!
+//! Scope: the XML AWS services emit — elements, attributes (skipped), text,
+//! the five predefined entities and numeric character references, comments
+//! and processing instructions. CDATA and DOCTYPE are rejected, not guessed.
+
+use crate::json::{DecodeError, Kind, Span, write_string};
+
+#[derive(Clone, Copy, Debug)]
+pub struct Tag {
+    pub name_start: u32,
+    pub name_end: u32,
+    /// `<name/>` (no content, no end tag).
+    pub empty: bool,
+}
+
+/// `SIMD = true` selects AVX2 scanning; only instantiate it inside an AVX2
+/// `#[target_feature]` function (the generated dispatch does this).
+pub struct XmlCursor<'a, const SIMD: bool = false> {
+    b: &'a [u8],
+    i: usize,
+}
+
+#[cfg(target_arch = "x86_64")]
+mod simd {
+    //! SAFETY (whole module): only reached via `XmlCursor<'_, true>`, which is
+    //! only constructed inside AVX2 `#[target_feature]` functions entered after
+    //! a runtime check; loads read exactly the borrowed 32-byte array.
+    use std::arch::x86_64::*;
+
+    /// Bits for `<` and `&` in a 32-byte window.
+    #[inline(always)]
+    pub fn lt_amp(p: &[u8; 32]) -> (u32, u32) {
+        unsafe {
+            let v = _mm256_loadu_si256(p.as_ptr().cast());
+            let lt =
+                _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, _mm256_set1_epi8(b'<' as i8))) as u32;
+            let amp =
+                _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, _mm256_set1_epi8(b'&' as i8))) as u32;
+            (lt, amp)
+        }
+    }
+
+    /// Bytes that need escaping in a JSON string: `"`, `\\` and controls (< 0x20).
+    #[inline(always)]
+    pub fn json_special(p: &[u8; 32]) -> u32 {
+        unsafe {
+            let v = _mm256_loadu_si256(p.as_ptr().cast());
+            let q = _mm256_cmpeq_epi8(v, _mm256_set1_epi8(b'"' as i8));
+            let bs = _mm256_cmpeq_epi8(v, _mm256_set1_epi8(b'\\' as i8));
+            // unsigned v < 0x20  <=>  max(v, 0x1f) == 0x1f
+            let ctl = _mm256_cmpeq_epi8(
+                _mm256_max_epu8(v, _mm256_set1_epi8(0x1f)),
+                _mm256_set1_epi8(0x1f),
+            );
+            _mm256_movemask_epi8(_mm256_or_si256(_mm256_or_si256(q, bs), ctl)) as u32
+        }
+    }
+
+    /// Bits for tag-name terminators: whitespace, `>` and `/`.
+    #[inline(always)]
+    pub fn name_end(p: &[u8; 32]) -> u32 {
+        unsafe {
+            let v = _mm256_loadu_si256(p.as_ptr().cast());
+            let eq = |b: u8| _mm256_cmpeq_epi8(v, _mm256_set1_epi8(b as i8));
+            // bytes <= 0x20 cover space, tab, CR, LF
+            let ws = _mm256_cmpeq_epi8(
+                _mm256_max_epu8(v, _mm256_set1_epi8(0x20)),
+                _mm256_set1_epi8(0x20),
+            );
+            let m = _mm256_or_si256(_mm256_or_si256(eq(b'>'), eq(b'/')), ws);
+            _mm256_movemask_epi8(m) as u32
+        }
+    }
+}
+
+impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
+    #[inline(always)]
+    pub fn new(b: &'a [u8]) -> Self {
+        Self { b, i: 0 }
+    }
+
+    #[inline(always)]
+    pub fn bytes(&self) -> &'a [u8] {
+        self.b
+    }
+
+    #[inline(always)]
+    pub fn name(&self, t: Tag) -> &'a [u8] {
+        &self.b[t.name_start as usize..t.name_end as usize]
+    }
+
+    /// Position of the next `<` at or after `from`, and whether a `&` was seen first.
+    #[inline(always)]
+    fn find_lt(&self, from: usize) -> Result<(usize, bool), DecodeError> {
+        let mut at = from;
+        let mut amp = false;
+        #[cfg(target_arch = "x86_64")]
+        if SIMD {
+            while let Some(w) = self.b.get(at..at + 32) {
+                let (lt, a) = simd::lt_amp(w.try_into().unwrap_or(&[0; 32]));
+                if lt != 0 {
+                    let k = lt.trailing_zeros();
+                    amp |= a & ((1u32 << k) - 1) != 0;
+                    return Ok((at + k as usize, amp));
+                }
+                amp |= a != 0;
+                at += 32;
+            }
+        }
+        while let Some(&c) = self.b.get(at) {
+            if c == b'<' {
+                return Ok((at, amp));
+            }
+            amp |= c == b'&';
+            at += 1;
+        }
+        Err(DecodeError::Eof)
+    }
+
+    #[inline(always)]
+    fn find_byte(&self, from: usize, c: u8) -> Result<usize, DecodeError> {
+        let rest = self.b.get(from..).ok_or(DecodeError::Eof)?;
+        memchr::memchr(c, rest)
+            .map(|k| from + k)
+            .ok_or(DecodeError::Eof)
+    }
+
+    /// Next `<` that starts a start or end tag; comments and processing
+    /// instructions in between are skipped.
+    #[inline(always)]
+    pub fn lt(&mut self) -> Result<usize, DecodeError> {
+        loop {
+            let (lt, _) = self.find_lt(self.i)?;
+            match self.b.get(lt + 1) {
+                Some(b'!') => {
+                    if self.b.get(lt..lt + 4) == Some(b"<!--") {
+                        let rest = self.b.get(lt + 4..).ok_or(DecodeError::Eof)?;
+                        let end = memchr::memmem::find(rest, b"-->").ok_or(DecodeError::Eof)?;
+                        self.i = lt + 4 + end + 3;
+                    } else {
+                        // CDATA / DOCTYPE are not part of AWS responses.
+                        return Err(DecodeError::Unexpected(lt));
+                    }
+                }
+                Some(b'?') => {
+                    let rest = self.b.get(lt + 2..).ok_or(DecodeError::Eof)?;
+                    let end = memchr::memmem::find(rest, b"?>").ok_or(DecodeError::Eof)?;
+                    self.i = lt + 2 + end + 2;
+                }
+                Some(_) => return Ok(lt),
+                None => return Err(DecodeError::Eof),
+            }
+        }
+    }
+
+    #[inline(always)]
+    pub fn is_close(&self, lt: usize) -> bool {
+        self.b.get(lt + 1) == Some(&b'/')
+    }
+
+    /// Consume the end tag starting at `lt`.
+    #[inline(always)]
+    pub fn close(&mut self, lt: usize) -> Result<(), DecodeError> {
+        self.i = self.find_byte(lt + 2, b'>')? + 1;
+        Ok(())
+    }
+
+    /// Consume the end tag at `lt` for element `t`: jumps `</name>` directly
+    /// when it is the exact length, otherwise searches for `>`.
+    #[inline(always)]
+    pub fn close_tag(&mut self, lt: usize, t: Tag) -> Result<(), DecodeError> {
+        let gt = lt + 2 + (t.name_end - t.name_start) as usize;
+        if self.b.get(gt) == Some(&b'>') {
+            self.i = gt + 1;
+            Ok(())
+        } else {
+            self.close(lt)
+        }
+    }
+
+    /// XML text span -> JSON string. Values up to 32 bytes with nothing to
+    /// escape (the common case) are copied with one 32-byte load/store.
+    #[inline(always)]
+    pub fn json_str(&self, out: &mut Vec<u8>, s: Span) -> Result<(), DecodeError> {
+        let (a, b) = (s.start as usize, s.end as usize);
+        let len = b - a;
+        #[cfg(target_arch = "x86_64")]
+        if SIMD && s.kind == Kind::Str && len <= 32 {
+            if let Some(w) = self.b.get(a..a + 32) {
+                let w: &[u8; 32] = w.try_into().unwrap_or(&[0; 32]);
+                let special = simd::json_special(w) & (((1u64 << len) - 1) as u32);
+                if special == 0 {
+                    out.reserve(34 + 32);
+                    let at = out.len();
+                    // SAFETY: capacity >= at + 66 (reserved above); we write the
+                    // quote, a 32-byte block (only `len` bytes are kept), and the
+                    // closing quote, then set the length to cover exactly those.
+                    unsafe {
+                        let d = out.as_mut_ptr().add(at);
+                        d.write(b'"');
+                        (d.add(1) as *mut [u8; 32]).write_unaligned(*w);
+                        d.add(1 + len).write(b'"');
+                        out.set_len(at + len + 2);
+                    }
+                    return Ok(());
+                }
+            }
+        }
+        json_str(out, self.b, s)
+    }
+
+    /// Speculative open: if the start tag at `lt` is exactly `lit`
+    /// (`<name>`), consume it. Compiles to inline word compares.
+    #[inline(always)]
+    pub fn open_fixed<const L: usize>(&mut self, lt: usize, lit: &[u8; L]) -> Option<Tag> {
+        match self.b.get(lt..lt + L) {
+            Some(x) if x == lit => {
+                self.i = lt + L;
+                Some(Tag {
+                    name_start: (lt + 1) as u32,
+                    name_end: (lt + L - 1) as u32,
+                    empty: false,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// Parse the start tag at `lt` (attributes are skipped).
+    #[inline(always)]
+    pub fn open(&mut self, lt: usize) -> Result<Tag, DecodeError> {
+        let start = lt + 1;
+        let mut at = start;
+        #[cfg(target_arch = "x86_64")]
+        if SIMD {
+            if let Some(w) = self.b.get(at..at + 32) {
+                let m = simd::name_end(w.try_into().unwrap_or(&[0; 32]));
+                at = if m != 0 {
+                    at + m.trailing_zeros() as usize
+                } else {
+                    at + 32
+                };
+            }
+        }
+        while let Some(&c) = self.b.get(at) {
+            if c == b'>' || c == b'/' || c <= b' ' {
+                break;
+            }
+            at += 1;
+        }
+        let name_end = at;
+        if name_end == start {
+            return Err(DecodeError::Unexpected(lt));
+        }
+        // Attributes (only seen on the root in AWS responses): scan to '>' honoring quotes.
+        let mut quote = 0u8;
+        loop {
+            let c = *self.b.get(at).ok_or(DecodeError::Eof)?;
+            if quote != 0 {
+                if c == quote {
+                    quote = 0;
+                }
+            } else if c == b'"' || c == b'\'' {
+                quote = c;
+            } else if c == b'>' {
+                break;
+            }
+            at += 1;
+        }
+        let empty = self.b[at - 1] == b'/' && at - 1 >= name_end;
+        self.i = at + 1;
+        Ok(Tag {
+            name_start: start as u32,
+            name_end: name_end as u32,
+            empty,
+        })
+    }
+
+    /// Text content of a scalar element; consumes its end tag.
+    /// `Kind::Str` = plain, `Kind::StrEsc` = contains entity references.
+    #[inline(always)]
+    pub fn text(&mut self, t: Tag) -> Result<Span, DecodeError> {
+        if t.empty {
+            return Ok(Span {
+                start: self.i as u32,
+                end: self.i as u32,
+                kind: Kind::Str,
+            });
+        }
+        let start = self.i;
+        let (lt, amp) = self.find_lt(start)?;
+        if !self.is_close(lt) {
+            return Err(DecodeError::Type(lt));
+        }
+        // Fast close: `</` + name + `>` right after the text.
+        let name_len = (t.name_end - t.name_start) as usize;
+        let gt = lt + 2 + name_len;
+        if self.b.get(gt) == Some(&b'>') {
+            self.i = gt + 1;
+        } else {
+            self.close(lt)?;
+        }
+        Ok(Span {
+            start: start as u32,
+            end: lt as u32,
+            kind: if amp { Kind::StrEsc } else { Kind::Str },
+        })
+    }
+
+    /// Skip an element and everything inside it.
+    pub fn skip(&mut self, t: Tag) -> Result<(), DecodeError> {
+        if t.empty {
+            return Ok(());
+        }
+        let mut depth = 1usize;
+        loop {
+            let lt = self.lt()?;
+            if self.is_close(lt) {
+                self.close(lt)?;
+                depth -= 1;
+                if depth == 0 {
+                    return Ok(());
+                }
+            } else if !self.open(lt)?.empty {
+                depth += 1;
+            }
+        }
+    }
+
+    /// Open the document element (after the XML declaration).
+    pub fn root(&mut self) -> Result<Tag, DecodeError> {
+        let lt = self.lt()?;
+        if self.is_close(lt) {
+            return Err(DecodeError::Unexpected(lt));
+        }
+        self.open(lt)
+    }
+}
+
+/// Decode one entity starting at `raw[i] == b'&'`; returns (char, bytes consumed).
+#[inline]
+fn entity(raw: &[u8], i: usize) -> Result<(char, usize), DecodeError> {
+    let semi = memchr::memchr(b';', raw.get(i..).ok_or(DecodeError::Escape(i))?)
+        .ok_or(DecodeError::Escape(i))?;
+    let body = &raw[i + 1..i + semi];
+    let ch = match body {
+        b"amp" => '&',
+        b"lt" => '<',
+        b"gt" => '>',
+        b"quot" => '"',
+        b"apos" => '\'',
+        [b'#', b'x' | b'X', hex @ ..] => {
+            let v = std::str::from_utf8(hex)
+                .ok()
+                .and_then(|h| u32::from_str_radix(h, 16).ok());
+            v.and_then(char::from_u32).ok_or(DecodeError::Escape(i))?
+        }
+        [b'#', dec @ ..] => {
+            let v = std::str::from_utf8(dec)
+                .ok()
+                .and_then(|d| d.parse::<u32>().ok());
+            v.and_then(char::from_u32).ok_or(DecodeError::Escape(i))?
+        }
+        _ => return Err(DecodeError::Escape(i)),
+    };
+    Ok((ch, semi + 1))
+}
+
+/// Append XML text with entities decoded.
+pub fn unescape_into(raw: &[u8], out: &mut Vec<u8>) -> Result<(), DecodeError> {
+    let mut i = 0;
+    while let Some(off) = memchr::memchr(b'&', &raw[i..]) {
+        out.extend_from_slice(&raw[i..i + off]);
+        let (ch, n) = entity(raw, i + off)?;
+        let mut tmp = [0u8; 4];
+        out.extend_from_slice(ch.encode_utf8(&mut tmp).as_bytes());
+        i += off + n;
+    }
+    out.extend_from_slice(&raw[i..]);
+    Ok(())
+}
+
+/// XML text span -> JSON string literal (entities decoded, JSON-escaped).
+#[inline(always)]
+pub fn json_str(out: &mut Vec<u8>, src: &[u8], s: Span) -> Result<(), DecodeError> {
+    let raw = &src[s.start as usize..s.end as usize];
+    if s.kind != Kind::StrEsc {
+        write_string(out, raw);
+        return Ok(());
+    }
+    // Rare path (entity references present): decode, then JSON-escape.
+    let mut tmp = Vec::with_capacity(raw.len());
+    unescape_into(raw, &mut tmp)?;
+    write_string(out, &tmp);
+    Ok(())
+}
+
+/// XML numeric text -> JSON number (validated; empty -> null).
+#[inline(always)]
+pub fn json_num(out: &mut Vec<u8>, src: &[u8], s: Span) -> Result<(), DecodeError> {
+    let raw = &src[s.start as usize..s.end as usize];
+    let raw = trim(raw);
+    if raw.is_empty() {
+        out.extend_from_slice(b"null");
+        return Ok(());
+    }
+    if !raw
+        .iter()
+        .all(|&c| matches!(c, b'0'..=b'9' | b'-' | b'+' | b'.' | b'e' | b'E'))
+    {
+        // Smithy XML encodes non-finite doubles as NaN/Infinity: keep them as strings.
+        return match raw {
+            b"NaN" | b"Infinity" | b"-Infinity" => {
+                write_string(out, raw);
+                Ok(())
+            }
+            _ => Err(DecodeError::Number(s.start as usize)),
+        };
+    }
+    out.extend_from_slice(raw);
+    Ok(())
+}
+
+#[inline(always)]
+pub fn json_bool(out: &mut Vec<u8>, src: &[u8], s: Span) -> Result<(), DecodeError> {
+    match trim(&src[s.start as usize..s.end as usize]) {
+        b"true" => out.extend_from_slice(b"true"),
+        b"false" => out.extend_from_slice(b"false"),
+        b"" => out.extend_from_slice(b"null"),
+        _ => return Err(DecodeError::Type(s.start as usize)),
+    }
+    Ok(())
+}
+
+#[inline(always)]
+pub fn trim(v: &[u8]) -> &[u8] {
+    let a = v
+        .iter()
+        .position(|c| !c.is_ascii_whitespace())
+        .unwrap_or(v.len());
+    let b = v
+        .iter()
+        .rposition(|c| !c.is_ascii_whitespace())
+        .map_or(a, |e| e + 1);
+    &v[a..b]
+}
+
+/// RFC 3986 percent-encoding for awsQuery/ec2Query form bodies.
+pub fn write_query_value(out: &mut Vec<u8>, v: &[u8]) {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    for &c in v {
+        if c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.' | b'~') {
+            out.push(c);
+        } else {
+            out.extend_from_slice(&[b'%', HEX[(c >> 4) as usize], HEX[(c & 15) as usize]]);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn walk<const S: bool>(doc: &[u8]) -> Vec<String> {
+        let mut c: XmlCursor<'_, S> = XmlCursor::new(doc);
+        let root = c.root().unwrap();
+        let mut seen = vec![String::from_utf8_lossy(c.name(root)).into_owned()];
+        loop {
+            let lt = c.lt().unwrap();
+            if c.is_close(lt) {
+                c.close(lt).unwrap();
+                break;
+            }
+            let t = c.open(lt).unwrap();
+            let name = String::from_utf8_lossy(c.name(t)).into_owned();
+            if name == "nested" {
+                c.skip(t).unwrap();
+                seen.push("nested(skipped)".into());
+            } else {
+                let s = c.text(t).unwrap();
+                let mut v = Vec::new();
+                unescape_into(&doc[s.start as usize..s.end as usize], &mut v).unwrap();
+                seen.push(format!("{name}={}", String::from_utf8(v).unwrap()));
+            }
+        }
+        seen
+    }
+
+    #[test]
+    fn walks_elements_entities_comments_and_empty_tags() {
+        let pad = " ".repeat(40);
+        let doc = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Root xmlns=\"urn:x\" a='1>2'>\n{pad}<a>plain</a>\n  <!-- c<o>mment -->\n  <b>x &amp; y &lt;&#x41;&#66;&quot;</b>\n  <e/>\n  <f></f>\n  <nested><x><y/>t</x><z>q</z></nested>\n  <long>{}</long>\n</Root>\n",
+            "v".repeat(70)
+        );
+        let expect = vec![
+            "Root".to_string(),
+            "a=plain".into(),
+            "b=x & y <AB\"".into(),
+            "e=".into(),
+            "f=".into(),
+            "nested(skipped)".into(),
+            format!("long={}", "v".repeat(70)),
+        ];
+        assert_eq!(walk::<false>(doc.as_bytes()), expect);
+        #[cfg(target_arch = "x86_64")]
+        if std::is_x86_feature_detected!("avx2") {
+            // SAFETY: AVX2 detected.
+            assert_eq!(unsafe { walk_avx2(doc.as_bytes()) }, expect);
+        }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx2")]
+    unsafe fn walk_avx2(doc: &[u8]) -> Vec<String> {
+        walk::<true>(doc)
+    }
+
+    #[test]
+    fn json_helpers() {
+        let src = b"a&quot;b\\c 12 true";
+        let mut out = Vec::new();
+        json_str(
+            &mut out,
+            src,
+            Span {
+                start: 0,
+                end: 10,
+                kind: Kind::StrEsc,
+            },
+        )
+        .unwrap();
+        assert_eq!(out, br#""a\"b\\c""#);
+        out.clear();
+        json_num(
+            &mut out,
+            src,
+            Span {
+                start: 11,
+                end: 13,
+                kind: Kind::Str,
+            },
+        )
+        .unwrap();
+        json_bool(
+            &mut out,
+            src,
+            Span {
+                start: 14,
+                end: 18,
+                kind: Kind::Str,
+            },
+        )
+        .unwrap();
+        assert_eq!(out, b"12true");
+        let mut q = Vec::new();
+        write_query_value(&mut q, b"a+b/c= d~");
+        assert_eq!(q, b"a%2Bb%2Fc%3D%20d~");
+    }
+}
