@@ -335,7 +335,11 @@ async fn fleet_throughput_probe() -> Result<()> {
             number(&first.report, "/totals/rows")? == expected,
             "probe rows mismatch"
         );
+        let items_per_root = u32::from(pages).checked_mul(u32::from(rows))
+            .context("items per root overflow")?;
         let first_sql = session.resource_counts(&accounts, per_account).await?;
+        let first_cardinality_verified = started.elapsed();
+        let first_exact_us = session.exact_resource_ids(&accounts, options.roots, items_per_root).await?;
         let first_sql_verified = started.elapsed();
         let unchanged_started = Instant::now();
         let unchanged = session
@@ -356,6 +360,8 @@ async fn fleet_throughput_probe() -> Result<()> {
             "unchanged probe row count"
         );
         let unchanged_sql = session.resource_counts(&accounts, per_account).await?;
+        let unchanged_cardinality_verified = unchanged_started.elapsed();
+        let unchanged_exact_us = session.exact_resource_ids(&accounts, options.roots, items_per_root).await?;
         let unchanged_sql_verified = unchanged_started.elapsed();
         let requests = session.peer.scenario.requests()?;
         ensure!(
@@ -385,8 +391,12 @@ async fn fleet_throughput_probe() -> Result<()> {
                 "commit_observation_poll_ms":2,
                 "first_run_us":first.elapsed.as_micros(),
                 "unchanged_run_us":unchanged.elapsed.as_micros(),
-                "first_start_to_sql_cardinality_verified_us":first_sql_verified.as_micros(),
-                "unchanged_start_to_sql_cardinality_verified_us":unchanged_sql_verified.as_micros(),
+                "first_start_to_sql_cardinality_verified_us":first_cardinality_verified.as_micros(),
+                "first_start_to_sql_identity_verified_us":first_sql_verified.as_micros(),
+                "first_exact_identity_verification_us":first_exact_us,
+                "unchanged_start_to_sql_cardinality_verified_us":unchanged_cardinality_verified.as_micros(),
+                "unchanged_start_to_sql_identity_verified_us":unchanged_sql_verified.as_micros(),
+                "unchanged_exact_identity_verification_us":unchanged_exact_us,
                 "first_sql_cardinality":first_sql,
                 "unchanged_sql_cardinality":unchanged_sql,
                 "sql_verification_boundary":"after each fleet run child exits; aggregate verification excluded from collection-only timers; no volume export",

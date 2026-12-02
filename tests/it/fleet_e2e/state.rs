@@ -122,6 +122,52 @@ impl Session {
         Ok(counts)
     }
 
+    pub(super) async fn exact_resource_ids(
+        &self,
+        accounts: &[String],
+        roots: u16,
+        items_per_root: u32,
+    ) -> Result<u128> {
+        ensure!(
+            (1..=128).contains(&accounts.len())
+                && (1..=64).contains(&roots)
+                && (1..=4096).contains(&items_per_root),
+            "SQL exact resource fixture bounds"
+        );
+        let started = Instant::now();
+        // The peer independently formats each page's identities in Rust. The
+        // existing scoped-cardinality check and unique resource PK exclude extras.
+        let missing: Option<(String, String)> = tokio::time::timeout(
+            DEADLINE,
+            sqlx::query_as(
+                "SELECT a.account, e.id
+                 FROM unnest($1::text[]) AS a(account)
+                 CROSS JOIN generate_series(0,$2::int-1) AS r(root)
+                 CROSS JOIN generate_series(0,$3::int-1) AS i(item)
+                 CROSS JOIN LATERAL (SELECT
+                   CASE WHEN root=0 THEN 'item-'
+                   ELSE 'root-'||lpad(root::text,2,'0')||'-item-' END
+                   ||lpad(item::text,6,'0') AS id) AS e
+                 WHERE NOT EXISTS (
+                   SELECT 1 FROM inventory.resources AS t WHERE t.account=a.account
+                   AND t.region='global' AND t.kind=$4 AND t.id=e.id
+                 ) LIMIT 1",
+            )
+            .bind(accounts)
+            .bind(i32::from(roots))
+            .bind(i32::try_from(items_per_root)?)
+            .bind(KIND)
+            .fetch_optional(&self.pool),
+        )
+        .await
+        .context("SQL exact resource query exceeded fixture deadline")??;
+        ensure!(
+            missing.is_none(),
+            "SQL fixture resource missing: {missing:?}"
+        );
+        Ok(started.elapsed().as_micros())
+    }
+
     pub(super) async fn first_visible_resource(&self, started: Instant) -> Result<Duration> {
         tokio::time::timeout(DEADLINE, async {
             loop {
