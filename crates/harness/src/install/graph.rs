@@ -1,8 +1,9 @@
 use std::fs::File;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use super::platform::Platform;
 use crate::HarnessError;
@@ -55,6 +56,19 @@ const EXPECTED_LINKS: [(&str, &str); 2] = [
     ),
     ("redis-8.10.3/modules/redisearch/src/CLAUDE.md", "AGENTS.md"),
 ];
+
+struct HashWriter(Sha256);
+
+impl Write for HashWriter {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.update(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
 
 pub fn valid_jobs(jobs: usize) -> bool {
     (1..=MAX_JOBS).contains(&jobs)
