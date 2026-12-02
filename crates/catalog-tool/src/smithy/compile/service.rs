@@ -1,6 +1,7 @@
 use super::{
     CompileError,
     encode::{map, name},
+    metadata::append_namespace,
 };
 use crate::smithy::model::{ModelFile, Shape, ShapeKind};
 use inventory_core::{catalog::CatalogKey, record::Value};
@@ -204,17 +205,12 @@ fn add_namespace(shape: &Shape, out: &mut Vec<(CatalogKey, Value)>) -> Result<()
     let Some(namespace) = shape.traits.get("smithy.api#xmlNamespace") else {
         return Ok(());
     };
-    let uri = namespace
-        .get("uri")
-        .and_then(Json::as_str)
-        .ok_or_else(|| CompileError::Trait("smithy.api#xmlNamespace".to_owned()))?;
-    let mut fields = vec![(CatalogKey::XmlUri, Value::Text(uri.to_owned()))];
-    if let Some(prefix) = namespace.get("prefix") {
-        let prefix = prefix
-            .as_str()
-            .ok_or_else(|| CompileError::Trait("smithy.api#xmlNamespace".to_owned()))?;
-        fields.push((CatalogKey::XmlPrefix, Value::Text(prefix.to_owned())));
-    }
+    let mut fields = Vec::new();
+    append_namespace(
+        namespace,
+        (CatalogKey::XmlUri, CatalogKey::XmlPrefix),
+        &mut fields,
+    )?;
     out.push((CatalogKey::XmlNamespace, map(fields)?));
     Ok(())
 }
