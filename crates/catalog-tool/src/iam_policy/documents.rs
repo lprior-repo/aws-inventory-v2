@@ -27,6 +27,19 @@ enum SensitiveResourceMode<'a> {
     CloudFormation,
 }
 
+impl SensitiveResourceMode<'_> {
+    fn arn(self, service: &str, resource: &str) -> serde_json::Value {
+        match self {
+            Self::Concrete { partition, account } => {
+                json!(format!("arn:{partition}:{service}:*:{account}:{resource}"))
+            }
+            Self::CloudFormation => json!({"Fn::Sub":format!(
+                "arn:${{AWS::Partition}}:{service}:*:${{AWS::AccountId}}:{resource}"
+            )}),
+        }
+    }
+}
+
 pub(super) fn sensitive_policy(
     actions: &BTreeSet<String>,
     partition: &str,
@@ -49,29 +62,13 @@ fn render_sensitive_policy(
     let statements: Vec<_> = actions
         .iter()
         .map(|action| {
-            let resource = match (action.as_str(), mode) {
-                (
-                    "ec2:DescribeVpnConnections"
-                    | "elasticloadbalancing:DescribeListeners"
-                    | "elasticloadbalancing:DescribeRules"
-                    | "iam:ListVirtualMFADevices",
-                    _,
-                ) => json!("*"),
-                ("eks:DescribeCluster", SensitiveResourceMode::Concrete { partition, account }) => {
-                    json!(format!("arn:{partition}:eks:*:{account}:cluster/*"))
-                }
-                (
-                    "lambda:ListVersionsByFunction",
-                    SensitiveResourceMode::Concrete { partition, account },
-                ) => {
-                    json!(format!("arn:{partition}:lambda:*:{account}:function:*"))
-                }
-                ("eks:DescribeCluster", SensitiveResourceMode::CloudFormation) => {
-                    json!({"Fn::Sub":"arn:${AWS::Partition}:eks:*:${AWS::AccountId}:cluster/*"})
-                }
-                ("lambda:ListVersionsByFunction", SensitiveResourceMode::CloudFormation) => {
-                    json!({"Fn::Sub":"arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:function:*"})
-                }
+            let resource = match action.as_str() {
+                "ec2:DescribeVpnConnections"
+                | "elasticloadbalancing:DescribeListeners"
+                | "elasticloadbalancing:DescribeRules"
+                | "iam:ListVirtualMFADevices" => json!("*"),
+                "eks:DescribeCluster" => mode.arn("eks", "cluster/*"),
+                "lambda:ListVersionsByFunction" => mode.arn("lambda", "function:*"),
                 _ => {
                     return Err(Error::EmptyResourceScope {
                         action: action.clone(),
@@ -142,7 +139,7 @@ pub(super) fn split(
 }
 
 pub(super) fn template(policies: &[String], sensitive_policy: Option<&str>) -> String {
-    let resources: String = policies
+    let mut resources: String = policies
         .iter()
         .enumerate()
         .map(|(index, policy)| {
@@ -150,33 +147,27 @@ pub(super) fn template(policies: &[String], sensitive_policy: Option<&str>) -> S
             format!("  InventoryReadOnlyPolicy{number}:\n    Type: AWS::IAM::ManagedPolicy\n    Properties:\n      Description: Generated catalog read-only actions.\n      PolicyDocument: {policy}\n")
         })
         .collect();
-    let sensitive_resource = sensitive_policy
-        .map(|policy| {
-            format!("  InventorySensitiveReadPolicy:\n    Type: AWS::IAM::ManagedPolicy\n    Condition: AttachSensitiveReadPolicy\n    Properties:\n      Description: Optional sensitive collector read actions; disabled by default.\n      PolicyDocument: {policy}\n")
-        })
-        .unwrap_or_default();
     let mut attachments: String = (1..=policies.len())
         .map(|number| format!("        - !Ref InventoryReadOnlyPolicy{number}\n"))
         .collect();
-    let sensitive_parameter = if sensitive_policy.is_some() {
-        "  AttachSensitiveReadPolicy:\n    Type: String\n    Default: 'false'\n    AllowedValues:\n      - 'true'\n      - 'false'\n    Description: Attach the separately generated sensitive collector-read policy.\n".to_owned()
-    } else {
-        String::new()
-    };
-    let conditions_section = if sensitive_policy.is_some() {
-        "Conditions:\n  AttachSensitiveReadPolicy: !Equals [!Ref AttachSensitiveReadPolicy, 'true']\n".to_owned()
-    } else {
-        String::new()
-    };
-    if sensitive_policy.is_some() {
+    let (sensitive_parameter, conditions_section) = if let Some(policy) = sensitive_policy {
+        resources.push_str("  InventorySensitiveReadPolicy:\n    Type: AWS::IAM::ManagedPolicy\n    Condition: AttachSensitiveReadPolicy\n    Properties:\n      Description: Optional sensitive collector read actions; disabled by default.\n      PolicyDocument: ");
+        resources.push_str(policy);
+        resources.push('\n');
         attachments.push_str(
             "        - !If [AttachSensitiveReadPolicy, !Ref InventorySensitiveReadPolicy, !Ref 'AWS::NoValue']\n",
         );
-    }
+        (
+            "  AttachSensitiveReadPolicy:\n    Type: String\n    Default: 'false'\n    AllowedValues:\n      - 'true'\n      - 'false'\n    Description: Attach the separately generated sensitive collector-read policy.\n",
+            "Conditions:\n  AttachSensitiveReadPolicy: !Equals [!Ref AttachSensitiveReadPolicy, 'true']\n",
+        )
+    } else {
+        ("", "")
+    };
     include_str!("role.yaml.in")
-        .replace("@SENSITIVE_PARAMETER@", &sensitive_parameter)
-        .replace("@CONDITIONS_SECTION@", &conditions_section)
-        .replace("@POLICIES@\n", &format!("{resources}{sensitive_resource}"))
+        .replace("@SENSITIVE_PARAMETER@", sensitive_parameter)
+        .replace("@CONDITIONS_SECTION@", conditions_section)
+        .replace("@POLICIES@\n", &resources)
         .replace("@ATTACHMENTS@\n", &attachments)
         .replace("@POLICY_COUNT@", &policies.len().to_string())
 }
