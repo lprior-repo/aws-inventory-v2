@@ -6,12 +6,24 @@ type Field = (&'static str, Option<u64>);
 pub(super) fn assert(actual: &str, expected: &Summary) -> Result<()> {
     ensure!(actual.len() <= 2048, "sweep stdout exceeds golden bound");
     let (_, metrics) = actual.split_once('\n').context("summary line missing")?;
-    let metrics = metrics
-        .strip_suffix('\n')
-        .context("final newline missing")?;
+    let (metrics, _) = metrics.split_once('\n').context("metrics line missing")?;
     let mut golden = String::with_capacity(actual.len());
     write_summary(&mut golden, expected)?;
     write_metrics(&mut golden, metrics, expected)?;
+    writeln!(golden, "AWS throttling observed")?;
+    writeln!(
+        golden,
+        "bucket | requests | throttles | peak in-flight | in-flight at first throttle | adaptive target"
+    )?;
+    writeln!(
+        golden,
+        "Never-throttled buckets: {}",
+        expected.never_throttled
+    )?;
+    writeln!(
+        golden,
+        "Observed thresholds; AWS does not publish most read-API rate quotas."
+    )?;
     assert_eq!(actual, golden);
     Ok(())
 }
