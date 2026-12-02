@@ -118,6 +118,15 @@ fn inventory(
     lowering::operation(OverlayClass::Enumerate, scope, items, identity, paginator)
 }
 
+fn regional_arn(items: &str, arn: &str) -> Result<OperationOverlay, NameError> {
+    inventory(
+        items,
+        Identity::Arn(path(arn)?),
+        Paginator::None,
+        Scope::Region,
+    )
+}
+
 fn bind(
     operation: &mut OperationOverlay,
     input: &str,

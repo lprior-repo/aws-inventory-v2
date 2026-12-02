@@ -83,6 +83,26 @@ pub struct RelationMapping<'a> {
     pub guard: Option<RelationGuardMapping<'a>>,
 }
 
+impl<'a> RelationMapping<'a> {
+    pub(in crate::kind_map) const fn selected_account_region(
+        source_kind: &'a str,
+        source_path: &'a str,
+        target_kind: &'a str,
+        target_path: &'a str,
+        relation: &'a str,
+    ) -> Self {
+        Self {
+            source_kind,
+            source: RelationSource::SelectedOutput(RelationPath::Fields(source_path)),
+            target_kind,
+            target: RelationTarget::SelectedOutput(RelationPath::Fields(target_path)),
+            relation,
+            scope: "account_region",
+            guard: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RelationTargetsMapping<'a> {
     pub source_kind: &'a str,

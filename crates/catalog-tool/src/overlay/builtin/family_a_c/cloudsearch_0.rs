@@ -104,12 +104,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "DescribeDomains",
             OperationOverlay {
                 queryable: vec![path("ARN")?],
-                ..read(
-                    "DomainStatusList",
-                    Identity::Arn(path("ARN")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("DomainStatusList", "ARN", None)?
             },
         ),
         (

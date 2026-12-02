@@ -114,12 +114,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("Arn")?],
-                ..read(
-                    "Slo",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("Slo", "Arn", None)?
             },
         ),
         (
@@ -178,12 +173,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListServiceLevelObjectives",
             OperationOverlay {
                 queryable: vec![path("Arn")?],
-                ..read(
-                    "SloSummaries",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("SloSummaries", "Arn", Some(("NextToken", "NextToken")))?
             },
         ),
         (

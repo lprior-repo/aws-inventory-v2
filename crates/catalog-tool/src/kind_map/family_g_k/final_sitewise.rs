@@ -57,42 +57,34 @@ pub(super) const OPERATIONS: &[OperationMapping<'static>] = &[
 ];
 
 pub(super) const RELATIONS: &[RelationMapping<'static>] = &[
-    RelationMapping {
-        source_kind: "AWS::IoTSiteWise::Application",
-        source: RelationSource::SelectedOutput(RelationPath::Fields("workspaceName")),
-        target_kind: "AWS::IoTSiteWise::Workspace",
-        target: RelationTarget::SelectedOutput(RelationPath::Fields("name")),
-        relation: "IN_WORKSPACE",
-        scope: "account_region",
-        guard: None,
-    },
-    RelationMapping {
-        source_kind: "AWS::ApiOnly::IoTSiteWiseTimeSeries",
-        source: RelationSource::SelectedOutput(RelationPath::Fields("assetId")),
-        target_kind: "AWS::IoTSiteWise::Asset",
-        target: RelationTarget::SelectedOutput(RelationPath::Fields("id")),
-        relation: "IN_ASSET",
-        scope: "account_region",
-        guard: None,
-    },
-    RelationMapping {
-        source_kind: "AWS::IoTSiteWise::AccessPolicy",
-        source: RelationSource::SelectedOutput(RelationPath::Fields("resource.portal.id")),
-        target_kind: "AWS::IoTSiteWise::Portal",
-        target: RelationTarget::SelectedOutput(RelationPath::Fields("id")),
-        relation: "IN_PORTAL",
-        scope: "account_region",
-        guard: None,
-    },
-    RelationMapping {
-        source_kind: "AWS::IoTSiteWise::AccessPolicy",
-        source: RelationSource::SelectedOutput(RelationPath::Fields("resource.project.id")),
-        target_kind: "AWS::IoTSiteWise::Project",
-        target: RelationTarget::SelectedOutput(RelationPath::Fields("id")),
-        relation: "IN_PROJECT",
-        scope: "account_region",
-        guard: None,
-    },
+    RelationMapping::selected_account_region(
+        "AWS::IoTSiteWise::Application",
+        "workspaceName",
+        "AWS::IoTSiteWise::Workspace",
+        "name",
+        "IN_WORKSPACE",
+    ),
+    RelationMapping::selected_account_region(
+        "AWS::ApiOnly::IoTSiteWiseTimeSeries",
+        "assetId",
+        "AWS::IoTSiteWise::Asset",
+        "id",
+        "IN_ASSET",
+    ),
+    RelationMapping::selected_account_region(
+        "AWS::IoTSiteWise::AccessPolicy",
+        "resource.portal.id",
+        "AWS::IoTSiteWise::Portal",
+        "id",
+        "IN_PORTAL",
+    ),
+    RelationMapping::selected_account_region(
+        "AWS::IoTSiteWise::AccessPolicy",
+        "resource.project.id",
+        "AWS::IoTSiteWise::Project",
+        "id",
+        "IN_PROJECT",
+    ),
 ];
 
 pub(super) const REQUEST_RELATIONS: &[RelationMapping<'static>] = &[

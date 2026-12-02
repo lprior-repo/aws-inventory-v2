@@ -236,12 +236,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 &[],
             )?,
         ),
-        policy::regional_query(
+        policy::regional_arn_query(
             "ListThingTypes",
             "thingTypes",
-            policy::arn("thingTypeArn")?,
+            "thingTypeArn",
             Some(("nextToken", "nextToken")),
-            &["thingTypeArn"],
         )?,
         policy::regional_query(
             "ListPolicies",

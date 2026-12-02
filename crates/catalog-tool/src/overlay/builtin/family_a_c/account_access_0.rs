@@ -48,11 +48,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListApplications",
             OperationOverlay {
                 queryable: vec![path("applicationArn")?],
-                ..read(
+                ..super::regional_arn(
                     "applications",
-                    Identity::Arn(path("applicationArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "applicationArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),

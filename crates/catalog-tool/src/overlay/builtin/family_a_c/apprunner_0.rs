@@ -111,11 +111,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("AutoScalingConfigurationArn")?],
-                ..read(
+                ..super::regional_arn(
                     "AutoScalingConfiguration",
-                    Identity::Arn(path("AutoScalingConfigurationArn")?),
-                    Scope::Region,
-                    Paginator::None,
+                    "AutoScalingConfigurationArn",
+                    None,
                 )?
             },
         ),
@@ -140,11 +139,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("ObservabilityConfigurationArn")?],
-                ..read(
+                ..super::regional_arn(
                     "ObservabilityConfiguration",
-                    Identity::Arn(path("ObservabilityConfigurationArn")?),
-                    Scope::Region,
-                    Paginator::None,
+                    "ObservabilityConfigurationArn",
+                    None,
                 )?
             },
         ),
@@ -185,12 +183,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                         "Service.SourceConfiguration.ImageRepository.ImageConfiguration.RuntimeEnvironmentSecrets",
                     )?,
                 ],
-                ..read(
-                    "Service",
-                    Identity::Arn(path("ServiceArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("Service", "ServiceArn", None)?
             },
         ),
         (
@@ -207,12 +200,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("VpcConnectorArn")?],
-                ..read(
-                    "VpcConnector",
-                    Identity::Arn(path("VpcConnectorArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("VpcConnector", "VpcConnectorArn", None)?
             },
         ),
     ])
@@ -234,12 +222,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("VpcIngressConnectionArn")?],
-                ..read(
-                    "VpcIngressConnection",
-                    Identity::Arn(path("VpcIngressConnectionArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("VpcIngressConnection", "VpcIngressConnectionArn", None)?
             },
         ),
         (
@@ -256,11 +239,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     .into_iter()
                     .collect(),
                 queryable: vec![path("AutoScalingConfigurationArn")?],
-                ..read(
+                ..super::regional_arn(
                     "AutoScalingConfigurationSummaryList",
-                    Identity::Arn(path("AutoScalingConfigurationArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "AutoScalingConfigurationArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -268,11 +250,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListConnections",
             OperationOverlay {
                 queryable: vec![path("ConnectionArn")?],
-                ..read(
+                ..super::regional_arn(
                     "ConnectionSummaryList",
-                    Identity::Arn(path("ConnectionArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "ConnectionArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -283,11 +264,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     .into_iter()
                     .collect(),
                 queryable: vec![path("ObservabilityConfigurationArn")?],
-                ..read(
+                ..super::regional_arn(
                     "ObservabilityConfigurationSummaryList",
-                    Identity::Arn(path("ObservabilityConfigurationArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "ObservabilityConfigurationArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -302,11 +282,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListServices",
             OperationOverlay {
                 queryable: vec![path("ServiceArn")?],
-                ..read(
+                ..super::regional_arn(
                     "ServiceSummaryList",
-                    Identity::Arn(path("ServiceArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "ServiceArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -328,11 +307,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListVpcConnectors",
             OperationOverlay {
                 queryable: vec![path("VpcConnectorArn")?],
-                ..read(
+                ..super::regional_arn(
                     "VpcConnectors",
-                    Identity::Arn(path("VpcConnectorArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "VpcConnectorArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -345,11 +323,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListVpcIngressConnections",
             OperationOverlay {
                 queryable: vec![path("VpcIngressConnectionArn")?],
-                ..read(
+                ..super::regional_arn(
                     "VpcIngressConnectionSummaryList",
-                    Identity::Arn(path("VpcIngressConnectionArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "VpcIngressConnectionArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),

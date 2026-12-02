@@ -6,12 +6,11 @@ use crate::overlay::{
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        policy::regional_query(
+        policy::regional_arn_query(
             "ListFHIRDatastores",
             "DatastorePropertiesList",
-            policy::arn("DatastoreArn")?,
+            "DatastoreArn",
             Some(("NextToken", "NextToken")),
-            &["DatastoreArn"],
         )?,
         (
             "DescribeFHIRDatastore",

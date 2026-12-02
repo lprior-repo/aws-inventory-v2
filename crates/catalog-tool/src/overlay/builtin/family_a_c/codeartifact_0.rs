@@ -52,12 +52,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("arn")?],
-                ..read(
-                    "domain",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("domain", "arn", None)?
             },
         ),
         (
@@ -90,12 +85,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("arn")?],
-                ..read(
-                    "repository",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("repository", "arn", None)?
             },
         ),
         (
@@ -122,12 +112,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListDomains",
             OperationOverlay {
                 queryable: vec![path("arn")?],
-                ..read(
-                    "domains",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("domains", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
@@ -153,24 +138,14 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("arn")?],
-                ..read(
-                    "packageGroups",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("packageGroups", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
             "ListRepositories",
             OperationOverlay {
                 queryable: vec![path("arn")?],
-                ..read(
-                    "repositories",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("repositories", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         (

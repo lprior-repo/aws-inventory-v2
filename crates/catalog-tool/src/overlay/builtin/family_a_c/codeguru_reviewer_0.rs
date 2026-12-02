@@ -44,12 +44,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("AssociationArn")?],
-                ..read(
-                    "RepositoryAssociation",
-                    Identity::Arn(path("AssociationArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("RepositoryAssociation", "AssociationArn", None)?
             },
         ),
         (
@@ -84,11 +79,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListRepositoryAssociations",
             OperationOverlay {
                 queryable: vec![path("AssociationArn")?],
-                ..read(
+                ..super::regional_arn(
                     "RepositoryAssociationSummaries",
-                    Identity::Arn(path("AssociationArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "AssociationArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),

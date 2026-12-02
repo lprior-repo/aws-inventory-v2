@@ -84,24 +84,14 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("arn")?],
-                ..read(
-                    "items",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("items", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
             "ListDomains",
             OperationOverlay {
                 queryable: vec![path("arn")?],
-                ..read(
-                    "domains",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("domains", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
@@ -118,12 +108,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("arn")?],
-                ..read(
-                    "subscriptions",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("subscriptions", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         (

@@ -1,13 +1,8 @@
-use super::{bind, inventory, path, paths};
-use crate::overlay::{Identity, NameError, OperationOverlay, Paginator, Scope};
+use super::{bind, paths, regional_arn};
+use crate::overlay::{NameError, OperationOverlay};
 
 pub(super) fn get_db_backup() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "$",
-        Identity::Arn(path("arn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("$", "arn")?;
     operation.queryable = paths(&[
         "id",
         "name",
@@ -34,12 +29,7 @@ pub(super) fn get_db_backup() -> Result<OperationOverlay, NameError> {
 }
 
 pub(super) fn get_db_cluster() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "$",
-        Identity::Arn(path("arn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("$", "arn")?;
     operation.queryable = paths(&[
         "id",
         "name",
@@ -66,12 +56,7 @@ pub(super) fn get_db_cluster() -> Result<OperationOverlay, NameError> {
 }
 
 pub(super) fn get_db_instance() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "$",
-        Identity::Arn(path("arn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("$", "arn")?;
     operation.queryable = paths(&[
         "id",
         "name",
