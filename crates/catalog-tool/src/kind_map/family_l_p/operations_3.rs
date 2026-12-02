@@ -1,66 +1,34 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation(
-        "managedblockchain",
-        "ListAccessors",
-        "AWS::ManagedBlockchain::Accessor",
-    ),
-    operation(
-        "managedblockchain",
-        "ListNetworks",
-        "AWS::ApiOnly::ManagedBlockchainNetwork",
-    ),
-    operation(
-        "managedblockchain",
-        "ListMembers",
-        "AWS::ManagedBlockchain::Member",
-    ),
-    operation(
-        "mediaconnect",
-        "DescribeGatewayInstance",
-        "AWS::ApiOnly::MediaConnectGatewayInstance",
-    ),
-    operation("mediaconnect", "ListBridges", "AWS::MediaConnect::Bridge"),
-    operation("mediaconnect", "ListFlows", "AWS::MediaConnect::Flow"),
-    operation("mediaconnect", "ListGateways", "AWS::MediaConnect::Gateway"),
-    operation(
-        "mediaconnect",
-        "ListRouterInputs",
-        "AWS::MediaConnect::RouterInput",
-    ),
-    operation(
-        "mediaconnect",
-        "ListRouterNetworkInterfaces",
-        "AWS::MediaConnect::RouterNetworkInterface",
-    ),
-    operation(
-        "mediaconnect",
-        "ListRouterOutputs",
-        "AWS::MediaConnect::RouterOutput",
-    ),
-    operation("mediaconvert", "ListQueues", "AWS::MediaConvert::Queue"),
-    operation("medialive", "ListChannels", "AWS::MediaLive::Channel"),
-    operation(
-        "medialive",
-        "ListInputDevices",
-        "AWS::ApiOnly::MediaLiveInputDevice",
-    ),
-    operation(
-        "medialive",
-        "ListInputSecurityGroups",
-        "AWS::MediaLive::InputSecurityGroup",
-    ),
-    operation("medialive", "ListInputs", "AWS::MediaLive::Input"),
-    operation("medialive", "ListMultiplexes", "AWS::MediaLive::Multiplex"),
-    operation("medialive", "ListNetworks", "AWS::MediaLive::Network"),
-    operation("medialive", "ListClusters", "AWS::MediaLive::Cluster"),
-    operation("medialive", "ListSdiSources", "AWS::MediaLive::SdiSource"),
-    operation("medialive", "ListSignalMaps", "AWS::MediaLive::SignalMap"),
-    operation(
-        "medialive",
-        "ListCloudWatchAlarmTemplates",
-        "AWS::MediaLive::CloudWatchAlarmTemplate",
-    ),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "managedblockchain" => {
+        "ListAccessors" => "AWS::ManagedBlockchain::Accessor",
+        "ListNetworks" => "AWS::ApiOnly::ManagedBlockchainNetwork",
+        "ListMembers" => "AWS::ManagedBlockchain::Member",
+    },
+    "mediaconnect" => {
+        "DescribeGatewayInstance" => "AWS::ApiOnly::MediaConnectGatewayInstance",
+        "ListBridges" => "AWS::MediaConnect::Bridge",
+        "ListFlows" => "AWS::MediaConnect::Flow",
+        "ListGateways" => "AWS::MediaConnect::Gateway",
+        "ListRouterInputs" => "AWS::MediaConnect::RouterInput",
+        "ListRouterNetworkInterfaces" => "AWS::MediaConnect::RouterNetworkInterface",
+        "ListRouterOutputs" => "AWS::MediaConnect::RouterOutput",
+    },
+    "mediaconvert" => {
+        "ListQueues" => "AWS::MediaConvert::Queue",
+    },
+    "medialive" => {
+        "ListChannels" => "AWS::MediaLive::Channel",
+        "ListInputDevices" => "AWS::ApiOnly::MediaLiveInputDevice",
+        "ListInputSecurityGroups" => "AWS::MediaLive::InputSecurityGroup",
+        "ListInputs" => "AWS::MediaLive::Input",
+        "ListMultiplexes" => "AWS::MediaLive::Multiplex",
+        "ListNetworks" => "AWS::MediaLive::Network",
+        "ListClusters" => "AWS::MediaLive::Cluster",
+        "ListSdiSources" => "AWS::MediaLive::SdiSource",
+        "ListSignalMaps" => "AWS::MediaLive::SignalMap",
+        "ListCloudWatchAlarmTemplates" => "AWS::MediaLive::CloudWatchAlarmTemplate",
+    },
 ];

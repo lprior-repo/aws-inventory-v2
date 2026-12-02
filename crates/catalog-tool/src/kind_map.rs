@@ -33,6 +33,7 @@ use crate::names::{Exceptions, NameError, SqlName};
 use std::collections::BTreeSet;
 use thiserror::Error;
 mod bootstrap;
+mod operation_rows;
 mod operations;
 mod validation;
 use operations::validate as validate_operations;

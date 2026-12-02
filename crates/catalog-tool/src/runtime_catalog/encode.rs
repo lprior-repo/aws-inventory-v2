@@ -123,12 +123,17 @@ pub(super) fn path(
             path: path.to_owned(),
         });
     }
-    Ok(Value::List(
-        ids.into_iter()
+    Ok(field_path(&ids))
+}
+
+pub(super) fn field_path(ids: &[FieldId]) -> Value {
+    Value::List(
+        ids.iter()
             .map(|id| Value::Int(i64::from(id.value())))
             .collect(),
-    ))
+    )
 }
+
 pub(super) fn map(
     entries: impl IntoIterator<Item = (u32, Value)>,
 ) -> Result<Value, RuntimeCatalogCompileError> {

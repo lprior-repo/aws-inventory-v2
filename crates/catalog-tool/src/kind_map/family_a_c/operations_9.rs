@@ -1,126 +1,38 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation(
-        "bedrock-agentcore-control",
-        "ListApiKeyCredentialProviders",
-        "AWS::BedrockAgentCore::ApiKeyCredentialProvider",
-    ),
-    operation(
-        "bedrock-agentcore-control",
-        "ListHarnesses",
-        "AWS::BedrockAgentCore::Harness",
-    ),
-    operation(
-        "bedrock-agentcore-control",
-        "ListMemories",
-        "AWS::BedrockAgentCore::Memory",
-    ),
-    operation(
-        "bedrock-agentcore-control",
-        "ListOauth2CredentialProviders",
-        "AWS::BedrockAgentCore::OAuth2CredentialProvider",
-    ),
-    operation(
-        "bedrock-agentcore-control",
-        "ListOnlineEvaluationConfigs",
-        "AWS::BedrockAgentCore::OnlineEvaluationConfig",
-    ),
-    operation(
-        "bedrock-agentcore-control",
-        "ListPaymentCredentialProviders",
-        "AWS::BedrockAgentCore::PaymentCredentialProvider",
-    ),
-    operation(
-        "bedrock-agentcore-control",
-        "ListPaymentManagers",
-        "AWS::BedrockAgentCore::PaymentManager",
-    ),
-    operation(
-        "bedrock-agentcore-control",
-        "ListPolicyEngineSummaries",
-        "AWS::BedrockAgentCore::PolicyEngine",
-    ),
-    operation(
-        "bedrock-agentcore-control",
-        "ListRegistries",
-        "AWS::ApiOnly::BedrockAgentCoreRegistry",
-    ),
-    operation(
-        "bedrock-agentcore-control",
-        "ListWorkloadIdentities",
-        "AWS::BedrockAgentCore::WorkloadIdentity",
-    ),
-    operation(
-        "bedrock-data-automation",
-        "ListBlueprints",
-        "AWS::Bedrock::Blueprint",
-    ),
-    operation(
-        "bedrock-data-automation",
-        "ListDataAutomationLibraries",
-        "AWS::Bedrock::DataAutomationLibrary",
-    ),
-    operation(
-        "bedrock-data-automation",
-        "ListDataAutomationProjects",
-        "AWS::Bedrock::DataAutomationProject",
-    ),
-    operation(
-        "bedrock-runtime",
-        "ListAsyncInvokes",
-        "AWS::ApiOnly::BedrockAsyncInvocation",
-    ),
-    operation(
-        "bedrock",
-        "GetCustomModel",
-        "AWS::ApiOnly::BedrockCustomModel",
-    ),
-    operation(
-        "bedrock",
-        "GetImportedModel",
-        "AWS::ApiOnly::BedrockImportedModel",
-    ),
-    operation(
-        "bedrock",
-        "GetProvisionedModelThroughput",
-        "AWS::ApiOnly::BedrockProvisionedModelThroughput",
-    ),
-    operation(
-        "bedrock",
-        "ListAdvancedPromptOptimizationJobs",
-        "AWS::ApiOnly::BedrockAdvancedPromptOptimizationJob",
-    ),
-    operation(
-        "bedrock",
-        "ListAutomatedReasoningPolicies",
-        "AWS::Bedrock::AutomatedReasoningPolicy",
-    ),
-    operation(
-        "bedrock",
-        "ListCustomModelDeployments",
-        "AWS::ApiOnly::BedrockCustomModelDeployment",
-    ),
-    operation(
-        "bedrock",
-        "ListCustomModels",
-        "AWS::ApiOnly::BedrockCustomModel",
-    ),
-    operation(
-        "bedrock",
-        "ListEvaluationJobs",
-        "AWS::ApiOnly::BedrockEvaluationJob",
-    ),
-    operation("bedrock", "ListGuardrails", "AWS::Bedrock::Guardrail"),
-    operation(
-        "bedrock",
-        "ListImportedModels",
-        "AWS::ApiOnly::BedrockImportedModel",
-    ),
-    operation(
-        "bedrock",
-        "ListMarketplaceModelEndpoints",
-        "AWS::ApiOnly::BedrockMarketplaceModelEndpoint",
-    ),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "bedrock-agentcore-control" => {
+        "ListApiKeyCredentialProviders" => "AWS::BedrockAgentCore::ApiKeyCredentialProvider",
+        "ListHarnesses" => "AWS::BedrockAgentCore::Harness",
+        "ListMemories" => "AWS::BedrockAgentCore::Memory",
+        "ListOauth2CredentialProviders" => "AWS::BedrockAgentCore::OAuth2CredentialProvider",
+        "ListOnlineEvaluationConfigs" => "AWS::BedrockAgentCore::OnlineEvaluationConfig",
+        "ListPaymentCredentialProviders" => "AWS::BedrockAgentCore::PaymentCredentialProvider",
+        "ListPaymentManagers" => "AWS::BedrockAgentCore::PaymentManager",
+        "ListPolicyEngineSummaries" => "AWS::BedrockAgentCore::PolicyEngine",
+        "ListRegistries" => "AWS::ApiOnly::BedrockAgentCoreRegistry",
+        "ListWorkloadIdentities" => "AWS::BedrockAgentCore::WorkloadIdentity",
+    },
+    "bedrock-data-automation" => {
+        "ListBlueprints" => "AWS::Bedrock::Blueprint",
+        "ListDataAutomationLibraries" => "AWS::Bedrock::DataAutomationLibrary",
+        "ListDataAutomationProjects" => "AWS::Bedrock::DataAutomationProject",
+    },
+    "bedrock-runtime" => {
+        "ListAsyncInvokes" => "AWS::ApiOnly::BedrockAsyncInvocation",
+    },
+    "bedrock" => {
+        "GetCustomModel" => "AWS::ApiOnly::BedrockCustomModel",
+        "GetImportedModel" => "AWS::ApiOnly::BedrockImportedModel",
+        "GetProvisionedModelThroughput" => "AWS::ApiOnly::BedrockProvisionedModelThroughput",
+        "ListAdvancedPromptOptimizationJobs" => "AWS::ApiOnly::BedrockAdvancedPromptOptimizationJob",
+        "ListAutomatedReasoningPolicies" => "AWS::Bedrock::AutomatedReasoningPolicy",
+        "ListCustomModelDeployments" => "AWS::ApiOnly::BedrockCustomModelDeployment",
+        "ListCustomModels" => "AWS::ApiOnly::BedrockCustomModel",
+        "ListEvaluationJobs" => "AWS::ApiOnly::BedrockEvaluationJob",
+        "ListGuardrails" => "AWS::Bedrock::Guardrail",
+        "ListImportedModels" => "AWS::ApiOnly::BedrockImportedModel",
+        "ListMarketplaceModelEndpoints" => "AWS::ApiOnly::BedrockMarketplaceModelEndpoint",
+    },
 ];

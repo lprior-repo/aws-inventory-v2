@@ -1,97 +1,37 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation(
-        "securityhub",
-        "ListEnabledProductsForImport",
-        "AWS::SecurityHub::ProductSubscription",
-    ),
-    operation("securityhub", "DescribeHub", "AWS::SecurityHub::Hub"),
-    operation("securityhub", "GetInsights", "AWS::SecurityHub::Insight"),
-    operation(
-        "securityhub",
-        "ListAggregatorsV2",
-        "AWS::ApiOnly::SecurityHubAggregator",
-    ),
-    operation(
-        "securityhub",
-        "ListConnectors",
-        "AWS::ApiOnly::SecurityHubConnector",
-    ),
-    operation(
-        "securityhub",
-        "ListConnectorsV2",
-        "AWS::ApiOnly::SecurityHubConnector",
-    ),
-    operation(
-        "securityhub",
-        "ListAutomationRulesV2",
-        "AWS::ApiOnly::SecurityHubAutomationRuleV2",
-    ),
-    operation(
-        "securityhub",
-        "ListExportJobsV2",
-        "AWS::ApiOnly::SecurityHubExportJob",
-    ),
-    operation(
-        "securityhub",
-        "ListFreeTrialStatusesV2",
-        "AWS::ApiOnly::SecurityHubAccountFreeTrialStatus",
-    ),
-    operation(
-        "securityhub",
-        "ListInvitations",
-        "AWS::ApiOnly::SecurityHubInvitation",
-    ),
-    operation(
-        "securityhub",
-        "ListOrganizationAdminAccounts",
-        "AWS::ApiOnly::SecurityHubOrganizationAdministrator",
-    ),
-    operation(
-        "securitylake",
-        "ListSubscribers",
-        "AWS::SecurityLake::Subscriber",
-    ),
-    operation(
-        "serverlessapplicationrepository",
-        "ListApplications",
-        "AWS::ApiOnly::ServerlessApplication",
-    ),
-    operation(
-        "service-catalog",
-        "ListPortfolios",
-        "AWS::ServiceCatalog::Portfolio",
-    ),
-    operation(
-        "service-catalog",
-        "ListTagOptions",
-        "AWS::ServiceCatalog::TagOption",
-    ),
-    operation(
-        "service-catalog",
-        "ListServiceActions",
-        "AWS::ServiceCatalog::ServiceAction",
-    ),
-    operation(
-        "service-catalog",
-        "ListProvisionedProductPlans",
-        "AWS::ApiOnly::ServiceCatalogProvisionedProductPlan",
-    ),
-    operation(
-        "service-catalog-appregistry",
-        "ListApplications",
-        "AWS::ServiceCatalogAppRegistry::Application",
-    ),
-    operation(
-        "service-catalog-appregistry",
-        "ListAttributeGroups",
-        "AWS::ServiceCatalogAppRegistry::AttributeGroup",
-    ),
-    operation(
-        "service-quotas",
-        "ListRequestedServiceQuotaChangeHistory",
-        "AWS::ApiOnly::ServiceQuotaChangeRequest",
-    ),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "securityhub" => {
+        "ListEnabledProductsForImport" => "AWS::SecurityHub::ProductSubscription",
+        "DescribeHub" => "AWS::SecurityHub::Hub",
+        "GetInsights" => "AWS::SecurityHub::Insight",
+        "ListAggregatorsV2" => "AWS::ApiOnly::SecurityHubAggregator",
+        "ListConnectors" => "AWS::ApiOnly::SecurityHubConnector",
+        "ListConnectorsV2" => "AWS::ApiOnly::SecurityHubConnector",
+        "ListAutomationRulesV2" => "AWS::ApiOnly::SecurityHubAutomationRuleV2",
+        "ListExportJobsV2" => "AWS::ApiOnly::SecurityHubExportJob",
+        "ListFreeTrialStatusesV2" => "AWS::ApiOnly::SecurityHubAccountFreeTrialStatus",
+        "ListInvitations" => "AWS::ApiOnly::SecurityHubInvitation",
+        "ListOrganizationAdminAccounts" => "AWS::ApiOnly::SecurityHubOrganizationAdministrator",
+    },
+    "securitylake" => {
+        "ListSubscribers" => "AWS::SecurityLake::Subscriber",
+    },
+    "serverlessapplicationrepository" => {
+        "ListApplications" => "AWS::ApiOnly::ServerlessApplication",
+    },
+    "service-catalog" => {
+        "ListPortfolios" => "AWS::ServiceCatalog::Portfolio",
+        "ListTagOptions" => "AWS::ServiceCatalog::TagOption",
+        "ListServiceActions" => "AWS::ServiceCatalog::ServiceAction",
+        "ListProvisionedProductPlans" => "AWS::ApiOnly::ServiceCatalogProvisionedProductPlan",
+    },
+    "service-catalog-appregistry" => {
+        "ListApplications" => "AWS::ServiceCatalogAppRegistry::Application",
+        "ListAttributeGroups" => "AWS::ServiceCatalogAppRegistry::AttributeGroup",
+    },
+    "service-quotas" => {
+        "ListRequestedServiceQuotaChangeHistory" => "AWS::ApiOnly::ServiceQuotaChangeRequest",
+    },
 ];

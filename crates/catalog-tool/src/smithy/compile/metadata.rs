@@ -25,7 +25,11 @@ fn shape_names(
         fields,
     )?;
     if let Some(namespace) = find(traits, "smithy.api#xmlNamespace") {
-        namespace_text_fields(namespace, fields)?;
+        append_namespace(
+            namespace,
+            (CatalogKey::ShapeXmlNamespace, CatalogKey::ShapeXmlPrefix),
+            fields,
+        )?;
     }
     text_field(
         traits,
@@ -35,22 +39,14 @@ fn shape_names(
     )
 }
 
-fn namespace_text_fields(
+pub(super) fn append_namespace(
     namespace: &Json,
+    (uri, prefix): (CatalogKey, CatalogKey),
     fields: &mut Vec<(CatalogKey, Value)>,
 ) -> Result<(), CompileError> {
-    push_text(
-        fields,
-        CatalogKey::ShapeXmlNamespace,
-        text_member(namespace, "uri", "smithy.api#xmlNamespace")?,
-    );
-    optional_text_member(
-        namespace,
-        "prefix",
-        "smithy.api#xmlNamespace",
-        CatalogKey::ShapeXmlPrefix,
-        fields,
-    )
+    const TRAIT: &str = "smithy.api#xmlNamespace";
+    push_text(fields, uri, text_member(namespace, "uri", TRAIT)?);
+    optional_text_member(namespace, "prefix", TRAIT, prefix, fields)
 }
 
 fn shape_error_metadata(
@@ -201,16 +197,9 @@ fn namespace_fields(
     fields: &mut Vec<(CatalogKey, Value)>,
 ) -> Result<(), CompileError> {
     if let Some(namespace) = find(traits, "smithy.api#xmlNamespace") {
-        push_text(
-            fields,
-            CatalogKey::MemberXmlUri,
-            text_member(namespace, "uri", "smithy.api#xmlNamespace")?,
-        );
-        optional_text_member(
+        append_namespace(
             namespace,
-            "prefix",
-            "smithy.api#xmlNamespace",
-            CatalogKey::MemberXmlPrefix,
+            (CatalogKey::MemberXmlUri, CatalogKey::MemberXmlPrefix),
             fields,
         )?;
     }

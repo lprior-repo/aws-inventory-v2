@@ -1,117 +1,35 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation(
-        "workspaces-web",
-        "ListBrowserSettings",
-        "AWS::WorkSpacesWeb::BrowserSettings",
-    ),
-    operation(
-        "workspaces-web",
-        "ListDataProtectionSettings",
-        "AWS::WorkSpacesWeb::DataProtectionSettings",
-    ),
-    operation(
-        "workspaces-web",
-        "ListIpAccessSettings",
-        "AWS::WorkSpacesWeb::IpAccessSettings",
-    ),
-    operation(
-        "workspaces-web",
-        "ListNetworkSettings",
-        "AWS::WorkSpacesWeb::NetworkSettings",
-    ),
-    operation(
-        "workspaces-web",
-        "ListPortals",
-        "AWS::WorkSpacesWeb::Portal",
-    ),
-    operation(
-        "workspaces-web",
-        "ListSessionLoggers",
-        "AWS::WorkSpacesWeb::SessionLogger",
-    ),
-    operation(
-        "workspaces-web",
-        "ListTrustStores",
-        "AWS::WorkSpacesWeb::TrustStore",
-    ),
-    operation(
-        "workspaces-web",
-        "ListUserAccessLoggingSettings",
-        "AWS::WorkSpacesWeb::UserAccessLoggingSettings",
-    ),
-    operation(
-        "workspaces-web",
-        "ListUserSettings",
-        "AWS::WorkSpacesWeb::UserSettings",
-    ),
-    operation(
-        "workspaces",
-        "DescribeApplications",
-        "AWS::ApiOnly::WorkSpacesApplication",
-    ),
-    operation(
-        "workspaces",
-        "DescribeConnectionAliases",
-        "AWS::WorkSpaces::ConnectionAlias",
-    ),
-    operation(
-        "workspaces",
-        "DescribeIpGroups",
-        "AWS::WorkSpaces::WorkspaceIpGroup",
-    ),
-    operation(
-        "workspaces",
-        "DescribeWorkspaceBundles",
-        "AWS::ApiOnly::WorkSpacesBundle",
-    ),
-    operation(
-        "workspaces",
-        "DescribeWorkspaceDirectories",
-        "AWS::WorkSpaces::Directory",
-    ),
-    operation(
-        "workspaces",
-        "DescribeWorkspaceImages",
-        "AWS::ApiOnly::WorkSpacesImage",
-    ),
-    operation(
-        "workspaces",
-        "DescribeWorkspaces",
-        "AWS::WorkSpaces::Workspace",
-    ),
-    operation(
-        "workspaces",
-        "DescribeWorkspacesPools",
-        "AWS::WorkSpaces::WorkspacesPool",
-    ),
-    operation(
-        "workspaces",
-        "ListAccountLinks",
-        "AWS::ApiOnly::WorkSpacesAccountLink",
-    ),
-    operation(
-        "workspaces",
-        "ListAccountModels",
-        "AWS::ApiOnly::WorkSpacesAccountModel",
-    ),
-    operation(
-        "workspaces",
-        "ListAgenticConnectors",
-        "AWS::ApiOnly::WorkSpacesAgenticConnector",
-    ),
-    operation(
-        "workspaces",
-        "ListAgenticContexts",
-        "AWS::ApiOnly::WorkSpacesAgenticContext",
-    ),
-    operation(
-        "workspaces",
-        "ListAgenticPersonaConfigurations",
-        "AWS::ApiOnly::WorkSpacesAgenticPersonaConfiguration",
-    ),
-    operation("xray", "GetGroups", "AWS::XRay::Group"),
-    operation("xray", "GetSamplingRules", "AWS::XRay::SamplingRule"),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "workspaces-web" => {
+        "ListBrowserSettings" => "AWS::WorkSpacesWeb::BrowserSettings",
+        "ListDataProtectionSettings" => "AWS::WorkSpacesWeb::DataProtectionSettings",
+        "ListIpAccessSettings" => "AWS::WorkSpacesWeb::IpAccessSettings",
+        "ListNetworkSettings" => "AWS::WorkSpacesWeb::NetworkSettings",
+        "ListPortals" => "AWS::WorkSpacesWeb::Portal",
+        "ListSessionLoggers" => "AWS::WorkSpacesWeb::SessionLogger",
+        "ListTrustStores" => "AWS::WorkSpacesWeb::TrustStore",
+        "ListUserAccessLoggingSettings" => "AWS::WorkSpacesWeb::UserAccessLoggingSettings",
+        "ListUserSettings" => "AWS::WorkSpacesWeb::UserSettings",
+    },
+    "workspaces" => {
+        "DescribeApplications" => "AWS::ApiOnly::WorkSpacesApplication",
+        "DescribeConnectionAliases" => "AWS::WorkSpaces::ConnectionAlias",
+        "DescribeIpGroups" => "AWS::WorkSpaces::WorkspaceIpGroup",
+        "DescribeWorkspaceBundles" => "AWS::ApiOnly::WorkSpacesBundle",
+        "DescribeWorkspaceDirectories" => "AWS::WorkSpaces::Directory",
+        "DescribeWorkspaceImages" => "AWS::ApiOnly::WorkSpacesImage",
+        "DescribeWorkspaces" => "AWS::WorkSpaces::Workspace",
+        "DescribeWorkspacesPools" => "AWS::WorkSpaces::WorkspacesPool",
+        "ListAccountLinks" => "AWS::ApiOnly::WorkSpacesAccountLink",
+        "ListAccountModels" => "AWS::ApiOnly::WorkSpacesAccountModel",
+        "ListAgenticConnectors" => "AWS::ApiOnly::WorkSpacesAgenticConnector",
+        "ListAgenticContexts" => "AWS::ApiOnly::WorkSpacesAgenticContext",
+        "ListAgenticPersonaConfigurations" => "AWS::ApiOnly::WorkSpacesAgenticPersonaConfiguration",
+    },
+    "xray" => {
+        "GetGroups" => "AWS::XRay::Group",
+        "GetSamplingRules" => "AWS::XRay::SamplingRule",
+    },
 ];

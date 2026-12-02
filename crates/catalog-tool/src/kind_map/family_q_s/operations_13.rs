@@ -1,104 +1,42 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation("ssm", "ListResourceDataSync", "AWS::SSM::ResourceDataSync"),
-    operation("ssm", "DescribeActivations", "AWS::ApiOnly::SSMActivation"),
-    operation(
-        "ssm",
-        "ListCloudConnectors",
-        "AWS::ApiOnly::SSMCloudConnector",
-    ),
-    operation(
-        "ssm",
-        "DescribeInventoryDeletions",
-        "AWS::ApiOnly::SSMInventoryDeletion",
-    ),
-    operation("ssm", "DescribePatchGroups", "AWS::ApiOnly::SSMPatchGroup"),
-    operation(
-        "ssm",
-        "ListComplianceSummaries",
-        "AWS::ApiOnly::SSMComplianceSummary",
-    ),
-    operation(
-        "ssm",
-        "ListOpsItemRelatedItems",
-        "AWS::ApiOnly::SSMOpsItemAssociation",
-    ),
-    operation(
-        "ssm",
-        "ListResourceComplianceSummaries",
-        "AWS::ApiOnly::SSMResourceComplianceSummary",
-    ),
-    operation("ssm-contacts", "ListContacts", "AWS::SSMContacts::Contact"),
-    operation(
-        "ssm-contacts",
-        "ListRotations",
-        "AWS::SSMContacts::Rotation",
-    ),
-    operation(
-        "ssm-contacts",
-        "ListEngagements",
-        "AWS::ApiOnly::SSMContactEngagement",
-    ),
-    operation(
-        "ssm-contacts",
-        "ListContactChannels",
-        "AWS::ApiOnly::SSMContactChannel",
-    ),
-    operation(
-        "ssm-contacts",
-        "ListPageReceipts",
-        "AWS::ApiOnly::SSMContactPageReceipt",
-    ),
-    operation(
-        "ssm-contacts",
-        "ListPageResolutions",
-        "AWS::ApiOnly::SSMContactPageResolution",
-    ),
-    operation(
-        "ssm-contacts",
-        "ListPagesByContact",
-        "AWS::ApiOnly::SSMContactPage",
-    ),
-    operation(
-        "ssm-contacts",
-        "ListPagesByEngagement",
-        "AWS::ApiOnly::SSMContactPage",
-    ),
-    operation(
-        "ssm-contacts",
-        "ListRotationOverrides",
-        "AWS::ApiOnly::SSMContactRotationOverride",
-    ),
-    operation(
-        "ssm-contacts",
-        "ListRotationShifts",
-        "AWS::ApiOnly::SSMContactRotationShift",
-    ),
-    operation(
-        "ssm-incidents",
-        "ListResponsePlans",
-        "AWS::SSMIncidents::ResponsePlan",
-    ),
-    operation(
-        "ssm-incidents",
-        "ListReplicationSets",
-        "AWS::SSMIncidents::ReplicationSet",
-    ),
-    operation(
-        "ssm-incidents",
-        "ListIncidentRecords",
-        "AWS::ApiOnly::SSMIncidentRecord",
-    ),
-    operation(
-        "ssm-sap",
-        "ListApplications",
-        "AWS::SystemsManagerSAP::Application",
-    ),
-    operation("ssm-sap", "ListComponents", "AWS::ApiOnly::SAPComponent"),
-    operation("ssm-sap", "ListDatabases", "AWS::ApiOnly::SAPDatabase"),
-    operation("sso-admin", "ListInstances", "AWS::SSO::Instance"),
-    operation("sso-admin", "ListPermissionSets", "AWS::SSO::PermissionSet"),
-    operation("sso-admin", "ListApplications", "AWS::SSO::Application"),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "ssm" => {
+        "ListResourceDataSync" => "AWS::SSM::ResourceDataSync",
+        "DescribeActivations" => "AWS::ApiOnly::SSMActivation",
+        "ListCloudConnectors" => "AWS::ApiOnly::SSMCloudConnector",
+        "DescribeInventoryDeletions" => "AWS::ApiOnly::SSMInventoryDeletion",
+        "DescribePatchGroups" => "AWS::ApiOnly::SSMPatchGroup",
+        "ListComplianceSummaries" => "AWS::ApiOnly::SSMComplianceSummary",
+        "ListOpsItemRelatedItems" => "AWS::ApiOnly::SSMOpsItemAssociation",
+        "ListResourceComplianceSummaries" => "AWS::ApiOnly::SSMResourceComplianceSummary",
+    },
+    "ssm-contacts" => {
+        "ListContacts" => "AWS::SSMContacts::Contact",
+        "ListRotations" => "AWS::SSMContacts::Rotation",
+        "ListEngagements" => "AWS::ApiOnly::SSMContactEngagement",
+        "ListContactChannels" => "AWS::ApiOnly::SSMContactChannel",
+        "ListPageReceipts" => "AWS::ApiOnly::SSMContactPageReceipt",
+        "ListPageResolutions" => "AWS::ApiOnly::SSMContactPageResolution",
+        "ListPagesByContact" => "AWS::ApiOnly::SSMContactPage",
+        "ListPagesByEngagement" => "AWS::ApiOnly::SSMContactPage",
+        "ListRotationOverrides" => "AWS::ApiOnly::SSMContactRotationOverride",
+        "ListRotationShifts" => "AWS::ApiOnly::SSMContactRotationShift",
+    },
+    "ssm-incidents" => {
+        "ListResponsePlans" => "AWS::SSMIncidents::ResponsePlan",
+        "ListReplicationSets" => "AWS::SSMIncidents::ReplicationSet",
+        "ListIncidentRecords" => "AWS::ApiOnly::SSMIncidentRecord",
+    },
+    "ssm-sap" => {
+        "ListApplications" => "AWS::SystemsManagerSAP::Application",
+        "ListComponents" => "AWS::ApiOnly::SAPComponent",
+        "ListDatabases" => "AWS::ApiOnly::SAPDatabase",
+    },
+    "sso-admin" => {
+        "ListInstances" => "AWS::SSO::Instance",
+        "ListPermissionSets" => "AWS::SSO::PermissionSet",
+        "ListApplications" => "AWS::SSO::Application",
+    },
 ];
