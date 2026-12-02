@@ -207,17 +207,7 @@ pub(super) async fn active(
     )
     .fetch_all(&mut **tx)
     .await?;
-    if rows.len() > 1 {
-        return Err(StoreError::MultipleActiveSweeps);
-    }
-    let active = rows.into_iter().next().map(SweepId::new).transpose()?;
-    if expected
-        .zip(active.as_ref())
-        .is_some_and(|(want, have)| want != have)
-    {
-        return Err(StoreError::ActiveSweepConflict);
-    }
-    Ok(active)
+    accounts::unique_active_sweep(rows, expected)
 }
 
 pub(super) async fn validate(

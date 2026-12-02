@@ -27,6 +27,13 @@ pub(super) async fn active(
     .bind(account.as_str().as_bytes())
     .fetch_all(&mut **tx)
     .await?;
+    unique_active_sweep(rows, expected)
+}
+
+pub(super) fn unique_active_sweep(
+    rows: Vec<String>,
+    expected: Option<&SweepId>,
+) -> Result<Option<SweepId>, StoreError> {
     if rows.len() > 1 {
         return Err(StoreError::MultipleActiveSweeps);
     }
