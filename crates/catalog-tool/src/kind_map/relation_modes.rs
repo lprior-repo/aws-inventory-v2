@@ -3,7 +3,7 @@ use super::relation_selectors::{
     RelationSource, RelationTarget, ReviewedRelationSource, ReviewedRelationTarget,
 };
 use super::target_kinds::ReviewedTargetKinds;
-use super::validation::{row_error, valid_kind, valid_label};
+use super::validation::{require_known_relation_kinds, row_error, valid_kind, valid_label};
 use std::collections::BTreeSet;
 
 const MAX_COMPONENTS: usize = 8;
@@ -71,14 +71,7 @@ pub(super) fn compile_parents(
                 known,
                 index,
             )?;
-            for target in target_kinds.iter().skip(1) {
-                if !known.contains(target) {
-                    return Err(KindMapError::UnknownRelationKind {
-                        relation: row.relation.to_owned(),
-                        kind: target.to_owned(),
-                    });
-                }
-            }
+            require_known_relation_kinds(known, row.relation, target_kinds.iter().skip(1))?;
             Ok(ReviewedParentRelation {
                 source_kind: row.source_kind.to_owned(),
                 target_kinds,
@@ -187,15 +180,7 @@ fn validate_ends(
             "invalid reviewed relation kind, label, or scope",
         ));
     }
-    for kind in [source, target] {
-        if !known.contains(kind) {
-            return Err(KindMapError::UnknownRelationKind {
-                relation: relation.to_owned(),
-                kind: kind.to_owned(),
-            });
-        }
-    }
-    Ok(())
+    require_known_relation_kinds(known, relation, [source, target])
 }
 
 #[cfg(test)]
