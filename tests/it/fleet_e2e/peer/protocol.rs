@@ -7,7 +7,10 @@ use super::{Behavior, Request, Scenario};
 
 pub(super) enum Response {
     Bytes(String),
-    Blocked(std::sync::Arc<super::script::Gate>),
+    Blocked {
+        gate: std::sync::Arc<super::script::Gate>,
+        reply: Option<String>,
+    },
 }
 
 pub(super) async fn read(

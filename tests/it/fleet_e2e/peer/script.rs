@@ -21,6 +21,7 @@ pub(crate) enum Phase {
     DeniedMissing,
     SecondMiss,
     Blocked,
+    HoldResponse,
     Recovered,
 }
 
@@ -33,6 +34,7 @@ impl Phase {
             Self::DeniedMissing => "denied_missing",
             Self::SecondMiss => "second_miss",
             Self::Blocked => "blocked",
+            Self::HoldResponse => "hold_response",
             Self::Recovered => "recovered",
         }
     }
@@ -135,7 +137,10 @@ impl Script {
         let status = reply_status(phase, request, attempt);
         self.record(phase, request, status)?;
         if status == 0 {
-            return Ok(protocol::Response::Blocked(Arc::clone(&self.gate)));
+            return Ok(protocol::Response::Blocked {
+                gate: Arc::clone(&self.gate),
+                reply: None,
+            });
         }
         let bytes = match status {
             200 => protocol::encode("200 OK", &body(phase, request, scenario)?, None, None)?,
@@ -148,6 +153,20 @@ impl Script {
             403 => failure("403 Forbidden", "AccessDeniedException", None)?,
             _ => anyhow::bail!("unsupported scripted status"),
         };
+        if matches!(
+            (
+                phase,
+                request.path.as_str(),
+                request.account.as_str(),
+                request.page
+            ),
+            (Phase::HoldResponse, "/items", FIRST, Some(1))
+        ) {
+            return Ok(protocol::Response::Blocked {
+                gate: Arc::clone(&self.gate),
+                reply: Some(bytes),
+            });
+        }
         Ok(protocol::Response::Bytes(bytes))
     }
 
