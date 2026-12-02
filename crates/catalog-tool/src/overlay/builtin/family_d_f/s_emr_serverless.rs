@@ -1,4 +1,4 @@
-use super::support::{arn, bound, inventory, queried, reviewed_with_model_deferrals, token};
+use super::support::{arn_paged, bound, queried, reviewed_with_model_deferrals};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
@@ -7,22 +7,12 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "emr-serverless",
         vec![
             queried(
-                inventory(
-                    "ListApplications",
-                    "applications",
-                    arn("arn")?,
-                    token("nextToken", "nextToken")?,
-                )?,
+                arn_paged("ListApplications", "applications", "arn", "nextToken")?,
                 &["arn", "id", "name", "type", "state", "stateDetails"],
             )?,
             queried(
                 bound(
-                    inventory(
-                        "ListJobRuns",
-                        "jobRuns",
-                        arn("arn")?,
-                        token("nextToken", "nextToken")?,
-                    )?,
+                    arn_paged("ListJobRuns", "jobRuns", "arn", "nextToken")?,
                     &[("applicationId", "ListApplications", "id")],
                 )?,
                 &[
@@ -37,12 +27,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
             queried(
                 bound(
-                    inventory(
-                        "ListSessions",
-                        "sessions",
-                        arn("arn")?,
-                        token("nextToken", "nextToken")?,
-                    )?,
+                    arn_paged("ListSessions", "sessions", "arn", "nextToken")?,
                     &[("applicationId", "ListApplications", "id")],
                 )?,
                 &[
