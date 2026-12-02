@@ -269,7 +269,7 @@ fn operation_source(
     } else {
         "super::client(context)?"
     };
-    let converter_call = operation_converter_call(operation);
+    let converter_callback = operation_converter_callback(operation);
     let presence_setup = presence_setup(operation)?;
     let customizer = if presence_setup.is_empty() {
         "builder.customize().interceptor(interceptor)"
@@ -282,7 +282,7 @@ fn operation_source(
         "let output = "
     };
     let source = format!(
-        "use inventory_core::record::Value;\nuse inventory_sdk_runtime::{{Context, Page, SdkServiceError}};\nuse std::time::Instant;\n\n{}\n{converter}\n{deprecation}pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {{\n    let client = {client_call};\n    let builder = client.{}();\n{}\n    let (capture, interceptor) = inventory_sdk_runtime::response_capture();\n{presence_setup}    {output_binding}context.await_sdk(async {{\n        {customizer}.send().await\n            .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))\n    }}).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;\n    let response = capture.take().map_err(|error| error.with_decode_ns(capture.decode_ns()))?;\n    let conversion_started = Instant::now();\n    let record_result = {converter_call};\n    let conversion_ns = inventory_sdk_runtime::duration_ns(conversion_started.elapsed());\n    let decode_ns = capture.decode_ns().map(|sdk_ns| sdk_ns.saturating_add(conversion_ns));\n    let record = record_result.map_err(|error| error.with_decode_ns(decode_ns))?;\n    Ok(Page::new(record, response.headers, response.http_version).with_decode_ns(decode_ns))\n}}\n",
+        "use inventory_core::record::Value;\nuse inventory_sdk_runtime::{{Context, Page, SdkServiceError}};\n\n{}\n{converter}\n{deprecation}pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {{\n    let client = {client_call};\n    let builder = client.{}();\n{}\n    let (capture, interceptor) = inventory_sdk_runtime::response_capture();\n{presence_setup}    {output_binding}context.await_sdk(async {{\n        {customizer}.send().await\n            .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))\n    }}).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;\n    capture.finish_page({converter_callback})\n}}\n",
         input.support_source, operation.method, input.setter_source,
     );
     Ok(OperationSource {
@@ -291,9 +291,9 @@ fn operation_source(
     })
 }
 
-fn operation_converter_call(operation: &OperationModel) -> String {
+fn operation_converter_callback(operation: &OperationModel) -> String {
     if operation.output.fields.is_empty() {
-        return format!("convert_{}()", operation.method);
+        return format!("convert_{}", operation.method);
     }
     let has_presence =
         !operation.snapshot_source_fields.is_empty() || operation.completion_flag_field.is_some();
@@ -303,7 +303,7 @@ fn operation_converter_call(operation: &OperationModel) -> String {
         String::new()
     };
     format!(
-        "convert_{}(&output, &context.exclusions(){presence_arg})",
+        "|| convert_{}(&output, &context.exclusions(){presence_arg})",
         operation.method
     )
 }
@@ -528,7 +528,10 @@ mod tests {
         assert!(conversion.contains("if presence.contains(\"IsTruncated\")"));
         assert!(source.contains("WireProtocol::QueryXml"));
         assert!(!source.contains("output.next_token.is_some()"));
-        assert!(source.contains("with_decode_ns(decode_ns)"));
+        assert!(source.contains(
+            "capture.finish_page(|| convert_read_value(&output, &context.exclusions(), &presence))"
+        ));
+        assert!(source.contains("error.with_decode_ns(capture.decode_ns())"));
         Ok(())
     }
     #[test]
@@ -580,7 +583,7 @@ mod tests {
         assert!(
             source
                 .source
-                .contains("let record_result = convert_read_value();")
+                .contains("capture.finish_page(convert_read_value)")
         );
         assert!(!source.source.contains("let _"));
         Ok(())

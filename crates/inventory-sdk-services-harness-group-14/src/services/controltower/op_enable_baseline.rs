@@ -1,6 +1,5 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
-use std::time::Instant;
 
 fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
 fn convert_document_value(value: &inventory_core::record::Value) -> Result<aws_smithy_types::Document, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Null => Ok(aws_smithy_types::Document::Null), inventory_core::record::Value::Bool(value) => Ok(aws_smithy_types::Document::from(*value)), inventory_core::record::Value::Int(value) => Ok(aws_smithy_types::Document::from(*value)), inventory_core::record::Value::Float(value) => Ok(aws_smithy_types::Document::from(value.to_f64())), inventory_core::record::Value::Text(value) => Ok(aws_smithy_types::Document::from(value.clone())), inventory_core::record::Value::List(values) => values.iter().map(convert_document_value).collect::<Result<Vec<_>, inventory_sdk_runtime::SdkServiceError>>().map(aws_smithy_types::Document::from), inventory_core::record::Value::Map(values) => values.iter().map(|(key, value)| match key { inventory_core::record::Key::Name(name) => Ok((name.clone(), convert_document_value(value)?)), inventory_core::record::Key::Field(_) => Err(input_value_error("document map keys must be names")), }).collect::<Result<std::collections::HashMap<_, _>, inventory_sdk_runtime::SdkServiceError>>().map(aws_smithy_types::Document::from), inventory_core::record::Value::Bytes(_) | inventory_core::record::Value::Time(_) => Err(input_value_error("document cannot contain bytes or time")), } }
@@ -47,11 +46,5 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
     }).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
-    let response = capture.take().map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
-    let conversion_started = Instant::now();
-    let record_result = convert_enable_baseline(&output, &context.exclusions());
-    let conversion_ns = inventory_sdk_runtime::duration_ns(conversion_started.elapsed());
-    let decode_ns = capture.decode_ns().map(|sdk_ns| sdk_ns.saturating_add(conversion_ns));
-    let record = record_result.map_err(|error| error.with_decode_ns(decode_ns))?;
-    Ok(Page::new(record, response.headers, response.http_version).with_decode_ns(decode_ns))
+    capture.finish_page(|| convert_enable_baseline(&output, &context.exclusions()))
 }

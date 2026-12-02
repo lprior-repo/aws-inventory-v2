@@ -12,7 +12,9 @@ use aws_smithy_runtime_api::client::{
 use aws_smithy_types::config_bag::ConfigBag;
 use http::{HeaderMap, HeaderName, HeaderValue, Version};
 
-use crate::error::SdkServiceError;
+use inventory_core::record::Record;
+
+use crate::{error::SdkServiceError, page::Page};
 
 #[derive(Clone, Debug, Default)]
 pub struct ResponseBodyEof(Arc<OnceLock<Instant>>);
@@ -52,6 +54,24 @@ impl ResponseCapture {
         metadata.ok_or_else(|| {
             SdkServiceError::internal("successful SDK response metadata was not captured")
         })
+    }
+
+    /// Convert the captured SDK output after taking its response metadata.
+    pub fn finish_page(
+        &self,
+        convert: impl FnOnce() -> Result<Record, SdkServiceError>,
+    ) -> Result<Page, SdkServiceError> {
+        let response = self
+            .take()
+            .map_err(|error| error.with_decode_ns(self.decode_ns()))?;
+        let conversion_started = Instant::now();
+        let record_result = convert();
+        let conversion_ns = crate::latency::duration_ns(conversion_started.elapsed());
+        let decode_ns = self
+            .decode_ns()
+            .map(|sdk_ns| sdk_ns.saturating_add(conversion_ns));
+        let record = record_result.map_err(|error| error.with_decode_ns(decode_ns))?;
+        Ok(Page::new(record, response.headers, response.http_version).with_decode_ns(decode_ns))
     }
 
     pub fn decode_started(&self) -> Option<Instant> {
@@ -174,10 +194,16 @@ mod tests {
     };
     use aws_smithy_runtime_api::http::{Response, StatusCode};
     use aws_smithy_types::{body::SdkBody, config_bag::ConfigBag};
-    use http::Version;
+    use http::{HeaderMap, HeaderValue, Version};
+    use inventory_core::record::{Record, Value};
 
-    use super::{ResponseBodyEof, response_capture};
+    use super::{ResponseBodyEof, ResponseCapture, ResponseMetadata, response_capture};
+    use crate::error::SdkServiceError;
     use std::fmt::Debug;
+    use std::{
+        cell::Cell,
+        sync::{Arc, Mutex},
+    };
 
     fn ensure_eq<T: Debug + PartialEq>(
         actual: T,
@@ -192,6 +218,91 @@ mod tests {
                     .into(),
             )
         }
+    }
+
+    #[test]
+    fn finish_page_retains_headers_version_and_optional_decode_timing() -> Result<(), BoxError> {
+        let record = Record::encode(&Value::Map(Default::default()))?;
+        let mut headers = HeaderMap::new();
+        headers.insert("x-amz-request-id", HeaderValue::from_static("captured-123"));
+        for sdk_ns in [None, Some(u64::MAX)] {
+            let metadata = ResponseMetadata {
+                headers: headers.clone(),
+                http_version: Some(Version::HTTP_2),
+            };
+            let capture = ResponseCapture {
+                metadata: Arc::new(Mutex::new(Some(metadata))),
+                decode_ns: Arc::new(Mutex::new(sdk_ns)),
+                ..ResponseCapture::default()
+            };
+            let page = capture.finish_page(|| {
+                if capture.take().is_ok() {
+                    return Err(SdkServiceError::internal(
+                        "metadata must be taken before conversion",
+                    ));
+                }
+                Ok(record.clone())
+            })?;
+            ensure_eq(&page.record, &record, "record retained")?;
+            ensure_eq(&page.headers, &headers, "headers retained")?;
+            ensure_eq(
+                page.http_version,
+                Some(Version::HTTP_2),
+                "HTTP version retained",
+            )?;
+            ensure_eq(
+                page.decode_ns(),
+                sdk_ns,
+                "unknown or saturated timing retained",
+            )?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn finish_page_reports_missing_metadata_without_converting() -> Result<(), BoxError> {
+        let capture = ResponseCapture {
+            decode_ns: Arc::new(Mutex::new(Some(7))),
+            ..ResponseCapture::default()
+        };
+        let converted = Cell::new(false);
+        let failure = capture.finish_page(|| {
+            converted.set(true);
+            Err(SdkServiceError::internal("converter should not be called"))
+        });
+        let error = failure
+            .err()
+            .ok_or_else(|| std::io::Error::other("missing capture error"))?;
+        ensure_eq(converted.get(), false, "converter not called")?;
+        ensure_eq(
+            error.decode_ns(),
+            Some(7),
+            "capture error preserves SDK-only timing",
+        )?;
+        ensure_eq(
+            error.message.as_str(),
+            "successful SDK response metadata was not captured",
+            "capture error retained",
+        )
+    }
+
+    #[test]
+    fn finish_page_keeps_converter_error_with_saturated_decode_timing() -> Result<(), BoxError> {
+        let capture = ResponseCapture {
+            metadata: Arc::new(Mutex::new(Some(ResponseMetadata {
+                headers: HeaderMap::new(),
+                http_version: None,
+            }))),
+            decode_ns: Arc::new(Mutex::new(Some(u64::MAX))),
+            ..ResponseCapture::default()
+        };
+        let converter_error = SdkServiceError::internal("converter failure");
+        let failure = capture.finish_page(|| Err(converter_error.clone()));
+        ensure_eq(
+            failure,
+            Err(converter_error.with_decode_ns(Some(u64::MAX))),
+            "converter error consumed metadata and retains combined timing",
+        )
     }
 
     #[test]
