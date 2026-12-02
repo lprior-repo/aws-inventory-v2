@@ -77,6 +77,42 @@ pub fn valid_column(column: &str) -> bool {
     })
 }
 
+pub(super) fn pointers(schema: &Value, field: &str) -> Result<Vec<String>, HarnessError> {
+    let values = schema
+        .get(field)
+        .and_then(Value::as_array)
+        .ok_or_else(|| HarnessError::invalid(format!("schema lacks {field}")))?;
+    decoded_pointers(values, field).collect()
+}
+
+pub(super) fn optional_pointers(
+    schema: &Value,
+    field: &str,
+) -> Result<BTreeSet<String>, HarnessError> {
+    let values = schema
+        .get(field)
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    decoded_pointers(values, field).collect()
+}
+
+pub(super) fn sorted_pointers(schema: &Value, field: &str) -> Result<Vec<String>, HarnessError> {
+    Ok(optional_pointers(schema, field)?.into_iter().collect())
+}
+
+fn decoded_pointers<'a>(
+    values: &'a [Value],
+    field: &'a str,
+) -> impl Iterator<Item = Result<String, HarnessError>> + 'a {
+    values.iter().map(move |value| {
+        let text = value
+            .as_str()
+            .ok_or_else(|| HarnessError::invalid(format!("non-string {field} pointer")))?;
+        pointer(text)
+    })
+}
+
 pub fn pointer(value: &str) -> Result<String, HarnessError> {
     value
         .strip_prefix("/properties/")
