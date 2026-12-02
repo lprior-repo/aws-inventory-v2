@@ -458,9 +458,34 @@ struct ProbeResult {
     first_sql: state::SqlResourceCounts,
     unchanged_sql: state::SqlResourceCounts,
     visible: Duration,
-    first_sql_verified: Duration,
-    unchanged_sql_verified: Duration,
+    first_sql_verified: SqlVerification,
+    unchanged_sql_verified: SqlVerification,
     rows: u64,
+}
+
+struct SqlVerification {
+    cardinality: Duration,
+    identity: Duration,
+    exact_us: u128,
+}
+
+async fn verify_sql_ids(
+    session: &Session,
+    input: &ProbeInput<'_>,
+    started: Instant,
+) -> Result<SqlVerification> {
+    let cardinality = started.elapsed();
+    let items_per_root = u32::from(input.pages)
+        .checked_mul(u32::from(input.rows))
+        .context("items per root overflow")?;
+    let exact_us = session
+        .exact_resource_ids(input.accounts, input.workload, items_per_root)
+        .await?;
+    Ok(SqlVerification {
+        cardinality,
+        identity: started.elapsed(),
+        exact_us,
+    })
 }
 
 async fn run_probe(session: &Session, input: &ProbeInput<'_>) -> Result<ProbeResult> {
@@ -476,7 +501,7 @@ async fn run_probe(session: &Session, input: &ProbeInput<'_>) -> Result<ProbeRes
             rows.buckets,
         )
         .await?;
-    let first_sql_verified = started.elapsed();
+    let first_sql_verified = verify_sql_ids(session, input, started).await?;
     let (unchanged, unchanged_sql, unchanged_sql_verified) =
         collect_unchanged(session, input, first_request_count, &rows).await?;
     verify_transport(&first, &unchanged, input)?;
@@ -530,7 +555,7 @@ async fn collect_unchanged(
     input: &ProbeInput<'_>,
     first_request_count: usize,
     rows: &ProbeRows,
-) -> Result<(fixture::Collected, state::SqlResourceCounts, Duration)> {
+) -> Result<(fixture::Collected, state::SqlResourceCounts, SqlVerification)> {
     let started = Instant::now();
     let unchanged = session
         .fixture
@@ -565,7 +590,7 @@ async fn collect_unchanged(
             rows.buckets,
         )
         .await?;
-    let verified = started.elapsed();
+    let verified = verify_sql_ids(session, input, started).await?;
     assert_probe_requests(&requests, input.accounts, input.workload, input.pages, 2)?;
     Ok((unchanged, unchanged_sql, verified))
 }
@@ -637,11 +662,15 @@ fn print_probe_summary(
             "commit_observation_poll_ms":2,
             "first_run_us":result.first.elapsed.as_micros(),
             "unchanged_run_us":result.unchanged.elapsed.as_micros(),
-            "first_start_to_sql_cardinality_verified_us":result.first_sql_verified.as_micros(),
-            "unchanged_start_to_sql_cardinality_verified_us":result.unchanged_sql_verified.as_micros(),
+            "first_start_to_sql_cardinality_verified_us":result.first_sql_verified.cardinality.as_micros(),
+            "first_start_to_sql_identity_verified_us":result.first_sql_verified.identity.as_micros(),
+            "first_exact_identity_verification_us":result.first_sql_verified.exact_us,
+            "unchanged_start_to_sql_cardinality_verified_us":result.unchanged_sql_verified.cardinality.as_micros(),
+            "unchanged_start_to_sql_identity_verified_us":result.unchanged_sql_verified.identity.as_micros(),
+            "unchanged_exact_identity_verification_us":result.unchanged_sql_verified.exact_us,
             "first_sql_cardinality":result.first_sql,
             "unchanged_sql_cardinality":result.unchanged_sql,
-            "sql_verification_boundary":"after each fleet run child exits; aggregate verification excluded from collection-only timers; no volume export",
+            "sql_verification_boundary":"after each fleet run child exits; aggregate and exact identity verification excluded from collection-only timers; no volume export",
             "first_resource_writes":number(&result.first.report,"/totals/resource_writes")?,
             "unchanged_resource_writes":number(&result.unchanged.report,"/totals/resource_writes")?,
             "first_transport":result.first.report.get("transport"),
