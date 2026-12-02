@@ -9,7 +9,7 @@ use std::{
     path::Path,
 };
 
-const REPORT: &str = "catalog/aws-classes.report";
+pub(super) const REPORT: &str = "catalog/aws-classes.report";
 const LEGEND: &str = concat!(
     "# enumerate and expand are candidates; ",
     "callable only with a reviewed service overlay (VISION 5.1).\n"
@@ -20,10 +20,6 @@ struct Report {
     totals: Counts,
     services: BTreeMap<String, Counts>,
     matched: BTreeSet<usize>,
-}
-
-pub(super) fn build(_root: &Path, source: &Path) -> Result<String, Error> {
-    build_with_policy(source, &DenyList::builtin())
 }
 
 pub(crate) fn build_with_policy(source: &Path, deny: &DenyList<'_>) -> Result<String, Error> {
@@ -85,10 +81,4 @@ impl Report {
         }
         self.totals.validate()
     }
-}
-
-pub(super) fn run(root: &Path, source: &Path, mode: crate::ReportMode) -> Result<(), Error> {
-    let text = build(root, source)?;
-    crate::report::publish(&root.join(REPORT), &text, mode)?;
-    Ok(())
 }
