@@ -104,6 +104,7 @@ pub(super) struct BootstrapContext<'a, 'catalog, C: CredentialSource> {
     pub resolved_endpoints: &'a resolved_endpoints::ResolvedEndpoints,
     pub shutdown_grace: Duration,
     pub _credential_source: std::marker::PhantomData<&'a C>,
+    pub cooperative_pages: bool,
 }
 
 pub(super) struct RuntimeContext<'a, 'catalog, C: CredentialSource, S: InventoryStore> {
