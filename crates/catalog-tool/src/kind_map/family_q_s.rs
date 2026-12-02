@@ -69,129 +69,36 @@ mod sanitized_sns;
 
 pub(super) const SOURCES: &[MappingSource<'static>] = &[
     sanitized_sns::SOURCE,
-    MappingSource {
-        cfn: cfn_0::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        cfn: cfn_1::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        cfn: cfn_2::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        cfn: cfn_3::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        cfn: cfn_4::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        cfn: cfn_5::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        cfn: cfn_6::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        cfn: cfn_7::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        api_only: api_only_0::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        api_only: api_only_1::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        api_only: api_only_2::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        api_only: api_only_3::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        api_only: api_only_4::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        api_only: api_only_5::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        api_only: api_only_6::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        operations: operations_0::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        operations: operations_1::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        operations: operations_2::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        operations: operations_3::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        operations: operations_4::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        operations: operations_5::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        operations: operations_6::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        operations: operations_7::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        operations: operations_8::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        operations: operations_9::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        operations: operations_10::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        operations: operations_11::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        operations: operations_12::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        operations: operations_13::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        operations: operations_14::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        relations: relations_0::ENTRIES,
-        ..super::EMPTY
-    },
+    MappingSource::only_cfn(cfn_0::ENTRIES),
+    MappingSource::only_cfn(cfn_1::ENTRIES),
+    MappingSource::only_cfn(cfn_2::ENTRIES),
+    MappingSource::only_cfn(cfn_3::ENTRIES),
+    MappingSource::only_cfn(cfn_4::ENTRIES),
+    MappingSource::only_cfn(cfn_5::ENTRIES),
+    MappingSource::only_cfn(cfn_6::ENTRIES),
+    MappingSource::only_cfn(cfn_7::ENTRIES),
+    MappingSource::only_api_only(api_only_0::ENTRIES),
+    MappingSource::only_api_only(api_only_1::ENTRIES),
+    MappingSource::only_api_only(api_only_2::ENTRIES),
+    MappingSource::only_api_only(api_only_3::ENTRIES),
+    MappingSource::only_api_only(api_only_4::ENTRIES),
+    MappingSource::only_api_only(api_only_5::ENTRIES),
+    MappingSource::only_api_only(api_only_6::ENTRIES),
+    MappingSource::only_operations(operations_0::ENTRIES),
+    MappingSource::only_operations(operations_1::ENTRIES),
+    MappingSource::only_operations(operations_2::ENTRIES),
+    MappingSource::only_operations(operations_3::ENTRIES),
+    MappingSource::only_operations(operations_4::ENTRIES),
+    MappingSource::only_operations(operations_5::ENTRIES),
+    MappingSource::only_operations(operations_6::ENTRIES),
+    MappingSource::only_operations(operations_7::ENTRIES),
+    MappingSource::only_operations(operations_8::ENTRIES),
+    MappingSource::only_operations(operations_9::ENTRIES),
+    MappingSource::only_operations(operations_10::ENTRIES),
+    MappingSource::only_operations(operations_11::ENTRIES),
+    MappingSource::only_operations(operations_12::ENTRIES),
+    MappingSource::only_operations(operations_13::ENTRIES),
+    MappingSource::only_operations(operations_14::ENTRIES),
+    MappingSource::only_relations(relations_0::ENTRIES),
     coverage::SOURCE,
 ];
