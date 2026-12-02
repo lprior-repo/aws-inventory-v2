@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateAssistant" | "create_assistant" => op_create_assistant::invoke(context, input).await,
-        "CreateAssistantAssociation" | "create_assistant_association" => op_create_assistant_association::invoke(context, input).await,
-        "CreateContent" | "create_content" => op_create_content::invoke(context, input).await,
-        "CreateKnowledgeBase" | "create_knowledge_base" => op_create_knowledge_base::invoke(context, input).await,
-        "CreateQuickResponse" | "create_quick_response" => op_create_quick_response::invoke(context, input).await,
-        "StartContentUpload" | "start_content_upload" => op_start_content_upload::invoke(context, input).await,
+        "CreateAssistant" | "create_assistant" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_assistant::invoke(context, input)); future.await }
+        "CreateAssistantAssociation" | "create_assistant_association" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_assistant_association::invoke(context, input)); future.await }
+        "CreateContent" | "create_content" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_content::invoke(context, input)); future.await }
+        "CreateKnowledgeBase" | "create_knowledge_base" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_knowledge_base::invoke(context, input)); future.await }
+        "CreateQuickResponse" | "create_quick_response" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_quick_response::invoke(context, input)); future.await }
+        "StartContentUpload" | "start_content_upload" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_start_content_upload::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "wisdom"))),
     }
 }

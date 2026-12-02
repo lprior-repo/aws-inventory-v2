@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateRunCache" | "create_run_cache" => op_create_run_cache::invoke(context, input).await,
-        "CreateRunGroup" | "create_run_group" => op_create_run_group::invoke(context, input).await,
-        "CreateWorkflow" | "create_workflow" => op_create_workflow::invoke(context, input).await,
-        "CreateWorkflowVersion" | "create_workflow_version" => op_create_workflow_version::invoke(context, input).await,
+        "CreateRunCache" | "create_run_cache" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_run_cache::invoke(context, input)); future.await }
+        "CreateRunGroup" | "create_run_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_run_group::invoke(context, input)); future.await }
+        "CreateWorkflow" | "create_workflow" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_workflow::invoke(context, input)); future.await }
+        "CreateWorkflowVersion" | "create_workflow_version" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_workflow_version::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "omics"))),
     }
 }

@@ -94,8 +94,8 @@ fn output_shape<'a>(plan: &'a CallablePlan<'_>) -> Option<&'a str> {
 fn class(error: &SweepError) -> &'static str {
     match error {
         SweepError::Record(_) | SweepError::Build(_) => "decode",
+        SweepError::Api(ApiError::EndpointAbsent) => "endpoint_absent",
         SweepError::Api(ApiError::Transient(_))
-        | SweepError::Api(ApiError::EndpointAbsent)
         | SweepError::Api(ApiError::RetryAfter {
             kind: RetryKind::Transient,
             ..

@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListMediaCapturePipelines" | "list_media_capture_pipelines" => op_list_media_capture_pipelines::invoke(context, input).await,
-        "ListMediaInsightsPipelineConfigurations" | "list_media_insights_pipeline_configurations" => op_list_media_insights_pipeline_configurations::invoke(context, input).await,
-        "ListMediaPipelineKinesisVideoStreamPools" | "list_media_pipeline_kinesis_video_stream_pools" => op_list_media_pipeline_kinesis_video_stream_pools::invoke(context, input).await,
-        "ListMediaPipelines" | "list_media_pipelines" => op_list_media_pipelines::invoke(context, input).await,
+        "ListMediaCapturePipelines" | "list_media_capture_pipelines" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_media_capture_pipelines::invoke(context, input)); future.await }
+        "ListMediaInsightsPipelineConfigurations" | "list_media_insights_pipeline_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_media_insights_pipeline_configurations::invoke(context, input)); future.await }
+        "ListMediaPipelineKinesisVideoStreamPools" | "list_media_pipeline_kinesis_video_stream_pools" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_media_pipeline_kinesis_video_stream_pools::invoke(context, input)); future.await }
+        "ListMediaPipelines" | "list_media_pipelines" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_media_pipelines::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "chime-sdk-media-pipelines"))),
     }
 }

@@ -41,16 +41,16 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListAgentSpaces" | "list_agent_spaces" => op_list_agent_spaces::invoke(context, input).await,
-        "ListAssetFiles" | "list_asset_files" => op_list_asset_files::invoke(context, input).await,
-        "ListAssetVersions" | "list_asset_versions" => op_list_asset_versions::invoke(context, input).await,
-        "ListAssets" | "list_assets" => op_list_assets::invoke(context, input).await,
-        "ListAssociations" | "list_associations" => op_list_associations::invoke(context, input).await,
-        "ListBacklogTasks" | "list_backlog_tasks" => op_list_backlog_tasks::invoke(context, input).await,
-        "ListGoals" | "list_goals" => op_list_goals::invoke(context, input).await,
-        "ListPrivateConnections" | "list_private_connections" => op_list_private_connections::invoke(context, input).await,
-        "ListServices" | "list_services" => op_list_services::invoke(context, input).await,
-        "ListTriggers" | "list_triggers" => op_list_triggers::invoke(context, input).await,
+        "ListAgentSpaces" | "list_agent_spaces" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_agent_spaces::invoke(context, input)); future.await }
+        "ListAssetFiles" | "list_asset_files" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_asset_files::invoke(context, input)); future.await }
+        "ListAssetVersions" | "list_asset_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_asset_versions::invoke(context, input)); future.await }
+        "ListAssets" | "list_assets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_assets::invoke(context, input)); future.await }
+        "ListAssociations" | "list_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_associations::invoke(context, input)); future.await }
+        "ListBacklogTasks" | "list_backlog_tasks" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_backlog_tasks::invoke(context, input)); future.await }
+        "ListGoals" | "list_goals" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_goals::invoke(context, input)); future.await }
+        "ListPrivateConnections" | "list_private_connections" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_private_connections::invoke(context, input)); future.await }
+        "ListServices" | "list_services" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_services::invoke(context, input)); future.await }
+        "ListTriggers" | "list_triggers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_triggers::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "devops-agent"))),
     }
 }

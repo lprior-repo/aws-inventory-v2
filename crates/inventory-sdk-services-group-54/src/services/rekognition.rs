@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeProjectVersions" | "describe_project_versions" => op_describe_project_versions::invoke(context, input).await,
-        "DescribeProjects" | "describe_projects" => op_describe_projects::invoke(context, input).await,
-        "ListCollections" | "list_collections" => op_list_collections::invoke(context, input).await,
-        "ListMediaAnalysisJobs" | "list_media_analysis_jobs" => op_list_media_analysis_jobs::invoke(context, input).await,
-        "ListStreamProcessors" | "list_stream_processors" => op_list_stream_processors::invoke(context, input).await,
+        "DescribeProjectVersions" | "describe_project_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_project_versions::invoke(context, input)); future.await }
+        "DescribeProjects" | "describe_projects" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_projects::invoke(context, input)); future.await }
+        "ListCollections" | "list_collections" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_collections::invoke(context, input)); future.await }
+        "ListMediaAnalysisJobs" | "list_media_analysis_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_media_analysis_jobs::invoke(context, input)); future.await }
+        "ListStreamProcessors" | "list_stream_processors" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_stream_processors::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "rekognition"))),
     }
 }

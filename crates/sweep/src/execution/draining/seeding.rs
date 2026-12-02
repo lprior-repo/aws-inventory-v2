@@ -41,11 +41,38 @@ fn enumeration_work(
         )?;
         if aws_endpoint {
             for work in work.iter_mut().skip(start) {
-                super::super::availability::mark(work, plan);
+                mark_work_availability(work, plan)?;
             }
         }
     }
     Ok(work)
+}
+fn mark_work_availability(work: &mut WorkSpec, plan: &CallablePlan<'_>) -> Result<(), SweepError> {
+    super::super::availability::mark(work, plan);
+    if work.is_region_unavailable() {
+        return Ok(());
+    }
+    let owner_service = plan
+        .branches()
+        .iter()
+        .find(|branch| Some(branch.discriminator.as_str()) == work.scope().branch())
+        .and_then(|branch| branch.owner_service.as_deref());
+    let Some(owner_service) = owner_service else {
+        return Ok(());
+    };
+    let scope = work.scope();
+    let owner_scope = ScopeKey::new(
+        scope.account().clone(),
+        scope.region().clone(),
+        ServiceId::parse(owner_service).map_err(SweepError::from)?,
+        scope.operation().clone(),
+        scope.parent().cloned(),
+    )
+    .map_err(SweepError::from)?;
+    if super::super::availability::unavailable_pair(&owner_scope) {
+        work.mark_region_unavailable();
+    }
+    Ok(())
 }
 
 pub(in crate::execution) const MAX_ROOT_SCOPES: usize = 100_000;

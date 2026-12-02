@@ -217,8 +217,9 @@ mod tests {
         let rss = times(1000)?;
         let commit_ns = times(100_000_000)?;
         let commits = times(4)?;
+        let requests_reused = attempts.saturating_sub(n);
         let summary = format!(
-            "resource_writes_scope=invocation resource_writes={rows} rows={rows} scopes=1 complete=1 partial=0 inaccessible=0 unsupported=0 failed=0 unobserved=0 graph_pending=0 work_remaining=0\nmetrics bootstrap_ms=1 seed_ms=1 drain_ms=1 api_attempts={attempts} api_retries={retries} api_throttles={n} requests_sent={attempts} bytes_read={response_bytes} request_errors={request_errors} pages={commits} store_commit_ns={commit_ns} store_commits={commits} claims=1 progress_dropped=0 child_requests_skipped=0 cpu_user_ms={user} cpu_system_ms={system} peak_rss_kb={rss} process_metrics=available"
+            "resource_writes_scope=invocation resource_writes={rows} rows={rows} scopes=1 complete=1 partial=0 inaccessible=0 unsupported=0 failed=0 unobserved=0 graph_pending=0 work_remaining=0\nmetrics bootstrap_ms=1 seed_ms=1 drain_ms=1 api_attempts={attempts} api_retries={retries} api_throttles={n} connections_opened={n} requests_sent={attempts} requests_reused={requests_reused} http2_requests=0 bytes_read={response_bytes} handshake_ns=0 hosts={n} request_errors={request_errors} pages={commits} decode_ns=0 store_commit_ns={commit_ns} store_commits={commits} claims=1 progress_dropped=0 child_requests_skipped=0 cpu_user_ms={user} cpu_system_ms={system} peak_rss_kb={rss} process_metrics=available"
         );
         Ok(Sample {
             cold_wall_ms: times(2000)?,

@@ -218,9 +218,13 @@ fn service_source(service: &ServiceModel, has_helpers: bool) -> Result<String, C
     ))
 }
 
+/// Each operation future is boxed behind `InvokeFuture`: an unboxed `match`
+/// makes every caller's future as large as the largest SDK operation future
+/// across thousands of operations (stack overflow in unoptimized builds), and
+/// erasing the type keeps `Send` proofs from nesting through every dispatch level.
 fn operation_route(operation: &OperationModel) -> String {
     format!(
-        "        {} => op_{}::invoke(context, input).await,\n",
+        "        {} => {{ let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_{}::invoke(context, input)); future.await }}\n",
         operation_name_pattern(operation),
         operation.method
     )
@@ -243,6 +247,17 @@ fn operation_source(
     service: &ServiceModel,
     operation: &OperationModel,
 ) -> Result<OperationSource, CodegenError> {
+    let deprecated = operation.deprecated
+        || operation
+            .input
+            .fields
+            .iter()
+            .any(|field| field.setter_deprecated && field.sdk_name.is_some());
+    let deprecation = if deprecated {
+        "#[expect(deprecated, reason = \"AWS marks this API deprecated; inventory still exercises it\")]\n"
+    } else {
+        ""
+    };
     let input = emit_input_setters(&operation.input, &service.shapes)?;
     let converter = emit_output_conversion(service, operation)?;
     let client_call = if uses_timestream_endpoint_discovery(service) {
@@ -250,9 +265,20 @@ fn operation_source(
     } else {
         "super::client(context)?"
     };
+    let (output_binding, converter_call) = if operation.output.fields.is_empty() {
+        ("", format!("convert_{}()", operation.method))
+    } else {
+        (
+            "let output = ",
+            format!(
+                "convert_{}(&output, &context.exclusions())",
+                operation.method
+            ),
+        )
+    };
     let source = format!(
-        "use inventory_core::record::Value;\nuse inventory_sdk_runtime::{{Context, Page, SdkServiceError}};\n\n{}\n{converter}\npub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {{\n    let client = {client_call};\n    let builder = client.{}();\n{}\n    let (capture, interceptor) = inventory_sdk_runtime::response_capture();\n    let output = context.await_sdk(async {{\n        builder.customize().interceptor(interceptor).send().await\n            .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))\n    }}).await?;\n    let response = capture.take()?;\n    let record = convert_{}(&output, &context.exclusions())?;\n    Ok(Page::new(record, response.headers, response.http_version))\n}}\n",
-        input.support_source, operation.method, input.setter_source, operation.method
+        "use inventory_core::record::Value;\nuse inventory_sdk_runtime::{{Context, Page, SdkServiceError}};\n\n{}\n{converter}\n{deprecation}pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {{\n    let client = {client_call};\n    let builder = client.{}();\n{}\n    let (capture, interceptor) = inventory_sdk_runtime::response_capture();\n    {output_binding}context.await_sdk(async {{\n        builder.customize().interceptor(interceptor).send().await\n            .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))\n    }}).await?;\n    let response = capture.take()?;\n    let record = {converter_call}?;\n    Ok(Page::new(record, response.headers, response.http_version))\n}}\n",
+        input.support_source, operation.method, input.setter_source
     );
     Ok(OperationSource {
         source,
@@ -303,6 +329,11 @@ fn validate_operation_names(service: &ServiceModel) -> Result<(), CodegenError> 
 fn client_cache_source(service: &ServiceModel) -> String {
     let client_type = format!("{}::Client", service.sdk_crate);
     let config_builder = format!("{}::config::Builder", service.sdk_crate);
+    let service_config = if service.sdk_module == "s3" {
+        ".disable_s3_express_session_auth(true); // Inventory only uses S3 control-plane reads; session auth is unnecessary."
+    } else {
+        ";"
+    };
     let endpoint_builder = if service.sdk_module == "s3" {
         "Some(endpoint) => config.endpoint_url(endpoint.to_owned()).force_path_style(true),\n        None => config,"
     } else {
@@ -310,13 +341,13 @@ fn client_cache_source(service: &ServiceModel) -> String {
     };
     if uses_timestream_endpoint_discovery(service) {
         return format!(
-            "async fn client(context: &Context) -> Result<{client_type}, SdkServiceError> {{\n    if context.endpoint_url().is_some() {{\n        return context.sdk_client::<{client_type}>({}, context.max_body_bytes(), || {{\n            let config = {config_builder}::from(context.sdk_config())\n                .region(context.region().clone());\n            let config = match context.endpoint_url() {{\n                {endpoint_builder}\n            }};\n            {client_type}::from_conf(config.build())\n        }});\n    }}\n    context.sdk_client_with_reloader({}, context.max_body_bytes(), || async {{\n        let config = {config_builder}::from(context.sdk_config())\n            .region(context.region().clone());\n        let client = {client_type}::from_conf(config.build());\n        let (client, reloader) = client.with_endpoint_discovery_enabled().await\n            .map_err(|error| SdkServiceError::internal(error.to_string()))?;\n        Ok((client, reloader.reload_task()))\n    }}).await\n}}\n",
+            "async fn client(context: &Context) -> Result<{client_type}, SdkServiceError> {{\n    if context.endpoint_url().is_some() {{\n        return context.sdk_client::<{client_type}>({}, context.max_body_bytes(), || {{\n            let config = {config_builder}::from(context.sdk_config())\n                .region(context.region().clone()){service_config}\n            let config = match context.endpoint_url() {{\n                {endpoint_builder}\n            }};\n            {client_type}::from_conf(config.build())\n        }});\n    }}\n    context.sdk_client_with_reloader({}, context.max_body_bytes(), || async {{\n        let config = {config_builder}::from(context.sdk_config())\n            .region(context.region().clone()){service_config}\n        let client = {client_type}::from_conf(config.build());\n        let (client, reloader) = client.with_endpoint_discovery_enabled().await\n            .map_err(|error| SdkServiceError::internal(error.to_string()))?;\n        Ok((client, reloader.reload_task()))\n    }}).await\n}}\n",
             rust_literal(&service.sdk_crate),
             rust_literal(&service.sdk_crate),
         );
     }
     format!(
-        "fn client(context: &Context) -> Result<{client_type}, SdkServiceError> {{\n    context.sdk_client::<{client_type}>({}, context.max_body_bytes(), || {{\n        let config = {config_builder}::from(context.sdk_config())\n            .region(context.region().clone());\n        let config = match context.endpoint_url() {{\n            {endpoint_builder}\n        }};\n        {client_type}::from_conf(config.build())\n    }})\n}}\n",
+        "fn client(context: &Context) -> Result<{client_type}, SdkServiceError> {{\n    context.sdk_client::<{client_type}>({}, context.max_body_bytes(), || {{\n        let config = {config_builder}::from(context.sdk_config())\n            .region(context.region().clone()){service_config}\n        let config = match context.endpoint_url() {{\n            {endpoint_builder}\n        }};\n        {client_type}::from_conf(config.build())\n    }})\n}}\n",
         rust_literal(&service.sdk_crate)
     )
 }
@@ -326,7 +357,7 @@ fn rust_literal(value: &str) -> String {
 }
 #[cfg(test)]
 mod tests {
-    use super::service_source;
+    use super::{operation_source, service_source};
     use crate::model::{CodegenError, InputShape, OperationModel, OutputShape, ServiceModel};
 
     fn operation() -> OperationModel {
@@ -335,6 +366,7 @@ mod tests {
             operation: "ReadValue".to_owned(),
             aliases: vec!["ReadValueV1".to_owned()],
             excluded_fields: Vec::new(),
+            deprecated: false,
             sdk_crate: "aws_sdk_example".to_owned(),
             sdk_module: "example".to_owned(),
             method: "read_value".to_owned(),
@@ -349,6 +381,7 @@ mod tests {
                 method: "read_value".to_owned(),
                 sdk_type: "aws_sdk_example::operation::read_value::ReadValueOutput".to_owned(),
                 fields: Vec::new(),
+                deprecated: false,
             },
         }
     }
@@ -380,6 +413,42 @@ mod tests {
     fn service_without_operations_reports_no_support() -> Result<(), CodegenError> {
         let source = service_source(&service(Vec::new()), false)?;
         assert!(source.contains("pub(crate) fn supports(operation: &str) -> bool {\n    false\n}"));
+        Ok(())
+    }
+
+    #[test]
+    fn empty_output_emits_no_unused_converter_bindings() -> Result<(), CodegenError> {
+        let service = service(vec![operation()]);
+        let operation = operation();
+        let source = operation_source(&service, &operation)?;
+        let output = crate::outputs::emit_output_conversion(&service, &operation)?;
+        assert!(output.contains("fn convert_read_value()"));
+        assert!(!output.contains("output: &"));
+        assert!(!output.contains("exclusions:"));
+        assert!(!output.contains("excluded_fields"));
+        assert!(!output.contains("let mut fields"));
+        assert!(!output.contains("drop(value)"));
+        assert!(!output.contains("let _"));
+        assert!(
+            source
+                .source
+                .contains("let record = convert_read_value()?;")
+        );
+        assert!(!source.source.contains("let output ="));
+        assert!(!source.source.contains("let _"));
+        Ok(())
+    }
+
+    #[test]
+    fn deprecated_operation_expect_is_scoped_to_its_invoke_function() -> Result<(), CodegenError> {
+        let service = service(vec![operation()]);
+        let mut operation = operation();
+        operation.deprecated = true;
+        let source = operation_source(&service, &operation)?.source;
+        assert!(source.contains(
+            "#[expect(deprecated, reason = \"AWS marks this API deprecated; inventory still exercises it\")]\npub(super) async fn invoke"
+        ));
+        assert!(!source.contains("#[allow(deprecated)]"));
         Ok(())
     }
 }

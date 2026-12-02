@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeAutoScalingGroups" | "describe_auto_scaling_groups" => op_describe_auto_scaling_groups::invoke(context, input).await,
-        "DescribeNotificationConfigurations" | "describe_notification_configurations" => op_describe_notification_configurations::invoke(context, input).await,
-        "DescribePolicies" | "describe_policies" => op_describe_policies::invoke(context, input).await,
-        "DescribeScheduledActions" | "describe_scheduled_actions" => op_describe_scheduled_actions::invoke(context, input).await,
+        "DescribeAutoScalingGroups" | "describe_auto_scaling_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_auto_scaling_groups::invoke(context, input)); future.await }
+        "DescribeNotificationConfigurations" | "describe_notification_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_notification_configurations::invoke(context, input)); future.await }
+        "DescribePolicies" | "describe_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_policies::invoke(context, input)); future.await }
+        "DescribeScheduledActions" | "describe_scheduled_actions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_scheduled_actions::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "auto-scaling"))),
     }
 }

@@ -26,7 +26,7 @@ pub(super) async fn fixture() -> TestResult<(TestDatabase, PgStore)> {
 
 pub(super) async fn reopen(database: &TestDatabase) -> TestResult<PgStore> {
     let url = DatabaseUrl::parse(database.url())?;
-    Ok(PgStore::open(&url, PgWriteConfig::default()).await?)
+    Ok(crate::catalog_store::open_store(&url, PgWriteConfig::default()).await?)
 }
 
 pub(super) fn work(sweep: &str, region: &str) -> TestResult<WorkSpec> {

@@ -55,23 +55,23 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListBulkDeployments" | "list_bulk_deployments" => op_list_bulk_deployments::invoke(context, input).await,
-        "ListConnectorDefinitionVersions" | "list_connector_definition_versions" => op_list_connector_definition_versions::invoke(context, input).await,
-        "ListConnectorDefinitions" | "list_connector_definitions" => op_list_connector_definitions::invoke(context, input).await,
-        "ListCoreDefinitionVersions" | "list_core_definition_versions" => op_list_core_definition_versions::invoke(context, input).await,
-        "ListCoreDefinitions" | "list_core_definitions" => op_list_core_definitions::invoke(context, input).await,
-        "ListDeviceDefinitionVersions" | "list_device_definition_versions" => op_list_device_definition_versions::invoke(context, input).await,
-        "ListDeviceDefinitions" | "list_device_definitions" => op_list_device_definitions::invoke(context, input).await,
-        "ListFunctionDefinitionVersions" | "list_function_definition_versions" => op_list_function_definition_versions::invoke(context, input).await,
-        "ListFunctionDefinitions" | "list_function_definitions" => op_list_function_definitions::invoke(context, input).await,
-        "ListGroupVersions" | "list_group_versions" => op_list_group_versions::invoke(context, input).await,
-        "ListGroups" | "list_groups" => op_list_groups::invoke(context, input).await,
-        "ListLoggerDefinitionVersions" | "list_logger_definition_versions" => op_list_logger_definition_versions::invoke(context, input).await,
-        "ListLoggerDefinitions" | "list_logger_definitions" => op_list_logger_definitions::invoke(context, input).await,
-        "ListResourceDefinitionVersions" | "list_resource_definition_versions" => op_list_resource_definition_versions::invoke(context, input).await,
-        "ListResourceDefinitions" | "list_resource_definitions" => op_list_resource_definitions::invoke(context, input).await,
-        "ListSubscriptionDefinitionVersions" | "list_subscription_definition_versions" => op_list_subscription_definition_versions::invoke(context, input).await,
-        "ListSubscriptionDefinitions" | "list_subscription_definitions" => op_list_subscription_definitions::invoke(context, input).await,
+        "ListBulkDeployments" | "list_bulk_deployments" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_bulk_deployments::invoke(context, input)); future.await }
+        "ListConnectorDefinitionVersions" | "list_connector_definition_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_connector_definition_versions::invoke(context, input)); future.await }
+        "ListConnectorDefinitions" | "list_connector_definitions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_connector_definitions::invoke(context, input)); future.await }
+        "ListCoreDefinitionVersions" | "list_core_definition_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_core_definition_versions::invoke(context, input)); future.await }
+        "ListCoreDefinitions" | "list_core_definitions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_core_definitions::invoke(context, input)); future.await }
+        "ListDeviceDefinitionVersions" | "list_device_definition_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_device_definition_versions::invoke(context, input)); future.await }
+        "ListDeviceDefinitions" | "list_device_definitions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_device_definitions::invoke(context, input)); future.await }
+        "ListFunctionDefinitionVersions" | "list_function_definition_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_function_definition_versions::invoke(context, input)); future.await }
+        "ListFunctionDefinitions" | "list_function_definitions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_function_definitions::invoke(context, input)); future.await }
+        "ListGroupVersions" | "list_group_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_group_versions::invoke(context, input)); future.await }
+        "ListGroups" | "list_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_groups::invoke(context, input)); future.await }
+        "ListLoggerDefinitionVersions" | "list_logger_definition_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_logger_definition_versions::invoke(context, input)); future.await }
+        "ListLoggerDefinitions" | "list_logger_definitions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_logger_definitions::invoke(context, input)); future.await }
+        "ListResourceDefinitionVersions" | "list_resource_definition_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_resource_definition_versions::invoke(context, input)); future.await }
+        "ListResourceDefinitions" | "list_resource_definitions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_resource_definitions::invoke(context, input)); future.await }
+        "ListSubscriptionDefinitionVersions" | "list_subscription_definition_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_subscription_definition_versions::invoke(context, input)); future.await }
+        "ListSubscriptionDefinitions" | "list_subscription_definitions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_subscription_definitions::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "greengrass"))),
     }
 }

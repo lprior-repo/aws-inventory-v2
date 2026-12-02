@@ -35,6 +35,7 @@ let builder = match members.get(&inventory_core::record::Key::Field(inventory_co
 fn convert_tagkey_5461674b6579_6(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("TagKey")) } }
 fn convert_tagvalue_54616756616c7565_8(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("TagValue")) } }
 fn convert_version_56657273696f6e_7(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("Version")) } }
+#[expect(deprecated, reason = "AWS marks this API deprecated; inventory still exercises it")]
 pub(super) fn convert_put_bot(output: &aws_sdk_lexmodelbuilding::operation::put_bot::PutBotOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
     let mut fields = std::collections::BTreeMap::new();
@@ -122,6 +123,7 @@ pub(super) fn convert_put_bot(output: &aws_sdk_lexmodelbuilding::operation::put_
 }
 
 
+#[expect(deprecated, reason = "AWS marks this API deprecated; inventory still exercises it")]
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.put_bot();

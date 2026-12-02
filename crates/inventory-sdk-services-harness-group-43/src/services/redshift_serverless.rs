@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateNamespace" | "create_namespace" => op_create_namespace::invoke(context, input).await,
-        "CreateSnapshot" | "create_snapshot" => op_create_snapshot::invoke(context, input).await,
-        "CreateUsageLimit" | "create_usage_limit" => op_create_usage_limit::invoke(context, input).await,
-        "CreateWorkgroup" | "create_workgroup" => op_create_workgroup::invoke(context, input).await,
+        "CreateNamespace" | "create_namespace" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_namespace::invoke(context, input)); future.await }
+        "CreateSnapshot" | "create_snapshot" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_snapshot::invoke(context, input)); future.await }
+        "CreateUsageLimit" | "create_usage_limit" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_usage_limit::invoke(context, input)); future.await }
+        "CreateWorkgroup" | "create_workgroup" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_workgroup::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "redshift-serverless"))),
     }
 }

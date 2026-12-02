@@ -41,7 +41,12 @@ async fn given_reviewed_oam_owner_when_source_partition_or_concrete_target_gramm
             let east = RegionId::parse("us-east-1")?;
             let account = AccountId::parse("123456789012")?;
             let request = Record::encode(&Value::Map(BTreeMap::new()))?;
-            let rows = oam_fixture::rows(plan, json!({"Items":[{"Arn":LINK,"SinkArn":SINK}]}))?;
+            let rows = oam_fixture::invoke_rows(
+                plan,
+                json!({}),
+                json!({"Items":[{"Arn":LINK,"SinkArn":SINK}]}),
+            )
+            .await?;
             let observations = rows
                 .iter()
                 .map(|row| {
@@ -88,7 +93,12 @@ async fn given_reviewed_oam_owner_when_source_partition_or_concrete_target_gramm
             let plan = catalog
                 .lookup("oam", "ListLinks")
                 .ok_or("OAM plan absent")?;
-            let rows = oam_fixture::rows(plan, json!({"Items":[{"Arn":link,"SinkArn":forged}]}))?;
+            let rows = oam_fixture::invoke_rows(
+                plan,
+                json!({}),
+                json!({"Items":[{"Arn":link,"SinkArn":forged}]}),
+            )
+            .await?;
             let account = AccountId::parse("123456789012")?;
             let home = RegionId::parse(home)?;
             let request = Record::encode(&Value::Map(BTreeMap::new()))?;

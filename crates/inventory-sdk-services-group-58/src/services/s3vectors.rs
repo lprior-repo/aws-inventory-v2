@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListIndexes" | "list_indexes" => op_list_indexes::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
-        "ListVectorBuckets" | "list_vector_buckets" => op_list_vector_buckets::invoke(context, input).await,
+        "ListIndexes" | "list_indexes" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_indexes::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
+        "ListVectorBuckets" | "list_vector_buckets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_vector_buckets::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "s3vectors"))),
     }
 }

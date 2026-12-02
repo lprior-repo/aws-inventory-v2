@@ -45,18 +45,18 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "AllocateAddress" | "allocate_address" => op_allocate_address::invoke(context, input).await,
-        "CreateFlowLogs" | "create_flow_logs" => op_create_flow_logs::invoke(context, input).await,
-        "CreateInternetGateway" | "create_internet_gateway" => op_create_internet_gateway::invoke(context, input).await,
-        "CreateKeyPair" | "create_key_pair" => op_create_key_pair::invoke(context, input).await,
-        "CreateLaunchTemplate" | "create_launch_template" => op_create_launch_template::invoke(context, input).await,
-        "CreateSecurityGroup" | "create_security_group" => op_create_security_group::invoke(context, input).await,
-        "CreateSnapshot" | "create_snapshot" => op_create_snapshot::invoke(context, input).await,
-        "CreateSubnet" | "create_subnet" => op_create_subnet::invoke(context, input).await,
-        "CreateTransitGateway" | "create_transit_gateway" => op_create_transit_gateway::invoke(context, input).await,
-        "CreateVolume" | "create_volume" => op_create_volume::invoke(context, input).await,
-        "CreateVpc" | "create_vpc" => op_create_vpc::invoke(context, input).await,
-        "CreateVpcEndpoint" | "create_vpc_endpoint" => op_create_vpc_endpoint::invoke(context, input).await,
+        "AllocateAddress" | "allocate_address" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_allocate_address::invoke(context, input)); future.await }
+        "CreateFlowLogs" | "create_flow_logs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_flow_logs::invoke(context, input)); future.await }
+        "CreateInternetGateway" | "create_internet_gateway" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_internet_gateway::invoke(context, input)); future.await }
+        "CreateKeyPair" | "create_key_pair" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_key_pair::invoke(context, input)); future.await }
+        "CreateLaunchTemplate" | "create_launch_template" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_launch_template::invoke(context, input)); future.await }
+        "CreateSecurityGroup" | "create_security_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_security_group::invoke(context, input)); future.await }
+        "CreateSnapshot" | "create_snapshot" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_snapshot::invoke(context, input)); future.await }
+        "CreateSubnet" | "create_subnet" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_subnet::invoke(context, input)); future.await }
+        "CreateTransitGateway" | "create_transit_gateway" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_transit_gateway::invoke(context, input)); future.await }
+        "CreateVolume" | "create_volume" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_volume::invoke(context, input)); future.await }
+        "CreateVpc" | "create_vpc" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_vpc::invoke(context, input)); future.await }
+        "CreateVpcEndpoint" | "create_vpc_endpoint" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_vpc_endpoint::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "ec2"))),
     }
 }

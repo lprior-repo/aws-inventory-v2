@@ -3,7 +3,7 @@ mod tests;
 
 use super::{SweepArgs, finish};
 use crate::catalog::read_catalog;
-use crate::postgres_store_config::{open_current, write_config_from_env};
+use crate::postgres_store_config::{open_current, write_sweep_config_from_env};
 use anyhow::{Result, ensure};
 use inventory_aws::model_credentials::ProfileCredentials;
 use inventory_core::catalog::runtime::RuntimeCatalog;
@@ -19,8 +19,12 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
             return Ok(std::process::ExitCode::from(2));
         }
     };
-    let store = open_postgres(options, &catalog).await?;
-    let result = collect(&store, options, &catalog).await;
+    let (store, credentials) = tokio::try_join!(open_postgres(options, &catalog), async {
+        Ok::<_, anyhow::Error>(
+            ProfileCredentials::load(options.profile.as_deref(), options.region.as_deref()).await?,
+        )
+    })?;
+    let result = collect(&store, options, &catalog, &credentials).await;
     store.close().await;
     result
 }
@@ -29,21 +33,21 @@ async fn collect(
     store: &PgStore,
     options: &SweepArgs,
     catalog: &RuntimeCatalog<'_>,
+    credentials: &ProfileCredentials,
 ) -> Result<std::process::ExitCode> {
-    let credentials =
-        ProfileCredentials::load(options.profile.as_deref(), options.region.as_deref()).await?;
     let summary =
-        crate::sweep_command::control::run(catalog, store, config(options), &credentials).await?;
+        crate::sweep_command::control::run(catalog, store, config(options), credentials).await?;
     finish(store, options, summary).await
 }
 
 async fn open_postgres(options: &SweepArgs, catalog: &RuntimeCatalog<'_>) -> Result<PgStore> {
     let url = DatabaseUrl::parse(&options.database)?;
-    let config = write_config_from_env()?;
-    if PgStore::is_ready(&url, config).await? {
-        return open_current(&url, config, catalog.raw_bytes()).await;
+    let config = write_sweep_config_from_env(options.database_max_connections)?;
+    if let Some(store) = PgStore::is_ready(&url, config, catalog).await? {
+        return open_current(store, catalog).await;
     }
     ensure!(!options.resume, "cannot resume a missing inventory schema");
+
     let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
     Ok(PgStore::create(&url, registry, config).await?)
 }

@@ -17,7 +17,8 @@ async fn given_directory_buckets_when_express_control_xml_pages_resume_then_endp
                 http::Uri::try_from(endpoint.url.as_str())?.host(),
                 Some("s3express-control.us-east-1.amazonaws.com")
             );
-            assert_eq!(wire.uri().path(), "/");
+            assert_eq!(wire.method(), http::Method::GET);
+            assert_eq!(wire.body().as_ref(), b"");
             let second = lease.token().is_some();
             assert_eq!(
                 wire.uri()
@@ -109,13 +110,13 @@ async fn given_public_and_private_zones_when_one_dnssec_response_per_public_zone
     let mut zones = BTreeSet::new();
     scenario.run(&catalog,4,|plan,_,wire| {
         match plan.operation_name() {
-            "ListHostedZones"=>Ok("<ListHostedZonesResponse><HostedZones><HostedZone><Id>/hostedzone/ZA</Id><Name>a.example.test.</Name><CallerReference>a</CallerReference><Config><PrivateZone>false</PrivateZone></Config></HostedZone><HostedZone><Id>/hostedzone/ZB</Id><Name>b.example.test.</Name><CallerReference>b</CallerReference><Config><PrivateZone>false</PrivateZone></Config></HostedZone><HostedZone><Id>/hostedzone/ZPRIVATE</Id><Name>internal.example.test.</Name><CallerReference>private</CallerReference><Config><PrivateZone>true</PrivateZone></Config></HostedZone></HostedZones><IsTruncated>false</IsTruncated><MaxItems>100</MaxItems></ListHostedZonesResponse>".as_bytes().to_vec()),
-            "ListKeys"=>bytes(json!({"Keys":[{"KeyId":"11111111-2222-3333-4444-555555555555","KeyArn":"arn:aws:kms:us-east-1:123456789012:key/11111111-2222-3333-4444-555555555555"}]})),
+            "ListHostedZones"=>bytes(json!({"HostedZones":[{"Id":"/hostedzone/ZA","Name":"a.example.test.","CallerReference":"a","Config":{"PrivateZone":false}},{"Id":"/hostedzone/ZB","Name":"b.example.test.","CallerReference":"b","Config":{"PrivateZone":false}},{"Id":"/hostedzone/ZPRIVATE","Name":"internal.example.test.","CallerReference":"private","Config":{"PrivateZone":true}}],"IsTruncated":false,"MaxItems":"100"})),
+            "ListKeys"=>bytes(json!({"Keys":[{"KeyId":"11111111-2222-3333-4444-555555555555","KeyArn":"arn:aws:kms:us-east-1:123456789012:key/11111111-2222-3333-4444-555555555555"}],"Truncated":false})),
             "GetDNSSEC"=>{
                 let path=wire.uri().path();
                 assert!(matches!(path,"/2013-04-01/hostedzone/ZA/dnssec"|"/2013-04-01/hostedzone/ZB/dnssec"), "unexpected path: {path}");
                 assert!(zones.insert(path.to_owned()));
-                Ok("<GetDNSSECResponse><Status><ServeSignature>SIGNING</ServeSignature></Status><KeySigningKeys><member><Name>same-key-name</Name><KmsArn>arn:aws:kms:us-east-1:123456789012:key/11111111-2222-3333-4444-555555555555</KmsArn><Status>ACTIVE</Status><PublicKey>PUBLIC-DNSSEC-MATERIAL</PublicKey><DSRecord>PUBLIC-DS</DSRecord><DNSKEYRecord>PUBLIC-DNSKEY</DNSKEYRecord></member></KeySigningKeys></GetDNSSECResponse>".as_bytes().to_vec())
+                bytes(json!({"Status":{"ServeSignature":"SIGNING"},"KeySigningKeys":[{"Name":"same-key-name","KmsArn":"arn:aws:kms:us-east-1:123456789012:key/11111111-2222-3333-4444-555555555555","Status":"ACTIVE","PublicKey":"PUBLIC-DNSSEC-MATERIAL","DSRecord":"PUBLIC-DS","DNSKEYRecord":"PUBLIC-DNSKEY"}]}))
             }
             _=>Err("unreviewed DNSSEC operation".into()),
         }

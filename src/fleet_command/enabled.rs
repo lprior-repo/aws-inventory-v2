@@ -187,8 +187,8 @@ async fn open_store_inner(
     if let Some(rows) = options.copy_min_rows {
         config = config.with_copy_min_rows(rows);
     }
-    let store = if PgStore::is_ready(url, config).await? {
-        PgStore::open(url, config).await?
+    let store = if let Some(store) = PgStore::is_ready(url, config, catalog).await? {
+        store
     } else {
         ensure!(
             !matches!(options.resume, FleetResume::Required),

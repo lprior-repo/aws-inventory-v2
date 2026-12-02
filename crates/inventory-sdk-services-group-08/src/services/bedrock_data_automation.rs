@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListBlueprints" | "list_blueprints" => op_list_blueprints::invoke(context, input).await,
-        "ListDataAutomationLibraries" | "list_data_automation_libraries" => op_list_data_automation_libraries::invoke(context, input).await,
-        "ListDataAutomationProjects" | "list_data_automation_projects" => op_list_data_automation_projects::invoke(context, input).await,
+        "ListBlueprints" | "list_blueprints" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_blueprints::invoke(context, input)); future.await }
+        "ListDataAutomationLibraries" | "list_data_automation_libraries" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_data_automation_libraries::invoke(context, input)); future.await }
+        "ListDataAutomationProjects" | "list_data_automation_projects" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_data_automation_projects::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "bedrock-data-automation"))),
     }
 }

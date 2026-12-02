@@ -43,17 +43,17 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeGlobalNetworks" | "describe_global_networks" => op_describe_global_networks::invoke(context, input).await,
-        "GetConnections" | "get_connections" => op_get_connections::invoke(context, input).await,
-        "GetDevices" | "get_devices" => op_get_devices::invoke(context, input).await,
-        "GetLinks" | "get_links" => op_get_links::invoke(context, input).await,
-        "GetSites" | "get_sites" => op_get_sites::invoke(context, input).await,
-        "ListAttachments" | "list_attachments" => op_list_attachments::invoke(context, input).await,
-        "ListConnectPeers" | "list_connect_peers" => op_list_connect_peers::invoke(context, input).await,
-        "ListContextStores" | "list_context_stores" => op_list_context_stores::invoke(context, input).await,
-        "ListPeerings" | "list_peerings" => op_list_peerings::invoke(context, input).await,
-        "ListSseConnectTransitGatewayAttachments" | "list_sse_connect_transit_gateway_attachments" => op_list_sse_connect_transit_gateway_attachments::invoke(context, input).await,
-        "ListSseConnects" | "list_sse_connects" => op_list_sse_connects::invoke(context, input).await,
+        "DescribeGlobalNetworks" | "describe_global_networks" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_global_networks::invoke(context, input)); future.await }
+        "GetConnections" | "get_connections" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_connections::invoke(context, input)); future.await }
+        "GetDevices" | "get_devices" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_devices::invoke(context, input)); future.await }
+        "GetLinks" | "get_links" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_links::invoke(context, input)); future.await }
+        "GetSites" | "get_sites" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_sites::invoke(context, input)); future.await }
+        "ListAttachments" | "list_attachments" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_attachments::invoke(context, input)); future.await }
+        "ListConnectPeers" | "list_connect_peers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_connect_peers::invoke(context, input)); future.await }
+        "ListContextStores" | "list_context_stores" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_context_stores::invoke(context, input)); future.await }
+        "ListPeerings" | "list_peerings" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_peerings::invoke(context, input)); future.await }
+        "ListSseConnectTransitGatewayAttachments" | "list_sse_connect_transit_gateway_attachments" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_sse_connect_transit_gateway_attachments::invoke(context, input)); future.await }
+        "ListSseConnects" | "list_sse_connects" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_sse_connects::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "networkmanager"))),
     }
 }

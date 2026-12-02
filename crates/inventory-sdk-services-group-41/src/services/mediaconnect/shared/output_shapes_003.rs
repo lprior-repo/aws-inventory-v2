@@ -211,11 +211,10 @@ pub(crate) fn convert_shape_0110(value: &aws_sdk_mediaconnect::types::OwnedResou
     Ok(inventory_core::record::Value::Map(fields))
 }
 
-pub(crate) fn convert_shape_0111(value: &aws_sdk_mediaconnect::types::Passthrough, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
+pub(crate) fn convert_shape_0111(_value: &aws_sdk_mediaconnect::types::Passthrough, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
     }
-    drop(value);
     let fields = std::collections::BTreeMap::new();
     Ok(inventory_core::record::Value::Map(fields))
 }
@@ -454,11 +453,10 @@ pub(crate) fn convert_shape_0127(value: &[aws_sdk_mediaconnect::types::PublicSou
     Ok(inventory_core::record::Value::List(value.iter().map(|item| super::output_shapes_003::convert_shape_0126(item, next_depth, exclusions, excluded_fields)).collect::<Result<Vec<_>, _>>()?))
 }
 
-pub(crate) fn convert_shape_0128(value: &aws_sdk_mediaconnect::types::PublicTlsEncryptionConfiguration, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
+pub(crate) fn convert_shape_0128(_value: &aws_sdk_mediaconnect::types::PublicTlsEncryptionConfiguration, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
     }
-    drop(value);
     let fields = std::collections::BTreeMap::new();
     Ok(inventory_core::record::Value::Map(fields))
 }

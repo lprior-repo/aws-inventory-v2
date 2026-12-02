@@ -1,30 +1,16 @@
 use super::support::{
-    Failure, assert_invalid_value, compiled, filter_input, filters, invoke_input, literal_mut,
-    reject_resealed, with_field,
+    Failure, assert_invalid_value, compiled, field_id, filter_input, filters, invoke_input,
+    literal_mut, reject_resealed, with_field,
 };
 use crate::sdk_test_support::TestResult;
 use catalog_tool::overlay::FixedValue;
-use inventory_core::{
-    catalog::runtime::RuntimeCatalog,
-    record::{FieldId, Float, Key, Value},
-};
-
-/// Member id of `Filter.Mode` in the fixture registry.
-const MODE_FIELD: u32 = 8;
-/// Member id of `Filter.Legacy` in the fixture registry.
-const LEGACY_FIELD: u32 = 7;
-/// Member id of `Filter.Label` in the fixture registry.
-const LABEL_FIELD: u32 = 6;
-/// Member id of `Filter.Single` (a `float` member) in the fixture registry.
-const SINGLE_FIELD: u32 = 12;
-/// Member id of `Filter.Wide` (a `double` member) in the fixture registry.
-const WIDE_FIELD: u32 = 17;
+use inventory_core::record::{Float, Key, Value};
 
 /// Compiles `literal` as the `Filters` literal under `protocol` and returns the invoke-input
 /// value of `field` on the first filter.
-fn accepted_field(protocol: &str, literal: FixedValue, id: u32) -> Result<Value, Failure> {
+fn accepted_field(protocol: &str, literal: FixedValue, field: &str) -> Result<Value, Failure> {
     let input = invoke_input(&compiled(protocol, literal)?)?;
-    Ok(filter_input(&input, id)?.clone())
+    Ok(filter_input(&input, field)?.clone())
 }
 
 #[test]
@@ -51,31 +37,29 @@ fn given_duplicate_names_when_constructing_structures_and_maps_then_both_are_rej
 fn given_model_enums_and_patterns_when_literals_compiled_then_only_conforming_values_survive()
 -> TestResult {
     let accepted = [
-        ("Mode", FixedValue::Integer(1), MODE_FIELD, Value::Int(1)),
-        ("Mode", FixedValue::Integer(7), MODE_FIELD, Value::Int(7)),
+        ("Mode", FixedValue::Integer(1), Value::Int(1)),
+        ("Mode", FixedValue::Integer(7), Value::Int(7)),
         (
             "Legacy",
             FixedValue::String("owned".into()),
-            LEGACY_FIELD,
             Value::Text("owned".into()),
         ),
         (
             "Legacy",
             FixedValue::String("shared".into()),
-            LEGACY_FIELD,
             Value::Text("shared".into()),
         ),
         (
             "Label",
             FixedValue::String("ok-7".into()),
-            LABEL_FIELD,
             Value::Text("ok-7".into()),
         ),
     ];
     accepted
         .into_iter()
-        .try_for_each(|(field, value, id, expected)| {
-            let actual = accepted_field("aws.protocols#awsJson1_0", with_field(field, value)?, id)?;
+        .try_for_each(|(field, value, expected)| {
+            let actual =
+                accepted_field("aws.protocols#awsJson1_0", with_field(field, value)?, field)?;
             assert_eq!(actual, expected);
             Ok::<(), Failure>(())
         })?;
@@ -103,7 +87,7 @@ fn given_float_width_boundaries_when_compiled_then_f32_endpoints_and_f64_max_bou
         let actual = accepted_field(
             "smithy.protocols#rpcv2Cbor",
             with_field("Single", FixedValue::Float(Float::new(number)))?,
-            SINGLE_FIELD,
+            "Single",
         )?;
         assert_eq!(actual, Value::Float(Float::new(number)));
     }
@@ -123,7 +107,7 @@ fn given_float_width_boundaries_when_compiled_then_f32_endpoints_and_f64_max_bou
     let actual = accepted_field(
         "aws.protocols#awsJson1_0",
         with_field("Wide", FixedValue::Float(Float::new(f64::MAX)))?,
-        WIDE_FIELD,
+        "Wide",
     )?;
     assert_eq!(actual, Value::Float(Float::new(f64::MAX)));
     Ok(())
@@ -134,14 +118,14 @@ fn given_forged_float_outside_f32_width_when_catalog_loaded_then_capability_reje
 -> TestResult {
     let bytes = compiled("smithy.protocols#rpcv2Cbor", filters("neptune")?)?;
     reject_resealed(&bytes, |root| {
-        let Value::List(literal) = literal_mut(root, 3)? else {
+        let Value::List(literal) = literal_mut(root, "Filters")? else {
             return Err("Filters list absent".into());
         };
         let Value::Map(filter) = literal.first_mut().ok_or("filter missing")? else {
             return Err("filter structure missing".into());
         };
         filter.insert(
-            Key::Field(FieldId::new(SINGLE_FIELD)?),
+            Key::Field(field_id("Single")?),
             Value::Float(Float::new(f64::MAX)),
         );
         Ok(())

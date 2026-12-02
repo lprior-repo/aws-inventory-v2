@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeChimeWebhookConfigurations" | "describe_chime_webhook_configurations" => op_describe_chime_webhook_configurations::invoke(context, input).await,
-        "DescribeSlackChannelConfigurations" | "describe_slack_channel_configurations" => op_describe_slack_channel_configurations::invoke(context, input).await,
-        "ListCustomActions" | "list_custom_actions" => op_list_custom_actions::invoke(context, input).await,
-        "ListMicrosoftTeamsChannelConfigurations" | "list_microsoft_teams_channel_configurations" => op_list_microsoft_teams_channel_configurations::invoke(context, input).await,
+        "DescribeChimeWebhookConfigurations" | "describe_chime_webhook_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_chime_webhook_configurations::invoke(context, input)); future.await }
+        "DescribeSlackChannelConfigurations" | "describe_slack_channel_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_slack_channel_configurations::invoke(context, input)); future.await }
+        "ListCustomActions" | "list_custom_actions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_custom_actions::invoke(context, input)); future.await }
+        "ListMicrosoftTeamsChannelConfigurations" | "list_microsoft_teams_channel_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_microsoft_teams_channel_configurations::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "chatbot"))),
     }
 }

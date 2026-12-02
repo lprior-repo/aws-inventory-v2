@@ -141,14 +141,58 @@ pub(crate) fn plan<'r, 'a>(
         .ok_or_else(|| format!("missing production plan {service}.{operation}").into())
 }
 
-pub(crate) fn decode(_plan: &CallablePlan<'_>, body: &[u8]) -> TestResult<Record> {
-    let source: serde_json::Value = serde_json::from_slice(body)?;
-    let fields = crate::sdk_test_support::production_fields()?;
-    crate::sdk_test_support::record_from_json(&fields, &source)
+pub(crate) fn decode(plan: &CallablePlan<'_>, body: &[u8]) -> TestResult<Record> {
+    let account = AccountId::parse("123456789012")?;
+    let region = Region::Regional(RegionId::parse("us-east-1")?);
+    let request = if input::requires_parent(plan) {
+        Record::encode(&Value::Map(BTreeMap::new()))?
+    } else {
+        input::root_bindings(plan, Some(&account), Some(&region))?
+    };
+    decode_with_request(plan, &request, body)
+}
+
+pub(crate) fn decode_with_request(
+    plan: &CallablePlan<'_>,
+    request: &Record,
+    body: &[u8],
+) -> TestResult<Record> {
+    std::thread::scope(|scope| {
+        let worker = scope.spawn(|| {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())?;
+            let (page, _) = runtime
+                .block_on(crate::sdk_test_support::invoke_replay(
+                    plan,
+                    "us-east-1",
+                    request,
+                    body.to_vec(),
+                ))
+                .map_err(|error| error.to_string())?;
+            Ok::<_, String>(page.record)
+        });
+        worker
+            .join()
+            .map_err(|_| -> Box<dyn std::error::Error> { "SDK replay worker panicked".into() })?
+            .map_err(std::io::Error::other)
+            .map_err(Into::into)
+    })
 }
 
 pub(crate) fn rows(plan: &CallablePlan<'_>, body: &[u8]) -> TestResult<Vec<Record>> {
     Ok(item_records(&decode(plan, body)?, plan.items())?)
+}
+pub(crate) fn rows_with_request(
+    plan: &CallablePlan<'_>,
+    request: &Record,
+    body: &[u8],
+) -> TestResult<Vec<Record>> {
+    Ok(item_records(
+        &decode_with_request(plan, request, body)?,
+        plan.items(),
+    )?)
 }
 pub(super) fn request(
     plan: &CallablePlan<'_>,

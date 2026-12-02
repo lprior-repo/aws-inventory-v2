@@ -108,11 +108,10 @@ pub(crate) fn convert_shape_0082(value: &[aws_sdk_workspacesweb::types::TrustSto
     Ok(inventory_core::record::Value::List(value.iter().map(|item| super::output_shapes_002::convert_shape_0081(item, next_depth, exclusions, excluded_fields)).collect::<Result<Vec<_>, _>>()?))
 }
 
-pub(crate) fn convert_shape_0083(value: &(), depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
+pub(crate) fn convert_shape_0083(_value: &(), depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
     }
-    drop(value);
     Ok(inventory_core::record::Value::Null)
 }
 

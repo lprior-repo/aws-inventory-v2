@@ -10,9 +10,8 @@ fn convert_receiptipfilter_52656365697074497046696c746572_15(value: &inventory_c
 let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(19536).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_policy(Some(convert_receiptfilterpolicy_5265636569707446696c746572506f6c696379_19(field_value)?)), None => return Err(input_value_error("missing required field Policy")), }; builder.build().map_err(|error| input_value_error(error.to_string())) }, _ => Err(input_value_error("ReceiptIpFilter")) } }
 fn convert_cidr_43696472_4(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("Cidr")) } }
 fn convert_receiptfilterpolicy_5265636569707446696c746572506f6c696379_19(value: &inventory_core::record::Value) -> Result<aws_sdk_ses::types::ReceiptFilterPolicy, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_ses::types::ReceiptFilterPolicy::from(value.as_str())), _ => Err(input_value_error("ReceiptFilterPolicy")) } }
-pub(super) fn convert_create_receipt_filter(output: &aws_sdk_ses::operation::create_receipt_filter::CreateReceiptFilterOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
-    let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
+pub(super) fn convert_create_receipt_filter() -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
+    let fields = std::collections::BTreeMap::new();
     inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
@@ -25,11 +24,11 @@ let allowed_field_ids: &[u32] = &[10595];
 if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(10595).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_filter(Some(convert_receiptfilter_5265636569707446696c746572_13(field_value)?)), None => return Err(input_value_error("missing required field Filter")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
-    let output = context.await_sdk(async {
+    context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
     }).await?;
     let response = capture.take()?;
-    let record = convert_create_receipt_filter(&output, &context.exclusions())?;
+    let record = convert_create_receipt_filter()?;
     Ok(Page::new(record, response.headers, response.http_version))
 }

@@ -77,12 +77,16 @@ async fn given_name_only_iot_roots_when_two_pages_resume_then_canonical_graph_no
                 assert_eq!(wire.method(), http::Method::GET);
                 assert!(wire.body().is_empty());
                 assert_eq!(wire.uri().path(), case.path);
-                let expected_query = if second_page {
-                    "maxResults=250&nextToken=next-page".to_owned()
+                let query = wire.uri().query().ok_or("IoT query absent")?;
+                let mut actual = query.split('&').collect::<Vec<_>>();
+                actual.sort_unstable();
+                let mut expected = if second_page {
+                    vec!["maxResults=250", "nextToken=next-page"]
                 } else {
-                    "maxResults=250".to_owned()
+                    vec!["maxResults=250"]
                 };
-                assert_eq!(wire.uri().query(), Some(expected_query.as_str()));
+                expected.sort_unstable();
+                assert_eq!(actual, expected);
                 let region_id = RegionId::parse(region)?;
                 let endpoint = routing::resolve(plan, &region_id)?;
                 assert_eq!(

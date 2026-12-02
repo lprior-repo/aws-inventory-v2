@@ -280,9 +280,8 @@ fn convert_userproperty_5573657250726f7065727479_12(value: &inventory_core::reco
 let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(48484).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_value(Some(convert_userpropertyvalue_5573657250726f706572747956616c7565_17(field_value)?)), None => return Err(input_value_error("missing required field value")), }; builder.build().map_err(|error| input_value_error(error.to_string())) }, _ => Err(input_value_error("UserProperty")) } }
 fn convert_userpropertykey_5573657250726f70657274794b6579_15(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("UserPropertyKey")) } }
 fn convert_userpropertyvalue_5573657250726f706572747956616c7565_17(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("UserPropertyValue")) } }
-pub(super) fn convert_create_topic_rule(output: &aws_sdk_iot::operation::create_topic_rule::CreateTopicRuleOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
-    let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
+pub(super) fn convert_create_topic_rule() -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
+    let fields = std::collections::BTreeMap::new();
     inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
@@ -297,11 +296,11 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(46936).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_tags(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(47699).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_topic_rule_payload(Some(convert_topicrulepayload_546f70696352756c655061796c6f6164_16(field_value)?)), None => return Err(input_value_error("missing required field topicRulePayload")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
-    let output = context.await_sdk(async {
+    context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
     }).await?;
     let response = capture.take()?;
-    let record = convert_create_topic_rule(&output, &context.exclusions())?;
+    let record = convert_create_topic_rule()?;
     Ok(Page::new(record, response.headers, response.http_version))
 }

@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetServiceLevelObjective" | "get_service_level_objective" => op_get_service_level_objective::invoke(context, input).await,
-        "ListGroupingAttributeDefinitions" | "list_grouping_attribute_definitions" => op_list_grouping_attribute_definitions::invoke(context, input).await,
-        "ListServiceLevelObjectives" | "list_service_level_objectives" => op_list_service_level_objectives::invoke(context, input).await,
+        "GetServiceLevelObjective" | "get_service_level_objective" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_service_level_objective::invoke(context, input)); future.await }
+        "ListGroupingAttributeDefinitions" | "list_grouping_attribute_definitions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_grouping_attribute_definitions::invoke(context, input)); future.await }
+        "ListServiceLevelObjectives" | "list_service_level_objectives" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_service_level_objectives::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "application-signals"))),
     }
 }

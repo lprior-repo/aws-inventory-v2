@@ -23,7 +23,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListDeployments" | "list_deployments" => op_list_deployments::invoke(context, input).await,
+        "ListDeployments" | "list_deployments" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_deployments::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "launch-wizard"))),
     }
 }

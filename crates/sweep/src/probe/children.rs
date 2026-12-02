@@ -173,7 +173,7 @@ impl<'a, 'catalog> Wave<'a, 'catalog, '_> {
         let branch = branch_at(parent, page.branch);
         let branch_name = branch.map(|branch| branch.discriminator.as_str());
         let mut pending = Vec::new();
-        for plan in self.index.binding_candidates_for_branch(
+        for plan in self.index.candidates_for_branch(
             parent.service_name(),
             parent.operation_name(),
             branch_name,

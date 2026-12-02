@@ -9,9 +9,8 @@ fn convert_tag_546167_3(value: &inventory_core::record::Value) -> Result<aws_sdk
 let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(29631).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_value(Some(convert_tagvaluetype_74616756616c756554797065_12(field_value)?)), None => return Err(input_value_error("missing required field Value")), }; builder.build().map_err(|error| input_value_error(error.to_string())) }, _ => Err(input_value_error("Tag")) } }
 fn convert_tagkeytype_7461674b657954797065_10(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("tagKeyType")) } }
 fn convert_tagvaluetype_74616756616c756554797065_12(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("tagValueType")) } }
-pub(super) fn convert_tag_role(output: &aws_sdk_iam::operation::tag_role::TagRoleOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
-    let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
+pub(super) fn convert_tag_role() -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
+    let fields = std::collections::BTreeMap::new();
     inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
@@ -25,11 +24,11 @@ if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) =>
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(22856).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_role_name(Some(convert_rolenametype_726f6c654e616d6554797065_12(field_value)?)), None => return Err(input_value_error("missing required field RoleName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(27120).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_tags(Some(convert_taglisttype_7461674c69737454797065_11(field_value)?)), None => return Err(input_value_error("missing required field Tags")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
-    let output = context.await_sdk(async {
+    context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
     }).await?;
     let response = capture.take()?;
-    let record = convert_tag_role(&output, &context.exclusions())?;
+    let record = convert_tag_role()?;
     Ok(Page::new(record, response.headers, response.http_version))
 }

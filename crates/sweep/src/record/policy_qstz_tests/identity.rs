@@ -21,22 +21,20 @@ async fn given_queue_urls_when_attributes_are_collected_then_only_canonical_arn_
         .page_size
         .as_ref()
         .ok_or("queue pagination size absent")?;
-    let first = request(
+    let first = request_async(
         list,
         &[super::super::super::input::InputField {
             path: size.path.clone(),
             value: Value::Int(i64::from(size.max)),
         }],
-    )?;
+    )
+    .await?;
     let input: serde_json::Value = serde_json::from_slice(first.body.as_ref())?;
     assert_eq!(
         input.get("MaxResults").and_then(serde_json::Value::as_u64),
         Some(1000)
     );
-    let urls = decode(
-        list,
-        br#"<ListQueuesResponse><ListQueuesResult><QueueUrls><QueueUrl>https://sqs.us-east-1.amazonaws.com/123456789012/work</QueueUrl></QueueUrls><NextToken>page-two</NextToken></ListQueuesResult></ListQueuesResponse>"#,
-    )?;
+    let urls = decode_async(list, br#"{"QueueUrls":["https://sqs.us-east-1.amazonaws.com/123456789012/work"],"NextToken":"page-two"}"#).await?;
     let cursor = list
         .pagination()
         .tokens
@@ -45,7 +43,7 @@ async fn given_queue_urls_when_attributes_are_collected_then_only_canonical_arn_
     let value = path_value(urls.root(), &cursor.response_path)?
         .ok_or("queue next token absent")?
         .to_value()?;
-    let next = request(
+    let next = request_async(
         list,
         &[
             super::super::super::input::InputField {
@@ -57,7 +55,8 @@ async fn given_queue_urls_when_attributes_are_collected_then_only_canonical_arn_
                 value,
             },
         ],
-    )?;
+    )
+    .await?;
     let input: serde_json::Value = serde_json::from_slice(next.body.as_ref())?;
     assert_eq!(
         input.get("NextToken").and_then(serde_json::Value::as_str),
@@ -68,7 +67,7 @@ async fn given_queue_urls_when_attributes_are_collected_then_only_canonical_arn_
         .next()
         .ok_or("queue discovery row absent")?;
     let fields = child_fields(&catalog, list, detail, &row)?;
-    let attributes = request(detail, &fields)?;
+    let attributes = request_async(detail, &fields).await?;
     let request_record = request_bindings(detail, &fields)?;
     let input: serde_json::Value = serde_json::from_slice(attributes.body.as_ref())?;
     assert_eq!(
@@ -80,11 +79,12 @@ async fn given_queue_urls_when_attributes_are_collected_then_only_canonical_arn_
         Some(&serde_json::json!(["All"])),
         "the same request must work on standard and FIFO queues"
     );
-    let response = decode_with(
+    let response = decode_with_async(
         detail,
         &request_record,
-        br#"<GetQueueAttributesResponse><GetQueueAttributesResult><Attributes><entry><key>QueueArn</key><value>arn:aws:sqs:us-east-1:123456789012:work</value></entry><entry><key>VisibilityTimeout</key><value>30</value></entry><entry><key>ApproximateNumberOfMessages</key><value>3</value></entry><entry><key>LastModifiedTimestamp</key><value>42</value></entry></Attributes></GetQueueAttributesResult></GetQueueAttributesResponse>"#,
-    )?;
+        br#"{"Attributes":{"QueueArn":"arn:aws:sqs:us-east-1:123456789012:work","VisibilityTimeout":"30","ApproximateNumberOfMessages":"3","LastModifiedTimestamp":"42"}}"#,
+    )
+    .await?;
     let observations = observations_with_request(
         detail,
         item_records(&response, detail.items())?,
@@ -94,11 +94,12 @@ async fn given_queue_urls_when_attributes_are_collected_then_only_canonical_arn_
         .first()
         .ok_or("queue observation absent")?
         .content_hash();
-    let changed = decode_with(
+    let changed = decode_with_async(
         detail,
         &request_record,
-        br#"<GetQueueAttributesResponse><GetQueueAttributesResult><Attributes><entry><key>QueueArn</key><value>arn:aws:sqs:us-east-1:123456789012:work</value></entry><entry><key>VisibilityTimeout</key><value>30</value></entry><entry><key>ApproximateNumberOfMessages</key><value>99</value></entry><entry><key>LastModifiedTimestamp</key><value>100</value></entry></Attributes></GetQueueAttributesResult></GetQueueAttributesResponse>"#,
-    )?;
+        br#"{"Attributes":{"QueueArn":"arn:aws:sqs:us-east-1:123456789012:work","VisibilityTimeout":"30","ApproximateNumberOfMessages":"99","LastModifiedTimestamp":"100"}}"#,
+    )
+    .await?;
     assert_eq!(
         hash,
         observations_with_request(
@@ -122,11 +123,12 @@ async fn given_queue_urls_when_attributes_are_collected_then_only_canonical_arn_
             .collect::<Vec<_>>(),
         [("AWS::SQS::Queue", "arn:aws:sqs:us-east-1:123456789012:work")]
     );
-    let missing = decode_with(
+    let missing = decode_with_async(
         detail,
         &request_record,
-        br#"<GetQueueAttributesResponse><GetQueueAttributesResult><Attributes><entry><key>VisibilityTimeout</key><value>30</value></entry></Attributes></GetQueueAttributesResult></GetQueueAttributesResponse>"#,
-    )?;
+        br#"{"Attributes":{"VisibilityTimeout":"30"}}"#,
+    )
+    .await?;
     assert!(
         observations_with_request(
             detail,
@@ -175,14 +177,15 @@ async fn given_confirmed_pending_and_deleted_subscriptions_when_collected_then_n
             "https://user:password@example.com/receiver?token=secret-deleted",
         ),
     ] {
-        let response = decode(list, subscriptions_xml(arn, endpoint).as_bytes())?;
+        let response = decode_async(list, subscriptions_xml(arn, endpoint).as_bytes()).await?;
         let row = item_records(&response, list.items())?
             .into_iter()
             .next()
             .ok_or("subscription row absent")?;
         let fields = child_fields_optional(&catalog, list, detail, &row)?;
         if arn == confirmed {
-            let encoded = request(detail, &fields.ok_or("confirmed detail was skipped")?)?;
+            let encoded =
+                request_async(detail, &fields.ok_or("confirmed detail was skipped")?).await?;
             let body = std::str::from_utf8(encoded.body.as_ref())?;
             assert!(body.contains("SubscriptionArn=arn%3Aaws%3Asns%3Aus-east-1%3A123456789012%3Atopic%3A0fbbf013-2c09-4c13-b31a-62857ec41b47"));
         } else {
@@ -284,17 +287,18 @@ async fn given_cross_account_topic_subscription_owned_by_scanned_account_when_co
     let detail = catalog
         .lookup("sns", "GetSubscriptionAttributes")
         .ok_or("subscription attributes absent")?;
-    let response = decode(
+    let response = decode_async(
         list,
         owned_subscriptions_xml(CROSS_ACCOUNT_SUBSCRIPTION, SCANNED_ACCOUNT).as_bytes(),
-    )?;
+    )
+    .await?;
     let row = item_records(&response, list.items())?
         .into_iter()
         .next()
         .ok_or("subscription row absent")?;
     let fields = child_fields_optional(&catalog, list, detail, &row)?
         .ok_or("cross-account subscription detail was skipped")?;
-    let encoded = request(detail, &fields)?;
+    let encoded = request_async(detail, &fields).await?;
     assert!(
         std::str::from_utf8(encoded.body.as_ref())?
             .contains("SubscriptionArn=arn%3Aaws%3Asns%3Aus-east-1%3A999999999999%3Atopic%3A")
@@ -310,10 +314,12 @@ async fn given_cross_account_topic_subscription_owned_by_scanned_account_when_co
         [("AWS::SNS::Subscription", CROSS_ACCOUNT_SUBSCRIPTION)]
     );
     let request_record = request_bindings(detail, &fields)?;
-    let attributes = decode(
+    let attributes = decode_with_async(
         detail,
+        &request_record,
         subscription_attributes_xml(CROSS_ACCOUNT_SUBSCRIPTION, SCANNED_ACCOUNT).as_bytes(),
-    )?;
+    )
+    .await?;
     let observations = observations_with_request(
         detail,
         item_records(&attributes, detail.items())?,
@@ -390,9 +396,19 @@ fn given_subscription_owned_by_another_account_when_collected_then_identity_is_r
         .ok_or("subscription row absent")?;
     let bindings = request_bindings(list, &[])?;
     assert!(observations_with_request(list, vec![row], &bindings).is_err());
-    let fields = request_bindings(detail, &[])?;
-    let attributes = decode(
+    let subscription_arn = crate::sdk_test_support::production_fields()?
+        .id("SubscriptionArn")
+        .ok_or("subscription ARN field absent")?;
+    let fields = request_bindings(
         detail,
+        &[crate::input::InputField {
+            path: vec![subscription_arn].into_boxed_slice(),
+            value: Value::Text(CROSS_ACCOUNT_SUBSCRIPTION.to_owned()),
+        }],
+    )?;
+    let attributes = decode_with(
+        detail,
+        &fields,
         subscription_attributes_xml(CROSS_ACCOUNT_SUBSCRIPTION, TOPIC_OWNER_ACCOUNT).as_bytes(),
     )?;
     assert!(

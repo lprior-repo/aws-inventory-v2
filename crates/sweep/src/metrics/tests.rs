@@ -94,3 +94,28 @@ fn given_skipped_child_requests_when_metrics_complete_then_count_is_reported_and
     Accumulators::default().snapshot(&mut metrics);
     assert_eq!(metrics.child_requests_skipped, 0);
 }
+
+#[test]
+fn given_unrecorded_phase_when_latest_is_recorded_then_sentinel_is_replaced_and_maximum_kept() {
+    let slot = AtomicU64::new(PHASE_NOT_RECORDED);
+    assert_eq!(phase_value(&slot), None);
+    record_latest(&slot, 40);
+    assert_eq!(phase_value(&slot), Some(40));
+    record_latest(&slot, 7);
+    assert_eq!(phase_value(&slot), Some(40));
+    record_latest(&slot, 90);
+    assert_eq!(phase_value(&slot), Some(90));
+}
+
+#[test]
+fn given_collection_when_response_and_commit_happen_then_phase_timestamps_are_reported() {
+    let counters = Accumulators::default();
+    counters.begin_collection();
+    counters.aws_response();
+    counters.committed(Instant::now(), true);
+    let mut metrics = SweepMetrics::default();
+    counters.snapshot(&mut metrics);
+    let phases = metrics.phase_timing;
+    assert!(phases.as_ref().is_some_and(|p| p.last_aws_response_ms.is_some()));
+    assert!(phases.as_ref().is_some_and(|p| p.final_commit_ms.is_some()));
+}

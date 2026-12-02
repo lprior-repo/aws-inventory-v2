@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetTags" | "get_tags" => op_get_tags::invoke(context, input).await,
-        "ListGroups" | "list_groups" => op_list_groups::invoke(context, input).await,
-        "ListTagSyncTasks" | "list_tag_sync_tasks" => op_list_tag_sync_tasks::invoke(context, input).await,
+        "GetTags" | "get_tags" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_tags::invoke(context, input)); future.await }
+        "ListGroups" | "list_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_groups::invoke(context, input)); future.await }
+        "ListTagSyncTasks" | "list_tag_sync_tasks" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tag_sync_tasks::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "resource-groups"))),
     }
 }

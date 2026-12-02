@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateApprovalRuleTemplate" | "create_approval_rule_template" => op_create_approval_rule_template::invoke(context, input).await,
-        "CreateRepository" | "create_repository" => op_create_repository::invoke(context, input).await,
+        "CreateApprovalRuleTemplate" | "create_approval_rule_template" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_approval_rule_template::invoke(context, input)); future.await }
+        "CreateRepository" | "create_repository" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_repository::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "codecommit"))),
     }
 }

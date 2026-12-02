@@ -1,3 +1,7 @@
+#[path = "postgres_support/catalog_store.rs"]
+mod catalog_store;
+mod postgres_support;
+
 #[allow(
     dead_code,
     reason = "shared via #[path]; each test target uses a subset of the helpers"
@@ -282,7 +286,8 @@ async fn given_reviewed_text_list_when_exact_members_commit_then_both_edges_surv
                     .map(|value| reference(value, mode))
                     .collect::<TestResult<Vec<_>>>()?;
                 store.commit_page(page).await?;
-                let reopened = PgStore::open(url, PgWriteConfig::default()).await?;
+                let reopened =
+                    crate::catalog_store::open_store(url, PgWriteConfig::default()).await?;
                 assert_edges(
                     &reopened,
                     &[
@@ -323,7 +328,8 @@ async fn given_reviewed_text_list_when_direct_edge_names_a_member_then_its_exact
                     source: EdgeSource::ReviewedRule,
                 });
                 store.commit_page(page).await?;
-                let reopened = PgStore::open(url, PgWriteConfig::default()).await?;
+                let reopened =
+                    crate::catalog_store::open_store(url, PgWriteConfig::default()).await?;
                 assert_edges(&reopened, &[("target", EdgeSource::ReviewedRule)]).await?;
                 reopened.close().await;
                 Ok(())

@@ -22,7 +22,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateCertificateAuthority" | "create_certificate_authority" => op_create_certificate_authority::invoke(context, input).await,
+        "CreateCertificateAuthority" | "create_certificate_authority" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_certificate_authority::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "acm-pca"))),
     }
 }

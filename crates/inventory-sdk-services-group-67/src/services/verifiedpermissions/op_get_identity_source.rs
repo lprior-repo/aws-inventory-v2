@@ -5,6 +5,7 @@ fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkSe
 
 fn convert_identitysourceid_4964656e74697479536f757263654964_16(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("IdentitySourceId")) } }
 fn convert_policystoreid_506f6c69637953746f72654964_13(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("PolicyStoreId")) } }
+#[expect(deprecated, reason = "AWS marks this API deprecated; inventory still exercises it")]
 pub(super) fn convert_get_identity_source(output: &aws_sdk_verifiedpermissions::operation::get_identity_source::GetIdentitySourceOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
     let mut fields = std::collections::BTreeMap::new();

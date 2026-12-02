@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetResourceShareInvitations" | "get_resource_share_invitations" => op_get_resource_share_invitations::invoke(context, input).await,
-        "GetResourceShares" | "get_resource_shares" => op_get_resource_shares::invoke(context, input).await,
-        "ListPermissionAssociations" | "list_permission_associations" => op_list_permission_associations::invoke(context, input).await,
-        "ListPermissions" | "list_permissions" => op_list_permissions::invoke(context, input).await,
-        "ListReplacePermissionAssociationsWork" | "list_replace_permission_associations_work" => op_list_replace_permission_associations_work::invoke(context, input).await,
-        "ListSourceAssociations" | "list_source_associations" => op_list_source_associations::invoke(context, input).await,
+        "GetResourceShareInvitations" | "get_resource_share_invitations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_resource_share_invitations::invoke(context, input)); future.await }
+        "GetResourceShares" | "get_resource_shares" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_resource_shares::invoke(context, input)); future.await }
+        "ListPermissionAssociations" | "list_permission_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_permission_associations::invoke(context, input)); future.await }
+        "ListPermissions" | "list_permissions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_permissions::invoke(context, input)); future.await }
+        "ListReplacePermissionAssociationsWork" | "list_replace_permission_associations_work" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_replace_permission_associations_work::invoke(context, input)); future.await }
+        "ListSourceAssociations" | "list_source_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_source_associations::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "ram"))),
     }
 }

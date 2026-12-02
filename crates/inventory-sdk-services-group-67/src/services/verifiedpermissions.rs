@@ -39,15 +39,15 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetIdentitySource" | "get_identity_source" => op_get_identity_source::invoke(context, input).await,
-        "GetPolicyStore" | "get_policy_store" => op_get_policy_store::invoke(context, input).await,
-        "GetPolicyStoreAlias" | "get_policy_store_alias" => op_get_policy_store_alias::invoke(context, input).await,
-        "ListIdentitySources" | "list_identity_sources" => op_list_identity_sources::invoke(context, input).await,
-        "ListPolicies" | "list_policies" => op_list_policies::invoke(context, input).await,
-        "ListPolicyStoreAliases" | "list_policy_store_aliases" => op_list_policy_store_aliases::invoke(context, input).await,
-        "ListPolicyStores" | "list_policy_stores" => op_list_policy_stores::invoke(context, input).await,
-        "ListPolicyTemplates" | "list_policy_templates" => op_list_policy_templates::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
+        "GetIdentitySource" | "get_identity_source" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_identity_source::invoke(context, input)); future.await }
+        "GetPolicyStore" | "get_policy_store" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_policy_store::invoke(context, input)); future.await }
+        "GetPolicyStoreAlias" | "get_policy_store_alias" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_policy_store_alias::invoke(context, input)); future.await }
+        "ListIdentitySources" | "list_identity_sources" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_identity_sources::invoke(context, input)); future.await }
+        "ListPolicies" | "list_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_policies::invoke(context, input)); future.await }
+        "ListPolicyStoreAliases" | "list_policy_store_aliases" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_policy_store_aliases::invoke(context, input)); future.await }
+        "ListPolicyStores" | "list_policy_stores" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_policy_stores::invoke(context, input)); future.await }
+        "ListPolicyTemplates" | "list_policy_templates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_policy_templates::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "verifiedpermissions"))),
     }
 }

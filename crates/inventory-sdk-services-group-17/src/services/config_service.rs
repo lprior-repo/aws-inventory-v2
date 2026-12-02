@@ -53,22 +53,22 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeAggregationAuthorizations" | "describe_aggregation_authorizations" => op_describe_aggregation_authorizations::invoke(context, input).await,
-        "DescribeConfigRuleEvaluationStatus" | "describe_config_rule_evaluation_status" => op_describe_config_rule_evaluation_status::invoke(context, input).await,
-        "DescribeConfigRules" | "describe_config_rules" => op_describe_config_rules::invoke(context, input).await,
-        "DescribeConfigurationAggregators" | "describe_configuration_aggregators" => op_describe_configuration_aggregators::invoke(context, input).await,
-        "DescribeConfigurationRecorderStatus" | "describe_configuration_recorder_status" => op_describe_configuration_recorder_status::invoke(context, input).await,
-        "DescribeConfigurationRecorders" | "describe_configuration_recorders" => op_describe_configuration_recorders::invoke(context, input).await,
-        "DescribeConformancePackStatus" | "describe_conformance_pack_status" => op_describe_conformance_pack_status::invoke(context, input).await,
-        "DescribeConformancePacks" | "describe_conformance_packs" => op_describe_conformance_packs::invoke(context, input).await,
-        "DescribeDeliveryChannels" | "describe_delivery_channels" => op_describe_delivery_channels::invoke(context, input).await,
-        "DescribeOrganizationConfigRules" | "describe_organization_config_rules" => op_describe_organization_config_rules::invoke(context, input).await,
-        "DescribeOrganizationConformancePacks" | "describe_organization_conformance_packs" => op_describe_organization_conformance_packs::invoke(context, input).await,
-        "DescribeRetentionConfigurations" | "describe_retention_configurations" => op_describe_retention_configurations::invoke(context, input).await,
-        "ListConfigurationRecorders" | "list_configuration_recorders" => op_list_configuration_recorders::invoke(context, input).await,
-        "ListConnectors" | "list_connectors" => op_list_connectors::invoke(context, input).await,
-        "ListResourceEvaluations" | "list_resource_evaluations" => op_list_resource_evaluations::invoke(context, input).await,
-        "ListStoredQueries" | "list_stored_queries" => op_list_stored_queries::invoke(context, input).await,
+        "DescribeAggregationAuthorizations" | "describe_aggregation_authorizations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_aggregation_authorizations::invoke(context, input)); future.await }
+        "DescribeConfigRuleEvaluationStatus" | "describe_config_rule_evaluation_status" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_config_rule_evaluation_status::invoke(context, input)); future.await }
+        "DescribeConfigRules" | "describe_config_rules" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_config_rules::invoke(context, input)); future.await }
+        "DescribeConfigurationAggregators" | "describe_configuration_aggregators" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_configuration_aggregators::invoke(context, input)); future.await }
+        "DescribeConfigurationRecorderStatus" | "describe_configuration_recorder_status" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_configuration_recorder_status::invoke(context, input)); future.await }
+        "DescribeConfigurationRecorders" | "describe_configuration_recorders" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_configuration_recorders::invoke(context, input)); future.await }
+        "DescribeConformancePackStatus" | "describe_conformance_pack_status" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_conformance_pack_status::invoke(context, input)); future.await }
+        "DescribeConformancePacks" | "describe_conformance_packs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_conformance_packs::invoke(context, input)); future.await }
+        "DescribeDeliveryChannels" | "describe_delivery_channels" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_delivery_channels::invoke(context, input)); future.await }
+        "DescribeOrganizationConfigRules" | "describe_organization_config_rules" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_organization_config_rules::invoke(context, input)); future.await }
+        "DescribeOrganizationConformancePacks" | "describe_organization_conformance_packs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_organization_conformance_packs::invoke(context, input)); future.await }
+        "DescribeRetentionConfigurations" | "describe_retention_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_retention_configurations::invoke(context, input)); future.await }
+        "ListConfigurationRecorders" | "list_configuration_recorders" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_configuration_recorders::invoke(context, input)); future.await }
+        "ListConnectors" | "list_connectors" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_connectors::invoke(context, input)); future.await }
+        "ListResourceEvaluations" | "list_resource_evaluations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_resource_evaluations::invoke(context, input)); future.await }
+        "ListStoredQueries" | "list_stored_queries" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_stored_queries::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "config-service"))),
     }
 }

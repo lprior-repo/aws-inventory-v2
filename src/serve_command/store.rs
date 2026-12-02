@@ -6,11 +6,11 @@ use inventory_engine::inventory::{DatabaseUrl, PgStore, SchemaRegistry};
 pub async fn open_store(database: &str, catalog_bytes: &[u8]) -> Result<PgStore> {
     let url = DatabaseUrl::parse(database)?;
     let config = write_config_from_env()?;
-    if PgStore::is_ready(&url, config).await? {
-        return open_current(&url, config, catalog_bytes).await;
-    }
     let catalog = RuntimeCatalog::from_bytes(catalog_bytes)
         .map_err(|e| anyhow::anyhow!("building runtime catalog: {e}"))?;
+    if let Some(store) = PgStore::is_ready(&url, config, &catalog).await? {
+        return open_current(store, &catalog).await;
+    }
     let registry = SchemaRegistry::new(catalog_bytes, catalog.schemas().to_vec())
         .map_err(|e| anyhow::anyhow!("building schema registry: {e}"))?;
     Ok(PgStore::create(&url, registry, config).await?)

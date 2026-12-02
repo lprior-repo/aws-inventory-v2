@@ -27,4 +27,5 @@ pub struct ExecutionBranch {
     pub row_policy: Option<super::RowPolicyPlan>,
     pub scope: PlanScope,
     pub request_region: Option<String>,
+    pub owner_service: Option<Box<str>>,
 }

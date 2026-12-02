@@ -1,7 +1,7 @@
 use super::item_records;
 use crate::{
     execution::test_catalog,
-    sdk_test_support::{invoke, production_fields, ReplayResponse, SdkReplay, TestResult},
+    sdk_test_support::{ReplayResponse, SdkReplay, TestResult, invoke, production_fields},
 };
 use catalog_tool::smithy::Registry;
 use http::{HeaderMap, HeaderValue, StatusCode};
@@ -45,7 +45,9 @@ pub(super) fn sdk_rows(
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    runtime.block_on(invoke_rows(service, date, protocol, operation, companions, body))
+    runtime.block_on(invoke_rows(
+        service, date, protocol, operation, companions, body,
+    ))
 }
 
 async fn stored(case: &Case) -> TestResult<Stored> {
@@ -75,7 +77,7 @@ async fn invoke_rows(
     let plan = catalog.lookup(service, operation).ok_or("plan absent")?;
     let fields = production_fields()?;
     let input = request_value(&fields, service, operation)?;
-    let payload = response_payload(body)?;
+    let payload = response_payload(body, protocol)?;
     let headers = response_headers(protocol)?;
     let replay = SdkReplay::new([ReplayResponse::new(StatusCode::OK, headers, payload)]).await?;
     let context = replay
@@ -94,17 +96,35 @@ async fn invoke_rows(
 
 fn request_value(fields: &Registry, service: &str, operation: &str) -> TestResult<Value> {
     let members = match (service, operation) {
-        ("acm", "DescribeCertificate") => &[("CertificateArn", "arn:aws:acm:us-east-1:123456789012:certificate/fixture")][..],
+        ("acm", "DescribeCertificate") => &[(
+            "CertificateArn",
+            "arn:aws:acm:us-east-1:123456789012:certificate/fixture",
+        )][..],
         ("b2bi", "GetProfile") => &[("profileId", "p-1")][..],
         ("b2bi", "GetPartnership") => &[("partnershipId", "ps-1")][..],
-        ("detective", "ListInvitations" | "ListMembers") => &[("GraphArn", "arn:aws:detective:us-east-1:123456789012:graph:fixture")][..],
-        ("connectcampaigns", "DescribeCampaign") => &[("id", "campaign-1")][..],
-        ("notificationscontacts", "ListEmailContacts") => &[("arn", "arn:aws:notifications:us-east-1:123456789012:configuration/fixture")][..],
-        ("notificationscontacts", "GetEmailContact") => &[("arn", "arn:aws:notifications:us-east-1:123456789012:configuration/fixture"), ("emailAddress", "owner@example.test")][..],
-        ("odb", "ListAutonomousDatabases" | "ListCloudExadataInfrastructures") => &[("compartmentId", "ocid1.compartment.oc1..fixture")][..],
-        ("ssm-contacts", "ListContactChannels") => &[("ContactArn", "arn:aws:ssm-contacts:us-east-1:123456789012:contact/fixture")][..],
-        ("workmail", "ListGroups" | "ListUsers" | "ListResources") => &[("OrganizationId", "m-1")][..],
+        ("detective", "ListMembers") => &[(
+            "GraphArn",
+            "arn:aws:detective:us-east-1:123456789012:graph:fixture",
+        )][..],
+        ("connectcampaigns" | "connectcampaignsv2", "DescribeCampaign") => {
+            &[("id", "campaign-1")][..]
+        }
+        ("notificationscontacts", "GetEmailContact") => &[(
+            "arn",
+            "arn:aws:notifications-contacts:us-east-1:123456789012:emailcontact/ec-1",
+        )][..],
+        ("ssm-contacts", "ListContactChannels") => &[(
+            "ContactId",
+            "arn:aws:ssm-contacts:us-east-1:123456789012:contact/fixture",
+        )][..],
+        ("workmail", "ListGroups" | "ListUsers" | "ListResources") => {
+            &[("OrganizationId", "m-1")][..]
+        }
         ("organizations", "DescribeAccount") => &[("AccountId", "111122223333")][..],
+        (
+            "organizations",
+            "ListInboundResponsibilityTransfers" | "ListOutboundResponsibilityTransfers",
+        ) => &[("Type", "BILLING")][..],
         _ => &[],
     };
     let entries = members
@@ -119,10 +139,11 @@ fn request_value(fields: &Registry, service: &str, operation: &str) -> TestResul
     Ok(Value::Map(entries))
 }
 
-fn response_payload(body: &Json) -> TestResult<Vec<u8>> {
-    match body {
-        Json::String(xml) => Ok(xml.as_bytes().to_vec()),
-        other => Ok(serde_json::to_vec(other)?),
+fn response_payload(body: &Json, protocol: RuntimeProtocol) -> TestResult<Vec<u8>> {
+    match (body, protocol) {
+        (Json::String(xml), _) => Ok(xml.as_bytes().to_vec()),
+        (other, RuntimeProtocol::RpcV2Cbor) => Ok(crate::test_cbor::json_to_cbor(other)?),
+        (other, _) => Ok(serde_json::to_vec(other)?),
     }
 }
 
@@ -150,9 +171,12 @@ pub(super) fn source_has(value: &Json, path: &[&str]) -> bool {
     };
     match value {
         Json::String(xml) => rest.is_empty() && xml.contains(first),
-        Json::Object(object) => object
-            .get(*first)
-            .is_some_and(|child| rest.is_empty() || source_has(child, rest)),
+        Json::Object(object) => {
+            object
+                .get(*first)
+                .is_some_and(|child| rest.is_empty() || source_has(child, rest))
+                || object.values().any(|child| source_has(child, path))
+        }
         Json::Array(items) => items.iter().any(|item| source_has(item, path)),
         _ => false,
     }

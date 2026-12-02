@@ -31,9 +31,13 @@ fn given_receipt_for_another_pair_when_compiled_then_no_skip_is_authorized() -> 
     let bytes = skip_runtime::catalog(Case::Ordinary)?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let mut evidence = skip_runtime::receipt(&catalog)?;
-    assert!(skip_runtime::catalog_with(Case::Ordinary, Some(&evidence), None, |_| {}).is_ok());
+    assert!(
+        skip_runtime::catalog_with(Case::Ordinary, Some(&evidence), None, false, |_| {}).is_ok()
+    );
     evidence.list = catalog_tool::overlay::OperationName::new("DescribeRegions")?;
-    assert!(skip_runtime::catalog_with(Case::Ordinary, Some(&evidence), None, |_| {}).is_err());
+    assert!(
+        skip_runtime::catalog_with(Case::Ordinary, Some(&evidence), None, false, |_| {}).is_err()
+    );
     Ok(())
 }
 
@@ -44,7 +48,8 @@ fn given_catalog_inputs_changed_when_compiled_then_the_old_receipt_cannot_author
     let old_catalog = RuntimeCatalog::from_bytes(&old)?;
     let stale = skip_runtime::receipt(&old_catalog)?;
     assert!(
-        skip_runtime::catalog_with(Case::AdditionalEmission, Some(&stale), None, |_| {}).is_err()
+        skip_runtime::catalog_with(Case::AdditionalEmission, Some(&stale), None, false, |_| {})
+            .is_err()
     );
     let current = skip_runtime::catalog(Case::AdditionalEmission)?;
     let catalog = RuntimeCatalog::from_bytes(&current)?;
@@ -61,7 +66,7 @@ fn given_child_only_tag_source_when_compiled_then_skip_is_refused() -> TestResul
     let child_tags = |plan: &mut catalog_tool::overlay::OperationOverlay| {
         plan.tags = Some(tags.clone());
     };
-    let bytes = skip_runtime::catalog_with(Case::Ordinary, None, None, child_tags)?;
+    let bytes = skip_runtime::catalog_with(Case::Ordinary, None, None, false, child_tags)?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let parent = catalog
         .lookup("skipruntime", "ListThings")
@@ -72,7 +77,7 @@ fn given_child_only_tag_source_when_compiled_then_skip_is_refused() -> TestResul
     assert!(parent.resource_emissions().primary().tags().is_none());
     assert!(child.resource_emissions().primary().tags().is_some());
     let receipt = skip_runtime::receipt(&catalog)?;
-    let error = skip_runtime::catalog_with(Case::Skipped, Some(&receipt), None, child_tags)
+    let error = skip_runtime::catalog_with(Case::Skipped, Some(&receipt), None, false, child_tags)
         .err()
         .ok_or("child tag source silently removed")?;
     assert!(matches!(
@@ -103,7 +108,7 @@ fn given_discovery_only_child_branch_when_compiled_then_skip_is_refused() -> Tes
         })
         .collect();
     };
-    let bytes = skip_runtime::catalog_with(Case::Ordinary, None, None, child_branches)?;
+    let bytes = skip_runtime::catalog_with(Case::Ordinary, None, None, false, child_branches)?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let child = catalog
         .lookup("skipruntime", "DescribeThing")
@@ -113,9 +118,10 @@ fn given_discovery_only_child_branch_when_compiled_then_skip_is_refused() -> Tes
             == inventory_core::catalog::runtime::Emission::DiscoveryOnly
     }));
     let receipt = skip_runtime::receipt(&catalog)?;
-    let error = skip_runtime::catalog_with(Case::Skipped, Some(&receipt), None, child_branches)
-        .err()
-        .ok_or("skip accepted a discovery-only child branch")?;
+    let error =
+        skip_runtime::catalog_with(Case::Skipped, Some(&receipt), None, false, child_branches)
+            .err()
+            .ok_or("skip accepted a discovery-only child branch")?;
     assert!(matches!(
         error.downcast_ref::<RuntimeCatalogCompileError>(),
         Some(RuntimeCatalogCompileError::CapabilityContext { path, .. })
@@ -157,8 +163,13 @@ fn given_bootstrap_carrier_when_generating_catalog_then_skip_is_refused_before_e
             opt_in_status_path: None,
         },
     ] {
-        let result =
-            skip_runtime::catalog_with(Case::Skipped, Some(&receipt), Some(bootstrap), |_| {});
+        let result = skip_runtime::catalog_with(
+            Case::Skipped,
+            Some(&receipt),
+            Some(bootstrap),
+            false,
+            |_| {},
+        );
         let error = result.err().ok_or("bootstrap carrier was authorized")?;
         assert!(matches!(
             error.downcast_ref::<RuntimeCatalogCompileError>(),
@@ -174,7 +185,7 @@ fn given_different_kind_skip_when_compiled_then_kind_loss_is_refused() -> TestRe
     let ordinary_bytes = skip_runtime::catalog(Case::Ordinary)?;
     let ordinary = RuntimeCatalog::from_bytes(&ordinary_bytes)?;
     let receipt = skip_runtime::receipt(&ordinary)?;
-    let error = skip_runtime::catalog_with(Case::KindLoss, Some(&receipt), None, |_| {})
+    let error = skip_runtime::catalog_with(Case::Ordinary, Some(&receipt), None, true, |_| {})
         .err()
         .ok_or("child kind loss accepted")?;
     assert!(

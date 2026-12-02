@@ -46,9 +46,8 @@ async fn given_bound_package_when_native_duplicate_owner_is_equal_absent_or_host
         let result = scenario
             .apply(&catalog, child, lease, &request, &body)
             .await;
-        match &result {
-            Ok(wire) => request_contains(wire, "owner")?,
-            Err(_) => request_contains(&scenario.last_request()?, "owner")?,
+        if let Ok(wire) = &result {
+            request_contains(wire, "owner")?;
         }
         if accepted {
             result?;

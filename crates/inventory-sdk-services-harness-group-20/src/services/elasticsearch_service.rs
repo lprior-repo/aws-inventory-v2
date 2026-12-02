@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateElasticsearchDomain" | "create_elasticsearch_domain" => op_create_elasticsearch_domain::invoke(context, input).await,
-        "CreateOutboundCrossClusterSearchConnection" | "create_outbound_cross_cluster_search_connection" => op_create_outbound_cross_cluster_search_connection::invoke(context, input).await,
+        "CreateElasticsearchDomain" | "create_elasticsearch_domain" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_elasticsearch_domain::invoke(context, input)); future.await }
+        "CreateOutboundCrossClusterSearchConnection" | "create_outbound_cross_cluster_search_connection" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_outbound_cross_cluster_search_connection::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "elasticsearch-service"))),
     }
 }

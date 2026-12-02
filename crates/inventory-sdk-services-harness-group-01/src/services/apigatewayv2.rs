@@ -35,13 +35,13 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateApi" | "create_api" => op_create_api::invoke(context, input).await,
-        "CreateAuthorizer" | "create_authorizer" => op_create_authorizer::invoke(context, input).await,
-        "CreateDomainName" | "create_domain_name" => op_create_domain_name::invoke(context, input).await,
-        "CreatePortal" | "create_portal" => op_create_portal::invoke(context, input).await,
-        "CreatePortalProduct" | "create_portal_product" => op_create_portal_product::invoke(context, input).await,
-        "CreateRoute" | "create_route" => op_create_route::invoke(context, input).await,
-        "CreateVpcLink" | "create_vpc_link" => op_create_vpc_link::invoke(context, input).await,
+        "CreateApi" | "create_api" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_api::invoke(context, input)); future.await }
+        "CreateAuthorizer" | "create_authorizer" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_authorizer::invoke(context, input)); future.await }
+        "CreateDomainName" | "create_domain_name" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_domain_name::invoke(context, input)); future.await }
+        "CreatePortal" | "create_portal" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_portal::invoke(context, input)); future.await }
+        "CreatePortalProduct" | "create_portal_product" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_portal_product::invoke(context, input)); future.await }
+        "CreateRoute" | "create_route" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_route::invoke(context, input)); future.await }
+        "CreateVpcLink" | "create_vpc_link" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_vpc_link::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "apigatewayv2"))),
     }
 }

@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetIndex" | "get_index" => op_get_index::invoke(context, input).await,
-        "ListStreamingAccessForServices" | "list_streaming_access_for_services" => op_list_streaming_access_for_services::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
-        "ListViews" | "list_views" => op_list_views::invoke(context, input).await,
+        "GetIndex" | "get_index" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_index::invoke(context, input)); future.await }
+        "ListStreamingAccessForServices" | "list_streaming_access_for_services" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_streaming_access_for_services::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
+        "ListViews" | "list_views" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_views::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "resource-explorer-2"))),
     }
 }

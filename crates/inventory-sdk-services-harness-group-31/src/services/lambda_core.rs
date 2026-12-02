@@ -23,7 +23,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateNetworkConnector" | "create_network_connector" => op_create_network_connector::invoke(context, input).await,
+        "CreateNetworkConnector" | "create_network_connector" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_network_connector::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "lambda-core"))),
     }
 }

@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListExperimentTargetAccountConfigurations" | "list_experiment_target_account_configurations" => op_list_experiment_target_account_configurations::invoke(context, input).await,
-        "ListExperimentTemplates" | "list_experiment_templates" => op_list_experiment_templates::invoke(context, input).await,
-        "ListExperiments" | "list_experiments" => op_list_experiments::invoke(context, input).await,
-        "ListTargetAccountConfigurations" | "list_target_account_configurations" => op_list_target_account_configurations::invoke(context, input).await,
+        "ListExperimentTargetAccountConfigurations" | "list_experiment_target_account_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_experiment_target_account_configurations::invoke(context, input)); future.await }
+        "ListExperimentTemplates" | "list_experiment_templates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_experiment_templates::invoke(context, input)); future.await }
+        "ListExperiments" | "list_experiments" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_experiments::invoke(context, input)); future.await }
+        "ListTargetAccountConfigurations" | "list_target_account_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_target_account_configurations::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "fis"))),
     }
 }

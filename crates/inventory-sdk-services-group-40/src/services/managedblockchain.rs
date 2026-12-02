@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListAccessors" | "list_accessors" => op_list_accessors::invoke(context, input).await,
-        "ListMembers" | "list_members" => op_list_members::invoke(context, input).await,
-        "ListNetworks" | "list_networks" => op_list_networks::invoke(context, input).await,
+        "ListAccessors" | "list_accessors" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_accessors::invoke(context, input)); future.await }
+        "ListMembers" | "list_members" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_members::invoke(context, input)); future.await }
+        "ListNetworks" | "list_networks" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_networks::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "managedblockchain"))),
     }
 }

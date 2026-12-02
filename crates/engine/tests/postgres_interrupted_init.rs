@@ -1,7 +1,10 @@
 //! R07: an interrupted PostgreSQL initialization is distinguishable from a ready
 //! schema and `create` resumes it instead of failing forever.
+#[path = "postgres_support/catalog_store.rs"]
+mod catalog_store;
 mod postgres_support;
 
+use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_engine::inventory::{DatabaseUrl, PgStore, PgWriteConfig, StoreError};
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use postgres_support::{TestResult, registry};
@@ -22,7 +25,8 @@ async fn check(pool: &PgPool, url: &DatabaseUrl) -> TestResult {
     let config = PgWriteConfig::default();
     // Fail the last table, the only one in the second 200-table batch, after the
     // first batch has committed.
-    let (registry, _) = registry(201, None)?;
+    let (registry, bytes) = registry(201, None)?;
+    let local_catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let Some(last) = registry.schemas().last() else {
         return Err("registry is empty".into());
     };
@@ -42,10 +46,16 @@ async fn check(pool: &PgPool, url: &DatabaseUrl) -> TestResult {
 
     assert!(PgStore::create(url, registry, config).await.is_err());
 
-    assert!(!PgStore::is_ready(url, config).await?);
+    assert!(
+        PgStore::is_ready(url, config, &local_catalog)
+            .await?
+            .is_none()
+    );
+    let open_result = crate::catalog_store::open_store(url, config).await;
     assert!(matches!(
-        PgStore::open(url, config).await,
-        Err(StoreError::InitializationIncomplete)
+        open_result,
+        Err(error) if error.downcast_ref::<StoreError>()
+            .is_some_and(|error| matches!(error, StoreError::InitializationIncomplete))
     ));
     let created: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.kind_schemas")
         .fetch_one(pool)
@@ -64,8 +74,12 @@ async fn check(pool: &PgPool, url: &DatabaseUrl) -> TestResult {
     let (registry, _) = self::registry(201, None)?;
     PgStore::create(url, registry, config).await?.close().await;
 
-    assert!(PgStore::is_ready(url, config).await?);
-    let reopened = PgStore::open(url, config).await?;
+    assert!(
+        PgStore::is_ready(url, config, &local_catalog)
+            .await?
+            .is_some()
+    );
+    let reopened = crate::catalog_store::open_store(url, config).await?;
     assert_eq!(reopened.registry().schemas().len(), 201);
     reopened.close().await;
     let (registry, _) = self::registry(201, None)?;

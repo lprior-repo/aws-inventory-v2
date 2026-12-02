@@ -190,13 +190,35 @@ async fn given_two_emissions_when_only_key_metadata_changes_then_status_identity
     Ok(())
 }
 
+fn route53_test_endpoint() -> TestResult<catalog_tool::endpoints::VerifiedEndpoint> {
+    use serde_json::json;
+    let properties = json!({"authSchemes":[{
+        "name":"sigv4", "signingName":"route53", "signingRegion":"us-west-2"
+    }]});
+    let document = json!({"version":"1.0", "parameters":{"Region":{"type":"string"}},
+    "rules":[{"type":"endpoint", "conditions":[],
+        "endpoint":{"url":"https://regional.example.test", "properties":properties}}]});
+    let rules = catalog_tool::endpoints::RuleSet::parse(
+        std::path::Path::new("route53-test-endpoint.json"),
+        &document,
+    )?;
+    let cases: Vec<catalog_tool::endpoints::Case> = serde_json::from_value(json!([
+        {"params":{"Region":"us-east-1"}, "expect":{"endpoint":{
+            "url":"https://regional.example.test", "properties":properties}}}
+    ]))?;
+    rules
+        .run_cases(&cases)?
+        .verified_endpoint(Some("route-53"))
+        .map_err(|error| format!("Route53 test endpoint evidence failed: {error:?}").into())
+}
+
 fn catalog_with_emission_exclusions() -> TestResult<Vec<u8>> {
     use catalog_tool::overlay::MemberPath;
     crate::execution::test_catalog::compile(
         "route-53",
         "2013-04-01",
         &["ListHostedZones", "GetDNSSEC"],
-        None,
+        Some(route53_test_endpoint()?),
         |operation, policy| {
             if operation == "GetDNSSEC" {
                 policy.exclude_from_hash = vec![MemberPath::new("ServeSignature")?];

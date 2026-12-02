@@ -57,6 +57,21 @@ async fn decoy_page(
     Ok(())
 }
 
+async fn sink_record(
+    plan: &inventory_core::catalog::runtime::CallablePlan<'_>,
+    arn: &str,
+) -> TestResult<Record> {
+    oam_fixture::invoke_rows(
+        plan,
+        json!({}),
+        json!({"Items":[{"Arn":arn,"Id":"00000000-0000-0000-0000-000000000001"}]}),
+    )
+    .await?
+    .into_iter()
+    .next()
+    .ok_or_else(|| "sink record absent".into())
+}
+
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_foreign_oam_sink_reference_when_equal_value_wrong_owner_or_region_target_changes_and_disappears_then_only_exact_namespace_stays_resolved()
@@ -71,15 +86,6 @@ async fn given_foreign_oam_sink_reference_when_equal_value_wrong_owner_or_region
     let plan = catalog
         .lookup("oam", "ListSinks")
         .ok_or("OAM sink plan absent")?;
-    let record = |arn: &str| -> TestResult<Record> {
-        oam_fixture::rows(
-            plan,
-            json!({"Items":[{"Arn":arn,"Id":"00000000-0000-0000-0000-000000000001"}]}),
-        )?
-        .into_iter()
-        .next()
-        .ok_or_else(|| "sink record absent".into())
-    };
     for wrong_account in [false, true] {
         let (database, store) = store(&catalog).await?;
         persist_oam(&store, &catalog, "ListLinks", "123456789012", 1).await?;
@@ -99,10 +105,13 @@ async fn given_foreign_oam_sink_reference_when_equal_value_wrong_owner_or_region
             id: ResourceId::parse(SINK)?,
         };
         let other = SINK.replace("000000000001", "000000000003");
-        for (index, value) in [Some(record(SINK)?), Some(record(&other)?), None, None]
-            .into_iter()
-            .enumerate()
-        {
+        let values = [
+            Some(sink_record(plan, SINK).await?),
+            Some(sink_record(plan, &other).await?),
+            None,
+            None,
+        ];
+        for (index, value) in values.into_iter().enumerate() {
             decoy_page(
                 &store,
                 &catalog,

@@ -3,12 +3,22 @@ use std::time::Duration;
 
 #[path = "../../../../catalog-tool/tests/support/bindings.rs"]
 pub(super) mod fixture;
-#[path = "../../../tests/probe/server.rs"]
+#[path = "../../../tests/integration/probe/server.rs"]
 mod server;
+#[path = "../../../../catalog-tool/tests/support/service_fixture.rs"]
+pub(super) mod service_fixture;
 use server::{Server, TestResult};
-#[path = "../../../tests/probe/context.rs"]
+#[path = "../../../tests/integration/probe/context.rs"]
 mod context;
 use context::Context;
+
+fn response(request: &str) -> TestResult<(u16, &'static str)> {
+    match server::target(request)? {
+        "ListParents0" => Ok((200, r#"{"Items":[{"Id":"one"},{"Id":"two"}]}"#)),
+        "ListChildren" => Ok((200, r#"{"Items":[{"Id":"child"}]}"#)),
+        _ => Err("unexpected probe operation".into()),
+    }
+}
 
 async fn compare(list: &str, describe: &str) -> TestResult<(String, String)> {
     let bytes = fixture::compiled(1, |_| {})?;
@@ -442,7 +452,7 @@ async fn given_root_and_child_tokens_when_probed_then_only_first_pages_are_reque
         )
         .await?)
     };
-    let (report, requests) = server.capture_with(probe, server::response).await?;
+    let (report, requests) = server.capture_with(probe, response).await?;
     let targets = requests
         .iter()
         .map(|request| server::target(request))
@@ -651,7 +661,7 @@ async fn given_sdk_context_when_one_shot_list_probe_runs_then_items_and_request_
     let (answer, requests) = server
         .capture_with(
             context.once(&catalog, "bindings", "ListChildren", Some(&account)),
-            server::response,
+            response,
         )
         .await?;
     let answer = answer?;

@@ -24,8 +24,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "PutSigningProfile" | "put_signing_profile" => op_put_signing_profile::invoke(context, input).await,
-        "StartSigningJob" | "start_signing_job" => op_start_signing_job::invoke(context, input).await,
+        "PutSigningProfile" | "put_signing_profile" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_put_signing_profile::invoke(context, input)); future.await }
+        "StartSigningJob" | "start_signing_job" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_start_signing_job::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "signer"))),
     }
 }

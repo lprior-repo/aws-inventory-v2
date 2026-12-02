@@ -17,10 +17,12 @@ pub(in crate::inventory::postgres) async fn persist(
     copy_min_rows: Option<usize>,
 ) -> Result<(), StoreError> {
     let mut groups = groups(states)?;
+    let mut statements = Vec::new();
+    let mut bind_count = 0usize;
     for schema in registry.schemas() {
         if let Some(rows) = groups.remove(schema.kind()) {
-            let bind_count = schema.columns().len().checked_add(KIND_BIND_BASE);
-            let needs_copy = bind_count.is_none_or(|count| count > MAX_BIND_PARAMETERS);
+            let kind_bind_count = schema.columns().len().checked_add(KIND_BIND_BASE);
+            let needs_copy = kind_bind_count.is_none_or(|count| count > MAX_BIND_PARAMETERS);
             let enough_rows = copy_min_rows.is_some_and(|minimum| {
                 rows.iter()
                     .filter(|row| row.content_changed)
@@ -29,12 +31,25 @@ pub(in crate::inventory::postgres) async fn persist(
                     == minimum
             });
             if needs_copy || enough_rows {
+                flush(tx, &mut statements).await?;
                 staged(tx, schema, &rows).await?;
-            } else {
-                statement(schema, &rows)?.build().execute(&mut **tx).await?;
+                bind_count = 0;
+            } else if let Some(kind_bind_count) = kind_bind_count {
+                if bind_count
+                    .checked_add(kind_bind_count)
+                    .is_none_or(|count| count > MAX_BIND_PARAMETERS)
+                {
+                    flush(tx, &mut statements).await?;
+                    bind_count = 0;
+                }
+                bind_count = bind_count
+                    .checked_add(kind_bind_count)
+                    .ok_or(StoreError::Invalid("kind insert bind count overflow"))?;
+                statements.push((schema, rows));
             }
         }
     }
+    flush(tx, &mut statements).await?;
     if !groups.is_empty() {
         return Err(StoreError::Invalid("observation kind has no schema"));
     }
@@ -157,42 +172,52 @@ fn scalar<'a>(observation: &'a Observation, column: &Column) -> Result<Field<'a>
 }
 
 fn statement(
-    schema: &KindSchema,
-    rows: &[&Prepared],
+    groups: &[(&KindSchema, Vec<&Prepared>)],
 ) -> Result<QueryBuilder<Postgres>, StoreError> {
-    if schema
-        .columns()
-        .len()
-        .checked_add(KIND_BIND_BASE)
-        .is_none_or(|count| count > MAX_BIND_PARAMETERS)
-    {
-        return Err(StoreError::Invalid(
-            "kind insert exceeds PostgreSQL bind parameter limit",
-        ));
+    let mut query = QueryBuilder::new("WITH ");
+    for (index, (schema, rows)) in groups.iter().enumerate() {
+        if index > 0 {
+            query.push(",");
+        }
+        query.push("kind_rows_").push(index).push(" AS (");
+        insert_header(&mut query, schema);
+        projection(&mut query, schema);
+        query.push(" FROM UNNEST(");
+        identity(&mut query, rows);
+        payload(&mut query, rows);
+        for column in schema.columns() {
+            query.push(",");
+            Array::new(rows, column)?.bind(&mut query);
+        }
+        query.push(") u(account,region,id,content_hash,first_seen,last_changed,record");
+        for (column_index, _) in schema.columns().iter().enumerate() {
+            query.push(",c").push(column_index);
+        }
+        query.push(")");
+        // The dependency preserves registry-order writes within this statement.
+        if let Some(previous) = index.checked_sub(1) {
+            query
+                .push(" CROSS JOIN (SELECT count(*) FROM kind_rows_")
+                .push(previous)
+                .push(") prior");
+        }
+        conflict(&mut query, schema);
+        query.push(" RETURNING 1)");
     }
-    let mut query = header(schema);
-
-    projection(&mut query, schema);
-    query.push(" FROM UNNEST(");
-    identity(&mut query, rows);
-    payload(&mut query, rows);
-    for column in schema.columns() {
-        query.push(",");
-        Array::new(rows, column)?.bind(&mut query);
-    }
-    query.push(") u(account,region,id,content_hash,first_seen,last_changed,record");
-    for (index, _) in schema.columns().iter().enumerate() {
-        query.push(",c").push(index);
-    }
-    query.push(")");
-    conflict(&mut query, schema);
+    query.push(" SELECT 1");
     Ok(query)
 }
 
-fn header(schema: &KindSchema) -> QueryBuilder<Postgres> {
-    let mut query = QueryBuilder::new("");
-    insert_header(&mut query, schema);
-    query
+async fn flush(
+    tx: &mut Transaction<'_, Postgres>,
+    groups: &mut Vec<(&KindSchema, Vec<&Prepared>)>,
+) -> Result<(), StoreError> {
+    if groups.is_empty() {
+        return Ok(());
+    }
+    statement(groups)?.build().execute(&mut **tx).await?;
+    groups.clear();
+    Ok(())
 }
 
 fn insert_header(query: &mut QueryBuilder<Postgres>, schema: &KindSchema) {

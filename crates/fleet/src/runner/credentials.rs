@@ -178,6 +178,14 @@ impl CredentialSource for TargetCredentials {
     fn credentials_provider(&self) -> SharedCredentialsProvider {
         SharedCredentialsProvider::new(self.clone())
     }
+
+    fn sdk_config(&self) -> aws_types::SdkConfig {
+        self.profile
+            .source_config()
+            .to_builder()
+            .credentials_provider(SharedCredentialsProvider::new(self.clone()))
+            .build()
+    }
 }
 
 impl ProvideCredentials for TargetCredentials {

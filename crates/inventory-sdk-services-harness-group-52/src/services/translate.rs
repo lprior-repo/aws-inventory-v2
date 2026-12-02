@@ -23,7 +23,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ImportTerminology" | "import_terminology" => op_import_terminology::invoke(context, input).await,
+        "ImportTerminology" | "import_terminology" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_import_terminology::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "translate"))),
     }
 }

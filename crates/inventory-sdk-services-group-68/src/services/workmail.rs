@@ -55,23 +55,23 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeOrganization" | "describe_organization" => op_describe_organization::invoke(context, input).await,
-        "ListAccessControlRules" | "list_access_control_rules" => op_list_access_control_rules::invoke(context, input).await,
-        "ListAliases" | "list_aliases" => op_list_aliases::invoke(context, input).await,
-        "ListAvailabilityConfigurations" | "list_availability_configurations" => op_list_availability_configurations::invoke(context, input).await,
-        "ListGroupMembers" | "list_group_members" => op_list_group_members::invoke(context, input).await,
-        "ListGroups" | "list_groups" => op_list_groups::invoke(context, input).await,
-        "ListGroupsForEntity" | "list_groups_for_entity" => op_list_groups_for_entity::invoke(context, input).await,
-        "ListImpersonationRoles" | "list_impersonation_roles" => op_list_impersonation_roles::invoke(context, input).await,
-        "ListMailDomains" | "list_mail_domains" => op_list_mail_domains::invoke(context, input).await,
-        "ListMailboxPermissions" | "list_mailbox_permissions" => op_list_mailbox_permissions::invoke(context, input).await,
-        "ListMobileDeviceAccessOverrides" | "list_mobile_device_access_overrides" => op_list_mobile_device_access_overrides::invoke(context, input).await,
-        "ListMobileDeviceAccessRules" | "list_mobile_device_access_rules" => op_list_mobile_device_access_rules::invoke(context, input).await,
-        "ListOrganizations" | "list_organizations" => op_list_organizations::invoke(context, input).await,
-        "ListPersonalAccessTokens" | "list_personal_access_tokens" => op_list_personal_access_tokens::invoke(context, input).await,
-        "ListResourceDelegates" | "list_resource_delegates" => op_list_resource_delegates::invoke(context, input).await,
-        "ListResources" | "list_resources" => op_list_resources::invoke(context, input).await,
-        "ListUsers" | "list_users" => op_list_users::invoke(context, input).await,
+        "DescribeOrganization" | "describe_organization" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_organization::invoke(context, input)); future.await }
+        "ListAccessControlRules" | "list_access_control_rules" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_access_control_rules::invoke(context, input)); future.await }
+        "ListAliases" | "list_aliases" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_aliases::invoke(context, input)); future.await }
+        "ListAvailabilityConfigurations" | "list_availability_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_availability_configurations::invoke(context, input)); future.await }
+        "ListGroupMembers" | "list_group_members" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_group_members::invoke(context, input)); future.await }
+        "ListGroups" | "list_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_groups::invoke(context, input)); future.await }
+        "ListGroupsForEntity" | "list_groups_for_entity" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_groups_for_entity::invoke(context, input)); future.await }
+        "ListImpersonationRoles" | "list_impersonation_roles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_impersonation_roles::invoke(context, input)); future.await }
+        "ListMailDomains" | "list_mail_domains" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_mail_domains::invoke(context, input)); future.await }
+        "ListMailboxPermissions" | "list_mailbox_permissions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_mailbox_permissions::invoke(context, input)); future.await }
+        "ListMobileDeviceAccessOverrides" | "list_mobile_device_access_overrides" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_mobile_device_access_overrides::invoke(context, input)); future.await }
+        "ListMobileDeviceAccessRules" | "list_mobile_device_access_rules" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_mobile_device_access_rules::invoke(context, input)); future.await }
+        "ListOrganizations" | "list_organizations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_organizations::invoke(context, input)); future.await }
+        "ListPersonalAccessTokens" | "list_personal_access_tokens" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_personal_access_tokens::invoke(context, input)); future.await }
+        "ListResourceDelegates" | "list_resource_delegates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_resource_delegates::invoke(context, input)); future.await }
+        "ListResources" | "list_resources" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_resources::invoke(context, input)); future.await }
+        "ListUsers" | "list_users" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_users::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "workmail"))),
     }
 }

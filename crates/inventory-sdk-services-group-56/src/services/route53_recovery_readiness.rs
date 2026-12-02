@@ -39,15 +39,15 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetCell" | "get_cell" => op_get_cell::invoke(context, input).await,
-        "GetReadinessCheck" | "get_readiness_check" => op_get_readiness_check::invoke(context, input).await,
-        "GetRecoveryGroup" | "get_recovery_group" => op_get_recovery_group::invoke(context, input).await,
-        "GetResourceSet" | "get_resource_set" => op_get_resource_set::invoke(context, input).await,
-        "ListCells" | "list_cells" => op_list_cells::invoke(context, input).await,
-        "ListReadinessChecks" | "list_readiness_checks" => op_list_readiness_checks::invoke(context, input).await,
-        "ListRecoveryGroups" | "list_recovery_groups" => op_list_recovery_groups::invoke(context, input).await,
-        "ListResourceSets" | "list_resource_sets" => op_list_resource_sets::invoke(context, input).await,
-        "ListTagsForResources" | "list_tags_for_resources" => op_list_tags_for_resources::invoke(context, input).await,
+        "GetCell" | "get_cell" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_cell::invoke(context, input)); future.await }
+        "GetReadinessCheck" | "get_readiness_check" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_readiness_check::invoke(context, input)); future.await }
+        "GetRecoveryGroup" | "get_recovery_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_recovery_group::invoke(context, input)); future.await }
+        "GetResourceSet" | "get_resource_set" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_resource_set::invoke(context, input)); future.await }
+        "ListCells" | "list_cells" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_cells::invoke(context, input)); future.await }
+        "ListReadinessChecks" | "list_readiness_checks" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_readiness_checks::invoke(context, input)); future.await }
+        "ListRecoveryGroups" | "list_recovery_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_recovery_groups::invoke(context, input)); future.await }
+        "ListResourceSets" | "list_resource_sets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_resource_sets::invoke(context, input)); future.await }
+        "ListTagsForResources" | "list_tags_for_resources" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resources::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "route53-recovery-readiness"))),
     }
 }

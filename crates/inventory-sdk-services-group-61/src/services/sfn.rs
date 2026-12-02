@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeActivity" | "describe_activity" => op_describe_activity::invoke(context, input).await,
-        "DescribeStateMachineAlias" | "describe_state_machine_alias" => op_describe_state_machine_alias::invoke(context, input).await,
-        "ListActivities" | "list_activities" => op_list_activities::invoke(context, input).await,
-        "ListStateMachineAliases" | "list_state_machine_aliases" => op_list_state_machine_aliases::invoke(context, input).await,
-        "ListStateMachineVersions" | "list_state_machine_versions" => op_list_state_machine_versions::invoke(context, input).await,
-        "ListStateMachines" | "list_state_machines" => op_list_state_machines::invoke(context, input).await,
+        "DescribeActivity" | "describe_activity" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_activity::invoke(context, input)); future.await }
+        "DescribeStateMachineAlias" | "describe_state_machine_alias" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_state_machine_alias::invoke(context, input)); future.await }
+        "ListActivities" | "list_activities" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_activities::invoke(context, input)); future.await }
+        "ListStateMachineAliases" | "list_state_machine_aliases" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_state_machine_aliases::invoke(context, input)); future.await }
+        "ListStateMachineVersions" | "list_state_machine_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_state_machine_versions::invoke(context, input)); future.await }
+        "ListStateMachines" | "list_state_machines" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_state_machines::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "sfn"))),
     }
 }

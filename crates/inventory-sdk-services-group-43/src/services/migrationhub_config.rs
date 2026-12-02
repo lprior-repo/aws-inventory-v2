@@ -23,7 +23,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeHomeRegionControls" | "describe_home_region_controls" => op_describe_home_region_controls::invoke(context, input).await,
+        "DescribeHomeRegionControls" | "describe_home_region_controls" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_home_region_controls::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "migrationhub-config"))),
     }
 }

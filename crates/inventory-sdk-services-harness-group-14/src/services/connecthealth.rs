@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateDomain" | "create_domain" => op_create_domain::invoke(context, input).await,
-        "CreateSubscription" | "create_subscription" => op_create_subscription::invoke(context, input).await,
+        "CreateDomain" | "create_domain" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_domain::invoke(context, input)); future.await }
+        "CreateSubscription" | "create_subscription" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_subscription::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "connecthealth"))),
     }
 }

@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeContainer" | "describe_container" => op_describe_container::invoke(context, input).await,
-        "ListContainers" | "list_containers" => op_list_containers::invoke(context, input).await,
+        "DescribeContainer" | "describe_container" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_container::invoke(context, input)); future.await }
+        "ListContainers" | "list_containers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_containers::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "mediastore"))),
     }
 }

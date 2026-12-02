@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateActivity" | "create_activity" => op_create_activity::invoke(context, input).await,
-        "CreateStateMachine" | "create_state_machine" => op_create_state_machine::invoke(context, input).await,
-        "CreateStateMachineAlias" | "create_state_machine_alias" => op_create_state_machine_alias::invoke(context, input).await,
-        "PublishStateMachineVersion" | "publish_state_machine_version" => op_publish_state_machine_version::invoke(context, input).await,
+        "CreateActivity" | "create_activity" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_activity::invoke(context, input)); future.await }
+        "CreateStateMachine" | "create_state_machine" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_state_machine::invoke(context, input)); future.await }
+        "CreateStateMachineAlias" | "create_state_machine_alias" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_state_machine_alias::invoke(context, input)); future.await }
+        "PublishStateMachineVersion" | "publish_state_machine_version" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_publish_state_machine_version::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "sfn"))),
     }
 }

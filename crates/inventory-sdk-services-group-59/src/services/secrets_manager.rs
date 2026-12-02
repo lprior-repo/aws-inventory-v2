@@ -23,7 +23,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListSecrets" | "list_secrets" => op_list_secrets::invoke(context, input).await,
+        "ListSecrets" | "list_secrets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_secrets::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "secrets-manager"))),
     }
 }

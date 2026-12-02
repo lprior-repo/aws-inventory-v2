@@ -29,7 +29,7 @@ pub(crate) async fn run(args: &OpenArgs) -> Result<(), String> {
     let database = TestDatabase::create(&admin_url().map_err(text)?)
         .await
         .map_err(text)?;
-    let measured = measure(database.url(), registry).await;
+    let measured = measure(database.url(), registry, &runtime).await;
     let finished = database.finish().await.map_err(text);
     let (create, reopen, prepare, tables, columns) = measured?;
     finished?;
@@ -42,6 +42,7 @@ pub(crate) async fn run(args: &OpenArgs) -> Result<(), String> {
 async fn measure(
     url: &str,
     registry: SchemaRegistry,
+    runtime: &RuntimeCatalog<'_>,
 ) -> Result<(u128, u128, u128, usize, usize), String> {
     let database = DatabaseUrl::parse(url).map_err(text)?;
     let config = PgWriteConfig::default();
@@ -52,7 +53,9 @@ async fn measure(
     let create = started.elapsed().as_micros();
     store.close().await;
     let started = Instant::now();
-    let store = PgStore::open(&database, config).await.map_err(text)?;
+    let store = PgStore::open(&database, config, runtime)
+        .await
+        .map_err(text)?;
     let reopen = started.elapsed().as_micros();
     store.close().await;
     let mut connection = PgConnection::connect(url).await.map_err(text)?;
@@ -132,7 +135,7 @@ mod tests {
         let runtime = RuntimeCatalog::from_bytes(&bytes)?;
         let registry = SchemaRegistry::new(&bytes, runtime.schemas().to_vec())?;
         let database = TestDatabase::create(&admin_url()?).await?;
-        let measured = measure(database.url(), registry).await;
+        let measured = measure(database.url(), registry, &runtime).await;
         let cleanup = database.finish().await;
         let (_, _, _, tables, columns) = measured?;
         cleanup?;

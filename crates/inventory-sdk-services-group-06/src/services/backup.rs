@@ -63,27 +63,27 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeBackupVault" | "describe_backup_vault" => op_describe_backup_vault::invoke(context, input).await,
-        "DescribeFramework" | "describe_framework" => op_describe_framework::invoke(context, input).await,
-        "DescribeReportPlan" | "describe_report_plan" => op_describe_report_plan::invoke(context, input).await,
-        "ListBackupAccessPoints" | "list_backup_access_points" => op_list_backup_access_points::invoke(context, input).await,
-        "ListBackupJobs" | "list_backup_jobs" => op_list_backup_jobs::invoke(context, input).await,
-        "ListBackupPlans" | "list_backup_plans" => op_list_backup_plans::invoke(context, input).await,
-        "ListBackupSelections" | "list_backup_selections" => op_list_backup_selections::invoke(context, input).await,
-        "ListBackupVaults" | "list_backup_vaults" => op_list_backup_vaults::invoke(context, input).await,
-        "ListCopyJobs" | "list_copy_jobs" => op_list_copy_jobs::invoke(context, input).await,
-        "ListFrameworks" | "list_frameworks" => op_list_frameworks::invoke(context, input).await,
-        "ListIndexedRecoveryPoints" | "list_indexed_recovery_points" => op_list_indexed_recovery_points::invoke(context, input).await,
-        "ListLegalHolds" | "list_legal_holds" => op_list_legal_holds::invoke(context, input).await,
-        "ListProtectedResources" | "list_protected_resources" => op_list_protected_resources::invoke(context, input).await,
-        "ListRecoveryPointsByBackupVault" | "list_recovery_points_by_backup_vault" => op_list_recovery_points_by_backup_vault::invoke(context, input).await,
-        "ListReportJobs" | "list_report_jobs" => op_list_report_jobs::invoke(context, input).await,
-        "ListReportPlans" | "list_report_plans" => op_list_report_plans::invoke(context, input).await,
-        "ListRestoreJobs" | "list_restore_jobs" => op_list_restore_jobs::invoke(context, input).await,
-        "ListRestoreTestingPlans" | "list_restore_testing_plans" => op_list_restore_testing_plans::invoke(context, input).await,
-        "ListRestoreTestingSelections" | "list_restore_testing_selections" => op_list_restore_testing_selections::invoke(context, input).await,
-        "ListScanJobs" | "list_scan_jobs" => op_list_scan_jobs::invoke(context, input).await,
-        "ListTieringConfigurations" | "list_tiering_configurations" => op_list_tiering_configurations::invoke(context, input).await,
+        "DescribeBackupVault" | "describe_backup_vault" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_backup_vault::invoke(context, input)); future.await }
+        "DescribeFramework" | "describe_framework" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_framework::invoke(context, input)); future.await }
+        "DescribeReportPlan" | "describe_report_plan" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_report_plan::invoke(context, input)); future.await }
+        "ListBackupAccessPoints" | "list_backup_access_points" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_backup_access_points::invoke(context, input)); future.await }
+        "ListBackupJobs" | "list_backup_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_backup_jobs::invoke(context, input)); future.await }
+        "ListBackupPlans" | "list_backup_plans" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_backup_plans::invoke(context, input)); future.await }
+        "ListBackupSelections" | "list_backup_selections" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_backup_selections::invoke(context, input)); future.await }
+        "ListBackupVaults" | "list_backup_vaults" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_backup_vaults::invoke(context, input)); future.await }
+        "ListCopyJobs" | "list_copy_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_copy_jobs::invoke(context, input)); future.await }
+        "ListFrameworks" | "list_frameworks" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_frameworks::invoke(context, input)); future.await }
+        "ListIndexedRecoveryPoints" | "list_indexed_recovery_points" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_indexed_recovery_points::invoke(context, input)); future.await }
+        "ListLegalHolds" | "list_legal_holds" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_legal_holds::invoke(context, input)); future.await }
+        "ListProtectedResources" | "list_protected_resources" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_protected_resources::invoke(context, input)); future.await }
+        "ListRecoveryPointsByBackupVault" | "list_recovery_points_by_backup_vault" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_recovery_points_by_backup_vault::invoke(context, input)); future.await }
+        "ListReportJobs" | "list_report_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_report_jobs::invoke(context, input)); future.await }
+        "ListReportPlans" | "list_report_plans" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_report_plans::invoke(context, input)); future.await }
+        "ListRestoreJobs" | "list_restore_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_restore_jobs::invoke(context, input)); future.await }
+        "ListRestoreTestingPlans" | "list_restore_testing_plans" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_restore_testing_plans::invoke(context, input)); future.await }
+        "ListRestoreTestingSelections" | "list_restore_testing_selections" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_restore_testing_selections::invoke(context, input)); future.await }
+        "ListScanJobs" | "list_scan_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_scan_jobs::invoke(context, input)); future.await }
+        "ListTieringConfigurations" | "list_tiering_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tiering_configurations::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "backup"))),
     }
 }

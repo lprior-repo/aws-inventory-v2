@@ -58,7 +58,7 @@ async fn given_scope_region_differs_from_home_when_page_prepared_then_wire_url_a
     .await?;
     let response = response?;
     let captured = captured?;
-    captured.assert_route(address, "us-west-2", "cognito-identity-provider")?;
+    captured.assert_route(address, "us-west-2", "cognito-idp")?;
     captured.assert_operation("AWSCognitoIdentityProviderService", "ListUserPools")?;
     assert_eq!(prepared.region, RegionId::parse("us-west-2")?);
     assert_regional_observation(&context, &lease, plan, prepared, response).await?;
@@ -108,7 +108,7 @@ async fn given_discovered_scope_differs_from_home_when_prepared_then_discovery_w
     .await?;
     let prepared = prepared?;
     assert_discovery_cache_entries(&catalog, context.bootstrap.resolved_endpoints).await?;
-    captured?.assert_route(address, "us-west-2", "timestream-write")?;
+    captured?.assert_route(address, "us-west-2", "timestream")?;
     assert_eq!(prepared.region, RegionId::parse("us-west-2")?);
     assert_eq!(
         prepared.endpoint.modeled.url,

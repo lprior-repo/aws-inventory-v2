@@ -53,22 +53,22 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeInstance" | "describe_instance" => op_describe_instance::invoke(context, input).await,
-        "ListAgentStatuses" | "list_agent_statuses" => op_list_agent_statuses::invoke(context, input).await,
-        "ListContactFlowModules" | "list_contact_flow_modules" => op_list_contact_flow_modules::invoke(context, input).await,
-        "ListContactFlows" | "list_contact_flows" => op_list_contact_flows::invoke(context, input).await,
-        "ListHoursOfOperations" | "list_hours_of_operations" => op_list_hours_of_operations::invoke(context, input).await,
-        "ListInstances" | "list_instances" => op_list_instances::invoke(context, input).await,
-        "ListPhoneNumbersV2" | "list_phone_numbers_v2" => op_list_phone_numbers_v2::invoke(context, input).await,
-        "ListPrompts" | "list_prompts" => op_list_prompts::invoke(context, input).await,
-        "ListQueues" | "list_queues" => op_list_queues::invoke(context, input).await,
-        "ListQuickConnects" | "list_quick_connects" => op_list_quick_connects::invoke(context, input).await,
-        "ListRoutingProfiles" | "list_routing_profiles" => op_list_routing_profiles::invoke(context, input).await,
-        "ListSecurityProfiles" | "list_security_profiles" => op_list_security_profiles::invoke(context, input).await,
-        "ListTrafficDistributionGroups" | "list_traffic_distribution_groups" => op_list_traffic_distribution_groups::invoke(context, input).await,
-        "ListUserHierarchyGroups" | "list_user_hierarchy_groups" => op_list_user_hierarchy_groups::invoke(context, input).await,
-        "ListUsers" | "list_users" => op_list_users::invoke(context, input).await,
-        "ListViews" | "list_views" => op_list_views::invoke(context, input).await,
+        "DescribeInstance" | "describe_instance" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_instance::invoke(context, input)); future.await }
+        "ListAgentStatuses" | "list_agent_statuses" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_agent_statuses::invoke(context, input)); future.await }
+        "ListContactFlowModules" | "list_contact_flow_modules" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_contact_flow_modules::invoke(context, input)); future.await }
+        "ListContactFlows" | "list_contact_flows" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_contact_flows::invoke(context, input)); future.await }
+        "ListHoursOfOperations" | "list_hours_of_operations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_hours_of_operations::invoke(context, input)); future.await }
+        "ListInstances" | "list_instances" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_instances::invoke(context, input)); future.await }
+        "ListPhoneNumbersV2" | "list_phone_numbers_v2" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_phone_numbers_v2::invoke(context, input)); future.await }
+        "ListPrompts" | "list_prompts" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_prompts::invoke(context, input)); future.await }
+        "ListQueues" | "list_queues" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_queues::invoke(context, input)); future.await }
+        "ListQuickConnects" | "list_quick_connects" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_quick_connects::invoke(context, input)); future.await }
+        "ListRoutingProfiles" | "list_routing_profiles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_routing_profiles::invoke(context, input)); future.await }
+        "ListSecurityProfiles" | "list_security_profiles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_security_profiles::invoke(context, input)); future.await }
+        "ListTrafficDistributionGroups" | "list_traffic_distribution_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_traffic_distribution_groups::invoke(context, input)); future.await }
+        "ListUserHierarchyGroups" | "list_user_hierarchy_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_user_hierarchy_groups::invoke(context, input)); future.await }
+        "ListUsers" | "list_users" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_users::invoke(context, input)); future.await }
+        "ListViews" | "list_views" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_views::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "connect"))),
     }
 }

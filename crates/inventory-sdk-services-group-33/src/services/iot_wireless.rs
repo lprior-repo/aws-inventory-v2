@@ -41,16 +41,16 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListDestinations" | "list_destinations" => op_list_destinations::invoke(context, input).await,
-        "ListDeviceProfiles" | "list_device_profiles" => op_list_device_profiles::invoke(context, input).await,
-        "ListFuotaTasks" | "list_fuota_tasks" => op_list_fuota_tasks::invoke(context, input).await,
-        "ListMulticastGroups" | "list_multicast_groups" => op_list_multicast_groups::invoke(context, input).await,
-        "ListNetworkAnalyzerConfigurations" | "list_network_analyzer_configurations" => op_list_network_analyzer_configurations::invoke(context, input).await,
-        "ListServiceProfiles" | "list_service_profiles" => op_list_service_profiles::invoke(context, input).await,
-        "ListWirelessDeviceImportTasks" | "list_wireless_device_import_tasks" => op_list_wireless_device_import_tasks::invoke(context, input).await,
-        "ListWirelessDevices" | "list_wireless_devices" => op_list_wireless_devices::invoke(context, input).await,
-        "ListWirelessGatewayTaskDefinitions" | "list_wireless_gateway_task_definitions" => op_list_wireless_gateway_task_definitions::invoke(context, input).await,
-        "ListWirelessGateways" | "list_wireless_gateways" => op_list_wireless_gateways::invoke(context, input).await,
+        "ListDestinations" | "list_destinations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_destinations::invoke(context, input)); future.await }
+        "ListDeviceProfiles" | "list_device_profiles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_device_profiles::invoke(context, input)); future.await }
+        "ListFuotaTasks" | "list_fuota_tasks" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_fuota_tasks::invoke(context, input)); future.await }
+        "ListMulticastGroups" | "list_multicast_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_multicast_groups::invoke(context, input)); future.await }
+        "ListNetworkAnalyzerConfigurations" | "list_network_analyzer_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_network_analyzer_configurations::invoke(context, input)); future.await }
+        "ListServiceProfiles" | "list_service_profiles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_service_profiles::invoke(context, input)); future.await }
+        "ListWirelessDeviceImportTasks" | "list_wireless_device_import_tasks" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_wireless_device_import_tasks::invoke(context, input)); future.await }
+        "ListWirelessDevices" | "list_wireless_devices" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_wireless_devices::invoke(context, input)); future.await }
+        "ListWirelessGatewayTaskDefinitions" | "list_wireless_gateway_task_definitions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_wireless_gateway_task_definitions::invoke(context, input)); future.await }
+        "ListWirelessGateways" | "list_wireless_gateways" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_wireless_gateways::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "iot-wireless"))),
     }
 }

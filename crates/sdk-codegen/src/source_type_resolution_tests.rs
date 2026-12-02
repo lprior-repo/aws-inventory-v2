@@ -19,6 +19,8 @@ fn response_member() -> crate::model::FieldModel {
             streaming: false,
         },
         required: false,
+        deprecated: false,
+        setter_deprecated: false,
     }
 }
 
@@ -30,7 +32,9 @@ fn public_response() -> Result<Declaration, syn::Error> {
         )?),
         aliases: BTreeMap::new(),
         builder_methods: BTreeSet::new(),
+        deprecated_builder_methods: BTreeSet::new(),
         build_fallible: false,
+        deprecated: false,
     })
 }
 
@@ -41,6 +45,7 @@ fn shared_operation_root_resolves_nested_public_type_but_keeps_root_storage() ->
         module: "get_analyzer".to_owned(),
         input_type: "GetAnalyzerInput".to_owned(),
         output_type: "GetAnalyzerOutput".to_owned(),
+        deprecated: false,
     };
     let roots = [OperationRoots {
         operation: &operation,
@@ -59,6 +64,7 @@ fn shared_operation_root_resolves_nested_public_type_but_keeps_root_storage() ->
         streaming: false,
         enum_values: Vec::new(),
         build_fallible: false,
+        deprecated: false,
     };
     let root =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sdk/aws-sdk-accessanalyzer");
@@ -75,9 +81,11 @@ fn shared_operation_root_resolves_nested_public_type_but_keeps_root_storage() ->
     );
     let operation_output = parser.operation_declaration("get_analyzer", "GetAnalyzerOutput")?;
     let output_fields = source_fields(&operation_output, &shape.members)?;
-    assert!(output_fields
-        .iter()
-        .find(|field| field.field_name == "analyzer")
-        .is_some_and(|field| field.is_optional));
+    assert!(
+        output_fields
+            .iter()
+            .find(|field| field.field_name == "analyzer")
+            .is_some_and(|field| field.is_optional)
+    );
     Ok(())
 }

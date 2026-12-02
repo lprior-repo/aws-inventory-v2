@@ -37,14 +37,14 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeComputeEnvironments" | "describe_compute_environments" => op_describe_compute_environments::invoke(context, input).await,
-        "DescribeJobQueues" | "describe_job_queues" => op_describe_job_queues::invoke(context, input).await,
-        "DescribeServiceEnvironments" | "describe_service_environments" => op_describe_service_environments::invoke(context, input).await,
-        "ListConsumableResources" | "list_consumable_resources" => op_list_consumable_resources::invoke(context, input).await,
-        "ListJobs" | "list_jobs" => op_list_jobs::invoke(context, input).await,
-        "ListQuotaShares" | "list_quota_shares" => op_list_quota_shares::invoke(context, input).await,
-        "ListSchedulingPolicies" | "list_scheduling_policies" => op_list_scheduling_policies::invoke(context, input).await,
-        "ListServiceJobs" | "list_service_jobs" => op_list_service_jobs::invoke(context, input).await,
+        "DescribeComputeEnvironments" | "describe_compute_environments" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_compute_environments::invoke(context, input)); future.await }
+        "DescribeJobQueues" | "describe_job_queues" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_job_queues::invoke(context, input)); future.await }
+        "DescribeServiceEnvironments" | "describe_service_environments" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_service_environments::invoke(context, input)); future.await }
+        "ListConsumableResources" | "list_consumable_resources" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_consumable_resources::invoke(context, input)); future.await }
+        "ListJobs" | "list_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_jobs::invoke(context, input)); future.await }
+        "ListQuotaShares" | "list_quota_shares" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_quota_shares::invoke(context, input)); future.await }
+        "ListSchedulingPolicies" | "list_scheduling_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_scheduling_policies::invoke(context, input)); future.await }
+        "ListServiceJobs" | "list_service_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_service_jobs::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "batch"))),
     }
 }

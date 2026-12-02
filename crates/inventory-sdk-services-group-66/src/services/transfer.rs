@@ -63,27 +63,27 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeAccess" | "describe_access" => op_describe_access::invoke(context, input).await,
-        "DescribeAgreement" | "describe_agreement" => op_describe_agreement::invoke(context, input).await,
-        "DescribeCertificate" | "describe_certificate" => op_describe_certificate::invoke(context, input).await,
-        "DescribeConnector" | "describe_connector" => op_describe_connector::invoke(context, input).await,
-        "DescribeHostKey" | "describe_host_key" => op_describe_host_key::invoke(context, input).await,
-        "DescribeProfile" | "describe_profile" => op_describe_profile::invoke(context, input).await,
-        "DescribeServer" | "describe_server" => op_describe_server::invoke(context, input).await,
-        "DescribeUser" | "describe_user" => op_describe_user::invoke(context, input).await,
-        "DescribeWebApp" | "describe_web_app" => op_describe_web_app::invoke(context, input).await,
-        "DescribeWorkflow" | "describe_workflow" => op_describe_workflow::invoke(context, input).await,
-        "ListAccesses" | "list_accesses" => op_list_accesses::invoke(context, input).await,
-        "ListAgreements" | "list_agreements" => op_list_agreements::invoke(context, input).await,
-        "ListCertificates" | "list_certificates" => op_list_certificates::invoke(context, input).await,
-        "ListConnectors" | "list_connectors" => op_list_connectors::invoke(context, input).await,
-        "ListHostKeys" | "list_host_keys" => op_list_host_keys::invoke(context, input).await,
-        "ListProfiles" | "list_profiles" => op_list_profiles::invoke(context, input).await,
-        "ListServers" | "list_servers" => op_list_servers::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
-        "ListUsers" | "list_users" => op_list_users::invoke(context, input).await,
-        "ListWebApps" | "list_web_apps" => op_list_web_apps::invoke(context, input).await,
-        "ListWorkflows" | "list_workflows" => op_list_workflows::invoke(context, input).await,
+        "DescribeAccess" | "describe_access" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_access::invoke(context, input)); future.await }
+        "DescribeAgreement" | "describe_agreement" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_agreement::invoke(context, input)); future.await }
+        "DescribeCertificate" | "describe_certificate" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_certificate::invoke(context, input)); future.await }
+        "DescribeConnector" | "describe_connector" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_connector::invoke(context, input)); future.await }
+        "DescribeHostKey" | "describe_host_key" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_host_key::invoke(context, input)); future.await }
+        "DescribeProfile" | "describe_profile" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_profile::invoke(context, input)); future.await }
+        "DescribeServer" | "describe_server" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_server::invoke(context, input)); future.await }
+        "DescribeUser" | "describe_user" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_user::invoke(context, input)); future.await }
+        "DescribeWebApp" | "describe_web_app" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_web_app::invoke(context, input)); future.await }
+        "DescribeWorkflow" | "describe_workflow" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_workflow::invoke(context, input)); future.await }
+        "ListAccesses" | "list_accesses" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_accesses::invoke(context, input)); future.await }
+        "ListAgreements" | "list_agreements" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_agreements::invoke(context, input)); future.await }
+        "ListCertificates" | "list_certificates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_certificates::invoke(context, input)); future.await }
+        "ListConnectors" | "list_connectors" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_connectors::invoke(context, input)); future.await }
+        "ListHostKeys" | "list_host_keys" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_host_keys::invoke(context, input)); future.await }
+        "ListProfiles" | "list_profiles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_profiles::invoke(context, input)); future.await }
+        "ListServers" | "list_servers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_servers::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
+        "ListUsers" | "list_users" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_users::invoke(context, input)); future.await }
+        "ListWebApps" | "list_web_apps" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_web_apps::invoke(context, input)); future.await }
+        "ListWorkflows" | "list_workflows" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_workflows::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "transfer"))),
     }
 }

@@ -1,5 +1,5 @@
 mod collision;
-use super::{TestResult, compile, cursor::Cursor, decode};
+use super::{TestResult, compile, cursor::Cursor, fixture_record};
 use crate::{
     execution::page::{child, rows},
     input, record,

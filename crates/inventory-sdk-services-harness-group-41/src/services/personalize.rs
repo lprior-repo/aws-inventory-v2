@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateDatasetGroup" | "create_dataset_group" => op_create_dataset_group::invoke(context, input).await,
-        "CreateFilter" | "create_filter" => op_create_filter::invoke(context, input).await,
-        "CreateSchema" | "create_schema" => op_create_schema::invoke(context, input).await,
+        "CreateDatasetGroup" | "create_dataset_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_dataset_group::invoke(context, input)); future.await }
+        "CreateFilter" | "create_filter" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_filter::invoke(context, input)); future.await }
+        "CreateSchema" | "create_schema" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_schema::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "personalize"))),
     }
 }

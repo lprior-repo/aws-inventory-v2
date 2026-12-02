@@ -33,7 +33,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateDatabase" | "create_database" => op_create_database::invoke(context, input).await,
+        "CreateDatabase" | "create_database" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_database::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "timestream-write"))),
     }
 }

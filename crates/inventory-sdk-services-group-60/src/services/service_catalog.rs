@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListConstraintsForPortfolio" | "list_constraints_for_portfolio" => op_list_constraints_for_portfolio::invoke(context, input).await,
-        "ListPortfolios" | "list_portfolios" => op_list_portfolios::invoke(context, input).await,
-        "ListPrincipalsForPortfolio" | "list_principals_for_portfolio" => op_list_principals_for_portfolio::invoke(context, input).await,
-        "ListProvisionedProductPlans" | "list_provisioned_product_plans" => op_list_provisioned_product_plans::invoke(context, input).await,
-        "ListServiceActions" | "list_service_actions" => op_list_service_actions::invoke(context, input).await,
-        "ListTagOptions" | "list_tag_options" => op_list_tag_options::invoke(context, input).await,
+        "ListConstraintsForPortfolio" | "list_constraints_for_portfolio" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_constraints_for_portfolio::invoke(context, input)); future.await }
+        "ListPortfolios" | "list_portfolios" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_portfolios::invoke(context, input)); future.await }
+        "ListPrincipalsForPortfolio" | "list_principals_for_portfolio" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_principals_for_portfolio::invoke(context, input)); future.await }
+        "ListProvisionedProductPlans" | "list_provisioned_product_plans" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_provisioned_product_plans::invoke(context, input)); future.await }
+        "ListServiceActions" | "list_service_actions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_service_actions::invoke(context, input)); future.await }
+        "ListTagOptions" | "list_tag_options" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tag_options::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "service-catalog"))),
     }
 }

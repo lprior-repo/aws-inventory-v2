@@ -176,9 +176,8 @@ fn convert_viewdialectversionstring_566965774469616c65637456657273696f6e53747269
 fn convert_viewsubobjectversionidslist_566965775375624f626a65637456657273696f6e4964734c697374_27(value: &inventory_core::record::Value) -> Result<Vec<i64>, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::List(values) => values.iter().map(convert_tableversionid_5461626c6556657273696f6e4964_14).collect::<Result<Vec<i64>, inventory_sdk_runtime::SdkServiceError>>(), _ => Err(input_value_error("ViewSubObjectVersionIdsList")) } }
 fn convert_viewsubobjectslist_566965775375624f626a656374734c697374_18(value: &inventory_core::record::Value) -> Result<Vec<String>, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::List(values) => values.iter().map(convert_arnstring_41726e537472696e67_9).collect::<Result<Vec<String>, inventory_sdk_runtime::SdkServiceError>>(), _ => Err(input_value_error("ViewSubObjectsList")) } }
 fn convert_viewtextstring_5669657754657874537472696e67_14(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("ViewTextString")) } }
-pub(super) fn convert_create_table(output: &aws_sdk_glue::operation::create_table::CreateTableOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
-    let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
+pub(super) fn convert_create_table() -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
+    let fields = std::collections::BTreeMap::new();
     inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
@@ -197,11 +196,11 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(27020).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_table_input(Some(convert_tableinput_5461626c65496e707574_10(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(28429).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_transaction_id(Some(convert_transactionidstring_5472616e73616374696f6e4964537472696e67_19(field_value)?)), None => builder, };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
-    let output = context.await_sdk(async {
+    context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
     }).await?;
     let response = capture.take()?;
-    let record = convert_create_table(&output, &context.exclusions())?;
+    let record = convert_create_table()?;
     Ok(Page::new(record, response.headers, response.http_version))
 }

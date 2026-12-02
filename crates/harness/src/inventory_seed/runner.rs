@@ -71,8 +71,6 @@ pub async fn run_data_scenario(
         .generic_oracle(&models.relationships)
 }
 
-const READ_ONLY_FLAG: u8 = 1;
-
 #[derive(Clone, Copy)]
 enum SeedDispatch {
     Mutation,
@@ -92,8 +90,8 @@ fn dispatch_target(operation: SeedOperation<'_>) -> Result<SeedDispatch, SeedErr
     if inventory_sdk_services_harness::supports(service, name) {
         return Ok(SeedDispatch::Mutation);
     }
-    let read_only = operation.operation.flags()? & READ_ONLY_FLAG != 0;
-    if read_only && inventory_sdk_services::supports(service, name) {
+    // The generated read-only registry is the capability allowlist; Smithy flags are incomplete.
+    if inventory_sdk_services::supports(service, name) {
         return Ok(SeedDispatch::ReadOnly);
     }
     Err(SeedError::Invalid(
@@ -109,17 +107,26 @@ async fn seed_context(
         extra_ca_pem: Some(config.ca_bundle.clone()),
         ..HttpClientOptions::default()
     })?;
-    Ok(Context::new(ContextOptions {
-        region: aws_types::region::Region::new(config.region.as_str().to_owned()),
-        endpoint_url: Some(config.endpoint.clone()),
-        credentials_provider: SharedCredentialsProvider::new(credentials.clone()),
-        credential_scope: "harness-seed".into(),
-        timeout: Duration::from_secs(30),
-        max_body_bytes: DEFAULT_MAX_BODY_BYTES,
-        cancellation: CancellationToken::new(),
-        statistics: None,
-        http_client: Some(http_client),
-    })
+    let region = aws_types::region::Region::new(config.region.as_str().to_owned());
+    let credentials_provider = SharedCredentialsProvider::new(credentials.clone());
+    let sdk_config = aws_types::SdkConfig::builder()
+        .region(region.clone())
+        .credentials_provider(credentials_provider.clone())
+        .build();
+    Ok(Context::new(
+        ContextOptions {
+            region,
+            endpoint_url: Some(config.endpoint.clone()),
+            credentials_provider,
+            credential_scope: "harness-seed".into(),
+            timeout: Duration::from_secs(30),
+            max_body_bytes: DEFAULT_MAX_BODY_BYTES,
+            cancellation: CancellationToken::new(),
+            statistics: None,
+            http_client: Some(http_client),
+        },
+        sdk_config,
+    )
     .await?)
 }
 

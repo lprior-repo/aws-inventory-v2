@@ -39,15 +39,15 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListChannels" | "list_channels" => op_list_channels::invoke(context, input).await,
-        "ListClientVpcConnections" | "list_client_vpc_connections" => op_list_client_vpc_connections::invoke(context, input).await,
-        "ListClusterOperationsV2" | "list_cluster_operations_v2" => op_list_cluster_operations_v2::invoke(context, input).await,
-        "ListClustersV2" | "list_clusters_v2" => op_list_clusters_v2::invoke(context, input).await,
-        "ListConfigurationRevisions" | "list_configuration_revisions" => op_list_configuration_revisions::invoke(context, input).await,
-        "ListConfigurations" | "list_configurations" => op_list_configurations::invoke(context, input).await,
-        "ListReplicators" | "list_replicators" => op_list_replicators::invoke(context, input).await,
-        "ListTopics" | "list_topics" => op_list_topics::invoke(context, input).await,
-        "ListVpcConnections" | "list_vpc_connections" => op_list_vpc_connections::invoke(context, input).await,
+        "ListChannels" | "list_channels" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_channels::invoke(context, input)); future.await }
+        "ListClientVpcConnections" | "list_client_vpc_connections" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_client_vpc_connections::invoke(context, input)); future.await }
+        "ListClusterOperationsV2" | "list_cluster_operations_v2" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_cluster_operations_v2::invoke(context, input)); future.await }
+        "ListClustersV2" | "list_clusters_v2" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_clusters_v2::invoke(context, input)); future.await }
+        "ListConfigurationRevisions" | "list_configuration_revisions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_configuration_revisions::invoke(context, input)); future.await }
+        "ListConfigurations" | "list_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_configurations::invoke(context, input)); future.await }
+        "ListReplicators" | "list_replicators" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_replicators::invoke(context, input)); future.await }
+        "ListTopics" | "list_topics" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_topics::invoke(context, input)); future.await }
+        "ListVpcConnections" | "list_vpc_connections" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_vpc_connections::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "kafka"))),
     }
 }

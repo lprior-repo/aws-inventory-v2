@@ -54,6 +54,13 @@ fn dispatch_manifest_exactly_covers_reviewed_runtime_plans() -> TestResult<()> {
             )
             .into());
         }
+        if !inventory_sdk_services::supports(service, &row.sdk_operation) {
+            return Err(format!(
+                "{service}/{operation}: generated dispatch does not accept SDK method {}",
+                row.sdk_operation
+            )
+            .into());
+        }
     }
     Ok(())
 }

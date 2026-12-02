@@ -1,11 +1,11 @@
 use super::support::{
-    assert_invalid_value, compiled, compiled_inputs, field_mut, filters, first_mut, fixed_endpoint,
-    reseal, with_field,
+    assert_invalid_value, compiled, compiled_inputs, field_id, field_mut, filters, first_mut,
+    fixed_endpoint, reseal, with_field,
 };
-use crate::{input::fixed_input::value, sdk_test_support::TestResult};
+use crate::sdk_test_support::TestResult;
 use catalog_tool::overlay;
 use inventory_core::{
-    catalog::runtime::{BindingSource, RuntimeCatalog, RuntimeCatalogError},
+    catalog::runtime::{RuntimeCatalog, RuntimeCatalogError},
     record::{FieldId, Float, Key, Record, Value},
 };
 use std::collections::BTreeMap;
@@ -22,6 +22,16 @@ fn rejected(result: Result<Vec<u8>, Box<dyn std::error::Error>>) -> TestResult {
         Ok(_) => Err("literal past its bound was compiled".into()),
         Err(error) => assert_invalid_value(error.as_ref()),
     }
+}
+fn rejected_bounds(result: Result<Vec<u8>, Box<dyn std::error::Error>>) -> TestResult {
+    let error = result
+        .err()
+        .ok_or("literal beyond compiled bounds was accepted")?;
+    let Some(error) = error.downcast_ref::<overlay::NameError>() else {
+        return Err(format!("expected literal-bounds rejection, got {error}").into());
+    };
+    assert_eq!(error.value, "fixed: literal bounds exceeded");
+    Ok(())
 }
 
 fn float(value: f64) -> overlay::FixedValue {
@@ -65,30 +75,69 @@ fn unicode_length_counts_characters_so_two_characters_fit_and_three_do_not() -> 
 }
 
 #[test]
-fn empty_fixed_list_and_map_compile_to_present_empty_containers() -> TestResult {
-    let bytes = compiled_inputs(
-        "aws.protocols#awsQuery",
-        overlay::FixedValue::list([]),
-        overlay::FixedValue::map(std::iter::empty::<(&str, overlay::FixedValue)>())?,
-        fixed_endpoint()?,
-    )?;
-    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let plan = catalog
-        .lookup("fixed", "ListClusters")
-        .ok_or("missing plan")?;
-    let values = plan
-        .bindings()
-        .iter()
-        .filter_map(|binding| match &binding.source {
-            BindingSource::Fixed(literal) => Some(value(literal)),
-            _ => None,
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+fn nested_fixed_literals_reject_collection_key_member_and_range_violations() -> TestResult {
+    rejected_bounds(compiled(
+        PROTOCOL,
+        with_field(
+            "Values",
+            overlay::FixedValue::Strings(vec!["neptune".to_owned(); 65]),
+        )?,
+    ))?;
+    rejected_bounds(compiled(
+        PROTOCOL,
+        with_field(
+            "StringMap",
+            overlay::FixedValue::map([(
+                "x".repeat(16_385),
+                overlay::FixedValue::String("value".to_owned()),
+            )])?,
+        )?,
+    ))?;
+    rejected(compiled(
+        PROTOCOL,
+        with_field("Unknown", overlay::FixedValue::String("value".to_owned()))?,
+    ))?;
+    rejected(compiled(
+        PROTOCOL,
+        with_field("Threshold", overlay::FixedValue::Integer(8))?,
+    ))
+}
 
-    assert_eq!(values.len(), 2);
-    assert!(values.contains(&Value::List(Vec::new())));
-    assert!(values.contains(&Value::Map(BTreeMap::new())));
-    Ok(())
+#[test]
+fn empty_fixed_list_and_map_remain_present_for_every_supported_protocol() -> TestResult {
+    [
+        "aws.protocols#awsJson1_0",
+        "aws.protocols#awsJson1_1",
+        "smithy.protocols#rpcv2Cbor",
+        "aws.protocols#awsQuery",
+        "aws.protocols#ec2Query",
+        "aws.protocols#restJson1",
+        "aws.protocols#restXml",
+    ]
+    .into_iter()
+    .try_for_each(|protocol| {
+        let bytes = compiled_inputs(
+            protocol,
+            overlay::FixedValue::list([]),
+            overlay::FixedValue::map(std::iter::empty::<(&str, overlay::FixedValue)>())?,
+            fixed_endpoint()?,
+        )?;
+        let input = super::support::invoke_input(&bytes)?;
+        let Value::Map(fields) = input else {
+            return Err("input map absent".into());
+        };
+        assert_eq!(
+            fields.get(&Key::Field(field_id("Filters")?)),
+            Some(&Value::List(Vec::new())),
+            "{protocol}"
+        );
+        assert_eq!(
+            fields.get(&Key::Field(field_id("Attributes")?)),
+            Some(&Value::Map(BTreeMap::new())),
+            "{protocol}"
+        );
+        Ok::<(), Box<dyn std::error::Error>>(())
+    })
 }
 
 #[test]
@@ -107,6 +156,7 @@ fn given_forged_literal_tree_when_loaded_then_required_members_and_types_are_rec
             .collect::<Result<_, inventory_core::record::RecordError>>()?,
     );
     let path_key = Key::Field(FieldId::new(1)?);
+    let filters_id = field_id("Filters")?.value();
     [
         Value::List(vec![Value::Map(BTreeMap::new())]),
         Value::List(vec![Value::Bool(true)]),
@@ -122,9 +172,9 @@ fn given_forged_literal_tree_when_loaded_then_required_members_and_types_are_rec
         let target = bindings
             .iter_mut()
             .find(|binding| match binding {
-                Value::Map(fields) => fields
-                    .get(&path_key)
-                    .is_some_and(|path| *path == Value::List(vec![Value::Int(3)])),
+                Value::Map(fields) => fields.get(&path_key).is_some_and(|path| {
+                    *path == Value::List(vec![Value::Int(i64::from(filters_id))])
+                }),
                 _ => false,
             })
             .ok_or("Filters binding absent")?;

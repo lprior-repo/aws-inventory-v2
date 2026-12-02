@@ -5,6 +5,7 @@ fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkSe
 
 fn convert_booleantype_426f6f6c65616e54797065_11(value: &inventory_core::record::Value) -> Result<bool, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Bool(value) => Ok(*value), _ => Err(input_value_error("BooleanType")) } }
 fn convert_customkeystoreidtype_437573746f6d4b657953746f7265496454797065_20(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("CustomKeyStoreIdType")) } }
+#[expect(deprecated, reason = "AWS marks this API deprecated; inventory still exercises it")]
 fn convert_customermasterkeyspec_437573746f6d65724d61737465724b657953706563_21(value: &inventory_core::record::Value) -> Result<aws_sdk_kms::types::CustomerMasterKeySpec, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_kms::types::CustomerMasterKeySpec::from(value.as_str())), _ => Err(input_value_error("CustomerMasterKeySpec")) } }
 fn convert_descriptiontype_4465736372697074696f6e54797065_15(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("DescriptionType")) } }
 fn convert_keyspec_4b657953706563_7(value: &inventory_core::record::Value) -> Result<aws_sdk_kms::types::KeySpec, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_kms::types::KeySpec::from(value.as_str())), _ => Err(input_value_error("KeySpec")) } }
@@ -29,6 +30,7 @@ pub(super) fn convert_create_key(output: &aws_sdk_kms::operation::create_key::Cr
 }
 
 
+#[expect(deprecated, reason = "AWS marks this API deprecated; inventory still exercises it")]
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_key();

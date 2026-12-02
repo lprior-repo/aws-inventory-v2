@@ -28,10 +28,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateCentralizationRuleForOrganization" | "create_centralization_rule_for_organization" => op_create_centralization_rule_for_organization::invoke(context, input).await,
-        "CreateS3TableIntegration" | "create_s3_table_integration" => op_create_s3_table_integration::invoke(context, input).await,
-        "CreateTelemetryPipeline" | "create_telemetry_pipeline" => op_create_telemetry_pipeline::invoke(context, input).await,
-        "CreateTelemetryRule" | "create_telemetry_rule" => op_create_telemetry_rule::invoke(context, input).await,
+        "CreateCentralizationRuleForOrganization" | "create_centralization_rule_for_organization" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_centralization_rule_for_organization::invoke(context, input)); future.await }
+        "CreateS3TableIntegration" | "create_s3_table_integration" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_s3_table_integration::invoke(context, input)); future.await }
+        "CreateTelemetryPipeline" | "create_telemetry_pipeline" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_telemetry_pipeline::invoke(context, input)); future.await }
+        "CreateTelemetryRule" | "create_telemetry_rule" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_telemetry_rule::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "observabilityadmin"))),
     }
 }

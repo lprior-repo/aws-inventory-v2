@@ -67,15 +67,16 @@ fn given_queue_arn_mismatches_when_attributes_identify_then_scope_or_queue_name_
         "",
     ] {
         let body = serde_json::to_vec(&serde_json::json!({ "Attributes": { "QueueArn": arn } }))?;
-        let response = decode(detail, &body)?;
+        let response = decode_with(detail, &request, &body)?;
         assert!(
             observations_with_request(detail, item_records(&response, detail.items())?, &request)
                 .is_err(),
             "hostile queue ARN accepted: {arn}"
         );
     }
-    let response = decode(
+    let response = decode_with(
         detail,
+        &request,
         br#"{"Attributes":{"QueueArn":"arn:aws:sqs:us-east-1:123456789012:work"}}"#,
     )?;
     let missing_request = Record::encode(&Value::Map(BTreeMap::new()))?;

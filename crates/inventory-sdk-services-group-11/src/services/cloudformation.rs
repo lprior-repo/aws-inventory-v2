@@ -37,14 +37,14 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeStacks" | "describe_stacks" => op_describe_stacks::invoke(context, input).await,
-        "ListGeneratedTemplates" | "list_generated_templates" => op_list_generated_templates::invoke(context, input).await,
-        "ListResourceScans" | "list_resource_scans" => op_list_resource_scans::invoke(context, input).await,
-        "ListStackResources" | "list_stack_resources" => op_list_stack_resources::invoke(context, input).await,
-        "ListStackSets" | "list_stack_sets" => op_list_stack_sets::invoke(context, input).await,
-        "ListStacks" | "list_stacks" => op_list_stacks::invoke(context, input).await,
-        "ListTypeVersions" | "list_type_versions" => op_list_type_versions::invoke(context, input).await,
-        "ListTypes" | "list_types" => op_list_types::invoke(context, input).await,
+        "DescribeStacks" | "describe_stacks" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_stacks::invoke(context, input)); future.await }
+        "ListGeneratedTemplates" | "list_generated_templates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_generated_templates::invoke(context, input)); future.await }
+        "ListResourceScans" | "list_resource_scans" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_resource_scans::invoke(context, input)); future.await }
+        "ListStackResources" | "list_stack_resources" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_stack_resources::invoke(context, input)); future.await }
+        "ListStackSets" | "list_stack_sets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_stack_sets::invoke(context, input)); future.await }
+        "ListStacks" | "list_stacks" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_stacks::invoke(context, input)); future.await }
+        "ListTypeVersions" | "list_type_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_type_versions::invoke(context, input)); future.await }
+        "ListTypes" | "list_types" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_types::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "cloudformation"))),
     }
 }

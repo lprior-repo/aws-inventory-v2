@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListChallengeMetadata" | "list_challenge_metadata" => op_list_challenge_metadata::invoke(context, input).await,
-        "ListConnectors" | "list_connectors" => op_list_connectors::invoke(context, input).await,
+        "ListChallengeMetadata" | "list_challenge_metadata" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_challenge_metadata::invoke(context, input)); future.await }
+        "ListConnectors" | "list_connectors" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_connectors::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "pca-connector-scep"))),
     }
 }

@@ -75,6 +75,7 @@ pub(crate) fn convert_shape_0004(value: &aws_sdk_auditmanager::types::Assessment
     Ok(inventory_core::record::Value::Map(fields))
 }
 
+#[expect(deprecated, reason = "AWS marks this API deprecated; inventory still exercises it")]
 pub(crate) fn convert_shape_0005(value: &aws_sdk_auditmanager::types::AssessmentControl, depth: usize, exclusions: &inventory_core::record::MemberExclusions, excluded_fields: &[u32]) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
@@ -488,6 +489,7 @@ pub(crate) fn convert_shape_0028(value: &[aws_sdk_auditmanager::types::Role], de
     Ok(inventory_core::record::Value::List(value.iter().map(|item| super::output_shapes_000::convert_shape_0026(item, next_depth, exclusions, excluded_fields)).collect::<Result<Vec<_>, _>>()?))
 }
 
+#[expect(deprecated, reason = "AWS marks this API deprecated; inventory still exercises it")]
 pub(crate) fn convert_shape_0029(value: &aws_sdk_auditmanager::types::Scope, depth: usize, exclusions: &inventory_core::record::MemberExclusions, excluded_fields: &[u32]) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));

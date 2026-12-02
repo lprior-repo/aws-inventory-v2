@@ -1,4 +1,5 @@
 use super::*;
+use crate::execution::page::cursor;
 use inventory_core::{
     catalog::runtime::{IdentityChoicePlan, IdentityLeafPlan, SelectionKind},
     record::{Key, Value},
@@ -361,10 +362,13 @@ async fn compiled_apprunner_round_trips_list_services_pagination() -> TestResult
         serde_json::from_slice::<Json>(&request.body)?,
         json!({"MaxResults": 20, "NextToken": "page-two"})
     );
-    let headers = http::HeaderMap::new();
+    let next = cursor::Cursor::default()
+        .next(plan.pagination(), &first, &http::HeaderMap::new(), 10)?
+        .ok_or("first AppRunner page did not produce a cursor")?;
+    let resumed = cursor::Cursor::decode(Some(next.cursor.as_bytes()))?;
     assert!(
-        crate::execution::page::cursor::Cursor::default()
-            .next(plan.pagination(), &second, &headers, 10)?
+        resumed
+            .next(plan.pagination(), &second, &http::HeaderMap::new(), 10)?
             .is_none()
     );
     for (page, arn) in [(&first, ARN_1), (&second, ARN_2)] {

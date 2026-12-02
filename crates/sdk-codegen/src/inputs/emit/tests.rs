@@ -24,6 +24,8 @@ fn field(id: u32, name: &str, sdk_name: &str, shape: ShapeRef, required: bool) -
         sdk_variant_payload_type: None,
         shape,
         required,
+        deprecated: false,
+        setter_deprecated: false,
     }
 }
 
@@ -76,6 +78,7 @@ fn sts_shapes() -> Vec<ShapeModel> {
             value: None,
             enum_values: Vec::new(),
             build_fallible: false,
+            deprecated: false,
         },
         ShapeModel {
             name: "com.amazonaws.sts#String".to_owned(),
@@ -88,6 +91,7 @@ fn sts_shapes() -> Vec<ShapeModel> {
             value: None,
             enum_values: Vec::new(),
             build_fallible: false,
+            deprecated: false,
         },
     ]
 }
@@ -110,6 +114,25 @@ fn emits_resolved_sts_sdk_structure_and_field_names() -> TestResult {
     assert!(source.contains("None => builder,"));
     assert!(source.contains("None => return Err(input_value_error"));
     assert!(!source.contains("None if false"));
+    Ok(())
+}
+
+#[test]
+fn optional_and_required_members_emit_distinct_missing_field_arms() -> TestResult {
+    let optional = emitted_source(&sts_input(), &sts_shapes())?;
+    assert!(optional.contains("None => builder,"));
+    assert!(!optional.contains("None if false"));
+
+    let mut required_input = sts_input();
+    if let Some(field) = required_input.fields.first_mut() {
+        field.required = true;
+    }
+    let required = emitted_source(&required_input, &sts_shapes())?;
+    assert!(
+        required
+            .contains("None => return Err(input_value_error(\"missing required field Tags\")),")
+    );
+    assert!(!required.contains("None if false"));
     Ok(())
 }
 
@@ -171,6 +194,7 @@ fn emits_byte_stream_conversion_for_streaming_blobs() -> TestResult {
         value: None,
         enum_values: Vec::new(),
         build_fallible: false,
+        deprecated: false,
     };
     let source = emitted_source(&input, &[blob])?;
     assert!(source.contains("ByteStream::from(value.clone())"));
@@ -208,6 +232,7 @@ fn example_union_shape() -> ShapeModel {
         value: None,
         enum_values: Vec::new(),
         build_fallible: false,
+        deprecated: false,
     }
 }
 
@@ -223,6 +248,7 @@ fn example_leaf_shape(name: &str, kind: &str, sdk_type: &str) -> ShapeModel {
         value: None,
         enum_values: Vec::new(),
         build_fallible: false,
+        deprecated: false,
     }
 }
 
@@ -315,6 +341,7 @@ fn sparse_lists_and_boxed_fields_use_real_sdk_types() -> TestResult {
         value: None,
         enum_values: Vec::new(),
         build_fallible: false,
+        deprecated: false,
     });
     let source = emitted_source(&input, &shapes)?;
     assert!(source.contains("inventory_core::record::Value::Null => Ok(None)"));
@@ -390,6 +417,7 @@ fn dynamodb_shapes(string: &ShapeRef, attribute: &ShapeRef, list: &ShapeRef) -> 
             streaming: false,
             enum_values: Vec::new(),
             build_fallible: false,
+            deprecated: false,
         },
         example_leaf_shape(&string.name, &string.kind, &string.sdk_type),
         ShapeModel {
@@ -403,6 +431,7 @@ fn dynamodb_shapes(string: &ShapeRef, attribute: &ShapeRef, list: &ShapeRef) -> 
             streaming: false,
             enum_values: vec!["NONE".to_owned(), "ALL_OLD".to_owned()],
             build_fallible: false,
+            deprecated: false,
         },
     ]
 }
@@ -420,6 +449,7 @@ fn dynamodb_attribute_map_shape(string: &ShapeRef, attribute: &ShapeRef) -> Shap
         streaming: false,
         enum_values: Vec::new(),
         build_fallible: false,
+        deprecated: false,
     }
 }
 
@@ -447,6 +477,7 @@ fn dynamodb_attribute_union_shape(
         streaming: false,
         enum_values: Vec::new(),
         build_fallible: false,
+        deprecated: false,
     }
 }
 
@@ -531,6 +562,7 @@ fn large_input_fixture() -> (InputShape, Vec<ShapeModel>) {
                 sdk_type: "example::Node".to_owned(),
                 streaming: false,
                 build_fallible: false,
+                deprecated: false,
                 members: vec![field(2, "Next", "next", target, false)],
                 member: None,
                 key: None,
@@ -614,6 +646,8 @@ fn recursive_shapes_emit_one_converter_without_recursive_codegen() -> TestResult
             sdk_variant_payload_type: None,
             shape: shape_ref.clone(),
             required: false,
+            deprecated: false,
+            setter_deprecated: false,
         }],
     };
     let shape = ShapeModel {
@@ -622,6 +656,7 @@ fn recursive_shapes_emit_one_converter_without_recursive_codegen() -> TestResult
         sdk_type: shape_ref.sdk_type.clone(),
         streaming: false,
         build_fallible: false,
+        deprecated: false,
         members: vec![FieldModel {
             id: 72,
             name: "Child".to_owned(),
@@ -633,6 +668,8 @@ fn recursive_shapes_emit_one_converter_without_recursive_codegen() -> TestResult
             sdk_variant_payload_type: None,
             shape: shape_ref,
             required: false,
+            deprecated: false,
+            setter_deprecated: false,
         }],
         member: None,
         key: None,
@@ -734,7 +771,11 @@ fn unsparse_lists_pass_converter_paths_instead_of_closures() -> TestResult {
         sdk_type: "aws_sdk_example::operation::list_things::ListThingsInput".to_owned(),
         fields: vec![field(1, "Names", "names", list.clone(), false)],
     };
-    let mut shapes = vec![example_leaf_shape(&string.name, &string.kind, &string.sdk_type)];
+    let mut shapes = vec![example_leaf_shape(
+        &string.name,
+        &string.kind,
+        &string.sdk_type,
+    )];
     shapes.push(ShapeModel {
         name: list.name,
         kind: list.kind,
@@ -746,6 +787,7 @@ fn unsparse_lists_pass_converter_paths_instead_of_closures() -> TestResult {
         value: None,
         enum_values: Vec::new(),
         build_fallible: false,
+        deprecated: false,
     });
     let source = emitted_source(&input, &shapes)?;
     assert!(source.contains(&format!(".map({})", converter("example#String"))));
@@ -754,7 +796,7 @@ fn unsparse_lists_pass_converter_paths_instead_of_closures() -> TestResult {
 }
 
 #[test]
-fn float32_conversion_is_checked_without_lossy_casts() -> TestResult {
+fn float32_conversion_uses_range_checked_runtime_narrowing() -> TestResult {
     let float = ShapeRef {
         name: "example#Ratio".to_owned(),
         kind: "float".to_owned(),
@@ -767,9 +809,36 @@ fn float32_conversion_is_checked_without_lossy_casts() -> TestResult {
         sdk_type: "aws_sdk_example::operation::tune::TuneInput".to_owned(),
         fields: vec![field(1, "Ratio", "ratio", float.clone(), false)],
     };
-    let shapes = vec![example_leaf_shape(&float.name, &float.kind, &float.sdk_type)];
+    let shapes = vec![example_leaf_shape(
+        &float.name,
+        &float.kind,
+        &float.sdk_type,
+    )];
     let source = emitted_source(&input, &shapes)?;
+    assert!(source.contains(
+        "inventory_sdk_runtime::narrow_f32(value.to_f64()).ok_or_else(|| input_value_error(\"example#Ratio\"))"
+    ));
+    assert!(!source.contains("parse::<f32>()"));
     assert!(!source.contains(" as f32"));
-    assert!(source.contains("parse::<f32>()"));
+    Ok(())
+}
+
+#[test]
+fn deprecated_shape_expect_is_scoped_to_its_converter() -> TestResult {
+    let shape_ref = shape_ref("example#Legacy", "string", "String");
+    let input = InputShape {
+        operation: "ReadLegacy".to_owned(),
+        method: "read_legacy".to_owned(),
+        sdk_type: "aws_sdk_example::operation::read_legacy::ReadLegacyInput".to_owned(),
+        fields: vec![field(1, "Legacy", "legacy", shape_ref.clone(), false)],
+    };
+    let mut shape = example_leaf_shape(&shape_ref.name, &shape_ref.kind, &shape_ref.sdk_type);
+    shape.deprecated = true;
+    let source = emitted_source(&input, &[shape])?;
+    assert!(source.contains(&format!(
+        "#[expect(deprecated, reason = \"AWS marks this API deprecated; inventory still exercises it\")]\nfn {}",
+        converter("example#Legacy")
+    )));
+    assert!(!source.contains("#[allow(deprecated)]"));
     Ok(())
 }

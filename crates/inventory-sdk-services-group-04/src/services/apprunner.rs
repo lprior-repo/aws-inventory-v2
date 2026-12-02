@@ -43,17 +43,17 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeAutoScalingConfiguration" | "describe_auto_scaling_configuration" => op_describe_auto_scaling_configuration::invoke(context, input).await,
-        "DescribeObservabilityConfiguration" | "describe_observability_configuration" => op_describe_observability_configuration::invoke(context, input).await,
-        "DescribeService" | "describe_service" => op_describe_service::invoke(context, input).await,
-        "DescribeVpcConnector" | "describe_vpc_connector" => op_describe_vpc_connector::invoke(context, input).await,
-        "DescribeVpcIngressConnection" | "describe_vpc_ingress_connection" => op_describe_vpc_ingress_connection::invoke(context, input).await,
-        "ListAutoScalingConfigurations" | "list_auto_scaling_configurations" => op_list_auto_scaling_configurations::invoke(context, input).await,
-        "ListConnections" | "list_connections" => op_list_connections::invoke(context, input).await,
-        "ListObservabilityConfigurations" | "list_observability_configurations" => op_list_observability_configurations::invoke(context, input).await,
-        "ListServices" | "list_services" => op_list_services::invoke(context, input).await,
-        "ListVpcConnectors" | "list_vpc_connectors" => op_list_vpc_connectors::invoke(context, input).await,
-        "ListVpcIngressConnections" | "list_vpc_ingress_connections" => op_list_vpc_ingress_connections::invoke(context, input).await,
+        "DescribeAutoScalingConfiguration" | "describe_auto_scaling_configuration" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_auto_scaling_configuration::invoke(context, input)); future.await }
+        "DescribeObservabilityConfiguration" | "describe_observability_configuration" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_observability_configuration::invoke(context, input)); future.await }
+        "DescribeService" | "describe_service" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_service::invoke(context, input)); future.await }
+        "DescribeVpcConnector" | "describe_vpc_connector" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_vpc_connector::invoke(context, input)); future.await }
+        "DescribeVpcIngressConnection" | "describe_vpc_ingress_connection" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_vpc_ingress_connection::invoke(context, input)); future.await }
+        "ListAutoScalingConfigurations" | "list_auto_scaling_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_auto_scaling_configurations::invoke(context, input)); future.await }
+        "ListConnections" | "list_connections" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_connections::invoke(context, input)); future.await }
+        "ListObservabilityConfigurations" | "list_observability_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_observability_configurations::invoke(context, input)); future.await }
+        "ListServices" | "list_services" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_services::invoke(context, input)); future.await }
+        "ListVpcConnectors" | "list_vpc_connectors" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_vpc_connectors::invoke(context, input)); future.await }
+        "ListVpcIngressConnections" | "list_vpc_ingress_connections" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_vpc_ingress_connections::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "apprunner"))),
     }
 }

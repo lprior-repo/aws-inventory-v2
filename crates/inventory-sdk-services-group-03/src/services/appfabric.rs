@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetAppBundle" | "get_app_bundle" => op_get_app_bundle::invoke(context, input).await,
-        "ListAppAuthorizations" | "list_app_authorizations" => op_list_app_authorizations::invoke(context, input).await,
-        "ListAppBundles" | "list_app_bundles" => op_list_app_bundles::invoke(context, input).await,
-        "ListIngestionDestinations" | "list_ingestion_destinations" => op_list_ingestion_destinations::invoke(context, input).await,
-        "ListIngestions" | "list_ingestions" => op_list_ingestions::invoke(context, input).await,
+        "GetAppBundle" | "get_app_bundle" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_app_bundle::invoke(context, input)); future.await }
+        "ListAppAuthorizations" | "list_app_authorizations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_app_authorizations::invoke(context, input)); future.await }
+        "ListAppBundles" | "list_app_bundles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_app_bundles::invoke(context, input)); future.await }
+        "ListIngestionDestinations" | "list_ingestion_destinations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_ingestion_destinations::invoke(context, input)); future.await }
+        "ListIngestions" | "list_ingestions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_ingestions::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "appfabric"))),
     }
 }

@@ -35,13 +35,13 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeACLs" | "describe_acls" => op_describe_acls::invoke(context, input).await,
-        "DescribeClusters" | "describe_clusters" => op_describe_clusters::invoke(context, input).await,
-        "DescribeMultiRegionClusters" | "describe_multi_region_clusters" => op_describe_multi_region_clusters::invoke(context, input).await,
-        "DescribeParameterGroups" | "describe_parameter_groups" => op_describe_parameter_groups::invoke(context, input).await,
-        "DescribeSnapshots" | "describe_snapshots" => op_describe_snapshots::invoke(context, input).await,
-        "DescribeSubnetGroups" | "describe_subnet_groups" => op_describe_subnet_groups::invoke(context, input).await,
-        "DescribeUsers" | "describe_users" => op_describe_users::invoke(context, input).await,
+        "DescribeACLs" | "describe_acls" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_acls::invoke(context, input)); future.await }
+        "DescribeClusters" | "describe_clusters" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_clusters::invoke(context, input)); future.await }
+        "DescribeMultiRegionClusters" | "describe_multi_region_clusters" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_multi_region_clusters::invoke(context, input)); future.await }
+        "DescribeParameterGroups" | "describe_parameter_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_parameter_groups::invoke(context, input)); future.await }
+        "DescribeSnapshots" | "describe_snapshots" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_snapshots::invoke(context, input)); future.await }
+        "DescribeSubnetGroups" | "describe_subnet_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_subnet_groups::invoke(context, input)); future.await }
+        "DescribeUsers" | "describe_users" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_users::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "memorydb"))),
     }
 }

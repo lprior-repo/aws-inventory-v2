@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListPlans" | "list_plans" => op_list_plans::invoke(context, input).await,
-        "ListPlansInRegion" | "list_plans_in_region" => op_list_plans_in_region::invoke(context, input).await,
+        "ListPlans" | "list_plans" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_plans::invoke(context, input)); future.await }
+        "ListPlansInRegion" | "list_plans_in_region" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_plans_in_region::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "arc-region-switch"))),
     }
 }

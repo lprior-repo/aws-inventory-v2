@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateListener" | "create_listener" => op_create_listener::invoke(context, input).await,
-        "CreateRule" | "create_rule" => op_create_rule::invoke(context, input).await,
-        "CreateService" | "create_service" => op_create_service::invoke(context, input).await,
+        "CreateListener" | "create_listener" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_listener::invoke(context, input)); future.await }
+        "CreateRule" | "create_rule" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_rule::invoke(context, input)); future.await }
+        "CreateService" | "create_service" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_service::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "vpc-lattice"))),
     }
 }

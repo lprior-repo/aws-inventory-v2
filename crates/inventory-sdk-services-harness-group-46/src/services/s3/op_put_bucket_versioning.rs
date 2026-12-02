@@ -12,9 +12,8 @@ fn convert_versioningconfiguration_56657273696f6e696e67436f6e66696775726174696f6
 let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(26218).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_status(Some(convert_bucketversioningstatus_4275636b657456657273696f6e696e67537461747573_22(field_value)?)), None => builder, }; Ok(builder.build()) }, _ => Err(input_value_error("VersioningConfiguration")) } }
 fn convert_bucketversioningstatus_4275636b657456657273696f6e696e67537461747573_22(value: &inventory_core::record::Value) -> Result<aws_sdk_s3::types::BucketVersioningStatus, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_s3::types::BucketVersioningStatus::from(value.as_str())), _ => Err(input_value_error("BucketVersioningStatus")) } }
 fn convert_mfadelete_4d464144656c657465_9(value: &inventory_core::record::Value) -> Result<aws_sdk_s3::types::MfaDelete, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_s3::types::MfaDelete::from(value.as_str())), _ => Err(input_value_error("MFADelete")) } }
-pub(super) fn convert_put_bucket_versioning(output: &aws_sdk_s3::operation::put_bucket_versioning::PutBucketVersioningOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
-    let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
+pub(super) fn convert_put_bucket_versioning() -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
+    let fields = std::collections::BTreeMap::new();
     inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
@@ -32,11 +31,11 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(15499).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_mfa(Some(convert_mfa_4d4641_3(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(29808).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_versioning_configuration(Some(convert_versioningconfiguration_56657273696f6e696e67436f6e66696775726174696f6e_23(field_value)?)), None => return Err(input_value_error("missing required field VersioningConfiguration")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
-    let output = context.await_sdk(async {
+    context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
     }).await?;
     let response = capture.take()?;
-    let record = convert_put_bucket_versioning(&output, &context.exclusions())?;
+    let record = convert_put_bucket_versioning()?;
     Ok(Page::new(record, response.headers, response.http_version))
 }

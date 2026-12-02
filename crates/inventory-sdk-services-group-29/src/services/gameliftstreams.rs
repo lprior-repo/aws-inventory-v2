@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListApplications" | "list_applications" => op_list_applications::invoke(context, input).await,
-        "ListStreamGroups" | "list_stream_groups" => op_list_stream_groups::invoke(context, input).await,
+        "ListApplications" | "list_applications" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_applications::invoke(context, input)); future.await }
+        "ListStreamGroups" | "list_stream_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_stream_groups::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "gameliftstreams"))),
     }
 }

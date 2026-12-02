@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeCertificate" | "describe_certificate" => op_describe_certificate::invoke(context, input).await,
-        "ListAcmeDomainValidations" | "list_acme_domain_validations" => op_list_acme_domain_validations::invoke(context, input).await,
-        "ListAcmeEndpoints" | "list_acme_endpoints" => op_list_acme_endpoints::invoke(context, input).await,
-        "ListAcmeExternalAccountBindings" | "list_acme_external_account_bindings" => op_list_acme_external_account_bindings::invoke(context, input).await,
-        "ListCertificates" | "list_certificates" => op_list_certificates::invoke(context, input).await,
-        "ListTagsForCertificate" | "list_tags_for_certificate" => op_list_tags_for_certificate::invoke(context, input).await,
+        "DescribeCertificate" | "describe_certificate" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_certificate::invoke(context, input)); future.await }
+        "ListAcmeDomainValidations" | "list_acme_domain_validations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_acme_domain_validations::invoke(context, input)); future.await }
+        "ListAcmeEndpoints" | "list_acme_endpoints" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_acme_endpoints::invoke(context, input)); future.await }
+        "ListAcmeExternalAccountBindings" | "list_acme_external_account_bindings" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_acme_external_account_bindings::invoke(context, input)); future.await }
+        "ListCertificates" | "list_certificates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_certificates::invoke(context, input)); future.await }
+        "ListTagsForCertificate" | "list_tags_for_certificate" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_certificate::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "acm"))),
     }
 }

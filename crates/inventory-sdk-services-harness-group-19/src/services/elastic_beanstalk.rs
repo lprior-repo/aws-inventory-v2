@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateApplication" | "create_application" => op_create_application::invoke(context, input).await,
-        "CreateApplicationVersion" | "create_application_version" => op_create_application_version::invoke(context, input).await,
-        "CreateEnvironment" | "create_environment" => op_create_environment::invoke(context, input).await,
-        "ListAvailableSolutionStacks" | "list_available_solution_stacks" => op_list_available_solution_stacks::invoke(context, input).await,
+        "CreateApplication" | "create_application" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_application::invoke(context, input)); future.await }
+        "CreateApplicationVersion" | "create_application_version" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_application_version::invoke(context, input)); future.await }
+        "CreateEnvironment" | "create_environment" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_environment::invoke(context, input)); future.await }
+        "ListAvailableSolutionStacks" | "list_available_solution_stacks" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_available_solution_stacks::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "elastic-beanstalk"))),
     }
 }

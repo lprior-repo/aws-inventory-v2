@@ -55,23 +55,23 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListAccessPolicies" | "list_access_policies" => op_list_access_policies::invoke(context, input).await,
-        "ListApplications" | "list_applications" => op_list_applications::invoke(context, input).await,
-        "ListAssetModelCompositeModels" | "list_asset_model_composite_models" => op_list_asset_model_composite_models::invoke(context, input).await,
-        "ListAssetModelProperties" | "list_asset_model_properties" => op_list_asset_model_properties::invoke(context, input).await,
-        "ListAssetModels" | "list_asset_models" => op_list_asset_models::invoke(context, input).await,
-        "ListAssetProperties" | "list_asset_properties" => op_list_asset_properties::invoke(context, input).await,
-        "ListAssets" | "list_assets" => op_list_assets::invoke(context, input).await,
-        "ListComputationModels" | "list_computation_models" => op_list_computation_models::invoke(context, input).await,
-        "ListDashboards" | "list_dashboards" => op_list_dashboards::invoke(context, input).await,
-        "ListDatasets" | "list_datasets" => op_list_datasets::invoke(context, input).await,
-        "ListGateways" | "list_gateways" => op_list_gateways::invoke(context, input).await,
-        "ListPipelines" | "list_pipelines" => op_list_pipelines::invoke(context, input).await,
-        "ListPortals" | "list_portals" => op_list_portals::invoke(context, input).await,
-        "ListProjects" | "list_projects" => op_list_projects::invoke(context, input).await,
-        "ListTasks" | "list_tasks" => op_list_tasks::invoke(context, input).await,
-        "ListTimeSeries" | "list_time_series" => op_list_time_series::invoke(context, input).await,
-        "ListWorkspaces" | "list_workspaces" => op_list_workspaces::invoke(context, input).await,
+        "ListAccessPolicies" | "list_access_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_access_policies::invoke(context, input)); future.await }
+        "ListApplications" | "list_applications" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_applications::invoke(context, input)); future.await }
+        "ListAssetModelCompositeModels" | "list_asset_model_composite_models" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_asset_model_composite_models::invoke(context, input)); future.await }
+        "ListAssetModelProperties" | "list_asset_model_properties" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_asset_model_properties::invoke(context, input)); future.await }
+        "ListAssetModels" | "list_asset_models" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_asset_models::invoke(context, input)); future.await }
+        "ListAssetProperties" | "list_asset_properties" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_asset_properties::invoke(context, input)); future.await }
+        "ListAssets" | "list_assets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_assets::invoke(context, input)); future.await }
+        "ListComputationModels" | "list_computation_models" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_computation_models::invoke(context, input)); future.await }
+        "ListDashboards" | "list_dashboards" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_dashboards::invoke(context, input)); future.await }
+        "ListDatasets" | "list_datasets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_datasets::invoke(context, input)); future.await }
+        "ListGateways" | "list_gateways" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_gateways::invoke(context, input)); future.await }
+        "ListPipelines" | "list_pipelines" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_pipelines::invoke(context, input)); future.await }
+        "ListPortals" | "list_portals" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_portals::invoke(context, input)); future.await }
+        "ListProjects" | "list_projects" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_projects::invoke(context, input)); future.await }
+        "ListTasks" | "list_tasks" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tasks::invoke(context, input)); future.await }
+        "ListTimeSeries" | "list_time_series" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_time_series::invoke(context, input)); future.await }
+        "ListWorkspaces" | "list_workspaces" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_workspaces::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "iotsitewise"))),
     }
 }

@@ -1,3 +1,5 @@
+#[path = "postgres_support/catalog_store.rs"]
+mod catalog_store;
 mod postgres_support;
 
 use std::time::Duration;
@@ -49,7 +51,7 @@ async fn restart_in<T>(
     let seeded = seed(&store).await;
     store.close().await;
     seeded?;
-    let reopened = PgStore::open(&url, PgWriteConfig::default()).await?;
+    let reopened = crate::catalog_store::open_store(&url, PgWriteConfig::default()).await?;
     let result = check(&reopened).await;
     reopened.close().await;
     result

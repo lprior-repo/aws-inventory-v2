@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeTextTranslationJob" | "describe_text_translation_job" => op_describe_text_translation_job::invoke(context, input).await,
-        "ListParallelData" | "list_parallel_data" => op_list_parallel_data::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
-        "ListTerminologies" | "list_terminologies" => op_list_terminologies::invoke(context, input).await,
-        "ListTextTranslationJobs" | "list_text_translation_jobs" => op_list_text_translation_jobs::invoke(context, input).await,
+        "DescribeTextTranslationJob" | "describe_text_translation_job" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_text_translation_job::invoke(context, input)); future.await }
+        "ListParallelData" | "list_parallel_data" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_parallel_data::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
+        "ListTerminologies" | "list_terminologies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_terminologies::invoke(context, input)); future.await }
+        "ListTextTranslationJobs" | "list_text_translation_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_text_translation_jobs::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "translate"))),
     }
 }

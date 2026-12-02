@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListDataSources" | "list_data_sources" => op_list_data_sources::invoke(context, input).await,
-        "ListDomains" | "list_domains" => op_list_domains::invoke(context, input).await,
-        "ListEnvironmentProfiles" | "list_environment_profiles" => op_list_environment_profiles::invoke(context, input).await,
-        "ListEnvironments" | "list_environments" => op_list_environments::invoke(context, input).await,
-        "ListProjectProfiles" | "list_project_profiles" => op_list_project_profiles::invoke(context, input).await,
-        "ListProjects" | "list_projects" => op_list_projects::invoke(context, input).await,
+        "ListDataSources" | "list_data_sources" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_data_sources::invoke(context, input)); future.await }
+        "ListDomains" | "list_domains" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_domains::invoke(context, input)); future.await }
+        "ListEnvironmentProfiles" | "list_environment_profiles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_environment_profiles::invoke(context, input)); future.await }
+        "ListEnvironments" | "list_environments" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_environments::invoke(context, input)); future.await }
+        "ListProjectProfiles" | "list_project_profiles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_project_profiles::invoke(context, input)); future.await }
+        "ListProjects" | "list_projects" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_projects::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "datazone"))),
     }
 }

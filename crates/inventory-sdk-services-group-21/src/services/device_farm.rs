@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListDeviceInstances" | "list_device_instances" => op_list_device_instances::invoke(context, input).await,
-        "ListInstanceProfiles" | "list_instance_profiles" => op_list_instance_profiles::invoke(context, input).await,
-        "ListTestGridProjects" | "list_test_grid_projects" => op_list_test_grid_projects::invoke(context, input).await,
-        "ListVPCEConfigurations" | "list_vpce_configurations" => op_list_vpce_configurations::invoke(context, input).await,
+        "ListDeviceInstances" | "list_device_instances" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_device_instances::invoke(context, input)); future.await }
+        "ListInstanceProfiles" | "list_instance_profiles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_instance_profiles::invoke(context, input)); future.await }
+        "ListTestGridProjects" | "list_test_grid_projects" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_test_grid_projects::invoke(context, input)); future.await }
+        "ListVPCEConfigurations" | "list_vpce_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_vpce_configurations::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "device-farm"))),
     }
 }

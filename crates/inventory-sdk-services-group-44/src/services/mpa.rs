@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListApprovalTeams" | "list_approval_teams" => op_list_approval_teams::invoke(context, input).await,
-        "ListIdentitySources" | "list_identity_sources" => op_list_identity_sources::invoke(context, input).await,
+        "ListApprovalTeams" | "list_approval_teams" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_approval_teams::invoke(context, input)); future.await }
+        "ListIdentitySources" | "list_identity_sources" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_identity_sources::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "mpa"))),
     }
 }

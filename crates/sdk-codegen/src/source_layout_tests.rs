@@ -27,12 +27,16 @@ fn declaration(source: &str, name: &str) -> Result<Declaration, Box<dyn std::err
             _ => None,
         })
         .collect();
+    let (builder_methods, deprecated_builder_methods) = builder_methods(&file, name);
+    let deprecated = declaration_is_deprecated(&file, name);
     Ok(Declaration {
         path: PathBuf::from("fixture.rs"),
         item,
         aliases,
-        builder_methods: BTreeSet::new(),
+        builder_methods,
+        deprecated_builder_methods,
         build_fallible: builder_build_fallible(&file, name)?,
+        deprecated,
     })
 }
 
@@ -63,6 +67,8 @@ fn member(name: &str) -> crate::model::FieldModel {
             streaming: false,
         },
         required: false,
+        deprecated: false,
+        setter_deprecated: false,
     }
 }
 
@@ -78,6 +84,7 @@ fn shape(name: &str, sdk_type: &str, members: Vec<crate::model::FieldModel>) -> 
         streaming: false,
         enum_values: Vec::new(),
         build_fallible: false,
+        deprecated: false,
     }
 }
 
@@ -87,6 +94,7 @@ fn get_analyzer() -> SdkOperation {
         module: "get_analyzer".to_owned(),
         input_type: "GetAnalyzerInput".to_owned(),
         output_type: "GetAnalyzerOutput".to_owned(),
+        deprecated: false,
     }
 }
 
@@ -199,6 +207,7 @@ fn one_smithy_shape_shared_by_distinct_declarations_keeps_every_binding() {
         module: "other".to_owned(),
         input_type: "OtherInput".to_owned(),
         output_type: "OtherOutput".to_owned(),
+        deprecated: false,
     };
     let roots = [
         OperationRoots {
@@ -278,10 +287,12 @@ fn keyword_field_and_boxed_union_payload_are_preserved() -> TestResult {
     let variants = source_variants(&union, &[])?;
     assert_eq!(variants.len(), 2);
     assert_eq!(variants[0].payload_type, None);
-    assert!(variants[1]
-        .payload_type
-        .as_deref()
-        .is_some_and(|payload| payload.contains("Box")));
+    assert!(
+        variants[1]
+            .payload_type
+            .as_deref()
+            .is_some_and(|payload| payload.contains("Box"))
+    );
     Ok(())
 }
 
@@ -295,9 +306,11 @@ fn event_stream_union_keeps_unknown_without_payload() -> TestResult {
     "#;
     let union = declaration(source, "SelectObjectContentEventStream")?;
     let variants = source_variants(&union, &[])?;
-    assert!(variants
-        .iter()
-        .any(|variant| variant.rust_name == "Unknown" && variant.payload_type.is_none()));
+    assert!(
+        variants
+            .iter()
+            .any(|variant| variant.rust_name == "Unknown" && variant.payload_type.is_none())
+    );
     assert!(variants.iter().any(|variant| {
         variant.rust_name == "Records"
             && variant
@@ -320,6 +333,29 @@ fn builder_build_signature_is_recorded_as_fallible() -> TestResult {
     )?;
     assert!(!direct.build_fallible);
     assert!(fallible.build_fallible);
+    Ok(())
+}
+
+#[test]
+fn sdk_deprecation_attributes_are_recorded_on_shapes_and_members() -> TestResult {
+    let declaration = declaration(
+        "#[deprecated] struct Legacy { #[deprecated] pub name: String, pub alias: String }
+         struct LegacyBuilder;
+         impl LegacyBuilder {
+             fn set_name(self, _: Option<String>) -> Self { self }
+             #[deprecated] fn set_alias(self, _: Option<String>) -> Self { self }
+             fn build(self) -> Legacy {
+                 Legacy { name: String::new(), alias: String::new() }
+             }
+         }",
+        "Legacy",
+    )?;
+    let fields = source_fields(&declaration, &[member("name"), member("alias")])?;
+    assert!(declaration.deprecated);
+    assert!(field(&fields, "name")?.deprecated);
+    assert!(!field(&fields, "name")?.setter_deprecated);
+    assert!(!field(&fields, "alias")?.deprecated);
+    assert!(field(&fields, "alias")?.setter_deprecated);
     Ok(())
 }
 

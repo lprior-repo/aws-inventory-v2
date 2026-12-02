@@ -21,6 +21,7 @@ fn verify_wire(
     wire: &crate::sdk_test_support::CapturedRequest,
     page: usize,
     plan: &CallablePlan<'_>,
+    region: &RegionId,
 ) -> TestResult {
     let expected = match page {
         0 => json!({}),
@@ -32,6 +33,15 @@ fn verify_wire(
     assert_eq!(wire.uri.path(), format!("/{}", plan.operation_name()));
     assert_eq!(wire.uri.query(), None);
     assert_eq!(serde_json::from_slice::<Json>(&wire.body)?, expected);
+    let authorization = wire
+        .headers
+        .get(http::header::AUTHORIZATION)
+        .ok_or("IVS SDK authorization header absent")?
+        .to_str()?;
+    assert!(
+        authorization.contains(&format!("/{}/", region.as_str())),
+        "IVS SDK signing scope must use the routed region"
+    );
     Ok(())
 }
 
@@ -129,13 +139,20 @@ impl Scenario {
         let plan = catalog
             .lookup("ivs", case.operation)
             .ok_or("IVS leased plan absent")?;
-        let request = self.request(plan, &lease)?;
         let region = routing::request_region(
             plan,
             lease.scope().region(),
             &self.home,
             lease.scope().branch(),
         )?;
+        let request = self.request(plan, &lease)?;
+        let endpoint = routing::resolve(plan, &region)?;
+        let endpoint_uri = http::Uri::try_from(endpoint.url.as_str())?;
+        assert_eq!(
+            endpoint_uri.host(),
+            Some("ivs.us-east-1.amazonaws.com"),
+            "IVS root must resolve to the expected regional endpoint"
+        );
         let (sdk_page, wire) = crate::sdk_test_support::invoke_replay(
             plan,
             region.as_str(),
@@ -143,7 +160,7 @@ impl Scenario {
             serde_json::to_vec(&body)?,
         )
         .await?;
-        verify_wire(&wire, page, plan)?;
+        verify_wire(&wire, page, plan, &region)?;
         let response = sdk_page.record;
         for row in record::item_records(&response, plan.items())? {
             assert!(

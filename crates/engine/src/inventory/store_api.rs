@@ -50,6 +50,38 @@ pub trait InventoryStore: Send + Sync {
             Ok(leases)
         }
     }
+    fn claim_batch_with_depth(
+        &self,
+        sweep: &SweepId,
+        now_ms: i64,
+        lease_ms: i64,
+        limit: u16,
+    ) -> impl Future<Output = Result<Vec<WorkLease>, StoreError>> + Send {
+        async move {
+            if limit == 0 {
+                return Err(StoreError::Invalid("claim batch limit is zero"));
+            }
+            let Some(first) = self.claim_with_depth(sweep, now_ms, lease_ms).await? else {
+                return Ok(Vec::new());
+            };
+            let rest_limit = limit.saturating_sub(1);
+            if rest_limit == 0 {
+                return Ok(vec![first]);
+            }
+            let rest = match self.claim_batch(sweep, now_ms, lease_ms, rest_limit).await {
+                Ok(rest) => rest,
+                Err(error) => {
+                    self.release_lease(first).await?;
+                    return Err(error);
+                }
+            };
+            let mut leases = Vec::new();
+            leases.push(first);
+            leases.extend(rest);
+            leases.sort_unstable_by(|left, right| left.scope().cmp(right.scope()));
+            Ok(leases)
+        }
+    }
     fn claim_with_depth(
         &self,
         sweep: &SweepId,

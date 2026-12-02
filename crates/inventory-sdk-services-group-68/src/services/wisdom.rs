@@ -37,14 +37,14 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetAssistant" | "get_assistant" => op_get_assistant::invoke(context, input).await,
-        "GetAssistantAssociation" | "get_assistant_association" => op_get_assistant_association::invoke(context, input).await,
-        "GetKnowledgeBase" | "get_knowledge_base" => op_get_knowledge_base::invoke(context, input).await,
-        "ListAssistantAssociations" | "list_assistant_associations" => op_list_assistant_associations::invoke(context, input).await,
-        "ListAssistants" | "list_assistants" => op_list_assistants::invoke(context, input).await,
-        "ListImportJobs" | "list_import_jobs" => op_list_import_jobs::invoke(context, input).await,
-        "ListKnowledgeBases" | "list_knowledge_bases" => op_list_knowledge_bases::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
+        "GetAssistant" | "get_assistant" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_assistant::invoke(context, input)); future.await }
+        "GetAssistantAssociation" | "get_assistant_association" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_assistant_association::invoke(context, input)); future.await }
+        "GetKnowledgeBase" | "get_knowledge_base" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_knowledge_base::invoke(context, input)); future.await }
+        "ListAssistantAssociations" | "list_assistant_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_assistant_associations::invoke(context, input)); future.await }
+        "ListAssistants" | "list_assistants" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_assistants::invoke(context, input)); future.await }
+        "ListImportJobs" | "list_import_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_import_jobs::invoke(context, input)); future.await }
+        "ListKnowledgeBases" | "list_knowledge_bases" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_knowledge_bases::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "wisdom"))),
     }
 }

@@ -181,6 +181,7 @@ pub(crate) fn convert_shape_0014(value: &[aws_sdk_cloudtrail::types::Destination
     Ok(inventory_core::record::Value::List(value.iter().map(|item| super::output_shapes_000::convert_shape_0012(item, next_depth, exclusions, excluded_fields)).collect::<Result<Vec<_>, _>>()?))
 }
 
+#[expect(deprecated, reason = "AWS marks this API deprecated; inventory still exercises it")]
 pub(crate) fn convert_shape_0015(value: &aws_sdk_cloudtrail::types::EventDataStore, depth: usize, exclusions: &inventory_core::record::MemberExclusions, excluded_fields: &[u32]) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
@@ -412,6 +413,7 @@ pub(crate) fn convert_shape_0031(value: &bool, depth: usize) -> Result<inventory
     Ok(inventory_core::record::Value::Bool(*value))
 }
 
+#[expect(deprecated, reason = "AWS marks this API deprecated; inventory still exercises it")]
 pub(crate) fn convert_shape_0032(value: &aws_sdk_cloudtrail::types::Trail, depth: usize, exclusions: &inventory_core::record::MemberExclusions, excluded_fields: &[u32]) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));

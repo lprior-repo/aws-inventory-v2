@@ -42,12 +42,25 @@ async fn wire_request(
         record: input::merge_input(&base, &fields)?,
         region: region.clone(),
     };
-    let replay = SdkReplay::new([ReplayResponse::new(
-        http::StatusCode::OK,
-        http::HeaderMap::new(),
-        bytes::Bytes::new(),
-    )])
-    .await?;
+    let content_type = match plan.protocol() {
+        RuntimeProtocol::AwsJson10 => "application/x-amz-json-1.0",
+        RuntimeProtocol::AwsJson11 => "application/x-amz-json-1.1",
+        RuntimeProtocol::RestJson1 => "application/json",
+        RuntimeProtocol::RestXml => "application/xml",
+        RuntimeProtocol::AwsQuery => "text/xml",
+        RuntimeProtocol::RpcV2Cbor => "application/cbor",
+        _ => return Err("unsupported SDK replay protocol".into()),
+    };
+    let mut headers = http::HeaderMap::new();
+    headers.insert(
+        http::header::CONTENT_TYPE,
+        http::HeaderValue::from_static(content_type),
+    );
+    let body = match plan.protocol() {
+        RuntimeProtocol::RpcV2Cbor => bytes::Bytes::from_static(&[0xa0]),
+        _ => bytes::Bytes::from(serde_json::to_vec(&serde_json::json!({}))?),
+    };
+    let replay = SdkReplay::new([ReplayResponse::new(http::StatusCode::OK, headers, body)]).await?;
     let context = replay
         .context(region.as_str(), plan.service_name(), plan.operation_name())
         .await?;

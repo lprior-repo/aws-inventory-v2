@@ -55,23 +55,23 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeDataset" | "describe_dataset" => op_describe_dataset::invoke(context, input).await,
-        "DescribeEndpoint" | "describe_endpoint" => op_describe_endpoint::invoke(context, input).await,
-        "DescribeFlywheel" | "describe_flywheel" => op_describe_flywheel::invoke(context, input).await,
-        "ListDatasets" | "list_datasets" => op_list_datasets::invoke(context, input).await,
-        "ListDocumentClassificationJobs" | "list_document_classification_jobs" => op_list_document_classification_jobs::invoke(context, input).await,
-        "ListDocumentClassifiers" | "list_document_classifiers" => op_list_document_classifiers::invoke(context, input).await,
-        "ListDominantLanguageDetectionJobs" | "list_dominant_language_detection_jobs" => op_list_dominant_language_detection_jobs::invoke(context, input).await,
-        "ListEndpoints" | "list_endpoints" => op_list_endpoints::invoke(context, input).await,
-        "ListEntitiesDetectionJobs" | "list_entities_detection_jobs" => op_list_entities_detection_jobs::invoke(context, input).await,
-        "ListEntityRecognizers" | "list_entity_recognizers" => op_list_entity_recognizers::invoke(context, input).await,
-        "ListEventsDetectionJobs" | "list_events_detection_jobs" => op_list_events_detection_jobs::invoke(context, input).await,
-        "ListFlywheels" | "list_flywheels" => op_list_flywheels::invoke(context, input).await,
-        "ListKeyPhrasesDetectionJobs" | "list_key_phrases_detection_jobs" => op_list_key_phrases_detection_jobs::invoke(context, input).await,
-        "ListPiiEntitiesDetectionJobs" | "list_pii_entities_detection_jobs" => op_list_pii_entities_detection_jobs::invoke(context, input).await,
-        "ListSentimentDetectionJobs" | "list_sentiment_detection_jobs" => op_list_sentiment_detection_jobs::invoke(context, input).await,
-        "ListTargetedSentimentDetectionJobs" | "list_targeted_sentiment_detection_jobs" => op_list_targeted_sentiment_detection_jobs::invoke(context, input).await,
-        "ListTopicsDetectionJobs" | "list_topics_detection_jobs" => op_list_topics_detection_jobs::invoke(context, input).await,
+        "DescribeDataset" | "describe_dataset" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_dataset::invoke(context, input)); future.await }
+        "DescribeEndpoint" | "describe_endpoint" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_endpoint::invoke(context, input)); future.await }
+        "DescribeFlywheel" | "describe_flywheel" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_flywheel::invoke(context, input)); future.await }
+        "ListDatasets" | "list_datasets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_datasets::invoke(context, input)); future.await }
+        "ListDocumentClassificationJobs" | "list_document_classification_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_document_classification_jobs::invoke(context, input)); future.await }
+        "ListDocumentClassifiers" | "list_document_classifiers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_document_classifiers::invoke(context, input)); future.await }
+        "ListDominantLanguageDetectionJobs" | "list_dominant_language_detection_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_dominant_language_detection_jobs::invoke(context, input)); future.await }
+        "ListEndpoints" | "list_endpoints" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_endpoints::invoke(context, input)); future.await }
+        "ListEntitiesDetectionJobs" | "list_entities_detection_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_entities_detection_jobs::invoke(context, input)); future.await }
+        "ListEntityRecognizers" | "list_entity_recognizers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_entity_recognizers::invoke(context, input)); future.await }
+        "ListEventsDetectionJobs" | "list_events_detection_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_events_detection_jobs::invoke(context, input)); future.await }
+        "ListFlywheels" | "list_flywheels" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_flywheels::invoke(context, input)); future.await }
+        "ListKeyPhrasesDetectionJobs" | "list_key_phrases_detection_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_key_phrases_detection_jobs::invoke(context, input)); future.await }
+        "ListPiiEntitiesDetectionJobs" | "list_pii_entities_detection_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_pii_entities_detection_jobs::invoke(context, input)); future.await }
+        "ListSentimentDetectionJobs" | "list_sentiment_detection_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_sentiment_detection_jobs::invoke(context, input)); future.await }
+        "ListTargetedSentimentDetectionJobs" | "list_targeted_sentiment_detection_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_targeted_sentiment_detection_jobs::invoke(context, input)); future.await }
+        "ListTopicsDetectionJobs" | "list_topics_detection_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_topics_detection_jobs::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "comprehend"))),
     }
 }

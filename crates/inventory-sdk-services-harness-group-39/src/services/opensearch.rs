@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "AddDirectQueryDataSource" | "add_direct_query_data_source" => op_add_direct_query_data_source::invoke(context, input).await,
-        "CreateApplication" | "create_application" => op_create_application::invoke(context, input).await,
-        "CreateDomain" | "create_domain" => op_create_domain::invoke(context, input).await,
-        "CreateVpcEndpoint" | "create_vpc_endpoint" => op_create_vpc_endpoint::invoke(context, input).await,
+        "AddDirectQueryDataSource" | "add_direct_query_data_source" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_add_direct_query_data_source::invoke(context, input)); future.await }
+        "CreateApplication" | "create_application" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_application::invoke(context, input)); future.await }
+        "CreateDomain" | "create_domain" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_domain::invoke(context, input)); future.await }
+        "CreateVpcEndpoint" | "create_vpc_endpoint" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_vpc_endpoint::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "opensearch"))),
     }
 }

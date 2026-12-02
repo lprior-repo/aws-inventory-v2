@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeComponent" | "describe_component" => op_describe_component::invoke(context, input).await,
-        "ListClientDevicesAssociatedWithCoreDevice" | "list_client_devices_associated_with_core_device" => op_list_client_devices_associated_with_core_device::invoke(context, input).await,
-        "ListComponentVersions" | "list_component_versions" => op_list_component_versions::invoke(context, input).await,
-        "ListComponents" | "list_components" => op_list_components::invoke(context, input).await,
-        "ListCoreDevices" | "list_core_devices" => op_list_core_devices::invoke(context, input).await,
-        "ListDeployments" | "list_deployments" => op_list_deployments::invoke(context, input).await,
+        "DescribeComponent" | "describe_component" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_component::invoke(context, input)); future.await }
+        "ListClientDevicesAssociatedWithCoreDevice" | "list_client_devices_associated_with_core_device" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_client_devices_associated_with_core_device::invoke(context, input)); future.await }
+        "ListComponentVersions" | "list_component_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_component_versions::invoke(context, input)); future.await }
+        "ListComponents" | "list_components" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_components::invoke(context, input)); future.await }
+        "ListCoreDevices" | "list_core_devices" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_core_devices::invoke(context, input)); future.await }
+        "ListDeployments" | "list_deployments" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_deployments::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "greengrassv2"))),
     }
 }

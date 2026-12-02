@@ -57,24 +57,24 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeIntegrations" | "describe_integrations" => op_describe_integrations::invoke(context, input).await,
-        "GetDatabases" | "get_databases" => op_get_databases::invoke(context, input).await,
-        "GetSecurityConfigurations" | "get_security_configurations" => op_get_security_configurations::invoke(context, input).await,
-        "GetTriggers" | "get_triggers" => op_get_triggers::invoke(context, input).await,
-        "ListBlueprints" | "list_blueprints" => op_list_blueprints::invoke(context, input).await,
-        "ListCrawlers" | "list_crawlers" => op_list_crawlers::invoke(context, input).await,
-        "ListDataQualityEvaluationConfigs" | "list_data_quality_evaluation_configs" => op_list_data_quality_evaluation_configs::invoke(context, input).await,
-        "ListDataQualityRulesets" | "list_data_quality_rulesets" => op_list_data_quality_rulesets::invoke(context, input).await,
-        "ListDevEndpoints" | "list_dev_endpoints" => op_list_dev_endpoints::invoke(context, input).await,
-        "ListGlossaries" | "list_glossaries" => op_list_glossaries::invoke(context, input).await,
-        "ListGlossaryTerms" | "list_glossary_terms" => op_list_glossary_terms::invoke(context, input).await,
-        "ListJobs" | "list_jobs" => op_list_jobs::invoke(context, input).await,
-        "ListMLTransforms" | "list_ml_transforms" => op_list_ml_transforms::invoke(context, input).await,
-        "ListRegistries" | "list_registries" => op_list_registries::invoke(context, input).await,
-        "ListSchemaVersions" | "list_schema_versions" => op_list_schema_versions::invoke(context, input).await,
-        "ListSchemas" | "list_schemas" => op_list_schemas::invoke(context, input).await,
-        "ListUsageProfiles" | "list_usage_profiles" => op_list_usage_profiles::invoke(context, input).await,
-        "ListWorkflows" | "list_workflows" => op_list_workflows::invoke(context, input).await,
+        "DescribeIntegrations" | "describe_integrations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_integrations::invoke(context, input)); future.await }
+        "GetDatabases" | "get_databases" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_databases::invoke(context, input)); future.await }
+        "GetSecurityConfigurations" | "get_security_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_security_configurations::invoke(context, input)); future.await }
+        "GetTriggers" | "get_triggers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_triggers::invoke(context, input)); future.await }
+        "ListBlueprints" | "list_blueprints" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_blueprints::invoke(context, input)); future.await }
+        "ListCrawlers" | "list_crawlers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_crawlers::invoke(context, input)); future.await }
+        "ListDataQualityEvaluationConfigs" | "list_data_quality_evaluation_configs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_data_quality_evaluation_configs::invoke(context, input)); future.await }
+        "ListDataQualityRulesets" | "list_data_quality_rulesets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_data_quality_rulesets::invoke(context, input)); future.await }
+        "ListDevEndpoints" | "list_dev_endpoints" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_dev_endpoints::invoke(context, input)); future.await }
+        "ListGlossaries" | "list_glossaries" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_glossaries::invoke(context, input)); future.await }
+        "ListGlossaryTerms" | "list_glossary_terms" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_glossary_terms::invoke(context, input)); future.await }
+        "ListJobs" | "list_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_jobs::invoke(context, input)); future.await }
+        "ListMLTransforms" | "list_ml_transforms" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_ml_transforms::invoke(context, input)); future.await }
+        "ListRegistries" | "list_registries" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_registries::invoke(context, input)); future.await }
+        "ListSchemaVersions" | "list_schema_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_schema_versions::invoke(context, input)); future.await }
+        "ListSchemas" | "list_schemas" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_schemas::invoke(context, input)); future.await }
+        "ListUsageProfiles" | "list_usage_profiles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_usage_profiles::invoke(context, input)); future.await }
+        "ListWorkflows" | "list_workflows" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_workflows::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "glue"))),
     }
 }

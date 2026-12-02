@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListDataGrants" | "list_data_grants" => op_list_data_grants::invoke(context, input).await,
-        "ListDataSetRevisions" | "list_data_set_revisions" => op_list_data_set_revisions::invoke(context, input).await,
-        "ListDataSets" | "list_data_sets" => op_list_data_sets::invoke(context, input).await,
-        "ListEventActions" | "list_event_actions" => op_list_event_actions::invoke(context, input).await,
-        "ListReceivedDataGrants" | "list_received_data_grants" => op_list_received_data_grants::invoke(context, input).await,
-        "ListRevisionAssets" | "list_revision_assets" => op_list_revision_assets::invoke(context, input).await,
+        "ListDataGrants" | "list_data_grants" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_data_grants::invoke(context, input)); future.await }
+        "ListDataSetRevisions" | "list_data_set_revisions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_data_set_revisions::invoke(context, input)); future.await }
+        "ListDataSets" | "list_data_sets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_data_sets::invoke(context, input)); future.await }
+        "ListEventActions" | "list_event_actions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_event_actions::invoke(context, input)); future.await }
+        "ListReceivedDataGrants" | "list_received_data_grants" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_received_data_grants::invoke(context, input)); future.await }
+        "ListRevisionAssets" | "list_revision_assets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_revision_assets::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "dataexchange"))),
     }
 }

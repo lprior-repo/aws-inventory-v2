@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeFHIRDatastore" | "describe_fhir_datastore" => op_describe_fhir_datastore::invoke(context, input).await,
-        "ListDataTransformationProfileVersions" | "list_data_transformation_profile_versions" => op_list_data_transformation_profile_versions::invoke(context, input).await,
-        "ListDataTransformationProfiles" | "list_data_transformation_profiles" => op_list_data_transformation_profiles::invoke(context, input).await,
-        "ListFHIRDatastores" | "list_fhir_datastores" => op_list_fhir_datastores::invoke(context, input).await,
+        "DescribeFHIRDatastore" | "describe_fhir_datastore" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_fhir_datastore::invoke(context, input)); future.await }
+        "ListDataTransformationProfileVersions" | "list_data_transformation_profile_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_data_transformation_profile_versions::invoke(context, input)); future.await }
+        "ListDataTransformationProfiles" | "list_data_transformation_profiles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_data_transformation_profiles::invoke(context, input)); future.await }
+        "ListFHIRDatastores" | "list_fhir_datastores" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_fhir_datastores::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "healthlake"))),
     }
 }

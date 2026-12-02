@@ -17,7 +17,9 @@ pub async fn run(
 ) -> Result<Value> {
     let url = DatabaseUrl::parse(database)?;
     let bytes = read_catalog(catalog)?;
-    let store = open_current(&url, write_config_from_env()?, &bytes).await?;
+    let runtime = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&bytes)?;
+    let store = PgStore::open(&url, write_config_from_env()?, &runtime).await?;
+    let store = open_current(store, &runtime).await?;
     let result = rebuild(&store, graph_url, graph_name).await;
     store.close().await;
     result

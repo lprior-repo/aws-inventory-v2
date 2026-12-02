@@ -126,7 +126,7 @@ async fn seed(
     for case in cases {
         let plan = catalog
             .lookup(case.service, case.operation)
-            .ok_or("root plan absent")?;
+            .ok_or_else(|| format!("root plan absent for {}.{}", case.service, case.operation))?;
         assert_eq!(plan.kind().as_str(), case.kind);
         let region = if plan.scope() == PlanScope::Account {
             Region::Global
@@ -175,7 +175,6 @@ async fn consume(
     let fields = cursor.request_fields(plan.pagination())?;
     let region =
         routing::request_region(plan, lease.scope().region(), home, lease.scope().branch())?;
-    let _endpoint = routing::resolve(plan, &region)?;
     let actual = input::merge_input(&base, &fields)?;
     let body = cbor::response(plan, &response(case, page)?)?;
     let content_type = match plan.protocol() {
@@ -209,13 +208,10 @@ async fn consume(
         crate::sdk_test_support::value_from_record(&actual)?,
     )
     .await?;
-    let wire = replay
-        .finish()
-        .await?
-        .into_iter()
-        .next()
-        .ok_or("SDK root request absent")?;
-    verify_wire(case, page, &wire)?;
+    let requests = replay.finish().await?;
+    assert_eq!(requests.len(), 1, "expected exactly one SDK root request");
+    let wire = requests.first().ok_or("SDK root request absent")?;
+    verify_wire(case, page, wire)?;
     let response = sdk_page.record;
     let (observations, children) = child::policy_dfgk_tests::project_children(
         catalog,

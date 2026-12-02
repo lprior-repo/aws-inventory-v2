@@ -49,8 +49,8 @@ async fn given_native_proton_stages_when_rooted_projected_and_reopened_per_page_
             )
             .ok_or("persisted reviewed plan absent")?;
         let request = wire_request(plan, &lease, &home)?;
-        let request_name = field_text(&request.record, "TemplateName")?.map(str::to_owned);
-        let major = field_text(&request.record, "MajorVersion")?.map(str::to_owned);
+        let request_name = field_text(&request.record, "templateName")?.map(str::to_owned);
+        let major = field_text(&request.record, "majorVersion")?.map(str::to_owned);
         assert!(
             seen.insert((
                 plan.operation_name().to_owned(),

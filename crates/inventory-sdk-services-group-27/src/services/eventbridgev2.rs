@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeEventBus" | "describe_event_bus" => op_describe_event_bus::invoke(context, input).await,
-        "DescribeEventSource" | "describe_event_source" => op_describe_event_source::invoke(context, input).await,
-        "ListEventBuses" | "list_event_buses" => op_list_event_buses::invoke(context, input).await,
-        "ListEventSources" | "list_event_sources" => op_list_event_sources::invoke(context, input).await,
-        "ListResourcePolicies" | "list_resource_policies" => op_list_resource_policies::invoke(context, input).await,
-        "ListSubscribers" | "list_subscribers" => op_list_subscribers::invoke(context, input).await,
+        "DescribeEventBus" | "describe_event_bus" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_event_bus::invoke(context, input)); future.await }
+        "DescribeEventSource" | "describe_event_source" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_event_source::invoke(context, input)); future.await }
+        "ListEventBuses" | "list_event_buses" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_event_buses::invoke(context, input)); future.await }
+        "ListEventSources" | "list_event_sources" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_event_sources::invoke(context, input)); future.await }
+        "ListResourcePolicies" | "list_resource_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_resource_policies::invoke(context, input)); future.await }
+        "ListSubscribers" | "list_subscribers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_subscribers::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "eventbridgev2"))),
     }
 }

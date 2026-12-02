@@ -1,4 +1,5 @@
 use super::*;
+use crate::record::policy_ac_tests::sdk_request;
 use inventory_core::catalog::runtime::CallablePlan;
 
 pub(super) struct PageContext<'a, 'catalog> {
@@ -73,8 +74,7 @@ impl PageContext<'_, '_> {
             let cursor = Cursor::decode(lease.token())?;
             let fields = cursor.request_fields(plan.pagination())?;
             let actual_request = input::merge_input(&base, &fields)?;
-            let wire =
-                super::super::super::sdk_request(plan, &actual_request, &page.body).await?;
+            let wire = sdk_request(plan, &actual_request, &page.body).await?;
             if service == "cognito-identity-provider" {
                 let target = format!("AWSCognitoIdentityProviderService.{}", case.operation);
                 assert_eq!(
@@ -85,7 +85,7 @@ impl PageContext<'_, '_> {
                 );
             }
             page.wire.assert_matches(&wire)?;
-            let response = decode(plan, &page.body)?;
+            let response = &wire.record;
             let ancestry = DiscoveryContext::decode(lease.context())?;
             let context = child::Context::new(plan, sweep, account, home, consumers);
             let (observations, children) = child::policy_dfgk_tests::project_children(

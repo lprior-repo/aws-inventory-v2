@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateDbInstance" | "create_db_instance" => op_create_db_instance::invoke(context, input).await,
-        "CreateDbParameterGroup" | "create_db_parameter_group" => op_create_db_parameter_group::invoke(context, input).await,
+        "CreateDbInstance" | "create_db_instance" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_db_instance::invoke(context, input)); future.await }
+        "CreateDbParameterGroup" | "create_db_parameter_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_db_parameter_group::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "timestream-influxdb"))),
     }
 }

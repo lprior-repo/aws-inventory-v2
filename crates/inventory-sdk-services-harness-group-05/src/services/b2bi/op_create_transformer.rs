@@ -61,6 +61,7 @@ fn convert_elementposition_456c656d656e74506f736974696f6e_15(value: &inventory_c
 fn convert_elementrequirement_456c656d656e74526571756972656d656e74_18(value: &inventory_core::record::Value) -> Result<aws_sdk_b2bi::types::ElementRequirement, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_b2bi::types::ElementRequirement::from(value.as_str())), _ => Err(input_value_error("ElementRequirement")) } }
 fn convert_x12version_58313256657273696f6e_10(value: &inventory_core::record::Value) -> Result<aws_sdk_b2bi::types::X12Version, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_b2bi::types::X12Version::from(value.as_str())), _ => Err(input_value_error("X12Version")) } }
 fn convert_string_737472696e67_6(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("string")) } }
+#[expect(deprecated, reason = "AWS marks this API deprecated; inventory still exercises it")]
 pub(super) fn convert_create_transformer(output: &aws_sdk_b2bi::operation::create_transformer::CreateTransformerOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
     let mut fields = std::collections::BTreeMap::new();
@@ -127,6 +128,7 @@ pub(super) fn convert_create_transformer(output: &aws_sdk_b2bi::operation::creat
 }
 
 
+#[expect(deprecated, reason = "AWS marks this API deprecated; inventory still exercises it")]
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_transformer();

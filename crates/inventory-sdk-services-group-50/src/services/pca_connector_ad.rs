@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListConnectors" | "list_connectors" => op_list_connectors::invoke(context, input).await,
-        "ListDirectoryRegistrations" | "list_directory_registrations" => op_list_directory_registrations::invoke(context, input).await,
-        "ListServicePrincipalNames" | "list_service_principal_names" => op_list_service_principal_names::invoke(context, input).await,
-        "ListTemplateGroupAccessControlEntries" | "list_template_group_access_control_entries" => op_list_template_group_access_control_entries::invoke(context, input).await,
-        "ListTemplates" | "list_templates" => op_list_templates::invoke(context, input).await,
+        "ListConnectors" | "list_connectors" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_connectors::invoke(context, input)); future.await }
+        "ListDirectoryRegistrations" | "list_directory_registrations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_directory_registrations::invoke(context, input)); future.await }
+        "ListServicePrincipalNames" | "list_service_principal_names" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_service_principal_names::invoke(context, input)); future.await }
+        "ListTemplateGroupAccessControlEntries" | "list_template_group_access_control_entries" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_template_group_access_control_entries::invoke(context, input)); future.await }
+        "ListTemplates" | "list_templates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_templates::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "pca-connector-ad"))),
     }
 }

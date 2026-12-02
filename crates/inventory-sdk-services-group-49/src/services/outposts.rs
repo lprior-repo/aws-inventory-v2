@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetOutpost" | "get_outpost" => op_get_outpost::invoke(context, input).await,
-        "GetSite" | "get_site" => op_get_site::invoke(context, input).await,
-        "ListOutposts" | "list_outposts" => op_list_outposts::invoke(context, input).await,
-        "ListSites" | "list_sites" => op_list_sites::invoke(context, input).await,
+        "GetOutpost" | "get_outpost" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_outpost::invoke(context, input)); future.await }
+        "GetSite" | "get_site" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_site::invoke(context, input)); future.await }
+        "ListOutposts" | "list_outposts" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_outposts::invoke(context, input)); future.await }
+        "ListSites" | "list_sites" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_sites::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "outposts"))),
     }
 }

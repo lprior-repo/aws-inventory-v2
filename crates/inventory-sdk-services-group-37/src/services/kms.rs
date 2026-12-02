@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeCustomKeyStores" | "describe_custom_key_stores" => op_describe_custom_key_stores::invoke(context, input).await,
-        "ListAliases" | "list_aliases" => op_list_aliases::invoke(context, input).await,
-        "ListGrants" | "list_grants" => op_list_grants::invoke(context, input).await,
-        "ListKeyPolicies" | "list_key_policies" => op_list_key_policies::invoke(context, input).await,
-        "ListKeys" | "list_keys" => op_list_keys::invoke(context, input).await,
+        "DescribeCustomKeyStores" | "describe_custom_key_stores" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_custom_key_stores::invoke(context, input)); future.await }
+        "ListAliases" | "list_aliases" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_aliases::invoke(context, input)); future.await }
+        "ListGrants" | "list_grants" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_grants::invoke(context, input)); future.await }
+        "ListKeyPolicies" | "list_key_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_key_policies::invoke(context, input)); future.await }
+        "ListKeys" | "list_keys" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_keys::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "kms"))),
     }
 }

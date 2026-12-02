@@ -22,7 +22,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateEmailContact" | "create_email_contact" => op_create_email_contact::invoke(context, input).await,
+        "CreateEmailContact" | "create_email_contact" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_email_contact::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "notificationscontacts"))),
     }
 }

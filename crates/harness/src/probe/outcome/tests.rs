@@ -96,7 +96,7 @@ fn given_sdk_transport_and_credential_errors_when_classified_then_telemetry_is_r
     );
     assert_eq!(
         super::class(&SweepError::Api(ApiError::EndpointAbsent)),
-        "transport"
+        "endpoint_absent"
     );
     assert_eq!(super::class(&SweepError::Api(ApiError::Timeout)), "timeout");
     assert_eq!(

@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateApi" | "create_api" => op_create_api::invoke(context, input).await,
-        "CreateChannelNamespace" | "create_channel_namespace" => op_create_channel_namespace::invoke(context, input).await,
-        "CreateDomainName" | "create_domain_name" => op_create_domain_name::invoke(context, input).await,
-        "CreateGraphqlApi" | "create_graphql_api" => op_create_graphql_api::invoke(context, input).await,
+        "CreateApi" | "create_api" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_api::invoke(context, input)); future.await }
+        "CreateChannelNamespace" | "create_channel_namespace" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_channel_namespace::invoke(context, input)); future.await }
+        "CreateDomainName" | "create_domain_name" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_domain_name::invoke(context, input)); future.await }
+        "CreateGraphqlApi" | "create_graphql_api" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_graphql_api::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "appsync"))),
     }
 }

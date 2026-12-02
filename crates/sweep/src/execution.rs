@@ -1,4 +1,4 @@
-mod availability;
+pub(crate) mod availability;
 pub(crate) mod bootstrap;
 use bootstrap::{bootstrap_account, discover_regions};
 mod collection;
@@ -25,6 +25,7 @@ mod test_transport;
 mod tests;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tokio::io::AsyncReadExt;
 
 use crate::CredentialSource;
 use futures_util::{StreamExt, stream};
@@ -37,17 +38,15 @@ use inventory_engine::{
     limiter::{ApiExecutor, ExecutorConfig},
 };
 use inventory_sdk_runtime::{
-    Context, ContextOptions, HttpClientOptions, SharedHttpClient, Statistics, StatisticsHandle,
-    shared_http_client,
+    Context, ContextOptions, DEFAULT_MAX_CONNECTIONS, HttpClientOptions, IDLE_TIMEOUT_RANGE,
+    SharedHttpClient, Statistics, StatisticsHandle, shared_http_client,
 };
 
 use super::{ScopeOutcomes, SweepConfig, SweepError, SweepSummary, call, input, record};
 
 const LEASE_MARGIN_MS: u64 = 30_000;
-const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(1);
-const IDLE_TIMEOUT_RANGE: std::ops::RangeInclusive<Duration> =
-    Duration::from_millis(1)..=Duration::from_secs(90);
-const DEFAULT_POOL_IDLE_PER_HOST: usize = 8;
+const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
+const DEFAULT_POOL_IDLE_PER_HOST: usize = 16;
 const DEFAULT_RESPONSE_BODY_LIMIT: usize = 8_388_608;
 const MAX_RESPONSE_BODY_LIMIT: usize = 64 * 1_048_576;
 /// Validate the field registry and generated SDK coverage before creating clients.
@@ -179,11 +178,7 @@ where
 
 impl SweepConfig {
     pub fn validate_transport_overrides(&self) -> Result<(), SweepError> {
-        let max_connections = descriptors::machine_bound(
-            descriptors::soft_open_files(),
-            descriptors::local_port_range(),
-        );
-        pool_settings(self, max_connections).map(|_| ())
+        pool_settings(self).map(|_| ())
     }
 }
 
@@ -191,36 +186,101 @@ async fn transport_options(
     config: &SweepConfig,
     limit: Option<descriptors::SoftLimit>,
 ) -> Result<HttpClientOptions, SweepError> {
-    let max_connections = descriptors::machine_bound(limit, descriptors::local_port_range());
-    let (idle_timeout, max_idle_per_host) = pool_settings(config, max_connections)?;
-    http_client_options(idle_timeout, max_idle_per_host, config.ca_bundle.as_deref()).await
+    let max_connections = connection_limit(limit);
+    let (idle_timeout, max_idle_per_host) = pool_settings(config)?;
+    http_client_options(
+        idle_timeout,
+        max_idle_per_host,
+        max_connections,
+        config.ca_bundle.as_deref(),
+    )
+    .await
 }
 
 pub(super) async fn http_client_options(
     idle_timeout: Duration,
     max_idle_per_host: usize,
+    max_connections: usize,
     ca_bundle: Option<&std::path::Path>,
 ) -> Result<HttpClientOptions, SweepError> {
     let extra_ca_pem = match ca_bundle {
-        Some(path) => Some(
-            tokio::fs::read(path)
+        Some(path) => {
+            const MAX_CA_BUNDLE_BYTES: u64 = 1024 * 1024;
+            let file = tokio::fs::File::open(path)
                 .await
-                .map_err(|_| SweepError::InvalidConfig("CA bundle could not be read"))?,
-        ),
+                .map_err(|_| SweepError::InvalidConfig("CA bundle could not be read"))?;
+            let mut contents = Vec::new();
+            file.take(MAX_CA_BUNDLE_BYTES + 1)
+                .read_to_end(&mut contents)
+                .await
+                .map_err(|_| SweepError::InvalidConfig("CA bundle could not be read"))?;
+            if u64::try_from(contents.len()).is_ok_and(|length| length > MAX_CA_BUNDLE_BYTES) {
+                return Err(SweepError::InvalidConfig("CA bundle exceeds 1 MiB"));
+            }
+            Some(contents)
+        }
         None => None,
     };
     Ok(HttpClientOptions {
         pool_idle_timeout: Some(idle_timeout),
         max_idle_per_host,
+        max_connections,
+        connect_timeout: inventory_sdk_runtime::DEFAULT_CONNECT_TIMEOUT,
         native_roots: true,
         extra_ca_pem,
     })
 }
 
-fn pool_settings(
-    config: &SweepConfig,
-    max_connections: usize,
-) -> Result<(Duration, usize), SweepError> {
+fn connection_limit(limit: Option<descriptors::SoftLimit>) -> usize {
+    let current = raise_nofile_soft_limit(limit);
+    match current {
+        None | Some(descriptors::SoftLimit::Unlimited) => DEFAULT_MAX_CONNECTIONS,
+        Some(descriptors::SoftLimit::Files(files)) => {
+            let available = files.saturating_sub(256);
+            match usize::try_from(available) {
+                Ok(count) => count.clamp(1, DEFAULT_MAX_CONNECTIONS),
+                Err(_) => DEFAULT_MAX_CONNECTIONS,
+            }
+        }
+    }
+}
+
+fn raise_nofile_soft_limit(
+    configured: Option<descriptors::SoftLimit>,
+) -> Option<descriptors::SoftLimit> {
+    use nix::sys::resource::{Resource, getrlimit, setrlimit};
+
+    let (soft, hard) = match getrlimit(Resource::RLIMIT_NOFILE) {
+        Ok(limits) => limits,
+        Err(error) => {
+            tracing::warn!(%error, "could not read NOFILE limits");
+            return configured;
+        }
+    };
+    let after = if soft < hard {
+        match setrlimit(Resource::RLIMIT_NOFILE, hard, hard) {
+            Ok(()) => hard,
+            Err(error) => {
+                tracing::warn!(%error, soft, hard, "could not raise soft NOFILE limit");
+                soft
+            }
+        }
+    } else {
+        soft
+    };
+    tracing::info!(before = soft, hard, after, "NOFILE limits");
+    match configured {
+        Some(descriptors::SoftLimit::Files(files)) if files != soft => {
+            Some(descriptors::SoftLimit::Files(files))
+        }
+        Some(descriptors::SoftLimit::Unlimited) if soft < hard => {
+            Some(descriptors::SoftLimit::Unlimited)
+        }
+        _ => Some(descriptors::SoftLimit::Files(after)),
+    }
+}
+
+fn pool_settings(config: &SweepConfig) -> Result<(Duration, usize), SweepError> {
     let idle_timeout = match config.idle_timeout {
         Some(idle) if !IDLE_TIMEOUT_RANGE.contains(&idle) => {
             return Err(SweepError::InvalidIdleTimeout {
@@ -237,8 +297,14 @@ fn pool_settings(
             return Err(SweepError::InvalidPoolIdlePerHost { given, max: 1 });
         }
         Some(given) => given,
-        None => max_connections.min(DEFAULT_POOL_IDLE_PER_HOST),
+        None => DEFAULT_POOL_IDLE_PER_HOST,
     };
+    if pool_idle_per_host == 0 {
+        return Err(SweepError::InvalidPoolIdlePerHost {
+            given: pool_idle_per_host,
+            max: 1,
+        });
+    }
     Ok((idle_timeout, pool_idle_per_host))
 }
 
@@ -311,7 +377,6 @@ fn validate_shared_transport(
     response_body_limit: usize,
     idle_timeout: Duration,
     idle_per_host: usize,
-    connections: usize,
 ) -> Result<(), SweepError> {
     if !(1..=MAX_RESPONSE_BODY_LIMIT).contains(&response_body_limit) {
         return Err(SweepError::InvalidConfig(
@@ -325,10 +390,10 @@ fn validate_shared_transport(
             max_ms: IDLE_TIMEOUT_RANGE.end().as_millis(),
         });
     }
-    if !(1..=connections).contains(&idle_per_host) {
+    if idle_per_host == 0 {
         return Err(SweepError::InvalidPoolIdlePerHost {
             given: idle_per_host,
-            max: connections,
+            max: 1,
         });
     }
     Ok(())

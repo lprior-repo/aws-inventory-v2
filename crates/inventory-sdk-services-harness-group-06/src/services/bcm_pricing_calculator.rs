@@ -23,7 +23,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateWorkloadEstimate" | "create_workload_estimate" => op_create_workload_estimate::invoke(context, input).await,
+        "CreateWorkloadEstimate" | "create_workload_estimate" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_workload_estimate::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "bcm-pricing-calculator"))),
     }
 }

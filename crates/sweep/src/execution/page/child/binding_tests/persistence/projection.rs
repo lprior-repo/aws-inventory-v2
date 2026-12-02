@@ -113,9 +113,9 @@ pub(in crate::execution::page::child::binding_tests) async fn unbranched_source(
         .lookup("bindings", "ListChildren")
         .ok_or("child plan absent")?;
     let request = super::build_page_request(child, &lease)?;
-    let wire = wire(child, &request).await?;
+    let payload = super::request_payload(&request)?;
     assert_eq!(
-        serde_json::from_slice::<Json>(wire.body())?,
+        payload,
         json!({"OrganizationId":"org-0","EntityId":"owner","Regions":["us-west-2"]})
     );
     apply(

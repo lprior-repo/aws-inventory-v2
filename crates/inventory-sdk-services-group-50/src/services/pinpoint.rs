@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetApp" | "get_app" => op_get_app::invoke(context, input).await,
-        "GetApps" | "get_apps" => op_get_apps::invoke(context, input).await,
-        "GetRecommenderConfiguration" | "get_recommender_configuration" => op_get_recommender_configuration::invoke(context, input).await,
-        "GetRecommenderConfigurations" | "get_recommender_configurations" => op_get_recommender_configurations::invoke(context, input).await,
+        "GetApp" | "get_app" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_app::invoke(context, input)); future.await }
+        "GetApps" | "get_apps" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_apps::invoke(context, input)); future.await }
+        "GetRecommenderConfiguration" | "get_recommender_configuration" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_recommender_configuration::invoke(context, input)); future.await }
+        "GetRecommenderConfigurations" | "get_recommender_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_recommender_configurations::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "pinpoint"))),
     }
 }

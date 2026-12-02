@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListJobs" | "list_jobs" => op_list_jobs::invoke(context, input).await,
-        "ListProjects" | "list_projects" => op_list_projects::invoke(context, input).await,
-        "ListRulesets" | "list_rulesets" => op_list_rulesets::invoke(context, input).await,
-        "ListSchedules" | "list_schedules" => op_list_schedules::invoke(context, input).await,
+        "ListJobs" | "list_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_jobs::invoke(context, input)); future.await }
+        "ListProjects" | "list_projects" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_projects::invoke(context, input)); future.await }
+        "ListRulesets" | "list_rulesets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_rulesets::invoke(context, input)); future.await }
+        "ListSchedules" | "list_schedules" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_schedules::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "databrew"))),
     }
 }

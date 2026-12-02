@@ -14,13 +14,33 @@ const VIEW: &str = "arn:aws:resource-explorer-2:us-east-1:123456789012:view/test
 
 async fn decode(plan: &CallablePlan<'_>, body: &serde_json::Value) -> TestResult<Record> {
     let input = crate::input::root_bindings(plan, None, None)?;
-    let (page, _) = crate::sdk_test_support::invoke_replay(
-        plan,
-        "us-east-1",
-        &input,
-        serde_json::to_vec(body)?,
-    )
-    .await?;
+    decode_input(plan, &input, body).await
+}
+
+async fn decode_parent(
+    plan: &CallablePlan<'_>,
+    parent_arn: &str,
+    body: &serde_json::Value,
+) -> TestResult<Record> {
+    let fields = crate::sdk_test_support::production_fields()?;
+    let field = fields.id("resourceArn").ok_or("resourceArn field absent")?;
+    let input = Record::encode(&inventory_core::record::Value::Map(
+        std::collections::BTreeMap::from([(
+            inventory_core::record::Key::Field(field),
+            inventory_core::record::Value::Text(parent_arn.to_owned()),
+        )]),
+    ))?;
+    decode_input(plan, &input, body).await
+}
+
+async fn decode_input(
+    plan: &CallablePlan<'_>,
+    input: &Record,
+    body: &serde_json::Value,
+) -> TestResult<Record> {
+    let (page, _) =
+        crate::sdk_test_support::invoke_replay(plan, "us-east-1", input, serde_json::to_vec(body)?)
+            .await?;
     Ok(page.record)
 }
 
@@ -137,7 +157,8 @@ async fn verify_case(
         else {
             return Err("tag endpoint plan purpose absent".into());
         };
-        let endpoint_record = decode(endpoint, &serde_json::json!({"Tags": tags})).await?;
+        let endpoint_record =
+            decode_parent(endpoint, INDEX, &serde_json::json!({"Tags": tags})).await?;
         let separate = record::tag_observation(&endpoint_record, &owner_index, endpoint_tags)?;
         assert_eq!(inline, &separate, "skipping the call must not change tags");
     }

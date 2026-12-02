@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateAccessor" | "create_accessor" => op_create_accessor::invoke(context, input).await,
-        "CreateNetwork" | "create_network" => op_create_network::invoke(context, input).await,
-        "GetAccessor" | "get_accessor" => op_get_accessor::invoke(context, input).await,
-        "GetMember" | "get_member" => op_get_member::invoke(context, input).await,
-        "GetNetwork" | "get_network" => op_get_network::invoke(context, input).await,
+        "CreateAccessor" | "create_accessor" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_accessor::invoke(context, input)); future.await }
+        "CreateNetwork" | "create_network" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_network::invoke(context, input)); future.await }
+        "GetAccessor" | "get_accessor" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_accessor::invoke(context, input)); future.await }
+        "GetMember" | "get_member" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_member::invoke(context, input)); future.await }
+        "GetNetwork" | "get_network" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_network::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "managedblockchain"))),
     }
 }

@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use crate::HarnessError;
 use crate::json::canonical;
 
-pub const MAX_SOURCE_FILES: usize = 4_096;
+pub const MAX_SOURCE_FILES: usize = 16_384;
 
 pub const MAX_SOURCE_BYTES: u64 = 96 * 1024 * 1024;
 

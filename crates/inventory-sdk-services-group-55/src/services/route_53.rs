@@ -55,23 +55,23 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetDNSSEC" | "get_dnssec" => op_get_dnssec::invoke(context, input).await,
-        "GetHealthCheck" | "get_health_check" => op_get_health_check::invoke(context, input).await,
-        "GetHostedZone" | "get_hosted_zone" => op_get_hosted_zone::invoke(context, input).await,
-        "GetQueryLoggingConfig" | "get_query_logging_config" => op_get_query_logging_config::invoke(context, input).await,
-        "GetReusableDelegationSet" | "get_reusable_delegation_set" => op_get_reusable_delegation_set::invoke(context, input).await,
-        "GetTrafficPolicyInstance" | "get_traffic_policy_instance" => op_get_traffic_policy_instance::invoke(context, input).await,
-        "ListCidrCollections" | "list_cidr_collections" => op_list_cidr_collections::invoke(context, input).await,
-        "ListCidrLocations" | "list_cidr_locations" => op_list_cidr_locations::invoke(context, input).await,
-        "ListHealthChecks" | "list_health_checks" => op_list_health_checks::invoke(context, input).await,
-        "ListHostedZones" | "list_hosted_zones" => op_list_hosted_zones::invoke(context, input).await,
-        "ListHostedZonesByName" | "list_hosted_zones_by_name" => op_list_hosted_zones_by_name::invoke(context, input).await,
-        "ListQueryLoggingConfigs" | "list_query_logging_configs" => op_list_query_logging_configs::invoke(context, input).await,
-        "ListReusableDelegationSets" | "list_reusable_delegation_sets" => op_list_reusable_delegation_sets::invoke(context, input).await,
-        "ListTrafficPolicies" | "list_traffic_policies" => op_list_traffic_policies::invoke(context, input).await,
-        "ListTrafficPolicyInstances" | "list_traffic_policy_instances" => op_list_traffic_policy_instances::invoke(context, input).await,
-        "ListTrafficPolicyInstancesByHostedZone" | "list_traffic_policy_instances_by_hosted_zone" => op_list_traffic_policy_instances_by_hosted_zone::invoke(context, input).await,
-        "ListTrafficPolicyInstancesByPolicy" | "list_traffic_policy_instances_by_policy" => op_list_traffic_policy_instances_by_policy::invoke(context, input).await,
+        "GetDNSSEC" | "get_dnssec" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_dnssec::invoke(context, input)); future.await }
+        "GetHealthCheck" | "get_health_check" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_health_check::invoke(context, input)); future.await }
+        "GetHostedZone" | "get_hosted_zone" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_hosted_zone::invoke(context, input)); future.await }
+        "GetQueryLoggingConfig" | "get_query_logging_config" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_query_logging_config::invoke(context, input)); future.await }
+        "GetReusableDelegationSet" | "get_reusable_delegation_set" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_reusable_delegation_set::invoke(context, input)); future.await }
+        "GetTrafficPolicyInstance" | "get_traffic_policy_instance" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_traffic_policy_instance::invoke(context, input)); future.await }
+        "ListCidrCollections" | "list_cidr_collections" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_cidr_collections::invoke(context, input)); future.await }
+        "ListCidrLocations" | "list_cidr_locations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_cidr_locations::invoke(context, input)); future.await }
+        "ListHealthChecks" | "list_health_checks" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_health_checks::invoke(context, input)); future.await }
+        "ListHostedZones" | "list_hosted_zones" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_hosted_zones::invoke(context, input)); future.await }
+        "ListHostedZonesByName" | "list_hosted_zones_by_name" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_hosted_zones_by_name::invoke(context, input)); future.await }
+        "ListQueryLoggingConfigs" | "list_query_logging_configs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_query_logging_configs::invoke(context, input)); future.await }
+        "ListReusableDelegationSets" | "list_reusable_delegation_sets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_reusable_delegation_sets::invoke(context, input)); future.await }
+        "ListTrafficPolicies" | "list_traffic_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_traffic_policies::invoke(context, input)); future.await }
+        "ListTrafficPolicyInstances" | "list_traffic_policy_instances" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_traffic_policy_instances::invoke(context, input)); future.await }
+        "ListTrafficPolicyInstancesByHostedZone" | "list_traffic_policy_instances_by_hosted_zone" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_traffic_policy_instances_by_hosted_zone::invoke(context, input)); future.await }
+        "ListTrafficPolicyInstancesByPolicy" | "list_traffic_policy_instances_by_policy" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_traffic_policy_instances_by_policy::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "route-53"))),
     }
 }

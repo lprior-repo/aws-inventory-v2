@@ -49,20 +49,20 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeBackups" | "describe_backups" => op_describe_backups::invoke(context, input).await,
-        "DescribeClusterPeers" | "describe_cluster_peers" => op_describe_cluster_peers::invoke(context, input).await,
-        "DescribeDataRepositoryAssociations" | "describe_data_repository_associations" => op_describe_data_repository_associations::invoke(context, input).await,
-        "DescribeDataRepositoryTasks" | "describe_data_repository_tasks" => op_describe_data_repository_tasks::invoke(context, input).await,
-        "DescribeFileCaches" | "describe_file_caches" => op_describe_file_caches::invoke(context, input).await,
-        "DescribeFileSystems" | "describe_file_systems" => op_describe_file_systems::invoke(context, input).await,
-        "DescribeS3AccessPointAttachments" | "describe_s3_access_point_attachments" => op_describe_s3_access_point_attachments::invoke(context, input).await,
-        "DescribeSnapmirrorPolicies" | "describe_snapmirror_policies" => op_describe_snapmirror_policies::invoke(context, input).await,
-        "DescribeSnapmirrorRelationships" | "describe_snapmirror_relationships" => op_describe_snapmirror_relationships::invoke(context, input).await,
-        "DescribeSnapshotPolicies" | "describe_snapshot_policies" => op_describe_snapshot_policies::invoke(context, input).await,
-        "DescribeSnapshots" | "describe_snapshots" => op_describe_snapshots::invoke(context, input).await,
-        "DescribeStorageVirtualMachinePeers" | "describe_storage_virtual_machine_peers" => op_describe_storage_virtual_machine_peers::invoke(context, input).await,
-        "DescribeStorageVirtualMachines" | "describe_storage_virtual_machines" => op_describe_storage_virtual_machines::invoke(context, input).await,
-        "DescribeVolumes" | "describe_volumes" => op_describe_volumes::invoke(context, input).await,
+        "DescribeBackups" | "describe_backups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_backups::invoke(context, input)); future.await }
+        "DescribeClusterPeers" | "describe_cluster_peers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_cluster_peers::invoke(context, input)); future.await }
+        "DescribeDataRepositoryAssociations" | "describe_data_repository_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_data_repository_associations::invoke(context, input)); future.await }
+        "DescribeDataRepositoryTasks" | "describe_data_repository_tasks" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_data_repository_tasks::invoke(context, input)); future.await }
+        "DescribeFileCaches" | "describe_file_caches" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_file_caches::invoke(context, input)); future.await }
+        "DescribeFileSystems" | "describe_file_systems" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_file_systems::invoke(context, input)); future.await }
+        "DescribeS3AccessPointAttachments" | "describe_s3_access_point_attachments" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_s3_access_point_attachments::invoke(context, input)); future.await }
+        "DescribeSnapmirrorPolicies" | "describe_snapmirror_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_snapmirror_policies::invoke(context, input)); future.await }
+        "DescribeSnapmirrorRelationships" | "describe_snapmirror_relationships" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_snapmirror_relationships::invoke(context, input)); future.await }
+        "DescribeSnapshotPolicies" | "describe_snapshot_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_snapshot_policies::invoke(context, input)); future.await }
+        "DescribeSnapshots" | "describe_snapshots" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_snapshots::invoke(context, input)); future.await }
+        "DescribeStorageVirtualMachinePeers" | "describe_storage_virtual_machine_peers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_storage_virtual_machine_peers::invoke(context, input)); future.await }
+        "DescribeStorageVirtualMachines" | "describe_storage_virtual_machines" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_storage_virtual_machines::invoke(context, input)); future.await }
+        "DescribeVolumes" | "describe_volumes" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_volumes::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "fsx"))),
     }
 }

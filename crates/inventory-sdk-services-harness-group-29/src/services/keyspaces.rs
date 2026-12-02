@@ -26,9 +26,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateKeyspace" | "create_keyspace" => op_create_keyspace::invoke(context, input).await,
-        "CreateTable" | "create_table" => op_create_table::invoke(context, input).await,
-        "CreateType" | "create_type" => op_create_type::invoke(context, input).await,
+        "CreateKeyspace" | "create_keyspace" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_keyspace::invoke(context, input)); future.await }
+        "CreateTable" | "create_table" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_table::invoke(context, input)); future.await }
+        "CreateType" | "create_type" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_type::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "keyspaces"))),
     }
 }

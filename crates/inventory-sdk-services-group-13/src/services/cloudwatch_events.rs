@@ -43,17 +43,17 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeApiDestination" | "describe_api_destination" => op_describe_api_destination::invoke(context, input).await,
-        "DescribeArchive" | "describe_archive" => op_describe_archive::invoke(context, input).await,
-        "DescribeConnection" | "describe_connection" => op_describe_connection::invoke(context, input).await,
-        "DescribeEventBus" | "describe_event_bus" => op_describe_event_bus::invoke(context, input).await,
-        "ListApiDestinations" | "list_api_destinations" => op_list_api_destinations::invoke(context, input).await,
-        "ListArchives" | "list_archives" => op_list_archives::invoke(context, input).await,
-        "ListConnections" | "list_connections" => op_list_connections::invoke(context, input).await,
-        "ListEventBuses" | "list_event_buses" => op_list_event_buses::invoke(context, input).await,
-        "ListEventSources" | "list_event_sources" => op_list_event_sources::invoke(context, input).await,
-        "ListReplays" | "list_replays" => op_list_replays::invoke(context, input).await,
-        "ListRules" | "list_rules" => op_list_rules::invoke(context, input).await,
+        "DescribeApiDestination" | "describe_api_destination" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_api_destination::invoke(context, input)); future.await }
+        "DescribeArchive" | "describe_archive" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_archive::invoke(context, input)); future.await }
+        "DescribeConnection" | "describe_connection" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_connection::invoke(context, input)); future.await }
+        "DescribeEventBus" | "describe_event_bus" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_event_bus::invoke(context, input)); future.await }
+        "ListApiDestinations" | "list_api_destinations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_api_destinations::invoke(context, input)); future.await }
+        "ListArchives" | "list_archives" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_archives::invoke(context, input)); future.await }
+        "ListConnections" | "list_connections" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_connections::invoke(context, input)); future.await }
+        "ListEventBuses" | "list_event_buses" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_event_buses::invoke(context, input)); future.await }
+        "ListEventSources" | "list_event_sources" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_event_sources::invoke(context, input)); future.await }
+        "ListReplays" | "list_replays" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_replays::invoke(context, input)); future.await }
+        "ListRules" | "list_rules" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_rules::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "cloudwatch-events"))),
     }
 }

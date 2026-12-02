@@ -41,16 +41,16 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "AssociateFirewallRuleGroup" | "associate_firewall_rule_group" => op_associate_firewall_rule_group::invoke(context, input).await,
-        "AssociateResolverQueryLogConfig" | "associate_resolver_query_log_config" => op_associate_resolver_query_log_config::invoke(context, input).await,
-        "AssociateResolverRule" | "associate_resolver_rule" => op_associate_resolver_rule::invoke(context, input).await,
-        "CreateFirewallDomainList" | "create_firewall_domain_list" => op_create_firewall_domain_list::invoke(context, input).await,
-        "CreateFirewallRuleGroup" | "create_firewall_rule_group" => op_create_firewall_rule_group::invoke(context, input).await,
-        "CreateOutpostResolver" | "create_outpost_resolver" => op_create_outpost_resolver::invoke(context, input).await,
-        "CreateResolverEndpoint" | "create_resolver_endpoint" => op_create_resolver_endpoint::invoke(context, input).await,
-        "CreateResolverQueryLogConfig" | "create_resolver_query_log_config" => op_create_resolver_query_log_config::invoke(context, input).await,
-        "CreateResolverRule" | "create_resolver_rule" => op_create_resolver_rule::invoke(context, input).await,
-        "UpdateResolverDnssecConfig" | "update_resolver_dnssec_config" => op_update_resolver_dnssec_config::invoke(context, input).await,
+        "AssociateFirewallRuleGroup" | "associate_firewall_rule_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_associate_firewall_rule_group::invoke(context, input)); future.await }
+        "AssociateResolverQueryLogConfig" | "associate_resolver_query_log_config" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_associate_resolver_query_log_config::invoke(context, input)); future.await }
+        "AssociateResolverRule" | "associate_resolver_rule" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_associate_resolver_rule::invoke(context, input)); future.await }
+        "CreateFirewallDomainList" | "create_firewall_domain_list" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_firewall_domain_list::invoke(context, input)); future.await }
+        "CreateFirewallRuleGroup" | "create_firewall_rule_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_firewall_rule_group::invoke(context, input)); future.await }
+        "CreateOutpostResolver" | "create_outpost_resolver" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_outpost_resolver::invoke(context, input)); future.await }
+        "CreateResolverEndpoint" | "create_resolver_endpoint" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_resolver_endpoint::invoke(context, input)); future.await }
+        "CreateResolverQueryLogConfig" | "create_resolver_query_log_config" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_resolver_query_log_config::invoke(context, input)); future.await }
+        "CreateResolverRule" | "create_resolver_rule" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_resolver_rule::invoke(context, input)); future.await }
+        "UpdateResolverDnssecConfig" | "update_resolver_dnssec_config" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_update_resolver_dnssec_config::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "route53resolver"))),
     }
 }

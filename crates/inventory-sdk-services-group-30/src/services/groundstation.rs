@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetMissionProfile" | "get_mission_profile" => op_get_mission_profile::invoke(context, input).await,
-        "ListConfigs" | "list_configs" => op_list_configs::invoke(context, input).await,
-        "ListDataflowEndpointGroups" | "list_dataflow_endpoint_groups" => op_list_dataflow_endpoint_groups::invoke(context, input).await,
-        "ListMissionProfiles" | "list_mission_profiles" => op_list_mission_profiles::invoke(context, input).await,
-        "ListSatellites" | "list_satellites" => op_list_satellites::invoke(context, input).await,
+        "GetMissionProfile" | "get_mission_profile" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_mission_profile::invoke(context, input)); future.await }
+        "ListConfigs" | "list_configs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_configs::invoke(context, input)); future.await }
+        "ListDataflowEndpointGroups" | "list_dataflow_endpoint_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_dataflow_endpoint_groups::invoke(context, input)); future.await }
+        "ListMissionProfiles" | "list_mission_profiles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_mission_profiles::invoke(context, input)); future.await }
+        "ListSatellites" | "list_satellites" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_satellites::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "groundstation"))),
     }
 }

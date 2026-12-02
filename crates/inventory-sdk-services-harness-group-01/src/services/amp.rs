@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateAnomalyDetector" | "create_anomaly_detector" => op_create_anomaly_detector::invoke(context, input).await,
-        "CreateScraper" | "create_scraper" => op_create_scraper::invoke(context, input).await,
-        "CreateWorkspace" | "create_workspace" => op_create_workspace::invoke(context, input).await,
+        "CreateAnomalyDetector" | "create_anomaly_detector" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_anomaly_detector::invoke(context, input)); future.await }
+        "CreateScraper" | "create_scraper" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_scraper::invoke(context, input)); future.await }
+        "CreateWorkspace" | "create_workspace" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_workspace::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "amp"))),
     }
 }

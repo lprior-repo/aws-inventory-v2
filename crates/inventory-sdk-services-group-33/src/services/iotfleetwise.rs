@@ -35,13 +35,13 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListCampaigns" | "list_campaigns" => op_list_campaigns::invoke(context, input).await,
-        "ListDecoderManifests" | "list_decoder_manifests" => op_list_decoder_manifests::invoke(context, input).await,
-        "ListFleets" | "list_fleets" => op_list_fleets::invoke(context, input).await,
-        "ListModelManifests" | "list_model_manifests" => op_list_model_manifests::invoke(context, input).await,
-        "ListSignalCatalogs" | "list_signal_catalogs" => op_list_signal_catalogs::invoke(context, input).await,
-        "ListStateTemplates" | "list_state_templates" => op_list_state_templates::invoke(context, input).await,
-        "ListVehicles" | "list_vehicles" => op_list_vehicles::invoke(context, input).await,
+        "ListCampaigns" | "list_campaigns" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_campaigns::invoke(context, input)); future.await }
+        "ListDecoderManifests" | "list_decoder_manifests" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_decoder_manifests::invoke(context, input)); future.await }
+        "ListFleets" | "list_fleets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_fleets::invoke(context, input)); future.await }
+        "ListModelManifests" | "list_model_manifests" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_model_manifests::invoke(context, input)); future.await }
+        "ListSignalCatalogs" | "list_signal_catalogs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_signal_catalogs::invoke(context, input)); future.await }
+        "ListStateTemplates" | "list_state_templates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_state_templates::invoke(context, input)); future.await }
+        "ListVehicles" | "list_vehicles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_vehicles::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "iotfleetwise"))),
     }
 }

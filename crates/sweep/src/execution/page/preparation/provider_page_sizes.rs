@@ -32,7 +32,7 @@ async fn request_with_page_limit(
     let replay = SdkReplay::new([ReplayResponse::new(
         http::StatusCode::OK,
         http::HeaderMap::new(),
-        bytes::Bytes::new(),
+        response_body(plan)?,
     )])
     .await?;
     let context = replay
@@ -48,6 +48,25 @@ async fn request_with_page_limit(
         "SDK retried the page-size request"
     );
     Ok(request)
+}
+
+fn response_body(plan: &CallablePlan<'_>) -> TestResult<bytes::Bytes> {
+    let body = match (plan.service_name(), plan.operation_name()) {
+        ("route-53", "ListHostedZones") => {
+            "<ListHostedZonesResponse xmlns='https://route53.amazonaws.com/doc/2013-04-01/'><HostedZones/><Marker/><IsTruncated>false</IsTruncated><MaxItems>100</MaxItems></ListHostedZonesResponse>".to_owned()
+        }
+        ("route-53", "ListHealthChecks") => {
+            "<ListHealthChecksResponse xmlns='https://route53.amazonaws.com/doc/2013-04-01/'><HealthChecks/><Marker/><IsTruncated>false</IsTruncated><MaxItems>50</MaxItems></ListHealthChecksResponse>".to_owned()
+        }
+        ("cloudfront", "ListCloudFrontOriginAccessIdentities") => {
+            "<CloudFrontOriginAccessIdentityList xmlns='http://cloudfront.amazonaws.com/doc/2020-05-31/'><Marker/><MaxItems>100</MaxItems><IsTruncated>false</IsTruncated><Quantity>0</Quantity></CloudFrontOriginAccessIdentityList>".to_owned()
+        }
+        ("ec2", operation) => format!(
+            "<{operation}Response xmlns='http://ec2.amazonaws.com/doc/2016-11-15/'><requestId>fixture</requestId></{operation}Response>"
+        ),
+        _ => "{}".to_owned(),
+    };
+    Ok(bytes::Bytes::from(body))
 }
 
 #[tokio::test]

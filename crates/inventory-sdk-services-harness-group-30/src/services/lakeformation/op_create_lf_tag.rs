@@ -7,9 +7,8 @@ fn convert_catalogidstring_436174616c6f674964537472696e67_15(value: &inventory_c
 fn convert_lftagkey_4c465461674b6579_8(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("LFTagKey")) } }
 fn convert_tagvaluelist_54616756616c75654c697374_12(value: &inventory_core::record::Value) -> Result<Vec<String>, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::List(values) => values.iter().map(convert_lftagvalue_4c4654616756616c7565_10).collect::<Result<Vec<String>, inventory_sdk_runtime::SdkServiceError>>(), _ => Err(input_value_error("TagValueList")) } }
 fn convert_lftagvalue_4c4654616756616c7565_10(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("LFTagValue")) } }
-pub(super) fn convert_create_lf_tag(output: &aws_sdk_lakeformation::operation::create_lf_tag::CreateLfTagOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
-    let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
+pub(super) fn convert_create_lf_tag() -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
+    let fields = std::collections::BTreeMap::new();
     inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
@@ -24,11 +23,11 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(27087).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_tag_key(Some(convert_lftagkey_4c465461674b6579_8(field_value)?)), None => return Err(input_value_error("missing required field TagKey")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(27114).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_tag_values(Some(convert_tagvaluelist_54616756616c75654c697374_12(field_value)?)), None => return Err(input_value_error("missing required field TagValues")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
-    let output = context.await_sdk(async {
+    context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
     }).await?;
     let response = capture.take()?;
-    let record = convert_create_lf_tag(&output, &context.exclusions())?;
+    let record = convert_create_lf_tag()?;
     Ok(Page::new(record, response.headers, response.http_version))
 }

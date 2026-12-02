@@ -41,16 +41,16 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateConnectAttachment" | "create_connect_attachment" => op_create_connect_attachment::invoke(context, input).await,
-        "CreateConnectPeer" | "create_connect_peer" => op_create_connect_peer::invoke(context, input).await,
-        "CreateConnection" | "create_connection" => op_create_connection::invoke(context, input).await,
-        "CreateCoreNetwork" | "create_core_network" => op_create_core_network::invoke(context, input).await,
-        "CreateDevice" | "create_device" => op_create_device::invoke(context, input).await,
-        "CreateGlobalNetwork" | "create_global_network" => op_create_global_network::invoke(context, input).await,
-        "CreateLink" | "create_link" => op_create_link::invoke(context, input).await,
-        "CreateSite" | "create_site" => op_create_site::invoke(context, input).await,
-        "CreateTransitGatewayPeering" | "create_transit_gateway_peering" => op_create_transit_gateway_peering::invoke(context, input).await,
-        "CreateVpcAttachment" | "create_vpc_attachment" => op_create_vpc_attachment::invoke(context, input).await,
+        "CreateConnectAttachment" | "create_connect_attachment" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_connect_attachment::invoke(context, input)); future.await }
+        "CreateConnectPeer" | "create_connect_peer" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_connect_peer::invoke(context, input)); future.await }
+        "CreateConnection" | "create_connection" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_connection::invoke(context, input)); future.await }
+        "CreateCoreNetwork" | "create_core_network" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_core_network::invoke(context, input)); future.await }
+        "CreateDevice" | "create_device" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_device::invoke(context, input)); future.await }
+        "CreateGlobalNetwork" | "create_global_network" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_global_network::invoke(context, input)); future.await }
+        "CreateLink" | "create_link" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_link::invoke(context, input)); future.await }
+        "CreateSite" | "create_site" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_site::invoke(context, input)); future.await }
+        "CreateTransitGatewayPeering" | "create_transit_gateway_peering" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_transit_gateway_peering::invoke(context, input)); future.await }
+        "CreateVpcAttachment" | "create_vpc_attachment" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_vpc_attachment::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "networkmanager"))),
     }
 }

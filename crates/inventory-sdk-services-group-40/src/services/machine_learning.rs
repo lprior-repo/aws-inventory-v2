@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeBatchPredictions" | "describe_batch_predictions" => op_describe_batch_predictions::invoke(context, input).await,
-        "DescribeEvaluations" | "describe_evaluations" => op_describe_evaluations::invoke(context, input).await,
-        "DescribeMLModels" | "describe_ml_models" => op_describe_ml_models::invoke(context, input).await,
+        "DescribeBatchPredictions" | "describe_batch_predictions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_batch_predictions::invoke(context, input)); future.await }
+        "DescribeEvaluations" | "describe_evaluations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_evaluations::invoke(context, input)); future.await }
+        "DescribeMLModels" | "describe_ml_models" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_ml_models::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "machine-learning"))),
     }
 }

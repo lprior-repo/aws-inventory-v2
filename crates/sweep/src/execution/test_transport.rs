@@ -14,10 +14,11 @@ pub(super) struct Resources {
     home: RegionId,
     client: Context,
     executor: ApiExecutor,
-    credentials: TestCredentials,
     config: SweepConfig,
     metrics: crate::metrics::Accumulators,
     resolved: resolved_endpoints::ResolvedEndpoints,
+    /// Holds the replay CA file that `config.ca_bundle` names for this value's lifetime.
+    _ca_bundle: Option<tempfile::NamedTempFile>,
 }
 #[tokio::test]
 async fn http_endpoint_override_is_rejected_before_any_request() -> TestResult {
@@ -75,21 +76,31 @@ impl Resources {
         ca_pem: Option<&str>,
     ) -> TestResult<Self> {
         let credentials = TestCredentials::new("us-east-1");
+        let ca_bundle = ca_pem
+            .map(|pem| {
+                let mut file = tempfile::NamedTempFile::new()?;
+                std::io::Write::write_all(&mut file, pem.as_bytes())?;
+                Ok::<_, std::io::Error>(file)
+            })
+            .transpose()?;
         let http_client = shared_http_client(HttpClientOptions {
             extra_ca_pem: ca_pem.map(|pem| pem.as_bytes().to_vec()),
             ..HttpClientOptions::default()
         })?;
-        let client = Context::new(ContextOptions {
-            region: aws_types::region::Region::new("us-east-1"),
-            endpoint_url: endpoint.map(str::to_owned),
-            credentials_provider: credentials.credentials_provider(),
-            credential_scope: "inventory-sweep-test".to_owned(),
-            timeout: Duration::from_secs(3),
-            max_body_bytes: DEFAULT_RESPONSE_BODY_LIMIT,
-            cancellation: tokio_util::sync::CancellationToken::new(),
-            statistics: None,
-            http_client: Some(http_client),
-        })
+        let client = Context::new(
+            ContextOptions {
+                region: aws_types::region::Region::new("us-east-1"),
+                endpoint_url: endpoint.map(str::to_owned),
+                credentials_provider: credentials.credentials_provider(),
+                credential_scope: "inventory-sweep-test".to_owned(),
+                timeout: Duration::from_secs(3),
+                max_body_bytes: DEFAULT_RESPONSE_BODY_LIMIT,
+                cancellation: tokio_util::sync::CancellationToken::new(),
+                statistics: None,
+                http_client: Some(http_client),
+            },
+            credentials.sdk_config(),
+        )
         .await?;
         Ok(Self {
             home: RegionId::parse(home)?,
@@ -98,14 +109,13 @@ impl Resources {
                 max_attempts: 1,
                 ..ExecutorConfig::default()
             })?,
-            credentials,
             config: SweepConfig {
                 region: Some("us-east-1".to_owned()),
                 max_pages: 10,
                 account_execution_workers: 1,
                 resume: false,
                 endpoint: endpoint.map(str::to_owned),
-                ca_bundle: None,
+                ca_bundle: ca_bundle.as_ref().map(|file| file.path().to_path_buf()),
                 idle_timeout: None,
                 pool_idle_per_host: None,
                 slice_timeout_secs: None,
@@ -113,6 +123,7 @@ impl Resources {
             },
             metrics: Default::default(),
             resolved: Default::default(),
+            _ca_bundle: ca_bundle,
         })
     }
 

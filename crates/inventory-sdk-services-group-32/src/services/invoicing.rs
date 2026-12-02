@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListInvoiceUnits" | "list_invoice_units" => op_list_invoice_units::invoke(context, input).await,
-        "ListProcurementPortalPreferences" | "list_procurement_portal_preferences" => op_list_procurement_portal_preferences::invoke(context, input).await,
+        "ListInvoiceUnits" | "list_invoice_units" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_invoice_units::invoke(context, input)); future.await }
+        "ListProcurementPortalPreferences" | "list_procurement_portal_preferences" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_procurement_portal_preferences::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "invoicing"))),
     }
 }

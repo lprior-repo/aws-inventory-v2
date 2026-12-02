@@ -55,7 +55,7 @@ fn given_license_tag_endpoint_when_decoded_then_authoritative_snapshot_preserves
         (json!({"Tags":[]}), TagCoverage::Complete, vec![]),
         (json!({}), TagCoverage::Unobserved, vec![]),
     ] {
-        let response_rows = rows(tags, response)?;
+        let response_rows = rows_with_request(tags, json!({"ResourceArn":arn}), response)?;
         let row = response_rows.first().ok_or("tag response absent")?;
         let snapshot = tag_observation(row, &owner, &endpoint.tags)?;
         assert_eq!(snapshot.resource(), &owner);

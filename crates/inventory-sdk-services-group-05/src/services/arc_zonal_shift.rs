@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListManagedResources" | "list_managed_resources" => op_list_managed_resources::invoke(context, input).await,
-        "ListZonalShifts" | "list_zonal_shifts" => op_list_zonal_shifts::invoke(context, input).await,
+        "ListManagedResources" | "list_managed_resources" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_managed_resources::invoke(context, input)); future.await }
+        "ListZonalShifts" | "list_zonal_shifts" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_zonal_shifts::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "arc-zonal-shift"))),
     }
 }

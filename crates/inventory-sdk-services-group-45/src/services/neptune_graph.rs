@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListGraphSnapshots" | "list_graph_snapshots" => op_list_graph_snapshots::invoke(context, input).await,
-        "ListGraphs" | "list_graphs" => op_list_graphs::invoke(context, input).await,
-        "ListPrivateGraphEndpoints" | "list_private_graph_endpoints" => op_list_private_graph_endpoints::invoke(context, input).await,
+        "ListGraphSnapshots" | "list_graph_snapshots" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_graph_snapshots::invoke(context, input)); future.await }
+        "ListGraphs" | "list_graphs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_graphs::invoke(context, input)); future.await }
+        "ListPrivateGraphEndpoints" | "list_private_graph_endpoints" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_private_graph_endpoints::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "neptune-graph"))),
     }
 }

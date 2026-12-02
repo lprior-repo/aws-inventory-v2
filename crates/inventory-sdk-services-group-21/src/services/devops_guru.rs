@@ -23,7 +23,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListNotificationChannels" | "list_notification_channels" => op_list_notification_channels::invoke(context, input).await,
+        "ListNotificationChannels" | "list_notification_channels" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_notification_channels::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "devops-guru"))),
     }
 }

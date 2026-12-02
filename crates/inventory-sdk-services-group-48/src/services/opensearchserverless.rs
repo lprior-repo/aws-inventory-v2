@@ -35,13 +35,13 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListAccessPolicies" | "list_access_policies" => op_list_access_policies::invoke(context, input).await,
-        "ListCollectionGroups" | "list_collection_groups" => op_list_collection_groups::invoke(context, input).await,
-        "ListCollections" | "list_collections" => op_list_collections::invoke(context, input).await,
-        "ListLifecyclePolicies" | "list_lifecycle_policies" => op_list_lifecycle_policies::invoke(context, input).await,
-        "ListSecurityConfigs" | "list_security_configs" => op_list_security_configs::invoke(context, input).await,
-        "ListSecurityPolicies" | "list_security_policies" => op_list_security_policies::invoke(context, input).await,
-        "ListVpcEndpoints" | "list_vpc_endpoints" => op_list_vpc_endpoints::invoke(context, input).await,
+        "ListAccessPolicies" | "list_access_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_access_policies::invoke(context, input)); future.await }
+        "ListCollectionGroups" | "list_collection_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_collection_groups::invoke(context, input)); future.await }
+        "ListCollections" | "list_collections" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_collections::invoke(context, input)); future.await }
+        "ListLifecyclePolicies" | "list_lifecycle_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_lifecycle_policies::invoke(context, input)); future.await }
+        "ListSecurityConfigs" | "list_security_configs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_security_configs::invoke(context, input)); future.await }
+        "ListSecurityPolicies" | "list_security_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_security_policies::invoke(context, input)); future.await }
+        "ListVpcEndpoints" | "list_vpc_endpoints" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_vpc_endpoints::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "opensearchserverless"))),
     }
 }

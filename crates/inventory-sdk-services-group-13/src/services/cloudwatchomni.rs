@@ -35,13 +35,13 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetIntelligenceConfiguration" | "get_intelligence_configuration" => op_get_intelligence_configuration::invoke(context, input).await,
-        "ListAccessGrants" | "list_access_grants" => op_list_access_grants::invoke(context, input).await,
-        "ListDomains" | "list_domains" => op_list_domains::invoke(context, input).await,
-        "ListIntegrations" | "list_integrations" => op_list_integrations::invoke(context, input).await,
-        "ListLookups" | "list_lookups" => op_list_lookups::invoke(context, input).await,
-        "ListSpaces" | "list_spaces" => op_list_spaces::invoke(context, input).await,
-        "ListViews" | "list_views" => op_list_views::invoke(context, input).await,
+        "GetIntelligenceConfiguration" | "get_intelligence_configuration" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_intelligence_configuration::invoke(context, input)); future.await }
+        "ListAccessGrants" | "list_access_grants" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_access_grants::invoke(context, input)); future.await }
+        "ListDomains" | "list_domains" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_domains::invoke(context, input)); future.await }
+        "ListIntegrations" | "list_integrations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_integrations::invoke(context, input)); future.await }
+        "ListLookups" | "list_lookups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_lookups::invoke(context, input)); future.await }
+        "ListSpaces" | "list_spaces" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_spaces::invoke(context, input)); future.await }
+        "ListViews" | "list_views" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_views::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "cloudwatchomni"))),
     }
 }

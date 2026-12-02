@@ -23,7 +23,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetBots" | "get_bots" => op_get_bots::invoke(context, input).await,
+        "GetBots" | "get_bots" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_bots::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "lex-model-building-service"))),
     }
 }

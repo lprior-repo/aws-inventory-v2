@@ -43,17 +43,17 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeJobs" | "describe_jobs" => op_describe_jobs::invoke(context, input).await,
-        "DescribeLaunchConfigurationTemplates" | "describe_launch_configuration_templates" => op_describe_launch_configuration_templates::invoke(context, input).await,
-        "DescribeRecoveryInstances" | "describe_recovery_instances" => op_describe_recovery_instances::invoke(context, input).await,
-        "DescribeRecoverySnapshots" | "describe_recovery_snapshots" => op_describe_recovery_snapshots::invoke(context, input).await,
-        "DescribeReplicationConfigurationTemplates" | "describe_replication_configuration_templates" => op_describe_replication_configuration_templates::invoke(context, input).await,
-        "DescribeSourceNetworks" | "describe_source_networks" => op_describe_source_networks::invoke(context, input).await,
-        "DescribeSourceServers" | "describe_source_servers" => op_describe_source_servers::invoke(context, input).await,
-        "ListRecoveryPlanExecutionSteps" | "list_recovery_plan_execution_steps" => op_list_recovery_plan_execution_steps::invoke(context, input).await,
-        "ListRecoveryPlanExecutions" | "list_recovery_plan_executions" => op_list_recovery_plan_executions::invoke(context, input).await,
-        "ListRecoveryPlanSteps" | "list_recovery_plan_steps" => op_list_recovery_plan_steps::invoke(context, input).await,
-        "ListRecoveryPlans" | "list_recovery_plans" => op_list_recovery_plans::invoke(context, input).await,
+        "DescribeJobs" | "describe_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_jobs::invoke(context, input)); future.await }
+        "DescribeLaunchConfigurationTemplates" | "describe_launch_configuration_templates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_launch_configuration_templates::invoke(context, input)); future.await }
+        "DescribeRecoveryInstances" | "describe_recovery_instances" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_recovery_instances::invoke(context, input)); future.await }
+        "DescribeRecoverySnapshots" | "describe_recovery_snapshots" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_recovery_snapshots::invoke(context, input)); future.await }
+        "DescribeReplicationConfigurationTemplates" | "describe_replication_configuration_templates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_replication_configuration_templates::invoke(context, input)); future.await }
+        "DescribeSourceNetworks" | "describe_source_networks" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_source_networks::invoke(context, input)); future.await }
+        "DescribeSourceServers" | "describe_source_servers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_source_servers::invoke(context, input)); future.await }
+        "ListRecoveryPlanExecutionSteps" | "list_recovery_plan_execution_steps" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_recovery_plan_execution_steps::invoke(context, input)); future.await }
+        "ListRecoveryPlanExecutions" | "list_recovery_plan_executions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_recovery_plan_executions::invoke(context, input)); future.await }
+        "ListRecoveryPlanSteps" | "list_recovery_plan_steps" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_recovery_plan_steps::invoke(context, input)); future.await }
+        "ListRecoveryPlans" | "list_recovery_plans" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_recovery_plans::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "drs"))),
     }
 }

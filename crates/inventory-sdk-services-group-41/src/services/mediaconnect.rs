@@ -55,23 +55,23 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeBridge" | "describe_bridge" => op_describe_bridge::invoke(context, input).await,
-        "DescribeGateway" | "describe_gateway" => op_describe_gateway::invoke(context, input).await,
-        "DescribeGatewayInstance" | "describe_gateway_instance" => op_describe_gateway_instance::invoke(context, input).await,
-        "GetDestinationEndpoint" | "get_destination_endpoint" => op_get_destination_endpoint::invoke(context, input).await,
-        "GetRouterInput" | "get_router_input" => op_get_router_input::invoke(context, input).await,
-        "GetRouterNetworkInterface" | "get_router_network_interface" => op_get_router_network_interface::invoke(context, input).await,
-        "GetRouterOutput" | "get_router_output" => op_get_router_output::invoke(context, input).await,
-        "GetSourceEndpoint" | "get_source_endpoint" => op_get_source_endpoint::invoke(context, input).await,
-        "ListBridges" | "list_bridges" => op_list_bridges::invoke(context, input).await,
-        "ListDestinationEndpoints" | "list_destination_endpoints" => op_list_destination_endpoints::invoke(context, input).await,
-        "ListFlows" | "list_flows" => op_list_flows::invoke(context, input).await,
-        "ListGatewayInstances" | "list_gateway_instances" => op_list_gateway_instances::invoke(context, input).await,
-        "ListGateways" | "list_gateways" => op_list_gateways::invoke(context, input).await,
-        "ListRouterInputs" | "list_router_inputs" => op_list_router_inputs::invoke(context, input).await,
-        "ListRouterNetworkInterfaces" | "list_router_network_interfaces" => op_list_router_network_interfaces::invoke(context, input).await,
-        "ListRouterOutputs" | "list_router_outputs" => op_list_router_outputs::invoke(context, input).await,
-        "ListSourceEndpoints" | "list_source_endpoints" => op_list_source_endpoints::invoke(context, input).await,
+        "DescribeBridge" | "describe_bridge" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_bridge::invoke(context, input)); future.await }
+        "DescribeGateway" | "describe_gateway" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_gateway::invoke(context, input)); future.await }
+        "DescribeGatewayInstance" | "describe_gateway_instance" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_gateway_instance::invoke(context, input)); future.await }
+        "GetDestinationEndpoint" | "get_destination_endpoint" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_destination_endpoint::invoke(context, input)); future.await }
+        "GetRouterInput" | "get_router_input" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_router_input::invoke(context, input)); future.await }
+        "GetRouterNetworkInterface" | "get_router_network_interface" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_router_network_interface::invoke(context, input)); future.await }
+        "GetRouterOutput" | "get_router_output" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_router_output::invoke(context, input)); future.await }
+        "GetSourceEndpoint" | "get_source_endpoint" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_source_endpoint::invoke(context, input)); future.await }
+        "ListBridges" | "list_bridges" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_bridges::invoke(context, input)); future.await }
+        "ListDestinationEndpoints" | "list_destination_endpoints" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_destination_endpoints::invoke(context, input)); future.await }
+        "ListFlows" | "list_flows" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_flows::invoke(context, input)); future.await }
+        "ListGatewayInstances" | "list_gateway_instances" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_gateway_instances::invoke(context, input)); future.await }
+        "ListGateways" | "list_gateways" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_gateways::invoke(context, input)); future.await }
+        "ListRouterInputs" | "list_router_inputs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_router_inputs::invoke(context, input)); future.await }
+        "ListRouterNetworkInterfaces" | "list_router_network_interfaces" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_router_network_interfaces::invoke(context, input)); future.await }
+        "ListRouterOutputs" | "list_router_outputs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_router_outputs::invoke(context, input)); future.await }
+        "ListSourceEndpoints" | "list_source_endpoints" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_source_endpoints::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "mediaconnect"))),
     }
 }

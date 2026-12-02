@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListCrls" | "list_crls" => op_list_crls::invoke(context, input).await,
-        "ListProfiles" | "list_profiles" => op_list_profiles::invoke(context, input).await,
-        "ListSubjects" | "list_subjects" => op_list_subjects::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
-        "ListTrustAnchors" | "list_trust_anchors" => op_list_trust_anchors::invoke(context, input).await,
+        "ListCrls" | "list_crls" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_crls::invoke(context, input)); future.await }
+        "ListProfiles" | "list_profiles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_profiles::invoke(context, input)); future.await }
+        "ListSubjects" | "list_subjects" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_subjects::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
+        "ListTrustAnchors" | "list_trust_anchors" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_trust_anchors::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "rolesanywhere"))),
     }
 }

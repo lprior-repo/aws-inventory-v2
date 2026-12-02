@@ -89,13 +89,21 @@ impl<'catalog> Probe<'_, 'catalog> {
             account: Some(account),
             endpoint_override: Some(self.endpoint),
         };
-        compare_plans(self.catalog, pair, parent, child, |parent_branch, child_branch| {
-            Ok(ProbeSession::new(self.catalog, self.context, self.executor, parent, scope)?
-                .for_branches(parent_branch, child_branch))
-        })
+        compare_plans(
+            self.catalog,
+            pair,
+            parent,
+            child,
+            |parent_branch, child_branch| {
+                Ok(
+                    ProbeSession::new(self.catalog, self.context, self.executor, parent, scope)?
+                        .for_branches(parent_branch, child_branch),
+                )
+            },
+        )
         .await
     }
- }
+}
 
 /// Compares one parent/child pair over the source that `make_source` builds per branch pair.
 async fn compare_plans<'p, 'catalog, S, F>(
@@ -107,10 +115,7 @@ async fn compare_plans<'p, 'catalog, S, F>(
 ) -> Result<(String, Option<Evidence>), ProbeError>
 where
     S: ResourceSource<'catalog>,
-    F: Fn(
-        Option<&'p ExecutionBranch>,
-        Option<&'p ExecutionBranch>,
-    ) -> Result<S, ProbeError>,
+    F: Fn(Option<&'p ExecutionBranch>, Option<&'p ExecutionBranch>) -> Result<S, ProbeError>,
 {
     if let Some(path) = shapes::missing(parent, child)? {
         return Ok((format!("{pair}\tdifferent\t{path}\n"), None));
@@ -118,7 +123,7 @@ where
     let result = compare_branches(parent, child, make_source).await?;
     result_row(catalog, parent, child, result)
 }
- 
+
 fn branches<'a>(
     plan: &'a CallablePlan<'_>,
 ) -> impl Iterator<Item = Option<&'a inventory_core::catalog::runtime::ExecutionBranch>> {
@@ -183,10 +188,7 @@ async fn compare_branches<'p, 'catalog, S, F>(
 ) -> Result<Comparison, ProbeError>
 where
     S: ResourceSource<'catalog>,
-    F: Fn(
-        Option<&'p ExecutionBranch>,
-        Option<&'p ExecutionBranch>,
-    ) -> Result<S, ProbeError>,
+    F: Fn(Option<&'p ExecutionBranch>, Option<&'p ExecutionBranch>) -> Result<S, ProbeError>,
 {
     let mut count = 0u32;
     for parent_branch in branches(parent) {

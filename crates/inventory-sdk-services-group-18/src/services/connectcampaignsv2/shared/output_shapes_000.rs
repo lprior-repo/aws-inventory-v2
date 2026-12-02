@@ -42,11 +42,10 @@ pub(crate) fn convert_shape_0002(value: &[aws_sdk_connectcampaignsv2::types::Age
     Ok(inventory_core::record::Value::List(value.iter().map(|item| super::output_shapes_000::convert_shape_0001(item, next_depth)).collect::<Result<Vec<_>, _>>()?))
 }
 
-pub(crate) fn convert_shape_0003(value: &aws_sdk_connectcampaignsv2::types::AgentlessConfig, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
+pub(crate) fn convert_shape_0003(_value: &aws_sdk_connectcampaignsv2::types::AgentlessConfig, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
     }
-    drop(value);
     let fields = std::collections::BTreeMap::new();
     Ok(inventory_core::record::Value::Map(fields))
 }

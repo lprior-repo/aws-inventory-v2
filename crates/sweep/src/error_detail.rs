@@ -22,6 +22,11 @@ pub(crate) fn detail(error: &SweepError, output_shape: Option<&str>) -> String {
 
 fn class(error: &SweepError) -> &'static str {
     match error {
+        SweepError::Api(ApiError::Permanent(message))
+            if message.starts_with("response decode failure:") =>
+        {
+            "decode"
+        }
         SweepError::Api(ApiError::Timeout | ApiError::Transient(_)) => "transport",
         SweepError::Api(ApiError::Denied(_)) => "denied",
         SweepError::Api(ApiError::UnsupportedType(_)) => "unsupported",
@@ -134,5 +139,14 @@ mod tests {
         let error = SweepError::Operation("short");
         let detail = detail(&error, None);
         assert_eq!(detail, "other: sweep operation failed: short");
+    }
+
+    #[test]
+    fn given_sdk_response_decode_error_when_detail_then_class_is_decode() {
+        let error = SweepError::Api(ApiError::Permanent(
+            "response decode failure: response error".to_owned(),
+        ));
+        let detail = detail(&error, Some("output"));
+        assert!(detail.starts_with("decode: output: "));
     }
 }

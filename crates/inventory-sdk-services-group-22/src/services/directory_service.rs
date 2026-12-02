@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeDirectories" | "describe_directories" => op_describe_directories::invoke(context, input).await,
-        "DescribeEventTopics" | "describe_event_topics" => op_describe_event_topics::invoke(context, input).await,
-        "DescribeSnapshots" | "describe_snapshots" => op_describe_snapshots::invoke(context, input).await,
-        "DescribeTrusts" | "describe_trusts" => op_describe_trusts::invoke(context, input).await,
-        "ListADAssessments" | "list_ad_assessments" => op_list_ad_assessments::invoke(context, input).await,
-        "ListLogSubscriptions" | "list_log_subscriptions" => op_list_log_subscriptions::invoke(context, input).await,
+        "DescribeDirectories" | "describe_directories" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_directories::invoke(context, input)); future.await }
+        "DescribeEventTopics" | "describe_event_topics" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_event_topics::invoke(context, input)); future.await }
+        "DescribeSnapshots" | "describe_snapshots" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_snapshots::invoke(context, input)); future.await }
+        "DescribeTrusts" | "describe_trusts" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_trusts::invoke(context, input)); future.await }
+        "ListADAssessments" | "list_ad_assessments" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_ad_assessments::invoke(context, input)); future.await }
+        "ListLogSubscriptions" | "list_log_subscriptions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_log_subscriptions::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "directory-service"))),
     }
 }

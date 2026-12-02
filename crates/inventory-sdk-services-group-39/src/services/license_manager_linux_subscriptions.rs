@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListLinuxSubscriptionInstances" | "list_linux_subscription_instances" => op_list_linux_subscription_instances::invoke(context, input).await,
-        "ListLinuxSubscriptions" | "list_linux_subscriptions" => op_list_linux_subscriptions::invoke(context, input).await,
-        "ListRegisteredSubscriptionProviders" | "list_registered_subscription_providers" => op_list_registered_subscription_providers::invoke(context, input).await,
+        "ListLinuxSubscriptionInstances" | "list_linux_subscription_instances" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_linux_subscription_instances::invoke(context, input)); future.await }
+        "ListLinuxSubscriptions" | "list_linux_subscriptions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_linux_subscriptions::invoke(context, input)); future.await }
+        "ListRegisteredSubscriptionProviders" | "list_registered_subscription_providers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_registered_subscription_providers::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "license-manager-linux-subscriptions"))),
     }
 }

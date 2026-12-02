@@ -12,6 +12,12 @@ fn given_sdk_statistics_when_snapshotted_then_supported_counts_are_reported() {
         requests_sent: 9,
         bytes_read: 123,
         request_errors: 1,
+        connections_opened: 4,
+        connections_closed: 2,
+        requests_reused: 5,
+        http2_requests: 6,
+        handshake_ns: 7,
+        hosts: 8,
     };
     let mut metrics = SweepMetrics::default();
     complete(
@@ -32,8 +38,22 @@ fn given_sdk_statistics_when_snapshotted_then_supported_counts_are_reported() {
         (
             metrics.requests_sent,
             metrics.bytes_read,
-            metrics.request_errors
+            metrics.request_errors,
+            metrics.connections_opened,
+            metrics.requests_reused,
+            metrics.http2_requests,
+            metrics.handshake_ns,
+            metrics.hosts
         ),
-        (Some(9), Some(123), Some(1))
+        (
+            Some(9),
+            Some(123),
+            Some(1),
+            Some(4),
+            Some(5),
+            Some(6),
+            Some(7),
+            Some(8)
+        )
     );
 }

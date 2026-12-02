@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListConfigurationSets" | "list_configuration_sets" => op_list_configuration_sets::invoke(context, input).await,
-        "ListCustomVerificationEmailTemplates" | "list_custom_verification_email_templates" => op_list_custom_verification_email_templates::invoke(context, input).await,
-        "ListIdentities" | "list_identities" => op_list_identities::invoke(context, input).await,
-        "ListReceiptFilters" | "list_receipt_filters" => op_list_receipt_filters::invoke(context, input).await,
-        "ListReceiptRuleSets" | "list_receipt_rule_sets" => op_list_receipt_rule_sets::invoke(context, input).await,
-        "ListTemplates" | "list_templates" => op_list_templates::invoke(context, input).await,
+        "ListConfigurationSets" | "list_configuration_sets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_configuration_sets::invoke(context, input)); future.await }
+        "ListCustomVerificationEmailTemplates" | "list_custom_verification_email_templates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_custom_verification_email_templates::invoke(context, input)); future.await }
+        "ListIdentities" | "list_identities" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_identities::invoke(context, input)); future.await }
+        "ListReceiptFilters" | "list_receipt_filters" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_receipt_filters::invoke(context, input)); future.await }
+        "ListReceiptRuleSets" | "list_receipt_rule_sets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_receipt_rule_sets::invoke(context, input)); future.await }
+        "ListTemplates" | "list_templates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_templates::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "ses"))),
     }
 }

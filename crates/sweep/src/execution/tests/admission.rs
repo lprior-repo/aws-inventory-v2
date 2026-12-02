@@ -54,8 +54,8 @@ async fn recover_complete(fixture: &Fixture) -> TestResult<i64> {
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn given_first_claim_committed_when_the_batch_claim_fails_then_the_first_lease_is_released_before_the_error_returns()
--> TestResult {
+async fn given_batch_claim_fails_when_a_row_update_is_rejected_then_no_lease_commits() -> TestResult
+{
     let fixture = Fixture::new("fail-batch-claim").await?;
     seed_pair(&fixture).await?;
     let pool = reject_second_claim(&fixture).await?;
@@ -72,16 +72,12 @@ async fn given_first_claim_committed_when_the_batch_claim_fails_then_the_first_l
     let active: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM work_queue WHERE state=1")
         .fetch_one(&pool)
         .await?;
-    assert_eq!(
-        active, 0,
-        "successful earlier claim was stranded after the batch claim failed"
-    );
+    assert_eq!(active, 0, "failed batch claim left a lease active");
     let generations = [
         recover_complete(&fixture).await?,
         recover_complete(&fixture).await?,
     ];
-    assert!(generations.contains(&1));
-    assert!(generations.contains(&3));
+    assert_eq!(generations, [1, 1]);
     assert_eq!(
         fixture
             .store
@@ -96,7 +92,7 @@ async fn given_first_claim_committed_when_the_batch_claim_fails_then_the_first_l
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn given_two_pending_scopes_when_claimed_with_and_without_depth_then_the_limit_holds_and_depth_is_reported()
+async fn given_two_pending_scopes_when_claimed_as_a_batch_then_the_limit_and_depth_are_reported()
 -> TestResult {
     let fixture = Fixture::new("claim-some-limits").await?;
     seed_pair(&fixture).await?;
@@ -110,6 +106,7 @@ async fn given_two_pending_scopes_when_claimed_with_and_without_depth_then_the_l
         draining::admission::claim_some(&fixture.store, &fixture.sweep, fixture.lease_ms, 4, true)
             .await?;
     assert_eq!(first.len(), 1);
+    assert_eq!(rest.first().and_then(|lease| lease.pending_work()), None);
     assert_eq!(
         first.first().and_then(|lease| lease.pending_work()),
         Some(2)

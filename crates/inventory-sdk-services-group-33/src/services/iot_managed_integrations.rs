@@ -43,17 +43,17 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListAccountAssociations" | "list_account_associations" => op_list_account_associations::invoke(context, input).await,
-        "ListCloudConnectors" | "list_cloud_connectors" => op_list_cloud_connectors::invoke(context, input).await,
-        "ListConnectorDestinations" | "list_connector_destinations" => op_list_connector_destinations::invoke(context, input).await,
-        "ListCredentialLockers" | "list_credential_lockers" => op_list_credential_lockers::invoke(context, input).await,
-        "ListDestinations" | "list_destinations" => op_list_destinations::invoke(context, input).await,
-        "ListEventLogConfigurations" | "list_event_log_configurations" => op_list_event_log_configurations::invoke(context, input).await,
-        "ListManagedThings" | "list_managed_things" => op_list_managed_things::invoke(context, input).await,
-        "ListNotificationConfigurations" | "list_notification_configurations" => op_list_notification_configurations::invoke(context, input).await,
-        "ListOtaTaskConfigurations" | "list_ota_task_configurations" => op_list_ota_task_configurations::invoke(context, input).await,
-        "ListOtaTasks" | "list_ota_tasks" => op_list_ota_tasks::invoke(context, input).await,
-        "ListProvisioningProfiles" | "list_provisioning_profiles" => op_list_provisioning_profiles::invoke(context, input).await,
+        "ListAccountAssociations" | "list_account_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_account_associations::invoke(context, input)); future.await }
+        "ListCloudConnectors" | "list_cloud_connectors" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_cloud_connectors::invoke(context, input)); future.await }
+        "ListConnectorDestinations" | "list_connector_destinations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_connector_destinations::invoke(context, input)); future.await }
+        "ListCredentialLockers" | "list_credential_lockers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_credential_lockers::invoke(context, input)); future.await }
+        "ListDestinations" | "list_destinations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_destinations::invoke(context, input)); future.await }
+        "ListEventLogConfigurations" | "list_event_log_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_event_log_configurations::invoke(context, input)); future.await }
+        "ListManagedThings" | "list_managed_things" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_managed_things::invoke(context, input)); future.await }
+        "ListNotificationConfigurations" | "list_notification_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_notification_configurations::invoke(context, input)); future.await }
+        "ListOtaTaskConfigurations" | "list_ota_task_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_ota_task_configurations::invoke(context, input)); future.await }
+        "ListOtaTasks" | "list_ota_tasks" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_ota_tasks::invoke(context, input)); future.await }
+        "ListProvisioningProfiles" | "list_provisioning_profiles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_provisioning_profiles::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "iot-managed-integrations"))),
     }
 }

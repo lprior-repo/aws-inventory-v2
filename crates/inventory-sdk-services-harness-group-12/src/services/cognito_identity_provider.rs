@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateGroup" | "create_group" => op_create_group::invoke(context, input).await,
-        "CreateIdentityProvider" | "create_identity_provider" => op_create_identity_provider::invoke(context, input).await,
-        "CreateResourceServer" | "create_resource_server" => op_create_resource_server::invoke(context, input).await,
-        "CreateTerms" | "create_terms" => op_create_terms::invoke(context, input).await,
-        "CreateUserPool" | "create_user_pool" => op_create_user_pool::invoke(context, input).await,
-        "CreateUserPoolClient" | "create_user_pool_client" => op_create_user_pool_client::invoke(context, input).await,
+        "CreateGroup" | "create_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_group::invoke(context, input)); future.await }
+        "CreateIdentityProvider" | "create_identity_provider" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_identity_provider::invoke(context, input)); future.await }
+        "CreateResourceServer" | "create_resource_server" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_resource_server::invoke(context, input)); future.await }
+        "CreateTerms" | "create_terms" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_terms::invoke(context, input)); future.await }
+        "CreateUserPool" | "create_user_pool" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_user_pool::invoke(context, input)); future.await }
+        "CreateUserPoolClient" | "create_user_pool_client" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_user_pool_client::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "cognito-identity-provider"))),
     }
 }

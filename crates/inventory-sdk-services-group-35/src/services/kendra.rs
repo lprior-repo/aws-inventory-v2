@@ -37,14 +37,14 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListAccessControlConfigurations" | "list_access_control_configurations" => op_list_access_control_configurations::invoke(context, input).await,
-        "ListDataSources" | "list_data_sources" => op_list_data_sources::invoke(context, input).await,
-        "ListExperiences" | "list_experiences" => op_list_experiences::invoke(context, input).await,
-        "ListFaqs" | "list_faqs" => op_list_faqs::invoke(context, input).await,
-        "ListFeaturedResultsSets" | "list_featured_results_sets" => op_list_featured_results_sets::invoke(context, input).await,
-        "ListIndices" | "list_indices" => op_list_indices::invoke(context, input).await,
-        "ListQuerySuggestionsBlockLists" | "list_query_suggestions_block_lists" => op_list_query_suggestions_block_lists::invoke(context, input).await,
-        "ListThesauri" | "list_thesauri" => op_list_thesauri::invoke(context, input).await,
+        "ListAccessControlConfigurations" | "list_access_control_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_access_control_configurations::invoke(context, input)); future.await }
+        "ListDataSources" | "list_data_sources" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_data_sources::invoke(context, input)); future.await }
+        "ListExperiences" | "list_experiences" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_experiences::invoke(context, input)); future.await }
+        "ListFaqs" | "list_faqs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_faqs::invoke(context, input)); future.await }
+        "ListFeaturedResultsSets" | "list_featured_results_sets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_featured_results_sets::invoke(context, input)); future.await }
+        "ListIndices" | "list_indices" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_indices::invoke(context, input)); future.await }
+        "ListQuerySuggestionsBlockLists" | "list_query_suggestions_block_lists" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_query_suggestions_block_lists::invoke(context, input)); future.await }
+        "ListThesauri" | "list_thesauri" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_thesauri::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "kendra"))),
     }
 }

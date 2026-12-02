@@ -62,10 +62,11 @@ impl ApiExecutor {
         bucket: &Bucket,
         nonce: u64,
         attempt: u32,
+        backoff_ceiling_ms: u64,
     ) -> Result<(), ApiError> {
         let cap = BASE_BACKOFF_MS
             .saturating_mul(2_u64.saturating_pow(attempt))
-            .min(self.config.max_backoff_ms);
+            .min(backoff_ceiling_ms);
         let random = mix(self.jitter_seed ^ nonce ^ u64::from(attempt).rotate_left(32));
         let milliseconds = random
             .checked_rem(cap.saturating_add(1))

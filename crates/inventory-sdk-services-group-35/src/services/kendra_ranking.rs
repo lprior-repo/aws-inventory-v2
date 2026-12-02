@@ -23,7 +23,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListRescoreExecutionPlans" | "list_rescore_execution_plans" => op_list_rescore_execution_plans::invoke(context, input).await,
+        "ListRescoreExecutionPlans" | "list_rescore_execution_plans" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_rescore_execution_plans::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "kendra-ranking"))),
     }
 }

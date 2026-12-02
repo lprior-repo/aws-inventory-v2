@@ -26,9 +26,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateConnector" | "create_connector" => op_create_connector::invoke(context, input).await,
-        "CreateDirectoryRegistration" | "create_directory_registration" => op_create_directory_registration::invoke(context, input).await,
-        "CreateTemplate" | "create_template" => op_create_template::invoke(context, input).await,
+        "CreateConnector" | "create_connector" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_connector::invoke(context, input)); future.await }
+        "CreateDirectoryRegistration" | "create_directory_registration" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_directory_registration::invoke(context, input)); future.await }
+        "CreateTemplate" | "create_template" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_template::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "pca-connector-ad"))),
     }
 }

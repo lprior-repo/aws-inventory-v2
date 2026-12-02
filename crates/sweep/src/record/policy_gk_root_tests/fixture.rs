@@ -37,7 +37,7 @@ pub(super) const SERVICES: &[(&str, &str, &[&str])] = &[
             "ListBlueprints",
             "ListDevEndpoints",
             "ListMLTransforms",
-            "ListTriggers",
+            "GetTriggers",
             "ListDataQualityRulesets",
             "ListUsageProfiles",
             "GetSecurityConfigurations",

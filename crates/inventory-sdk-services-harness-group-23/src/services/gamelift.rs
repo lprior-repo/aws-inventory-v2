@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateAlias" | "create_alias" => op_create_alias::invoke(context, input).await,
-        "CreateFleet" | "create_fleet" => op_create_fleet::invoke(context, input).await,
-        "CreateLocation" | "create_location" => op_create_location::invoke(context, input).await,
-        "CreateMatchmakingRuleSet" | "create_matchmaking_rule_set" => op_create_matchmaking_rule_set::invoke(context, input).await,
+        "CreateAlias" | "create_alias" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_alias::invoke(context, input)); future.await }
+        "CreateFleet" | "create_fleet" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_fleet::invoke(context, input)); future.await }
+        "CreateLocation" | "create_location" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_location::invoke(context, input)); future.await }
+        "CreateMatchmakingRuleSet" | "create_matchmaking_rule_set" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_matchmaking_rule_set::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "gamelift"))),
     }
 }

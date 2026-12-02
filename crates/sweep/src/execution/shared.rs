@@ -97,19 +97,16 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
                 "fleet page slots exceed semaphore capacity",
             ));
         }
-        let connections = descriptors::machine_bound(
-            descriptors::soft_open_files(),
-            descriptors::local_port_range(),
-        );
+        let connections = super::connection_limit(descriptors::soft_open_files());
         validate_shared_transport(
             options.response_body_limit,
             options.idle_timeout,
             options.idle_per_host,
-            connections,
         )?;
         let http_options = http_client_options(
             options.idle_timeout,
             options.idle_per_host,
+            connections,
             options.ca_bundle.as_deref(),
         )
         .await?;
@@ -329,11 +326,11 @@ mod tests {
     #[test]
     fn response_body_limit_enforces_inclusive_bounds() -> Result<(), SweepError> {
         for limit in [1, MAX_RESPONSE_BODY_LIMIT] {
-            validate_shared_transport(limit, Duration::from_secs(1), 1, 4)?;
+            validate_shared_transport(limit, Duration::from_secs(1), 1)?;
         }
         for limit in [0, MAX_RESPONSE_BODY_LIMIT + 1] {
             assert!(matches!(
-                validate_shared_transport(limit, Duration::from_secs(1), 1, 4),
+                validate_shared_transport(limit, Duration::from_secs(1), 1),
                 Err(SweepError::InvalidConfig(
                     "response body limit must be in 1..=64 MiB"
                 ))
@@ -345,11 +342,11 @@ mod tests {
     #[test]
     fn idle_timeout_enforces_inclusive_bounds() -> Result<(), SweepError> {
         for timeout in [Duration::from_millis(1), Duration::from_secs(90)] {
-            validate_shared_transport(1, timeout, 1, 4)?;
+            validate_shared_transport(1, timeout, 1)?;
         }
         for timeout in [Duration::ZERO, Duration::from_millis(90_001)] {
             assert!(matches!(
-                validate_shared_transport(1, timeout, 1, 4),
+                validate_shared_transport(1, timeout, 1),
                 Err(SweepError::InvalidIdleTimeout { .. })
             ));
         }
@@ -357,16 +354,14 @@ mod tests {
     }
 
     #[test]
-    fn pool_idle_per_host_requires_one_through_connection_capacity() -> Result<(), SweepError> {
-        for idle_per_host in [1, 4] {
-            validate_shared_transport(1, Duration::from_secs(1), idle_per_host, 4)?;
+    fn pool_idle_per_host_only_requires_a_positive_value() -> Result<(), SweepError> {
+        for idle_per_host in [1, 5] {
+            validate_shared_transport(1, Duration::from_secs(1), idle_per_host)?;
         }
-        for idle_per_host in [0, 5] {
-            assert!(matches!(
-                validate_shared_transport(1, Duration::from_secs(1), idle_per_host, 4),
-                Err(SweepError::InvalidPoolIdlePerHost { .. })
-            ));
-        }
+        assert!(matches!(
+            validate_shared_transport(1, Duration::from_secs(1), 0),
+            Err(SweepError::InvalidPoolIdlePerHost { given: 0, max: 1 })
+        ));
         Ok(())
     }
 

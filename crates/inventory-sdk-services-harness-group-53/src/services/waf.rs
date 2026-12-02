@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateIPSet" | "create_ip_set" => op_create_ip_set::invoke(context, input).await,
-        "GetChangeToken" | "get_change_token" => op_get_change_token::invoke(context, input).await,
+        "CreateIPSet" | "create_ip_set" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_ip_set::invoke(context, input)); future.await }
+        "GetChangeToken" | "get_change_token" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_change_token::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "waf"))),
     }
 }

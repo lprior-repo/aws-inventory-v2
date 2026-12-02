@@ -23,7 +23,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateMicrovmImage" | "create_microvm_image" => op_create_microvm_image::invoke(context, input).await,
+        "CreateMicrovmImage" | "create_microvm_image" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_microvm_image::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "lambda-microvms"))),
     }
 }

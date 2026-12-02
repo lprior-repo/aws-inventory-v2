@@ -55,6 +55,17 @@ impl InventoryStore for BufferedFleetStore<'_> {
     ) -> Result<Vec<WorkLease>, StoreError> {
         self.inner.claim_batch(sweep, now_ms, lease_ms, limit).await
     }
+    async fn claim_batch_with_depth(
+        &self,
+        sweep: &SweepId,
+        now_ms: i64,
+        lease_ms: i64,
+        limit: u16,
+    ) -> Result<Vec<WorkLease>, StoreError> {
+        self.inner
+            .claim_batch_with_depth(sweep, now_ms, lease_ms, limit)
+            .await
+    }
     async fn claim_with_depth(
         &self,
         sweep: &SweepId,

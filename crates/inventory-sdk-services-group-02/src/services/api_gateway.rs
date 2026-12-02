@@ -53,22 +53,22 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetAccount" | "get_account" => op_get_account::invoke(context, input).await,
-        "GetApiKeys" | "get_api_keys" => op_get_api_keys::invoke(context, input).await,
-        "GetAuthorizers" | "get_authorizers" => op_get_authorizers::invoke(context, input).await,
-        "GetClientCertificates" | "get_client_certificates" => op_get_client_certificates::invoke(context, input).await,
-        "GetDomainName" | "get_domain_name" => op_get_domain_name::invoke(context, input).await,
-        "GetDomainNameAccessAssociations" | "get_domain_name_access_associations" => op_get_domain_name_access_associations::invoke(context, input).await,
-        "GetDomainNames" | "get_domain_names" => op_get_domain_names::invoke(context, input).await,
-        "GetModels" | "get_models" => op_get_models::invoke(context, input).await,
-        "GetRequestValidators" | "get_request_validators" => op_get_request_validators::invoke(context, input).await,
-        "GetResources" | "get_resources" => op_get_resources::invoke(context, input).await,
-        "GetRestApi" | "get_rest_api" => op_get_rest_api::invoke(context, input).await,
-        "GetRestApis" | "get_rest_apis" => op_get_rest_apis::invoke(context, input).await,
-        "GetUsagePlan" | "get_usage_plan" => op_get_usage_plan::invoke(context, input).await,
-        "GetUsagePlans" | "get_usage_plans" => op_get_usage_plans::invoke(context, input).await,
-        "GetVpcLink" | "get_vpc_link" => op_get_vpc_link::invoke(context, input).await,
-        "GetVpcLinks" | "get_vpc_links" => op_get_vpc_links::invoke(context, input).await,
+        "GetAccount" | "get_account" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_account::invoke(context, input)); future.await }
+        "GetApiKeys" | "get_api_keys" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_api_keys::invoke(context, input)); future.await }
+        "GetAuthorizers" | "get_authorizers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_authorizers::invoke(context, input)); future.await }
+        "GetClientCertificates" | "get_client_certificates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_client_certificates::invoke(context, input)); future.await }
+        "GetDomainName" | "get_domain_name" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_domain_name::invoke(context, input)); future.await }
+        "GetDomainNameAccessAssociations" | "get_domain_name_access_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_domain_name_access_associations::invoke(context, input)); future.await }
+        "GetDomainNames" | "get_domain_names" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_domain_names::invoke(context, input)); future.await }
+        "GetModels" | "get_models" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_models::invoke(context, input)); future.await }
+        "GetRequestValidators" | "get_request_validators" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_request_validators::invoke(context, input)); future.await }
+        "GetResources" | "get_resources" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_resources::invoke(context, input)); future.await }
+        "GetRestApi" | "get_rest_api" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_rest_api::invoke(context, input)); future.await }
+        "GetRestApis" | "get_rest_apis" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_rest_apis::invoke(context, input)); future.await }
+        "GetUsagePlan" | "get_usage_plan" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_usage_plan::invoke(context, input)); future.await }
+        "GetUsagePlans" | "get_usage_plans" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_usage_plans::invoke(context, input)); future.await }
+        "GetVpcLink" | "get_vpc_link" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_vpc_link::invoke(context, input)); future.await }
+        "GetVpcLinks" | "get_vpc_links" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_vpc_links::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "api-gateway"))),
     }
 }

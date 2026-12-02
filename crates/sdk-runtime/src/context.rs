@@ -3,7 +3,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use aws_config::{BehaviorVersion, retry::RetryConfig, timeout::TimeoutConfig};
+use aws_config::{
+    BehaviorVersion, identity::IdentityCache, retry::RetryConfig, timeout::TimeoutConfig,
+};
 use aws_credential_types::provider::SharedCredentialsProvider;
 use aws_smithy_runtime_api::client::http::SharedHttpClient;
 use aws_types::{SdkConfig, region::Region};
@@ -25,6 +27,14 @@ struct ClientCacheKey {
     endpoint_url: Option<Arc<str>>,
     max_body_bytes: usize,
 }
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct ScopedConfigKey {
+    region: Arc<str>,
+    endpoint_url: Arc<str>,
+    max_body_bytes: usize,
+    exclusions: MemberExclusions,
+}
+
 struct ClientFlightGuard {
     shared: Arc<Shared>,
     key: ClientCacheKey,
@@ -95,6 +105,7 @@ struct Shared {
     cancellation: CancellationToken,
     sdk_clients: Mutex<HashMap<ClientCacheKey, Box<dyn Any + Send + Sync>>>,
     sdk_client_flights: ClientFlightCache,
+    scoped_configs: Mutex<Vec<(ScopedConfigKey, SdkConfig)>>,
 }
 
 #[derive(Clone)]
@@ -109,32 +120,30 @@ pub struct Context {
 }
 
 impl Context {
-    pub async fn new(options: ContextOptions) -> Result<Self, ApiError> {
-        if options.timeout.is_zero() {
-            return Err(ApiError::InvalidConfig(
-                "SDK timeout must be non-zero".into(),
-            ));
-        }
-        if options.max_body_bytes == 0 {
-            return Err(ApiError::InvalidConfig(
-                "maximum SDK response body must be non-zero".into(),
-            ));
-        }
-        let timeout = options.timeout;
-        let timeout_config = TimeoutConfig::builder().operation_timeout(timeout).build();
-        let endpoint_option = options.endpoint_url.clone();
-        let mut loader = aws_config::defaults(BehaviorVersion::latest())
+    pub async fn new(options: ContextOptions, config: SdkConfig) -> Result<Self, ApiError> {
+        validate_options(&options)?;
+        Self::from_loaded_config(options, config)
+    }
+
+    fn from_loaded_config(options: ContextOptions, config: SdkConfig) -> Result<Self, ApiError> {
+        let timeout_config = TimeoutConfig::builder()
+            .operation_timeout(options.timeout)
+            .build();
+        let mut builder = config
+            .to_builder()
+            .behavior_version(BehaviorVersion::latest())
             .region(options.region.clone())
             .credentials_provider(options.credentials_provider.clone())
-            .retry_config(RetryConfig::disabled())
+            // Use provider refresh timing directly; a second cache can mask rotated credentials.
+            .identity_cache(IdentityCache::no_cache())
             .timeout_config(timeout_config);
-        if let Some(endpoint_url) = endpoint_option {
-            loader = loader.endpoint_url(endpoint_url);
+        if let Some(endpoint_url) = options.endpoint_url.as_ref() {
+            builder = builder.endpoint_url(endpoint_url.clone());
         }
-        if let Some(http_client) = options.http_client {
-            loader = loader.http_client(http_client);
+        if let Some(http_client) = options.http_client.clone() {
+            builder = builder.http_client(http_client);
         }
-        let loaded_config = loader.load().await;
+        let loaded_config = builder.build();
         let configured_endpoint = options
             .endpoint_url
             .or_else(|| loaded_config.endpoint_url().map(str::to_owned))
@@ -156,10 +165,11 @@ impl Context {
             base_http_client,
             stats,
             credentials_provider: options.credentials_provider,
-            timeout,
+            timeout: options.timeout,
             cancellation: options.cancellation,
             sdk_clients: Mutex::new(HashMap::new()),
             sdk_client_flights: ClientFlightCache::default(),
+            scoped_configs: Mutex::new(Vec::new()),
         });
         Ok(Self {
             shared,
@@ -375,14 +385,93 @@ impl Context {
     }
 
     pub fn with_scope(&self, region: Region, endpoint_url: Option<String>) -> Self {
+        let sdk_config = self.sdk_config.to_builder().region(region.clone()).build();
         Self {
             shared: self.shared.clone(),
-            sdk_config: self.sdk_config.clone(),
+            sdk_config,
             region,
             base_endpoint_url: self.base_endpoint_url.clone(),
             scoped_endpoint_url: endpoint_url.map(Arc::from),
             max_body_bytes: self.max_body_bytes,
             exclusions: self.exclusions,
+        }
+    }
+
+    /// Reuses regional SDK transport configuration for identical sweep call scopes.
+    pub fn with_call_scope(
+        &self,
+        region: Region,
+        endpoint_url: &str,
+        exclusions: MemberExclusions,
+        max_body_bytes: usize,
+    ) -> Result<Self, ApiError> {
+        if max_body_bytes == 0 {
+            return Err(ApiError::InvalidConfig(
+                "maximum SDK response body must be non-zero".into(),
+            ));
+        }
+        let (sdk_config, scoped_endpoint_url) =
+            self.scoped_config(&region, endpoint_url, exclusions, max_body_bytes)?;
+        Ok(Self {
+            shared: self.shared.clone(),
+            sdk_config,
+            region,
+            base_endpoint_url: self.base_endpoint_url.clone(),
+            scoped_endpoint_url: Some(scoped_endpoint_url),
+            max_body_bytes,
+            exclusions,
+        })
+    }
+
+    fn scoped_config(
+        &self,
+        region: &Region,
+        endpoint_url: &str,
+        exclusions: MemberExclusions,
+        max_body_bytes: usize,
+    ) -> Result<(SdkConfig, Arc<str>), ApiError> {
+        let mut configs = self
+            .shared
+            .scoped_configs
+            .lock()
+            .map_err(|_| ApiError::Permanent("SDK context cache poisoned".into()))?;
+        let cached = configs.iter().find(|(key, _)| {
+            key.region.as_ref() == region.as_ref()
+                && key.endpoint_url.as_ref() == endpoint_url
+                && key.max_body_bytes == max_body_bytes
+                && key.exclusions == exclusions
+        });
+        match cached {
+            Some((key, config)) => Ok((config.clone(), Arc::clone(&key.endpoint_url))),
+            None => {
+                configs.try_reserve(1).map_err(|_| {
+                    ApiError::Exhausted("SDK context cache allocation failed".into())
+                })?;
+                let regional = self
+                    .sdk_config
+                    .to_builder()
+                    .region(region.clone())
+                    .use_fips(false)
+                    .use_dual_stack(false)
+                    .build();
+                let configured = configure_transport(
+                    &regional,
+                    self.shared.base_http_client.clone(),
+                    max_body_bytes,
+                    self.shared.stats.clone(),
+                );
+                let scoped_endpoint_url: Arc<str> = Arc::from(endpoint_url);
+                configs.push((
+                    ScopedConfigKey {
+                        region: Arc::from(region.as_ref()),
+                        endpoint_url: Arc::clone(&scoped_endpoint_url),
+                        max_body_bytes,
+                        exclusions,
+                    },
+                    configured.clone(),
+                ));
+                Ok((configured, scoped_endpoint_url))
+            }
         }
     }
 
@@ -445,6 +534,20 @@ impl Context {
             }
         }
     }
+}
+
+fn validate_options(options: &ContextOptions) -> Result<(), ApiError> {
+    if options.timeout.is_zero() {
+        return Err(ApiError::InvalidConfig(
+            "SDK timeout must be non-zero".into(),
+        ));
+    }
+    if options.max_body_bytes == 0 {
+        return Err(ApiError::InvalidConfig(
+            "maximum SDK response body must be non-zero".into(),
+        ));
+    }
+    Ok(())
 }
 
 fn configure_transport(
@@ -529,11 +632,20 @@ mod tests {
             "sdk-runtime-test",
         ))
     }
+    async fn create_context(
+        options: ContextOptions,
+    ) -> Result<Context, inventory_engine::limiter::ApiError> {
+        let config = aws_types::SdkConfig::builder()
+            .region(options.region.clone())
+            .credentials_provider(options.credentials_provider.clone())
+            .build();
+        Context::new(options, config).await
+    }
 
     #[tokio::test]
     async fn client_cache_is_context_local_and_body_limit_scoped() -> TestResult {
-        let first = Context::new(options(credentials("first"), 64)?).await?;
-        let second = Context::new(options(credentials("second"), 64)?).await?;
+        let first = create_context(options(credentials("first"), 64)?).await?;
+        let second = create_context(options(credentials("second"), 64)?).await?;
 
         ensure_eq(
             first.sdk_client("test-service", 64, || 1_u8)?,
@@ -577,10 +689,89 @@ mod tests {
         )?;
         Ok(())
     }
+
+    #[tokio::test]
+    async fn repeated_scoped_context_reuses_configured_transport() -> TestResult {
+        let options = options(credentials("scoped-cache"), 64)?;
+        let config = aws_types::SdkConfig::builder()
+            .region(options.region.clone())
+            .credentials_provider(options.credentials_provider.clone())
+            .use_fips(true)
+            .use_dual_stack(true)
+            .build();
+        let context = Context::new(options, config).await?;
+        let endpoint = "https://service.example";
+        let first = context.with_call_scope(
+            Region::new("us-west-2"),
+            endpoint,
+            MemberExclusions::default(),
+            32,
+        )?;
+        let second = context.with_call_scope(
+            Region::new("us-west-2"),
+            endpoint,
+            MemberExclusions::default(),
+            32,
+        )?;
+        let exclusions = MemberExclusions::new([FieldId::new(7)?])?;
+        let excluded =
+            context.with_call_scope(Region::new("us-west-2"), endpoint, exclusions, 32)?;
+        let other_endpoint = context.with_call_scope(
+            Region::new("us-west-2"),
+            "https://other.example",
+            MemberExclusions::default(),
+            32,
+        )?;
+        let other_limit = context.with_call_scope(
+            Region::new("us-west-2"),
+            endpoint,
+            MemberExclusions::default(),
+            16,
+        )?;
+        ensure_eq(excluded.exclusions(), exclusions, "scoped exclusions")?;
+        ensure_eq(
+            other_endpoint.endpoint_url(),
+            Some("https://other.example"),
+            "other endpoint",
+        )?;
+        ensure_eq(other_limit.max_body_bytes(), 16, "other body limit")?;
+        ensure_eq(first.endpoint_url(), Some(endpoint), "scoped endpoint")?;
+        ensure_eq(first.max_body_bytes(), 32, "scoped body limit")?;
+        ensure_eq(second.max_body_bytes(), 32, "reused body limit")?;
+        ensure_eq(
+            first.sdk_config().use_fips(),
+            Some(false),
+            "catalog FIPS mode",
+        )?;
+        ensure_eq(
+            first.sdk_config().use_dual_stack(),
+            Some(false),
+            "catalog dual-stack mode",
+        )?;
+        ensure_eq(
+            context
+                .shared
+                .scoped_configs
+                .lock()
+                .map_err(|_| std::io::Error::other("scoped cache poisoned"))?
+                .len(),
+            4,
+            "distinct scope keys",
+        )?;
+        Ok(())
+    }
     #[tokio::test]
     async fn discovery_client_cache_is_region_scoped() -> TestResult {
-        let context = Context::new(options(credentials("discovery"), 64)?).await?;
+        let context = create_context(options(credentials("discovery"), 64)?).await?;
         let other_region = context.with_scope(Region::new("us-west-2"), None);
+        ensure_eq(
+            other_region
+                .sdk_config()
+                .region()
+                .map(|region| region.as_ref()),
+            Some("us-west-2"),
+            "scoped SDK region",
+        )?;
         let first = context
             .sdk_client_with_reloader("discovery-service", 64, || async {
                 Ok((1_u8, std::future::ready(())))
@@ -604,7 +795,7 @@ mod tests {
     }
     #[tokio::test]
     async fn cached_discovery_client_keeps_one_reloader() -> TestResult {
-        let context = Context::new(options(credentials("reload-cache"), 64)?).await?;
+        let context = create_context(options(credentials("reload-cache"), 64)?).await?;
         let refresh_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let refresh_started = Arc::new(tokio::sync::Notify::new());
         let first_count = refresh_count.clone();
@@ -635,7 +826,7 @@ mod tests {
     }
     #[tokio::test]
     async fn simultaneous_discovery_misses_share_one_setup() -> TestResult {
-        let context = Context::new(options(credentials("single-flight"), 64)?).await?;
+        let context = create_context(options(credentials("single-flight"), 64)?).await?;
         let setup_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let gate = Arc::new(tokio::sync::Semaphore::new(0));
         let started = Arc::new(tokio::sync::Notify::new());
@@ -695,7 +886,7 @@ mod tests {
     async fn loopback_endpoint_override_never_starts_discovery() -> TestResult {
         let mut options = options(credentials("loopback"), 64)?;
         options.endpoint_url = Some("http://127.0.0.1:9".to_owned());
-        let context = Context::new(options).await?;
+        let context = create_context(options).await?;
         let called = Arc::new(AtomicBool::new(false));
         let build_called = called.clone();
 
@@ -722,7 +913,7 @@ mod tests {
     async fn discovery_initialization_preserves_cancellation() -> TestResult {
         let options = options(credentials("cancelled-discovery"), 64)?;
         let cancellation = options.cancellation.clone();
-        let context = Context::new(options).await?;
+        let context = create_context(options).await?;
         let result = context
             .sdk_client_with_reloader("cancelled-service", 64, move || {
                 cancellation.cancel();

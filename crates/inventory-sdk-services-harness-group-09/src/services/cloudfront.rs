@@ -37,14 +37,14 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateCachePolicy" | "create_cache_policy" => op_create_cache_policy::invoke(context, input).await,
-        "CreateCloudFrontOriginAccessIdentity" | "create_cloud_front_origin_access_identity" => op_create_cloud_front_origin_access_identity::invoke(context, input).await,
-        "CreateConnectionGroup" | "create_connection_group" => op_create_connection_group::invoke(context, input).await,
-        "CreateKeyGroup" | "create_key_group" => op_create_key_group::invoke(context, input).await,
-        "CreateKeyValueStore" | "create_key_value_store" => op_create_key_value_store::invoke(context, input).await,
-        "CreateOriginAccessControl" | "create_origin_access_control" => op_create_origin_access_control::invoke(context, input).await,
-        "CreateOriginRequestPolicy" | "create_origin_request_policy" => op_create_origin_request_policy::invoke(context, input).await,
-        "CreateResponseHeadersPolicy" | "create_response_headers_policy" => op_create_response_headers_policy::invoke(context, input).await,
+        "CreateCachePolicy" | "create_cache_policy" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_cache_policy::invoke(context, input)); future.await }
+        "CreateCloudFrontOriginAccessIdentity" | "create_cloud_front_origin_access_identity" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_cloud_front_origin_access_identity::invoke(context, input)); future.await }
+        "CreateConnectionGroup" | "create_connection_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_connection_group::invoke(context, input)); future.await }
+        "CreateKeyGroup" | "create_key_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_key_group::invoke(context, input)); future.await }
+        "CreateKeyValueStore" | "create_key_value_store" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_key_value_store::invoke(context, input)); future.await }
+        "CreateOriginAccessControl" | "create_origin_access_control" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_origin_access_control::invoke(context, input)); future.await }
+        "CreateOriginRequestPolicy" | "create_origin_request_policy" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_origin_request_policy::invoke(context, input)); future.await }
+        "CreateResponseHeadersPolicy" | "create_response_headers_policy" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_response_headers_policy::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "cloudfront"))),
     }
 }

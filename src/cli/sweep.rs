@@ -10,6 +10,13 @@ pub struct SweepArgs {
         help = "PostgreSQL inventory writer URL"
     )]
     pub database: String,
+    #[arg(
+        long,
+        default_value_t = 32,
+        value_parser = clap::value_parser!(u32).range(1..=64),
+        help = "Maximum PostgreSQL connections for the sweep writer (1 to 64; default: 32)"
+    )]
+    pub database_max_connections: u32,
     #[arg(long, default_value = "catalog/aws-api.catalog")]
     pub catalog: PathBuf,
     #[arg(
@@ -41,7 +48,7 @@ pub struct SweepArgs {
     pub graph_url: Option<String>,
     #[arg(long, default_value = "aws_inventory")]
     pub graph_name: String,
-    #[arg(long, default_value_t = 100_000)]
+    #[arg(long, default_value_t = inventory_core::DEFAULT_MAX_PAGES)]
     pub max_pages: u32,
     #[arg(long)]
     pub account_execution_workers: Option<usize>,

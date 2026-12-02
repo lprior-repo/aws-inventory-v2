@@ -543,11 +543,10 @@ pub(crate) fn convert_shape_0026(value: &std::collections::HashMap<String, Strin
     Ok(inventory_core::record::Value::Map(value.iter().map(|(key, item)| Ok((inventory_core::record::Key::Name(key.clone()), super::output_shapes_000::convert_shape_0025(item, next_depth)?))).collect::<Result<std::collections::BTreeMap<_, _>, inventory_sdk_runtime::SdkServiceError>>()?))
 }
 
-pub(crate) fn convert_shape_0027(value: &aws_sdk_devopsagent::types::DailyRecurrence, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
+pub(crate) fn convert_shape_0027(_value: &aws_sdk_devopsagent::types::DailyRecurrence, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
     }
-    drop(value);
     let fields = std::collections::BTreeMap::new();
     Ok(inventory_core::record::Value::Map(fields))
 }
@@ -600,15 +599,15 @@ pub(crate) fn convert_shape_0032(value: &[String], depth: usize) -> Result<inven
     Ok(inventory_core::record::Value::List(value.iter().map(|item| super::output_shapes_004::convert_shape_0136(item, next_depth)).collect::<Result<Vec<_>, _>>()?))
 }
 
-pub(crate) fn convert_shape_0033(value: &aws_sdk_devopsagent::types::EventChannelConfiguration, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
+pub(crate) fn convert_shape_0033(_value: &aws_sdk_devopsagent::types::EventChannelConfiguration, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
     }
-    drop(value);
     let fields = std::collections::BTreeMap::new();
     Ok(inventory_core::record::Value::Map(fields))
 }
 
+#[expect(deprecated, reason = "AWS marks this API deprecated; inventory still exercises it")]
 pub(crate) fn convert_shape_0034(value: &aws_sdk_devopsagent::types::GitHubConfiguration, depth: usize, exclusions: &inventory_core::record::MemberExclusions, excluded_fields: &[u32]) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));

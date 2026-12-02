@@ -4,6 +4,8 @@
 
 #[path = "postgres_references/candidates.rs"]
 mod candidates;
+#[path = "postgres_support/catalog_store.rs"]
+mod catalog_store;
 #[path = "postgres_references/guard.rs"]
 mod guard;
 mod postgres_support;
@@ -124,7 +126,7 @@ async fn concurrent_insertion(store: &PgStore, pool: &PgPool, url: &DatabaseUrl)
         false,
     )
     .await?;
-    let peer = PgStore::open(url, PgWriteConfig::default()).await?;
+    let peer = crate::catalog_store::open_store(url, PgWriteConfig::default()).await?;
     let mut outbox = pool.begin().await?;
     let publication_pid = pid(&mut outbox).await?;
     sqlx::query("SELECT pg_advisory_xact_lock(14,1)")

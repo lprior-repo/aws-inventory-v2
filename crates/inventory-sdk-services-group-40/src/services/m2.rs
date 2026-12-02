@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetEnvironment" | "get_environment" => op_get_environment::invoke(context, input).await,
-        "ListApplications" | "list_applications" => op_list_applications::invoke(context, input).await,
-        "ListEnvironments" | "list_environments" => op_list_environments::invoke(context, input).await,
+        "GetEnvironment" | "get_environment" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_environment::invoke(context, input)); future.await }
+        "ListApplications" | "list_applications" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_applications::invoke(context, input)); future.await }
+        "ListEnvironments" | "list_environments" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_environments::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "m2"))),
     }
 }

@@ -163,6 +163,16 @@ impl WorkLease {
     pub fn pending_work(&self) -> Option<u64> {
         self.pending_work
     }
+    /// Builds a cursor-only lease for speculative reads. This value is not
+    /// authoritative for persistence or renewal; use the lease returned by the
+    /// preceding successful commit for either operation.
+    pub fn provisional_continuation(&self, token: Vec<u8>) -> Self {
+        Self {
+            token: Some(token),
+            pending_work: None,
+            ..self.clone()
+        }
+    }
     pub(crate) fn continued(self, token: Option<Vec<u8>>, lease_until_ms: i64) -> Self {
         Self {
             token,

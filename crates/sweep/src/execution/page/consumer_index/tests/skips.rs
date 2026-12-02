@@ -50,7 +50,10 @@ fn compile(skip: bool) -> TestResult<fixture::Compiled> {
     })
 }
 
-fn children(catalog: &RuntimeCatalog<'_>) -> TestResult<usize> {
+fn children(
+    catalog: &RuntimeCatalog<'_>,
+    fields: &catalog_tool::smithy::Registry,
+) -> TestResult<usize> {
     let parent = catalog
         .lookup("accessanalyzer", "ListAnalyzers")
         .ok_or("parent missing")?;
@@ -66,12 +69,11 @@ fn children(catalog: &RuntimeCatalog<'_>) -> TestResult<usize> {
         None,
     )?;
     let context = child::Context::new(parent, &sweep, &account, &region, &index);
-    let fields = crate::sdk_test_support::production_fields()?;
     let field = |name: &str| {
         fields
             .id(name)
             .map(Key::Field)
-            .ok_or_else(|| std::io::Error::other(format!("production field {name} absent")))
+            .ok_or_else(|| std::io::Error::other(format!("fixture field {name} absent")))
     };
     let response = Record::encode(&Value::Map(BTreeMap::from([(
         field("analyzers")?,
@@ -102,15 +104,15 @@ fn children(catalog: &RuntimeCatalog<'_>) -> TestResult<usize> {
 #[test]
 fn hand_skip_compiles_and_produces_no_child_work() -> TestResult {
     let ordinary = compile(false)?;
-    let ordinary = RuntimeCatalog::from_bytes(&ordinary.bytes)?;
-    assert_eq!(children(&ordinary)?, 1);
+    let ordinary_catalog = RuntimeCatalog::from_bytes(&ordinary.bytes)?;
+    assert_eq!(children(&ordinary_catalog, &ordinary.fields)?, 1);
     let skipped = compile(true)?;
     let catalog = RuntimeCatalog::from_bytes(&skipped.bytes)?;
     let parent = catalog
         .lookup("accessanalyzer", "ListAnalyzers")
         .ok_or("parent missing")?;
     assert_eq!(parent.skips(), &[Box::<str>::from("GetAnalyzer")]);
-    assert_eq!(children(&catalog)?, 0);
+    assert_eq!(children(&catalog, &skipped.fields)?, 0);
     Ok(())
 }
 

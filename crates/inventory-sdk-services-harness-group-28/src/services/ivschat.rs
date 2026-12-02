@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateLoggingConfiguration" | "create_logging_configuration" => op_create_logging_configuration::invoke(context, input).await,
-        "CreateRoom" | "create_room" => op_create_room::invoke(context, input).await,
+        "CreateLoggingConfiguration" | "create_logging_configuration" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_logging_configuration::invoke(context, input)); future.await }
+        "CreateRoom" | "create_room" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_room::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "ivschat"))),
     }
 }

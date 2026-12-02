@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use inventory_core::catalog::runtime::{CallablePlan, RequestRouting, ResolvedEndpoint};
+use inventory_core::catalog::runtime::{CallablePlan, ResolvedEndpoint};
 use inventory_core::record::Record;
 use inventory_engine::limiter::{ApiError, ApiExecutor};
 use inventory_sdk_runtime::Context;
@@ -33,30 +33,27 @@ pub(super) struct DecodedResponse {
     pub headers: http::HeaderMap,
     pub http_version: Option<http::Version>,
 }
+const MAX_RAW_RESPONSE_BYTES: usize = 1_048_576;
 
 fn endpoint_url<'a>(
-    routing: &RequestRouting,
     endpoint_override: Option<&'a str>,
     explicit_endpoint: Option<&'a str>,
     routed_endpoint: &'a str,
-) -> Option<&'a str> {
-    endpoint_override.or(explicit_endpoint).or_else(|| {
-        matches!(
-            routing,
-            RequestRouting::S3Outposts | RequestRouting::S3ExpressControl
-        )
-        .then_some(routed_endpoint)
-    })
+) -> &'a str {
+    endpoint_override
+        .or(explicit_endpoint)
+        .unwrap_or(routed_endpoint)
 }
 
 impl Call<'_, '_> {
     pub(super) async fn run(&self) -> Result<DecodedResponse, SweepError> {
-        self.run_with_body_limit(inventory_core::record::MAX_RECORD_BYTES)
+        self.run_with_body_limit(self.context.max_body_bytes())
             .await
     }
 
     pub(super) async fn run_raw(&self) -> Result<DecodedResponse, SweepError> {
-        self.run_with_body_limit(1_048_576).await
+        self.run_with_body_limit(self.context.max_body_bytes().min(MAX_RAW_RESPONSE_BYTES))
+            .await
     }
 
     async fn run_with_body_limit(
@@ -64,31 +61,30 @@ impl Call<'_, '_> {
         max_body_bytes: usize,
     ) -> Result<DecodedResponse, SweepError> {
         let endpoint_url = endpoint_url(
-            self.plan.routing(),
             self.endpoint_override,
             self.endpoint_url,
             &self.endpoint.url,
         );
-        let scoped = self
-            .context
-            .with_exclusions(self.plan.excluded_members())
-            .with_scope(
-                aws_types::region::Region::new(self.endpoint.signing_region.clone()),
-                endpoint_url.map(str::to_owned),
-            );
-        let scoped = scoped.with_max_body_bytes(max_body_bytes)?;
+        let scoped = self.context.with_call_scope(
+            aws_types::region::Region::new(self.endpoint.signing_region.clone()),
+            endpoint_url,
+            self.plan.excluded_members(),
+            max_body_bytes,
+        )?;
         let scoped = &scoped;
         let bucket = crate::bucket::plan_key(self.account, self.scope, self.plan);
+        let started = Instant::now();
         let mut input: Option<inventory_core::record::Value> = None;
+        let mut attempts = 0_u64;
         let response = self
             .executor
             .execute(&bucket, || {
+                attempts = attempts.saturating_add(1);
                 let attempt_input = match input.as_ref() {
                     Some(input) => Ok(input.clone()),
                     None => merge_input_value(self.base, self.fields)
-                        .map(|value| {
+                        .inspect(|value| {
                             input = Some(value.clone());
-                            value
                         })
                         .map_err(|error| ApiError::Permanent(error.to_string())),
                 };
@@ -99,11 +95,41 @@ impl Call<'_, '_> {
                     }
                 }
             })
-            .await?;
-        let started = Instant::now();
-        let decoded = response.decode()?;
-        self.metrics.decoded(started);
-        Ok(decoded)
+            .await;
+        match response {
+            Ok(response) => self.decode_and_record(response, started, attempts),
+            Err(error) => {
+                self.record_call(started, attempts, 0);
+                Err(error.into())
+            }
+        }
+    }
+
+    fn decode_and_record(
+        &self,
+        response: ValidatedResponse,
+        started: Instant,
+        attempts: u64,
+    ) -> Result<DecodedResponse, SweepError> {
+        let decode_started = Instant::now();
+        let decoded = response.decode();
+        if decoded.is_ok() {
+            self.metrics.decoded(decode_started);
+        }
+        let pages = if decoded.is_ok() { 1 } else { 0 };
+        self.record_call(started, attempts, pages);
+        decoded
+    }
+
+    fn record_call(&self, started: Instant, attempts: u64, pages: u64) {
+        self.metrics.record_scope_call(
+            self.plan.service_name(),
+            self.plan.operation_name(),
+            self.scope.as_str(),
+            crate::metrics::elapsed_ns(started),
+            pages,
+            attempts.saturating_sub(1),
+        );
     }
 
     async fn send_attempt(
@@ -117,14 +143,17 @@ impl Call<'_, '_> {
                 .map_err(|error| ApiError::Permanent(error.to_string()))?;
         }
         let started = Instant::now();
-        match invoke(
+        self.metrics.first_aws_request();
+
+        let response = invoke(
             context,
             self.plan.service_name(),
             self.plan.operation_name(),
             input,
         )
-        .await
-        {
+        .await;
+        self.metrics.aws_response();
+        let result = match response {
             Ok(page) => {
                 context.record_successful_api_latency(self.plan.service_name(), started.elapsed());
                 Ok(ValidatedResponse::Page(page))
@@ -141,7 +170,8 @@ impl Call<'_, '_> {
                     Err(error) => Err(error),
                 }
             }
-        }
+        };
+        result
     }
 }
 
@@ -149,93 +179,85 @@ impl Call<'_, '_> {
 mod tests {
     use super::*;
     use crate::credentials::{CredentialSource, TestCredentials};
-    use inventory_sdk_runtime::ContextOptions;
+    use inventory_sdk_runtime::{ContextOptions, HttpClientOptions, shared_http_client};
     use std::time::Duration;
 
     type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
     type EndpointCase = (
-        RequestRouting,
         Option<&'static str>,
         Option<&'static str>,
         &'static str,
-        Option<&'static str>,
+        &'static str,
     );
 
     fn endpoint_cases() -> [EndpointCase; 5] {
         [
             (
-                RequestRouting::Regional,
                 Some("https://override.example"),
                 None,
                 "https://modeled.example",
-                Some("https://override.example"),
+                "https://override.example",
             ),
             (
-                RequestRouting::Discovered {
-                    operation: "DescribeEndpoints".to_owned(),
-                    endpoints_path: Box::new([]),
-                    address_path: Box::new([]),
-                    cache_minutes_path: Box::new([]),
-                    trusted_dns_suffix: "example".to_owned(),
-                },
                 None,
                 Some("https://discovered.example"),
                 "https://modeled.example",
-                Some("https://discovered.example"),
+                "https://discovered.example",
             ),
             (
-                RequestRouting::S3Outposts,
                 None,
                 None,
                 "https://s3-outposts.us-west-2.amazonaws.com",
-                Some("https://s3-outposts.us-west-2.amazonaws.com"),
+                "https://s3-outposts.us-west-2.amazonaws.com",
             ),
             (
-                RequestRouting::S3ExpressControl,
                 None,
                 None,
                 "https://s3express-control.us-west-2.amazonaws.com",
-                Some("https://s3express-control.us-west-2.amazonaws.com"),
+                "https://s3express-control.us-west-2.amazonaws.com",
             ),
             (
-                RequestRouting::Regional,
                 None,
                 None,
                 "https://modeled.example",
-                None,
+                "https://modeled.example",
             ),
         ]
     }
 
     #[tokio::test]
-    async fn scoped_context_uses_endpoint_and_signing_region_for_each_route_class() -> TestResult {
+    async fn scoped_context_uses_endpoint_precedence_and_signing_region() -> TestResult {
         let credentials = TestCredentials::new("us-east-1");
         let context = test_context(&credentials).await?;
-        for (routing, override_url, explicit_url, routed_url, expected_url) in endpoint_cases() {
-            let endpoint = endpoint_url(&routing, override_url, explicit_url, routed_url);
+        for (override_url, explicit_url, routed_url, expected_url) in endpoint_cases() {
+            let endpoint = endpoint_url(override_url, explicit_url, routed_url);
             let scoped = context.with_scope(
                 aws_types::region::Region::new("us-west-2"),
-                endpoint.map(str::to_owned),
+                Some(endpoint.to_owned()),
             );
-            assert_eq!(scoped.endpoint_url(), expected_url);
+            assert_eq!(scoped.endpoint_url(), Some(expected_url));
             assert_eq!(scoped.region().as_ref(), "us-west-2");
         }
         Ok(())
     }
 
     async fn test_context(credentials: &TestCredentials) -> TestResult<Context> {
-        Context::new(ContextOptions {
-            region: aws_types::region::Region::new("us-east-1"),
-            endpoint_url: None,
-            credentials_provider: credentials.credentials_provider(),
-            credential_scope: "inventory-sweep-endpoint-test".to_owned(),
-            timeout: Duration::from_secs(3),
-            max_body_bytes: 1_048_576,
-            cancellation: tokio_util::sync::CancellationToken::new(),
-            statistics: None,
-            http_client: None,
-        })
+        let http_client = shared_http_client(HttpClientOptions::default())?;
+        Context::new(
+            ContextOptions {
+                region: aws_types::region::Region::new("us-east-1"),
+                endpoint_url: None,
+                credentials_provider: credentials.credentials_provider(),
+                credential_scope: "inventory-sweep-endpoint-test".to_owned(),
+                timeout: Duration::from_secs(3),
+                max_body_bytes: 1_048_576,
+                cancellation: tokio_util::sync::CancellationToken::new(),
+                statistics: None,
+                http_client: Some(http_client),
+            },
+            credentials.sdk_config(),
+        )
         .await
         .map_err(Into::into)
     }

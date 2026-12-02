@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateCapability" | "create_capability" => op_create_capability::invoke(context, input).await,
-        "CreatePartnership" | "create_partnership" => op_create_partnership::invoke(context, input).await,
-        "CreateProfile" | "create_profile" => op_create_profile::invoke(context, input).await,
-        "CreateTransformer" | "create_transformer" => op_create_transformer::invoke(context, input).await,
+        "CreateCapability" | "create_capability" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_capability::invoke(context, input)); future.await }
+        "CreatePartnership" | "create_partnership" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_partnership::invoke(context, input)); future.await }
+        "CreateProfile" | "create_profile" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_profile::invoke(context, input)); future.await }
+        "CreateTransformer" | "create_transformer" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_transformer::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "b2bi"))),
     }
 }

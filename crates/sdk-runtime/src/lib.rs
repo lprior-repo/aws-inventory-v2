@@ -8,15 +8,23 @@ mod page;
 mod response_metadata;
 mod stats;
 mod transport;
+mod wire_presence;
 
 pub use aws_smithy_runtime_api::client::http::SharedHttpClient;
 pub use aws_types::region::Region;
 pub use context::{Context, ContextOptions, DEFAULT_MAX_BODY_BYTES, StatisticsHandle};
-pub use error::{SdkErrorKind, SdkServiceError, header_body_codes_disagree, map_sdk_error};
+pub use error::{
+    SdkErrorKind, SdkServiceError, header_body_codes_disagree, map_sdk_error, narrow_f32,
+};
 pub use latency::{ApiLatencySummary, LatencySummary, ServiceLatencySummary};
-pub use page::Page;
+pub use page::{InvokeFuture, Page};
 pub use response_metadata::{
-    ResponseCapture, ResponseCaptureInterceptor, ResponseMetadata, response_capture,
+    ResponseBodyEof, ResponseCapture, ResponseCaptureInterceptor, ResponseMetadata,
+    response_capture,
 };
 pub use stats::Statistics;
-pub use transport::{BodyLimitError, HttpClientOptions, shared_http_client};
+pub use transport::{
+    BodyLimitError, DEFAULT_CONNECT_TIMEOUT, DEFAULT_MAX_CONNECTIONS, HttpClientOptions,
+    IDLE_TIMEOUT_RANGE, shared_http_client,
+};
+pub use wire_presence::{WirePresence, WirePresenceInterceptor, WireProtocol, wire_presence};

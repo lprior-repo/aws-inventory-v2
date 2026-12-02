@@ -5,7 +5,7 @@ mod consumption;
 mod domains;
 use consumption::run;
 
-use super::{compile, cursor::Cursor, decode, resource_key, TestResult};
+use super::{TestResult, compile, cursor::Cursor, fixture_record, resource_key};
 use crate::{
     execution::page::{child, consumer_index::ConsumerIndex, rows},
     input, record,

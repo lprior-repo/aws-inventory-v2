@@ -55,23 +55,23 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeActivations" | "describe_activations" => op_describe_activations::invoke(context, input).await,
-        "DescribeInstanceInformation" | "describe_instance_information" => op_describe_instance_information::invoke(context, input).await,
-        "DescribeInventoryDeletions" | "describe_inventory_deletions" => op_describe_inventory_deletions::invoke(context, input).await,
-        "DescribeMaintenanceWindowTargets" | "describe_maintenance_window_targets" => op_describe_maintenance_window_targets::invoke(context, input).await,
-        "DescribeMaintenanceWindowTasks" | "describe_maintenance_window_tasks" => op_describe_maintenance_window_tasks::invoke(context, input).await,
-        "DescribeMaintenanceWindows" | "describe_maintenance_windows" => op_describe_maintenance_windows::invoke(context, input).await,
-        "DescribeParameters" | "describe_parameters" => op_describe_parameters::invoke(context, input).await,
-        "DescribePatchBaselines" | "describe_patch_baselines" => op_describe_patch_baselines::invoke(context, input).await,
-        "DescribePatchGroups" | "describe_patch_groups" => op_describe_patch_groups::invoke(context, input).await,
-        "ListAssociationVersions" | "list_association_versions" => op_list_association_versions::invoke(context, input).await,
-        "ListAssociations" | "list_associations" => op_list_associations::invoke(context, input).await,
-        "ListCloudConnectors" | "list_cloud_connectors" => op_list_cloud_connectors::invoke(context, input).await,
-        "ListComplianceSummaries" | "list_compliance_summaries" => op_list_compliance_summaries::invoke(context, input).await,
-        "ListDocuments" | "list_documents" => op_list_documents::invoke(context, input).await,
-        "ListOpsMetadata" | "list_ops_metadata" => op_list_ops_metadata::invoke(context, input).await,
-        "ListResourceComplianceSummaries" | "list_resource_compliance_summaries" => op_list_resource_compliance_summaries::invoke(context, input).await,
-        "ListResourceDataSync" | "list_resource_data_sync" => op_list_resource_data_sync::invoke(context, input).await,
+        "DescribeActivations" | "describe_activations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_activations::invoke(context, input)); future.await }
+        "DescribeInstanceInformation" | "describe_instance_information" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_instance_information::invoke(context, input)); future.await }
+        "DescribeInventoryDeletions" | "describe_inventory_deletions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_inventory_deletions::invoke(context, input)); future.await }
+        "DescribeMaintenanceWindowTargets" | "describe_maintenance_window_targets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_maintenance_window_targets::invoke(context, input)); future.await }
+        "DescribeMaintenanceWindowTasks" | "describe_maintenance_window_tasks" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_maintenance_window_tasks::invoke(context, input)); future.await }
+        "DescribeMaintenanceWindows" | "describe_maintenance_windows" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_maintenance_windows::invoke(context, input)); future.await }
+        "DescribeParameters" | "describe_parameters" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_parameters::invoke(context, input)); future.await }
+        "DescribePatchBaselines" | "describe_patch_baselines" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_patch_baselines::invoke(context, input)); future.await }
+        "DescribePatchGroups" | "describe_patch_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_patch_groups::invoke(context, input)); future.await }
+        "ListAssociationVersions" | "list_association_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_association_versions::invoke(context, input)); future.await }
+        "ListAssociations" | "list_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_associations::invoke(context, input)); future.await }
+        "ListCloudConnectors" | "list_cloud_connectors" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_cloud_connectors::invoke(context, input)); future.await }
+        "ListComplianceSummaries" | "list_compliance_summaries" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_compliance_summaries::invoke(context, input)); future.await }
+        "ListDocuments" | "list_documents" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_documents::invoke(context, input)); future.await }
+        "ListOpsMetadata" | "list_ops_metadata" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_ops_metadata::invoke(context, input)); future.await }
+        "ListResourceComplianceSummaries" | "list_resource_compliance_summaries" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_resource_compliance_summaries::invoke(context, input)); future.await }
+        "ListResourceDataSync" | "list_resource_data_sync" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_resource_data_sync::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "ssm"))),
     }
 }

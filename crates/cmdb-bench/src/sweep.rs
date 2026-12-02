@@ -299,6 +299,7 @@ impl Session<'_> {
             ("seed_resources_and_edges".into(), counts.0.to_string()),
             ("seed_steps".into(), counts.1.to_string()),
             ("services".into(), self.plan.services.join(",")),
+            ("protocol".into(), "aws-sdk (service-specific)".into()),
             ("proxy".into(), proxy),
             (
                 "idle_timeout_ms".into(),

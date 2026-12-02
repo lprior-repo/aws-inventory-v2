@@ -67,29 +67,29 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetBrowserSettings" | "get_browser_settings" => op_get_browser_settings::invoke(context, input).await,
-        "GetDataProtectionSettings" | "get_data_protection_settings" => op_get_data_protection_settings::invoke(context, input).await,
-        "GetIpAccessSettings" | "get_ip_access_settings" => op_get_ip_access_settings::invoke(context, input).await,
-        "GetNetworkSettings" | "get_network_settings" => op_get_network_settings::invoke(context, input).await,
-        "GetPortal" | "get_portal" => op_get_portal::invoke(context, input).await,
-        "GetPortalServiceProviderMetadata" | "get_portal_service_provider_metadata" => op_get_portal_service_provider_metadata::invoke(context, input).await,
-        "GetSessionLogger" | "get_session_logger" => op_get_session_logger::invoke(context, input).await,
-        "GetTrustStore" | "get_trust_store" => op_get_trust_store::invoke(context, input).await,
-        "GetTrustStoreCertificate" | "get_trust_store_certificate" => op_get_trust_store_certificate::invoke(context, input).await,
-        "GetUserAccessLoggingSettings" | "get_user_access_logging_settings" => op_get_user_access_logging_settings::invoke(context, input).await,
-        "GetUserSettings" | "get_user_settings" => op_get_user_settings::invoke(context, input).await,
-        "ListBrowserSettings" | "list_browser_settings" => op_list_browser_settings::invoke(context, input).await,
-        "ListDataProtectionSettings" | "list_data_protection_settings" => op_list_data_protection_settings::invoke(context, input).await,
-        "ListIdentityProviders" | "list_identity_providers" => op_list_identity_providers::invoke(context, input).await,
-        "ListIpAccessSettings" | "list_ip_access_settings" => op_list_ip_access_settings::invoke(context, input).await,
-        "ListNetworkSettings" | "list_network_settings" => op_list_network_settings::invoke(context, input).await,
-        "ListPortals" | "list_portals" => op_list_portals::invoke(context, input).await,
-        "ListSessionLoggers" | "list_session_loggers" => op_list_session_loggers::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
-        "ListTrustStoreCertificates" | "list_trust_store_certificates" => op_list_trust_store_certificates::invoke(context, input).await,
-        "ListTrustStores" | "list_trust_stores" => op_list_trust_stores::invoke(context, input).await,
-        "ListUserAccessLoggingSettings" | "list_user_access_logging_settings" => op_list_user_access_logging_settings::invoke(context, input).await,
-        "ListUserSettings" | "list_user_settings" => op_list_user_settings::invoke(context, input).await,
+        "GetBrowserSettings" | "get_browser_settings" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_browser_settings::invoke(context, input)); future.await }
+        "GetDataProtectionSettings" | "get_data_protection_settings" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_data_protection_settings::invoke(context, input)); future.await }
+        "GetIpAccessSettings" | "get_ip_access_settings" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_ip_access_settings::invoke(context, input)); future.await }
+        "GetNetworkSettings" | "get_network_settings" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_network_settings::invoke(context, input)); future.await }
+        "GetPortal" | "get_portal" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_portal::invoke(context, input)); future.await }
+        "GetPortalServiceProviderMetadata" | "get_portal_service_provider_metadata" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_portal_service_provider_metadata::invoke(context, input)); future.await }
+        "GetSessionLogger" | "get_session_logger" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_session_logger::invoke(context, input)); future.await }
+        "GetTrustStore" | "get_trust_store" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_trust_store::invoke(context, input)); future.await }
+        "GetTrustStoreCertificate" | "get_trust_store_certificate" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_trust_store_certificate::invoke(context, input)); future.await }
+        "GetUserAccessLoggingSettings" | "get_user_access_logging_settings" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_user_access_logging_settings::invoke(context, input)); future.await }
+        "GetUserSettings" | "get_user_settings" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_user_settings::invoke(context, input)); future.await }
+        "ListBrowserSettings" | "list_browser_settings" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_browser_settings::invoke(context, input)); future.await }
+        "ListDataProtectionSettings" | "list_data_protection_settings" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_data_protection_settings::invoke(context, input)); future.await }
+        "ListIdentityProviders" | "list_identity_providers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_identity_providers::invoke(context, input)); future.await }
+        "ListIpAccessSettings" | "list_ip_access_settings" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_ip_access_settings::invoke(context, input)); future.await }
+        "ListNetworkSettings" | "list_network_settings" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_network_settings::invoke(context, input)); future.await }
+        "ListPortals" | "list_portals" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_portals::invoke(context, input)); future.await }
+        "ListSessionLoggers" | "list_session_loggers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_session_loggers::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
+        "ListTrustStoreCertificates" | "list_trust_store_certificates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_trust_store_certificates::invoke(context, input)); future.await }
+        "ListTrustStores" | "list_trust_stores" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_trust_stores::invoke(context, input)); future.await }
+        "ListUserAccessLoggingSettings" | "list_user_access_logging_settings" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_user_access_logging_settings::invoke(context, input)); future.await }
+        "ListUserSettings" | "list_user_settings" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_user_settings::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "workspaces-web"))),
     }
 }

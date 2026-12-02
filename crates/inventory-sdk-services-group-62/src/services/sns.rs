@@ -39,15 +39,15 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetDataProtectionPolicy" | "get_data_protection_policy" => op_get_data_protection_policy::invoke(context, input).await,
-        "GetSubscriptionAttributes" | "get_subscription_attributes" => op_get_subscription_attributes::invoke(context, input).await,
-        "GetTopicAttributes" | "get_topic_attributes" => op_get_topic_attributes::invoke(context, input).await,
-        "ListOriginationNumbers" | "list_origination_numbers" => op_list_origination_numbers::invoke(context, input).await,
-        "ListPlatformApplications" | "list_platform_applications" => op_list_platform_applications::invoke(context, input).await,
-        "ListSubscriptions" | "list_subscriptions" => op_list_subscriptions::invoke(context, input).await,
-        "ListSubscriptionsByTopic" | "list_subscriptions_by_topic" => op_list_subscriptions_by_topic::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
-        "ListTopics" | "list_topics" => op_list_topics::invoke(context, input).await,
+        "GetDataProtectionPolicy" | "get_data_protection_policy" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_data_protection_policy::invoke(context, input)); future.await }
+        "GetSubscriptionAttributes" | "get_subscription_attributes" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_subscription_attributes::invoke(context, input)); future.await }
+        "GetTopicAttributes" | "get_topic_attributes" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_topic_attributes::invoke(context, input)); future.await }
+        "ListOriginationNumbers" | "list_origination_numbers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_origination_numbers::invoke(context, input)); future.await }
+        "ListPlatformApplications" | "list_platform_applications" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_platform_applications::invoke(context, input)); future.await }
+        "ListSubscriptions" | "list_subscriptions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_subscriptions::invoke(context, input)); future.await }
+        "ListSubscriptionsByTopic" | "list_subscriptions_by_topic" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_subscriptions_by_topic::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
+        "ListTopics" | "list_topics" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_topics::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "sns"))),
     }
 }

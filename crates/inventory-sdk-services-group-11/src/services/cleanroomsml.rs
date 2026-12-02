@@ -35,13 +35,13 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetAudienceModel" | "get_audience_model" => op_get_audience_model::invoke(context, input).await,
-        "GetConfiguredModelAlgorithm" | "get_configured_model_algorithm" => op_get_configured_model_algorithm::invoke(context, input).await,
-        "ListAudienceGenerationJobs" | "list_audience_generation_jobs" => op_list_audience_generation_jobs::invoke(context, input).await,
-        "ListAudienceModels" | "list_audience_models" => op_list_audience_models::invoke(context, input).await,
-        "ListConfiguredAudienceModels" | "list_configured_audience_models" => op_list_configured_audience_models::invoke(context, input).await,
-        "ListConfiguredModelAlgorithms" | "list_configured_model_algorithms" => op_list_configured_model_algorithms::invoke(context, input).await,
-        "ListTrainingDatasets" | "list_training_datasets" => op_list_training_datasets::invoke(context, input).await,
+        "GetAudienceModel" | "get_audience_model" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_audience_model::invoke(context, input)); future.await }
+        "GetConfiguredModelAlgorithm" | "get_configured_model_algorithm" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_configured_model_algorithm::invoke(context, input)); future.await }
+        "ListAudienceGenerationJobs" | "list_audience_generation_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_audience_generation_jobs::invoke(context, input)); future.await }
+        "ListAudienceModels" | "list_audience_models" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_audience_models::invoke(context, input)); future.await }
+        "ListConfiguredAudienceModels" | "list_configured_audience_models" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_configured_audience_models::invoke(context, input)); future.await }
+        "ListConfiguredModelAlgorithms" | "list_configured_model_algorithms" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_configured_model_algorithms::invoke(context, input)); future.await }
+        "ListTrainingDatasets" | "list_training_datasets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_training_datasets::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "cleanroomsml"))),
     }
 }

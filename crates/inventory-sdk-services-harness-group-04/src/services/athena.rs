@@ -24,8 +24,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreatePreparedStatement" | "create_prepared_statement" => op_create_prepared_statement::invoke(context, input).await,
-        "CreateWorkGroup" | "create_work_group" => op_create_work_group::invoke(context, input).await,
+        "CreatePreparedStatement" | "create_prepared_statement" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_prepared_statement::invoke(context, input)); future.await }
+        "CreateWorkGroup" | "create_work_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_work_group::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "athena"))),
     }
 }

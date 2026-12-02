@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeStreamSummary" | "describe_stream_summary" => op_describe_stream_summary::invoke(context, input).await,
-        "ListChannels" | "list_channels" => op_list_channels::invoke(context, input).await,
-        "ListStreamConsumers" | "list_stream_consumers" => op_list_stream_consumers::invoke(context, input).await,
-        "ListStreams" | "list_streams" => op_list_streams::invoke(context, input).await,
+        "DescribeStreamSummary" | "describe_stream_summary" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_stream_summary::invoke(context, input)); future.await }
+        "ListChannels" | "list_channels" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_channels::invoke(context, input)); future.await }
+        "ListStreamConsumers" | "list_stream_consumers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_stream_consumers::invoke(context, input)); future.await }
+        "ListStreams" | "list_streams" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_streams::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "kinesis"))),
     }
 }

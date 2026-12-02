@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListIncidentRecords" | "list_incident_records" => op_list_incident_records::invoke(context, input).await,
-        "ListReplicationSets" | "list_replication_sets" => op_list_replication_sets::invoke(context, input).await,
-        "ListResponsePlans" | "list_response_plans" => op_list_response_plans::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
+        "ListIncidentRecords" | "list_incident_records" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_incident_records::invoke(context, input)); future.await }
+        "ListReplicationSets" | "list_replication_sets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_replication_sets::invoke(context, input)); future.await }
+        "ListResponsePlans" | "list_response_plans" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_response_plans::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "ssm-incidents"))),
     }
 }

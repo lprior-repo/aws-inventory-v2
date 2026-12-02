@@ -213,6 +213,10 @@ impl inventory_sweep::CredentialSource for ProfileCredentials {
     fn credentials_provider(&self) -> SharedCredentialsProvider {
         self.credentials_provider()
     }
+
+    fn sdk_config(&self) -> SdkConfig {
+        self.source_config()
+    }
 }
 
 #[tracing::instrument(level = "debug", skip_all, name = "credentials.load_config")]

@@ -23,7 +23,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListRequestedServiceQuotaChangeHistory" | "list_requested_service_quota_change_history" => op_list_requested_service_quota_change_history::invoke(context, input).await,
+        "ListRequestedServiceQuotaChangeHistory" | "list_requested_service_quota_change_history" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_requested_service_quota_change_history::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "service-quotas"))),
     }
 }

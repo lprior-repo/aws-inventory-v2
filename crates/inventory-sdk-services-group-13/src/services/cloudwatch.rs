@@ -43,17 +43,17 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeAlarms" | "describe_alarms" => op_describe_alarms::invoke(context, input).await,
-        "DescribeAnomalyDetectors" | "describe_anomaly_detectors" => op_describe_anomaly_detectors::invoke(context, input).await,
-        "DescribeInsightRules" | "describe_insight_rules" => op_describe_insight_rules::invoke(context, input).await,
-        "GetDashboard" | "get_dashboard" => op_get_dashboard::invoke(context, input).await,
-        "GetDataset" | "get_dataset" => op_get_dataset::invoke(context, input).await,
-        "GetMetricStream" | "get_metric_stream" => op_get_metric_stream::invoke(context, input).await,
-        "GetOTelEnrichment" | "get_o_tel_enrichment" => op_get_o_tel_enrichment::invoke(context, input).await,
-        "ListAlarmMuteRules" | "list_alarm_mute_rules" => op_list_alarm_mute_rules::invoke(context, input).await,
-        "ListDashboards" | "list_dashboards" => op_list_dashboards::invoke(context, input).await,
-        "ListMetricDataQueryDefinitions" | "list_metric_data_query_definitions" => op_list_metric_data_query_definitions::invoke(context, input).await,
-        "ListMetricStreams" | "list_metric_streams" => op_list_metric_streams::invoke(context, input).await,
+        "DescribeAlarms" | "describe_alarms" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_alarms::invoke(context, input)); future.await }
+        "DescribeAnomalyDetectors" | "describe_anomaly_detectors" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_anomaly_detectors::invoke(context, input)); future.await }
+        "DescribeInsightRules" | "describe_insight_rules" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_insight_rules::invoke(context, input)); future.await }
+        "GetDashboard" | "get_dashboard" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_dashboard::invoke(context, input)); future.await }
+        "GetDataset" | "get_dataset" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_dataset::invoke(context, input)); future.await }
+        "GetMetricStream" | "get_metric_stream" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_metric_stream::invoke(context, input)); future.await }
+        "GetOTelEnrichment" | "get_o_tel_enrichment" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_o_tel_enrichment::invoke(context, input)); future.await }
+        "ListAlarmMuteRules" | "list_alarm_mute_rules" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_alarm_mute_rules::invoke(context, input)); future.await }
+        "ListDashboards" | "list_dashboards" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_dashboards::invoke(context, input)); future.await }
+        "ListMetricDataQueryDefinitions" | "list_metric_data_query_definitions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_metric_data_query_definitions::invoke(context, input)); future.await }
+        "ListMetricStreams" | "list_metric_streams" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_metric_streams::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "cloudwatch"))),
     }
 }

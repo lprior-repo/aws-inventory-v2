@@ -41,16 +41,16 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetDbBackup" | "get_db_backup" => op_get_db_backup::invoke(context, input).await,
-        "GetDbCluster" | "get_db_cluster" => op_get_db_cluster::invoke(context, input).await,
-        "GetDbInstance" | "get_db_instance" => op_get_db_instance::invoke(context, input).await,
-        "GetDbParameterGroup" | "get_db_parameter_group" => op_get_db_parameter_group::invoke(context, input).await,
-        "ListDbBackups" | "list_db_backups" => op_list_db_backups::invoke(context, input).await,
-        "ListDbClusters" | "list_db_clusters" => op_list_db_clusters::invoke(context, input).await,
-        "ListDbInstances" | "list_db_instances" => op_list_db_instances::invoke(context, input).await,
-        "ListDbInstancesForCluster" | "list_db_instances_for_cluster" => op_list_db_instances_for_cluster::invoke(context, input).await,
-        "ListDbParameterGroups" | "list_db_parameter_groups" => op_list_db_parameter_groups::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
+        "GetDbBackup" | "get_db_backup" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_db_backup::invoke(context, input)); future.await }
+        "GetDbCluster" | "get_db_cluster" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_db_cluster::invoke(context, input)); future.await }
+        "GetDbInstance" | "get_db_instance" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_db_instance::invoke(context, input)); future.await }
+        "GetDbParameterGroup" | "get_db_parameter_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_db_parameter_group::invoke(context, input)); future.await }
+        "ListDbBackups" | "list_db_backups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_db_backups::invoke(context, input)); future.await }
+        "ListDbClusters" | "list_db_clusters" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_db_clusters::invoke(context, input)); future.await }
+        "ListDbInstances" | "list_db_instances" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_db_instances::invoke(context, input)); future.await }
+        "ListDbInstancesForCluster" | "list_db_instances_for_cluster" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_db_instances_for_cluster::invoke(context, input)); future.await }
+        "ListDbParameterGroups" | "list_db_parameter_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_db_parameter_groups::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "timestream-influxdb"))),
     }
 }

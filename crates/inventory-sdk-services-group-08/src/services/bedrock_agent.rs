@@ -47,19 +47,19 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetKnowledgeBase" | "get_knowledge_base" => op_get_knowledge_base::invoke(context, input).await,
-        "ListAgentActionGroups" | "list_agent_action_groups" => op_list_agent_action_groups::invoke(context, input).await,
-        "ListAgentAliases" | "list_agent_aliases" => op_list_agent_aliases::invoke(context, input).await,
-        "ListAgentCollaborators" | "list_agent_collaborators" => op_list_agent_collaborators::invoke(context, input).await,
-        "ListAgentKnowledgeBases" | "list_agent_knowledge_bases" => op_list_agent_knowledge_bases::invoke(context, input).await,
-        "ListAgents" | "list_agents" => op_list_agents::invoke(context, input).await,
-        "ListDataSources" | "list_data_sources" => op_list_data_sources::invoke(context, input).await,
-        "ListFlowAliases" | "list_flow_aliases" => op_list_flow_aliases::invoke(context, input).await,
-        "ListFlows" | "list_flows" => op_list_flows::invoke(context, input).await,
-        "ListKnowledgeBases" | "list_knowledge_bases" => op_list_knowledge_bases::invoke(context, input).await,
-        "ListPrompts" | "list_prompts" => op_list_prompts::invoke(context, input).await,
-        "ListRetrievalInstructions" | "list_retrieval_instructions" => op_list_retrieval_instructions::invoke(context, input).await,
-        "ListVpcConfigurations" | "list_vpc_configurations" => op_list_vpc_configurations::invoke(context, input).await,
+        "GetKnowledgeBase" | "get_knowledge_base" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_knowledge_base::invoke(context, input)); future.await }
+        "ListAgentActionGroups" | "list_agent_action_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_agent_action_groups::invoke(context, input)); future.await }
+        "ListAgentAliases" | "list_agent_aliases" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_agent_aliases::invoke(context, input)); future.await }
+        "ListAgentCollaborators" | "list_agent_collaborators" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_agent_collaborators::invoke(context, input)); future.await }
+        "ListAgentKnowledgeBases" | "list_agent_knowledge_bases" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_agent_knowledge_bases::invoke(context, input)); future.await }
+        "ListAgents" | "list_agents" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_agents::invoke(context, input)); future.await }
+        "ListDataSources" | "list_data_sources" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_data_sources::invoke(context, input)); future.await }
+        "ListFlowAliases" | "list_flow_aliases" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_flow_aliases::invoke(context, input)); future.await }
+        "ListFlows" | "list_flows" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_flows::invoke(context, input)); future.await }
+        "ListKnowledgeBases" | "list_knowledge_bases" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_knowledge_bases::invoke(context, input)); future.await }
+        "ListPrompts" | "list_prompts" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_prompts::invoke(context, input)); future.await }
+        "ListRetrievalInstructions" | "list_retrieval_instructions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_retrieval_instructions::invoke(context, input)); future.await }
+        "ListVpcConfigurations" | "list_vpc_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_vpc_configurations::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "bedrock-agent"))),
     }
 }

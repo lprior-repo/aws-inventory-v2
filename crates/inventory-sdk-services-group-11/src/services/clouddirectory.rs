@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListDevelopmentSchemaArns" | "list_development_schema_arns" => op_list_development_schema_arns::invoke(context, input).await,
-        "ListDirectories" | "list_directories" => op_list_directories::invoke(context, input).await,
-        "ListPublishedSchemaArns" | "list_published_schema_arns" => op_list_published_schema_arns::invoke(context, input).await,
+        "ListDevelopmentSchemaArns" | "list_development_schema_arns" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_development_schema_arns::invoke(context, input)); future.await }
+        "ListDirectories" | "list_directories" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_directories::invoke(context, input)); future.await }
+        "ListPublishedSchemaArns" | "list_published_schema_arns" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_published_schema_arns::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "clouddirectory"))),
     }
 }

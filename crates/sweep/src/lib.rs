@@ -45,14 +45,14 @@ mod test_store;
 pub use control::{ProgressEvent, SweepControl};
 pub use credentials::CredentialSource;
 pub use execution::{
-    resolve_account, run, validate_sdk_catalog, AccountQuotaState, AccountSweepSummary, ResumeMode,
-    SharedSweep, SharedSweepConfig, SweepTarget,
+    AccountQuotaState, AccountSweepSummary, ResumeMode, SharedSweep, SharedSweepConfig,
+    SweepTarget, resolve_account, run, validate_sdk_catalog,
 };
 pub use inventory_engine::limiter::BucketLimit;
-pub use metrics::SweepMetrics;
+pub use metrics::{SlowScopeMetric, SweepMetrics, SweepPhaseTiming};
 pub use probe::{
-    call_once, probe_children, probe_pair, ChildProbeOutcome, ChildProbeSamples, ProbeAnswer,
-    ProbeChildren, ProbePage, ProbeScope, ProbeSession,
+    ChildProbeOutcome, ChildProbeSamples, ProbeAnswer, ProbeChildren, ProbePage, ProbeScope,
+    ProbeSession, call_once, probe_children, probe_pair,
 };
 
 #[derive(Clone, Debug)]

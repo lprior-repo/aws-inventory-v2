@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateDataGrant" | "create_data_grant" => op_create_data_grant::invoke(context, input).await,
-        "CreateDataSet" | "create_data_set" => op_create_data_set::invoke(context, input).await,
-        "CreateRevision" | "create_revision" => op_create_revision::invoke(context, input).await,
+        "CreateDataGrant" | "create_data_grant" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_data_grant::invoke(context, input)); future.await }
+        "CreateDataSet" | "create_data_set" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_data_set::invoke(context, input)); future.await }
+        "CreateRevision" | "create_revision" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_revision::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "dataexchange"))),
     }
 }

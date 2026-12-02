@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeImageTags" | "describe_image_tags" => op_describe_image_tags::invoke(context, input).await,
-        "DescribeImages" | "describe_images" => op_describe_images::invoke(context, input).await,
-        "DescribeRegistries" | "describe_registries" => op_describe_registries::invoke(context, input).await,
-        "DescribeRepositories" | "describe_repositories" => op_describe_repositories::invoke(context, input).await,
+        "DescribeImageTags" | "describe_image_tags" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_image_tags::invoke(context, input)); future.await }
+        "DescribeImages" | "describe_images" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_images::invoke(context, input)); future.await }
+        "DescribeRegistries" | "describe_registries" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_registries::invoke(context, input)); future.await }
+        "DescribeRepositories" | "describe_repositories" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_repositories::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "ecr-public"))),
     }
 }

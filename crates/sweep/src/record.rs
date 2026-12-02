@@ -61,7 +61,7 @@ pub(super) use identity_choice::is_identity_member;
 pub(super) use identity_validation::IdentityTextValidation;
 pub(super) use tags::tag_observation;
 #[cfg(test)]
-#[path = "../../../tests/sweep_record_exact_bounds.rs"]
+#[path = "../../../tests/integration/sweep_record_exact_bounds.rs"]
 mod exact_bounds;
 
 #[cfg(test)]

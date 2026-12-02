@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeHapg" | "describe_hapg" => op_describe_hapg::invoke(context, input).await,
-        "DescribeHsm" | "describe_hsm" => op_describe_hsm::invoke(context, input).await,
-        "ListHapgs" | "list_hapgs" => op_list_hapgs::invoke(context, input).await,
-        "ListHsms" | "list_hsms" => op_list_hsms::invoke(context, input).await,
-        "ListLunaClients" | "list_luna_clients" => op_list_luna_clients::invoke(context, input).await,
+        "DescribeHapg" | "describe_hapg" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_hapg::invoke(context, input)); future.await }
+        "DescribeHsm" | "describe_hsm" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_hsm::invoke(context, input)); future.await }
+        "ListHapgs" | "list_hapgs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_hapgs::invoke(context, input)); future.await }
+        "ListHsms" | "list_hsms" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_hsms::invoke(context, input)); future.await }
+        "ListLunaClients" | "list_luna_clients" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_luna_clients::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "cloudhsm"))),
     }
 }

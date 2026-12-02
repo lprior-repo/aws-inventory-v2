@@ -109,50 +109,50 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeAuthorizer" | "describe_authorizer" => op_describe_authorizer::invoke(context, input).await,
-        "DescribeBillingGroup" | "describe_billing_group" => op_describe_billing_group::invoke(context, input).await,
-        "DescribeCertificateProvider" | "describe_certificate_provider" => op_describe_certificate_provider::invoke(context, input).await,
-        "DescribeCustomMetric" | "describe_custom_metric" => op_describe_custom_metric::invoke(context, input).await,
-        "DescribeDefaultAuthorizer" | "describe_default_authorizer" => op_describe_default_authorizer::invoke(context, input).await,
-        "DescribeDimension" | "describe_dimension" => op_describe_dimension::invoke(context, input).await,
-        "DescribeDomainConfiguration" | "describe_domain_configuration" => op_describe_domain_configuration::invoke(context, input).await,
-        "DescribeFleetMetric" | "describe_fleet_metric" => op_describe_fleet_metric::invoke(context, input).await,
-        "DescribeMitigationAction" | "describe_mitigation_action" => op_describe_mitigation_action::invoke(context, input).await,
-        "DescribeRoleAlias" | "describe_role_alias" => op_describe_role_alias::invoke(context, input).await,
-        "DescribeScheduledAudit" | "describe_scheduled_audit" => op_describe_scheduled_audit::invoke(context, input).await,
-        "DescribeSecurityProfile" | "describe_security_profile" => op_describe_security_profile::invoke(context, input).await,
-        "DescribeThingGroup" | "describe_thing_group" => op_describe_thing_group::invoke(context, input).await,
-        "ListAttachedPolicies" | "list_attached_policies" => op_list_attached_policies::invoke(context, input).await,
-        "ListAuditSuppressions" | "list_audit_suppressions" => op_list_audit_suppressions::invoke(context, input).await,
-        "ListAuthorizers" | "list_authorizers" => op_list_authorizers::invoke(context, input).await,
-        "ListBillingGroups" | "list_billing_groups" => op_list_billing_groups::invoke(context, input).await,
-        "ListCACertificates" | "list_ca_certificates" => op_list_ca_certificates::invoke(context, input).await,
-        "ListCertificateProviders" | "list_certificate_providers" => op_list_certificate_providers::invoke(context, input).await,
-        "ListCertificates" | "list_certificates" => op_list_certificates::invoke(context, input).await,
-        "ListCertificatesByCA" | "list_certificates_by_ca" => op_list_certificates_by_ca::invoke(context, input).await,
-        "ListCommands" | "list_commands" => op_list_commands::invoke(context, input).await,
-        "ListCustomMetrics" | "list_custom_metrics" => op_list_custom_metrics::invoke(context, input).await,
-        "ListDimensions" | "list_dimensions" => op_list_dimensions::invoke(context, input).await,
-        "ListDomainConfigurations" | "list_domain_configurations" => op_list_domain_configurations::invoke(context, input).await,
-        "ListFleetMetrics" | "list_fleet_metrics" => op_list_fleet_metrics::invoke(context, input).await,
-        "ListJobTemplates" | "list_job_templates" => op_list_job_templates::invoke(context, input).await,
-        "ListJobs" | "list_jobs" => op_list_jobs::invoke(context, input).await,
-        "ListMitigationActions" | "list_mitigation_actions" => op_list_mitigation_actions::invoke(context, input).await,
-        "ListOTAUpdates" | "list_ota_updates" => op_list_ota_updates::invoke(context, input).await,
-        "ListOutgoingCertificates" | "list_outgoing_certificates" => op_list_outgoing_certificates::invoke(context, input).await,
-        "ListPackageVersions" | "list_package_versions" => op_list_package_versions::invoke(context, input).await,
-        "ListPackages" | "list_packages" => op_list_packages::invoke(context, input).await,
-        "ListPolicies" | "list_policies" => op_list_policies::invoke(context, input).await,
-        "ListPolicyVersions" | "list_policy_versions" => op_list_policy_versions::invoke(context, input).await,
-        "ListProvisioningTemplateVersions" | "list_provisioning_template_versions" => op_list_provisioning_template_versions::invoke(context, input).await,
-        "ListProvisioningTemplates" | "list_provisioning_templates" => op_list_provisioning_templates::invoke(context, input).await,
-        "ListRoleAliases" | "list_role_aliases" => op_list_role_aliases::invoke(context, input).await,
-        "ListScheduledAudits" | "list_scheduled_audits" => op_list_scheduled_audits::invoke(context, input).await,
-        "ListSecurityProfiles" | "list_security_profiles" => op_list_security_profiles::invoke(context, input).await,
-        "ListStreams" | "list_streams" => op_list_streams::invoke(context, input).await,
-        "ListThingGroups" | "list_thing_groups" => op_list_thing_groups::invoke(context, input).await,
-        "ListThingTypes" | "list_thing_types" => op_list_thing_types::invoke(context, input).await,
-        "ListTopicRules" | "list_topic_rules" => op_list_topic_rules::invoke(context, input).await,
+        "DescribeAuthorizer" | "describe_authorizer" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_authorizer::invoke(context, input)); future.await }
+        "DescribeBillingGroup" | "describe_billing_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_billing_group::invoke(context, input)); future.await }
+        "DescribeCertificateProvider" | "describe_certificate_provider" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_certificate_provider::invoke(context, input)); future.await }
+        "DescribeCustomMetric" | "describe_custom_metric" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_custom_metric::invoke(context, input)); future.await }
+        "DescribeDefaultAuthorizer" | "describe_default_authorizer" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_default_authorizer::invoke(context, input)); future.await }
+        "DescribeDimension" | "describe_dimension" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_dimension::invoke(context, input)); future.await }
+        "DescribeDomainConfiguration" | "describe_domain_configuration" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_domain_configuration::invoke(context, input)); future.await }
+        "DescribeFleetMetric" | "describe_fleet_metric" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_fleet_metric::invoke(context, input)); future.await }
+        "DescribeMitigationAction" | "describe_mitigation_action" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_mitigation_action::invoke(context, input)); future.await }
+        "DescribeRoleAlias" | "describe_role_alias" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_role_alias::invoke(context, input)); future.await }
+        "DescribeScheduledAudit" | "describe_scheduled_audit" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_scheduled_audit::invoke(context, input)); future.await }
+        "DescribeSecurityProfile" | "describe_security_profile" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_security_profile::invoke(context, input)); future.await }
+        "DescribeThingGroup" | "describe_thing_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_thing_group::invoke(context, input)); future.await }
+        "ListAttachedPolicies" | "list_attached_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_attached_policies::invoke(context, input)); future.await }
+        "ListAuditSuppressions" | "list_audit_suppressions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_audit_suppressions::invoke(context, input)); future.await }
+        "ListAuthorizers" | "list_authorizers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_authorizers::invoke(context, input)); future.await }
+        "ListBillingGroups" | "list_billing_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_billing_groups::invoke(context, input)); future.await }
+        "ListCACertificates" | "list_ca_certificates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_ca_certificates::invoke(context, input)); future.await }
+        "ListCertificateProviders" | "list_certificate_providers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_certificate_providers::invoke(context, input)); future.await }
+        "ListCertificates" | "list_certificates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_certificates::invoke(context, input)); future.await }
+        "ListCertificatesByCA" | "list_certificates_by_ca" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_certificates_by_ca::invoke(context, input)); future.await }
+        "ListCommands" | "list_commands" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_commands::invoke(context, input)); future.await }
+        "ListCustomMetrics" | "list_custom_metrics" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_custom_metrics::invoke(context, input)); future.await }
+        "ListDimensions" | "list_dimensions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_dimensions::invoke(context, input)); future.await }
+        "ListDomainConfigurations" | "list_domain_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_domain_configurations::invoke(context, input)); future.await }
+        "ListFleetMetrics" | "list_fleet_metrics" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_fleet_metrics::invoke(context, input)); future.await }
+        "ListJobTemplates" | "list_job_templates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_job_templates::invoke(context, input)); future.await }
+        "ListJobs" | "list_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_jobs::invoke(context, input)); future.await }
+        "ListMitigationActions" | "list_mitigation_actions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_mitigation_actions::invoke(context, input)); future.await }
+        "ListOTAUpdates" | "list_ota_updates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_ota_updates::invoke(context, input)); future.await }
+        "ListOutgoingCertificates" | "list_outgoing_certificates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_outgoing_certificates::invoke(context, input)); future.await }
+        "ListPackageVersions" | "list_package_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_package_versions::invoke(context, input)); future.await }
+        "ListPackages" | "list_packages" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_packages::invoke(context, input)); future.await }
+        "ListPolicies" | "list_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_policies::invoke(context, input)); future.await }
+        "ListPolicyVersions" | "list_policy_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_policy_versions::invoke(context, input)); future.await }
+        "ListProvisioningTemplateVersions" | "list_provisioning_template_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_provisioning_template_versions::invoke(context, input)); future.await }
+        "ListProvisioningTemplates" | "list_provisioning_templates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_provisioning_templates::invoke(context, input)); future.await }
+        "ListRoleAliases" | "list_role_aliases" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_role_aliases::invoke(context, input)); future.await }
+        "ListScheduledAudits" | "list_scheduled_audits" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_scheduled_audits::invoke(context, input)); future.await }
+        "ListSecurityProfiles" | "list_security_profiles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_security_profiles::invoke(context, input)); future.await }
+        "ListStreams" | "list_streams" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_streams::invoke(context, input)); future.await }
+        "ListThingGroups" | "list_thing_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_thing_groups::invoke(context, input)); future.await }
+        "ListThingTypes" | "list_thing_types" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_thing_types::invoke(context, input)); future.await }
+        "ListTopicRules" | "list_topic_rules" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_topic_rules::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "iot"))),
     }
 }

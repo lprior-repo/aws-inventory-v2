@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListAccessSources" | "list_access_sources" => op_list_access_sources::invoke(context, input).await,
-        "ListDNSViews" | "list_dns_views" => op_list_dns_views::invoke(context, input).await,
-        "ListFirewallDomainLists" | "list_firewall_domain_lists" => op_list_firewall_domain_lists::invoke(context, input).await,
-        "ListFirewallRules" | "list_firewall_rules" => op_list_firewall_rules::invoke(context, input).await,
-        "ListGlobalResolvers" | "list_global_resolvers" => op_list_global_resolvers::invoke(context, input).await,
-        "ListHostedZoneAssociations" | "list_hosted_zone_associations" => op_list_hosted_zone_associations::invoke(context, input).await,
+        "ListAccessSources" | "list_access_sources" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_access_sources::invoke(context, input)); future.await }
+        "ListDNSViews" | "list_dns_views" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_dns_views::invoke(context, input)); future.await }
+        "ListFirewallDomainLists" | "list_firewall_domain_lists" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_firewall_domain_lists::invoke(context, input)); future.await }
+        "ListFirewallRules" | "list_firewall_rules" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_firewall_rules::invoke(context, input)); future.await }
+        "ListGlobalResolvers" | "list_global_resolvers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_global_resolvers::invoke(context, input)); future.await }
+        "ListHostedZoneAssociations" | "list_hosted_zone_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_hosted_zone_associations::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "route53globalresolver"))),
     }
 }

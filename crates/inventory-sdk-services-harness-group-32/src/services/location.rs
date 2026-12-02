@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateGeofenceCollection" | "create_geofence_collection" => op_create_geofence_collection::invoke(context, input).await,
-        "CreateTracker" | "create_tracker" => op_create_tracker::invoke(context, input).await,
+        "CreateGeofenceCollection" | "create_geofence_collection" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_geofence_collection::invoke(context, input)); future.await }
+        "CreateTracker" | "create_tracker" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_tracker::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "location"))),
     }
 }

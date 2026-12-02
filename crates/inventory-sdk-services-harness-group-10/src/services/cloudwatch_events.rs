@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateApiDestination" | "create_api_destination" => op_create_api_destination::invoke(context, input).await,
-        "CreateArchive" | "create_archive" => op_create_archive::invoke(context, input).await,
-        "CreateConnection" | "create_connection" => op_create_connection::invoke(context, input).await,
-        "CreateEventBus" | "create_event_bus" => op_create_event_bus::invoke(context, input).await,
-        "PutRule" | "put_rule" => op_put_rule::invoke(context, input).await,
-        "StartReplay" | "start_replay" => op_start_replay::invoke(context, input).await,
+        "CreateApiDestination" | "create_api_destination" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_api_destination::invoke(context, input)); future.await }
+        "CreateArchive" | "create_archive" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_archive::invoke(context, input)); future.await }
+        "CreateConnection" | "create_connection" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_connection::invoke(context, input)); future.await }
+        "CreateEventBus" | "create_event_bus" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_event_bus::invoke(context, input)); future.await }
+        "PutRule" | "put_rule" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_put_rule::invoke(context, input)); future.await }
+        "StartReplay" | "start_replay" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_start_replay::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "cloudwatch-events"))),
     }
 }

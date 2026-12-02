@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateDetector" | "create_detector" => op_create_detector::invoke(context, input).await,
-        "CreateFilter" | "create_filter" => op_create_filter::invoke(context, input).await,
-        "CreateMalwareProtectionPlan" | "create_malware_protection_plan" => op_create_malware_protection_plan::invoke(context, input).await,
-        "CreatePublishingDestination" | "create_publishing_destination" => op_create_publishing_destination::invoke(context, input).await,
+        "CreateDetector" | "create_detector" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_detector::invoke(context, input)); future.await }
+        "CreateFilter" | "create_filter" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_filter::invoke(context, input)); future.await }
+        "CreateMalwareProtectionPlan" | "create_malware_protection_plan" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_malware_protection_plan::invoke(context, input)); future.await }
+        "CreatePublishingDestination" | "create_publishing_destination" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_publishing_destination::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "guardduty"))),
     }
 }

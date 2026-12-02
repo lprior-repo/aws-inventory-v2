@@ -49,20 +49,20 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateDelivery" | "create_delivery" => op_create_delivery::invoke(context, input).await,
-        "CreateExportTask" | "create_export_task" => op_create_export_task::invoke(context, input).await,
-        "CreateImportTask" | "create_import_task" => op_create_import_task::invoke(context, input).await,
-        "CreateLogAnomalyDetector" | "create_log_anomaly_detector" => op_create_log_anomaly_detector::invoke(context, input).await,
-        "CreateLogGroup" | "create_log_group" => op_create_log_group::invoke(context, input).await,
-        "CreateLogStream" | "create_log_stream" => op_create_log_stream::invoke(context, input).await,
-        "CreateLookupTable" | "create_lookup_table" => op_create_lookup_table::invoke(context, input).await,
-        "CreateScheduledQuery" | "create_scheduled_query" => op_create_scheduled_query::invoke(context, input).await,
-        "PutDeliveryDestination" | "put_delivery_destination" => op_put_delivery_destination::invoke(context, input).await,
-        "PutDeliverySource" | "put_delivery_source" => op_put_delivery_source::invoke(context, input).await,
-        "PutDestination" | "put_destination" => op_put_destination::invoke(context, input).await,
-        "PutIntegration" | "put_integration" => op_put_integration::invoke(context, input).await,
-        "PutMetricFilter" | "put_metric_filter" => op_put_metric_filter::invoke(context, input).await,
-        "PutResourcePolicy" | "put_resource_policy" => op_put_resource_policy::invoke(context, input).await,
+        "CreateDelivery" | "create_delivery" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_delivery::invoke(context, input)); future.await }
+        "CreateExportTask" | "create_export_task" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_export_task::invoke(context, input)); future.await }
+        "CreateImportTask" | "create_import_task" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_import_task::invoke(context, input)); future.await }
+        "CreateLogAnomalyDetector" | "create_log_anomaly_detector" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_log_anomaly_detector::invoke(context, input)); future.await }
+        "CreateLogGroup" | "create_log_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_log_group::invoke(context, input)); future.await }
+        "CreateLogStream" | "create_log_stream" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_log_stream::invoke(context, input)); future.await }
+        "CreateLookupTable" | "create_lookup_table" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_lookup_table::invoke(context, input)); future.await }
+        "CreateScheduledQuery" | "create_scheduled_query" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_scheduled_query::invoke(context, input)); future.await }
+        "PutDeliveryDestination" | "put_delivery_destination" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_put_delivery_destination::invoke(context, input)); future.await }
+        "PutDeliverySource" | "put_delivery_source" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_put_delivery_source::invoke(context, input)); future.await }
+        "PutDestination" | "put_destination" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_put_destination::invoke(context, input)); future.await }
+        "PutIntegration" | "put_integration" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_put_integration::invoke(context, input)); future.await }
+        "PutMetricFilter" | "put_metric_filter" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_put_metric_filter::invoke(context, input)); future.await }
+        "PutResourcePolicy" | "put_resource_policy" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_put_resource_policy::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "cloudwatch-logs"))),
     }
 }

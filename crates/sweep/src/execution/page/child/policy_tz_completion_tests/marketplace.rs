@@ -128,9 +128,9 @@ fn assert_input(wire: &http::Request<bytes::Bytes>, resumed: bool) -> TestResult
 
 fn decode_input(body: &[u8]) -> TestResult<Json> {
     let mut decoder = Decoder::new(body);
-    assert_eq!(decoder.map()?, None);
+    let mut remaining = decoder.map()?;
     let mut fields = serde_json::Map::new();
-    while decoder.datatype()? != Type::Break {
+    while has_next(&mut decoder, &mut remaining)? {
         let name = decoder.str()?.to_owned();
         let value = match name.as_str() {
             "filters" => decode_filter(&mut decoder)?,
@@ -140,39 +140,62 @@ fn decode_input(body: &[u8]) -> TestResult<Json> {
         };
         assert_eq!(fields.insert(name, value), None);
     }
-    decoder.skip()?;
+    if remaining.is_none() {
+        decoder.skip()?;
+    }
     assert_eq!(decoder.position(), body.len());
     Ok(Json::Object(fields))
 }
 
 fn decode_filter(decoder: &mut Decoder<'_>) -> TestResult<Json> {
-    assert_eq!(decoder.array()?, None);
+    let mut remaining = decoder.array()?;
     let mut filters = Vec::new();
-    while decoder.datatype()? != Type::Break {
+    while has_next(decoder, &mut remaining)? {
         filters.push(decode_filter_item(decoder)?);
     }
-    decoder.skip()?;
+    if remaining.is_none() {
+        decoder.skip()?;
+    }
     Ok(Json::Array(filters))
 }
 
 fn decode_filter_item(decoder: &mut Decoder<'_>) -> TestResult<Json> {
-    assert_eq!(decoder.map()?, None);
+    let mut remaining = decoder.map()?;
     let mut fields = serde_json::Map::new();
-    while decoder.datatype()? != Type::Break {
+    while has_next(decoder, &mut remaining)? {
         let name = decoder.str()?.to_owned();
         let value = match name.as_str() {
             "name" => json!(decoder.str()?),
-            "values" => {
-                assert_eq!(decoder.array()?, None);
-                let value = json!([decoder.str()?]);
-                assert_eq!(decoder.datatype()?, Type::Break);
-                decoder.skip()?;
-                value
-            }
+            "values" => decode_values(decoder)?,
             _ => return Err("unexpected filter member".into()),
         };
         assert_eq!(fields.insert(name, value), None);
     }
-    decoder.skip()?;
+    if remaining.is_none() {
+        decoder.skip()?;
+    }
     Ok(Json::Object(fields))
+}
+
+fn decode_values(decoder: &mut Decoder<'_>) -> TestResult<Json> {
+    let mut remaining = decoder.array()?;
+    let mut values = Vec::new();
+    while has_next(decoder, &mut remaining)? {
+        values.push(json!(decoder.str()?));
+    }
+    if remaining.is_none() {
+        decoder.skip()?;
+    }
+    Ok(Json::Array(values))
+}
+
+fn has_next(decoder: &mut Decoder<'_>, remaining: &mut Option<u64>) -> TestResult<bool> {
+    match remaining {
+        Some(count) if *count == 0 => Ok(false),
+        Some(count) => {
+            *count -= 1;
+            Ok(true)
+        }
+        None => Ok(decoder.datatype()? != Type::Break),
+    }
 }

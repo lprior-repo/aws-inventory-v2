@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetProduct" | "get_product" => op_get_product::invoke(context, input).await,
-        "ListManagedApis" | "list_managed_apis" => op_list_managed_apis::invoke(context, input).await,
-        "ListPortals" | "list_portals" => op_list_portals::invoke(context, input).await,
-        "ListProducts" | "list_products" => op_list_products::invoke(context, input).await,
+        "GetProduct" | "get_product" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_product::invoke(context, input)); future.await }
+        "ListManagedApis" | "list_managed_apis" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_managed_apis::invoke(context, input)); future.await }
+        "ListPortals" | "list_portals" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_portals::invoke(context, input)); future.await }
+        "ListProducts" | "list_products" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_products::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "apiportal"))),
     }
 }

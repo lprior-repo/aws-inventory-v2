@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListMonitors" | "list_monitors" => op_list_monitors::invoke(context, input).await,
-        "ListPerformanceMonitors" | "list_performance_monitors" => op_list_performance_monitors::invoke(context, input).await,
-        "ListScopes" | "list_scopes" => op_list_scopes::invoke(context, input).await,
+        "ListMonitors" | "list_monitors" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_monitors::invoke(context, input)); future.await }
+        "ListPerformanceMonitors" | "list_performance_monitors" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_performance_monitors::invoke(context, input)); future.await }
+        "ListScopes" | "list_scopes" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_scopes::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "networkflowmonitor"))),
     }
 }

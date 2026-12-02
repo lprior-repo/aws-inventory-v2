@@ -37,14 +37,14 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeLocationAzureBlob" | "describe_location_azure_blob" => op_describe_location_azure_blob::invoke(context, input).await,
-        "DescribeLocationFsxLustre" | "describe_location_fsx_lustre" => op_describe_location_fsx_lustre::invoke(context, input).await,
-        "DescribeLocationFsxWindows" | "describe_location_fsx_windows" => op_describe_location_fsx_windows::invoke(context, input).await,
-        "DescribeLocationS3" | "describe_location_s3" => op_describe_location_s3::invoke(context, input).await,
-        "ListAgents" | "list_agents" => op_list_agents::invoke(context, input).await,
-        "ListLocations" | "list_locations" => op_list_locations::invoke(context, input).await,
-        "ListTaskExecutions" | "list_task_executions" => op_list_task_executions::invoke(context, input).await,
-        "ListTasks" | "list_tasks" => op_list_tasks::invoke(context, input).await,
+        "DescribeLocationAzureBlob" | "describe_location_azure_blob" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_location_azure_blob::invoke(context, input)); future.await }
+        "DescribeLocationFsxLustre" | "describe_location_fsx_lustre" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_location_fsx_lustre::invoke(context, input)); future.await }
+        "DescribeLocationFsxWindows" | "describe_location_fsx_windows" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_location_fsx_windows::invoke(context, input)); future.await }
+        "DescribeLocationS3" | "describe_location_s3" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_location_s3::invoke(context, input)); future.await }
+        "ListAgents" | "list_agents" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_agents::invoke(context, input)); future.await }
+        "ListLocations" | "list_locations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_locations::invoke(context, input)); future.await }
+        "ListTaskExecutions" | "list_task_executions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_task_executions::invoke(context, input)); future.await }
+        "ListTasks" | "list_tasks" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tasks::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "datasync"))),
     }
 }

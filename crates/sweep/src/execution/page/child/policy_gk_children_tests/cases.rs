@@ -17,8 +17,8 @@ pub(super) fn response(case: &Case, parent: &Parent, page: u32) -> TestResult<Js
     } else {
         vec![item(case, parent, local)?]
     };
-    let token = wire(case, case.token);
-    let items = wire(case, case.items);
+    let token = case.token;
+    let items = case.items;
     Ok(match page {
         0 => json!({(items): rows, (token): "empty-continuation"}),
         1 => json!({(items): rows, (token): "data-continuation"}),
@@ -32,7 +32,7 @@ fn item(case: &Case, parent: &Parent, local: &str) -> TestResult<Json> {
     Ok(match (case.service, case.operation) {
         ("guardduty", "ListFilters") | ("keyspaces", "ListTypes") => json!(local),
         ("guardduty", "ListPublishingDestinations") => {
-            json!({"destinationId":local,"destinationType":"S3","status":"PUBLISHING"})
+            json!({"DestinationId":local,"DestinationType":"S3","Status":"PUBLISHING"})
         }
         ("identitystore", "ListGroups") => {
             json!({"IdentityStoreId":parent.binding,"GroupId":group_id(parent, local),
@@ -42,12 +42,12 @@ fn item(case: &Case, parent: &Parent, local: &str) -> TestResult<Json> {
             json!({"Arn":id,"Id":parent.binding,"Version":local,"CreationTimestamp":"1700000000000"})
         }
         ("kafka", "ListTopics") => {
-            json!({"topicArn":id,"topicName":local,"partitionCount":4,"replicationFactor":3,"outOfSyncReplicaCount":0})
+            json!({"TopicArn":id,"TopicName":local,"PartitionCount":4,"ReplicationFactor":3,"OutOfSyncReplicaCount":0})
         }
-        ("kafka", "ListChannels") => json!({"channelArn":id,"channelName":local,"status":"ACTIVE",
-            "creationTime":"2026-01-01T00:00:00Z","destinationType":"S3"}),
+        ("kafka", "ListChannels") => json!({"ChannelArn":id,"ChannelName":local,"Status":"ACTIVE",
+            "CreationTime":"2026-01-01T00:00:00Z","DestinationType":"S3"}),
         ("kafka", "ListConfigurationRevisions") => {
-            json!({"revision":revision(local),"creationTime":"2026-01-01T00:00:00Z","description":"immutable metadata"})
+            json!({"Revision":revision(local),"CreationTime":"2026-01-01T00:00:00Z","Description":"immutable metadata"})
         }
         ("kendra", "ListExperiences") => {
             json!({"Id":local,"Name":"hosted search","Status":"ACTIVE",
@@ -209,14 +209,4 @@ pub(super) fn assert_metadata(
         _ => return Err("missing metadata assertion scenario".into()),
     }
     Ok(())
-}
-
-pub(super) fn wire(case: &Case, member: &str) -> String {
-    if !matches!(case.service, "guardduty" | "kafka") {
-        return member.to_owned();
-    }
-    let mut chars = member.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_lowercase().chain(chars).collect()
-    })
 }

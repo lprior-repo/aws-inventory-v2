@@ -23,7 +23,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListIdentityPoolUsage" | "list_identity_pool_usage" => op_list_identity_pool_usage::invoke(context, input).await,
+        "ListIdentityPoolUsage" | "list_identity_pool_usage" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_identity_pool_usage::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "cognito-sync"))),
     }
 }

@@ -47,19 +47,19 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListFirewallConfigs" | "list_firewall_configs" => op_list_firewall_configs::invoke(context, input).await,
-        "ListFirewallDomainLists" | "list_firewall_domain_lists" => op_list_firewall_domain_lists::invoke(context, input).await,
-        "ListFirewallRuleGroupAssociations" | "list_firewall_rule_group_associations" => op_list_firewall_rule_group_associations::invoke(context, input).await,
-        "ListFirewallRuleGroups" | "list_firewall_rule_groups" => op_list_firewall_rule_groups::invoke(context, input).await,
-        "ListOutpostResolvers" | "list_outpost_resolvers" => op_list_outpost_resolvers::invoke(context, input).await,
-        "ListResolverConfigs" | "list_resolver_configs" => op_list_resolver_configs::invoke(context, input).await,
-        "ListResolverDnssecConfigs" | "list_resolver_dnssec_configs" => op_list_resolver_dnssec_configs::invoke(context, input).await,
-        "ListResolverEndpoints" | "list_resolver_endpoints" => op_list_resolver_endpoints::invoke(context, input).await,
-        "ListResolverQueryLogConfigAssociations" | "list_resolver_query_log_config_associations" => op_list_resolver_query_log_config_associations::invoke(context, input).await,
-        "ListResolverQueryLogConfigs" | "list_resolver_query_log_configs" => op_list_resolver_query_log_configs::invoke(context, input).await,
-        "ListResolverRuleAssociations" | "list_resolver_rule_associations" => op_list_resolver_rule_associations::invoke(context, input).await,
-        "ListResolverRules" | "list_resolver_rules" => op_list_resolver_rules::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
+        "ListFirewallConfigs" | "list_firewall_configs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_firewall_configs::invoke(context, input)); future.await }
+        "ListFirewallDomainLists" | "list_firewall_domain_lists" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_firewall_domain_lists::invoke(context, input)); future.await }
+        "ListFirewallRuleGroupAssociations" | "list_firewall_rule_group_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_firewall_rule_group_associations::invoke(context, input)); future.await }
+        "ListFirewallRuleGroups" | "list_firewall_rule_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_firewall_rule_groups::invoke(context, input)); future.await }
+        "ListOutpostResolvers" | "list_outpost_resolvers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_outpost_resolvers::invoke(context, input)); future.await }
+        "ListResolverConfigs" | "list_resolver_configs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_resolver_configs::invoke(context, input)); future.await }
+        "ListResolverDnssecConfigs" | "list_resolver_dnssec_configs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_resolver_dnssec_configs::invoke(context, input)); future.await }
+        "ListResolverEndpoints" | "list_resolver_endpoints" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_resolver_endpoints::invoke(context, input)); future.await }
+        "ListResolverQueryLogConfigAssociations" | "list_resolver_query_log_config_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_resolver_query_log_config_associations::invoke(context, input)); future.await }
+        "ListResolverQueryLogConfigs" | "list_resolver_query_log_configs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_resolver_query_log_configs::invoke(context, input)); future.await }
+        "ListResolverRuleAssociations" | "list_resolver_rule_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_resolver_rule_associations::invoke(context, input)); future.await }
+        "ListResolverRules" | "list_resolver_rules" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_resolver_rules::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "route53resolver"))),
     }
 }

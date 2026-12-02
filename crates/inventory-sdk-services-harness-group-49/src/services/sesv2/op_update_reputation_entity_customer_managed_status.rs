@@ -6,9 +6,8 @@ fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkSe
 fn convert_reputationentityreference_52657075746174696f6e456e746974795265666572656e6365_25(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("ReputationEntityReference")) } }
 fn convert_reputationentitytype_52657075746174696f6e456e7469747954797065_20(value: &inventory_core::record::Value) -> Result<aws_sdk_sesv2::types::ReputationEntityType, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_sesv2::types::ReputationEntityType::from(value.as_str())), _ => Err(input_value_error("ReputationEntityType")) } }
 fn convert_sendingstatus_53656e64696e67537461747573_13(value: &inventory_core::record::Value) -> Result<aws_sdk_sesv2::types::SendingStatus, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_sesv2::types::SendingStatus::from(value.as_str())), _ => Err(input_value_error("SendingStatus")) } }
-pub(super) fn convert_update_reputation_entity_customer_managed_status(output: &aws_sdk_sesv2::operation::update_reputation_entity_customer_managed_status::UpdateReputationEntityCustomerManagedStatusOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
-    let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
+pub(super) fn convert_update_reputation_entity_customer_managed_status() -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
+    let fields = std::collections::BTreeMap::new();
     inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
@@ -23,11 +22,11 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(21945).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_reputation_entity_type(Some(convert_reputationentitytype_52657075746174696f6e456e7469747954797065_20(field_value)?)), None => return Err(input_value_error("missing required field ReputationEntityType")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(24337).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_sending_status(Some(convert_sendingstatus_53656e64696e67537461747573_13(field_value)?)), None => return Err(input_value_error("missing required field SendingStatus")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
-    let output = context.await_sdk(async {
+    context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
     }).await?;
     let response = capture.take()?;
-    let record = convert_update_reputation_entity_customer_managed_status(&output, &context.exclusions())?;
+    let record = convert_update_reputation_entity_customer_managed_status()?;
     Ok(Page::new(record, response.headers, response.http_version))
 }

@@ -1,6 +1,9 @@
 mod postgres_support;
 
-use inventory_core::{catalog::runtime::RuntimeCatalogError, inventory::InventoryError};
+use inventory_core::{
+    catalog::runtime::{RuntimeCatalog, RuntimeCatalogError},
+    inventory::InventoryError,
+};
 use inventory_engine::inventory::{SchemaRegistry, postgres::schema};
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use postgres_support::{TestResult, registry};
@@ -20,12 +23,13 @@ async fn given_201_kinds_when_initialized_then_registry_and_200_table_batches_ro
 }
 
 async fn check_schema(pool: &PgPool) -> TestResult {
-    let (registry, _) = registry(201, None)?;
+    let (registry, bytes) = registry(201, None)?;
+    let local_catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let started = Instant::now();
     schema::initialize(pool, &registry).await?;
     let create_ms = started.elapsed().as_millis();
     let started = Instant::now();
-    let loaded = schema::load_registry(pool).await?;
+    let loaded = schema::load_registry(pool, &local_catalog).await?;
     let reopen_ms = started.elapsed().as_millis();
     assert_registry(&loaded, &registry);
     let groups: Vec<i64> = sqlx::query_scalar("SELECT count(*) FROM pg_class WHERE relnamespace='inventory'::regnamespace AND relkind='r' AND relname ~ '^kind_[0-9]+$' GROUP BY xmin::text ORDER BY count(*)")
@@ -34,7 +38,9 @@ async fn check_schema(pool: &PgPool) -> TestResult {
     assert_eq!(groups, [1, 200]);
     assert!(schema::initialize(pool, &registry).await.is_err());
     record_budget(pool, create_ms, reopen_ms).await?;
-    round_trip_scalars(pool).await
+    round_trip_scalars(pool).await?;
+    verify_reviewed_catalog_guard(pool, &bytes, &local_catalog).await?;
+    Ok(())
 }
 
 #[tokio::test]
@@ -116,5 +122,53 @@ async fn round_trip_scalars(pool: &PgPool) -> TestResult {
         row.try_get::<String, _>("time")?,
         "2000-01-01 00:00:00.123456"
     );
+    Ok(())
+}
+
+async fn verify_reviewed_catalog_guard(
+    pool: &PgPool,
+    catalog_bytes: &[u8],
+    local_catalog: &RuntimeCatalog<'_>,
+) -> TestResult {
+    sqlx::query("DELETE FROM inventory.metadata WHERE key='reviewed_catalog'")
+        .execute(pool)
+        .await?;
+    assert!(matches!(
+        schema::load_registry(pool, local_catalog).await,
+        Err(inventory_engine::inventory::StoreError::CatalogMismatch)
+    ));
+    restore_reviewed_catalog(pool, catalog_bytes).await?;
+
+    sqlx::query("UPDATE inventory.metadata SET value=$1 WHERE key='reviewed_catalog'")
+        .bind(b"damaged catalog".as_slice())
+        .execute(pool)
+        .await?;
+    assert!(matches!(
+        schema::load_registry(pool, local_catalog).await,
+        Err(inventory_engine::inventory::StoreError::CatalogMismatch)
+    ));
+    restore_reviewed_catalog(pool, catalog_bytes).await?;
+
+    let oversized_size = inventory_core::catalog::MAX_CATALOG_BYTES
+        .checked_add(1)
+        .ok_or("catalog bound overflow")?;
+    let oversized = vec![0; oversized_size];
+    sqlx::query("UPDATE inventory.metadata SET value=$1 WHERE key='reviewed_catalog'")
+        .bind(oversized)
+        .execute(pool)
+        .await?;
+    assert!(matches!(
+        schema::load_registry(pool, local_catalog).await,
+        Err(inventory_engine::inventory::StoreError::CatalogMismatch)
+    ));
+    restore_reviewed_catalog(pool, catalog_bytes).await?;
+    Ok(())
+}
+
+async fn restore_reviewed_catalog(pool: &PgPool, catalog: &[u8]) -> TestResult {
+    sqlx::query("UPDATE inventory.metadata SET value=$1 WHERE key='reviewed_catalog'")
+        .bind(catalog)
+        .execute(pool)
+        .await?;
     Ok(())
 }

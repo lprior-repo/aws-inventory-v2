@@ -10,6 +10,7 @@ fn operation() -> OperationModel {
         operation: "ReadValue".to_owned(),
         aliases: Vec::new(),
         excluded_fields: Vec::new(),
+        deprecated: false,
         sdk_crate: "aws_sdk_example".to_owned(),
         sdk_module: "example".to_owned(),
         method: "read_value".to_owned(),
@@ -23,6 +24,7 @@ fn operation() -> OperationModel {
             operation: "ReadValue".to_owned(),
             method: "read_value".to_owned(),
             sdk_type: "aws_sdk_example::operation::read_value::ReadValueOutput".to_owned(),
+            deprecated: false,
             fields: vec![FieldModel {
                 id: 1,
                 name: "Value".to_owned(),
@@ -39,6 +41,8 @@ fn operation() -> OperationModel {
                     streaming: false,
                 },
                 required: false,
+                deprecated: false,
+                setter_deprecated: false,
             }],
         },
     }
@@ -65,6 +69,7 @@ fn service_with_unreferenced_shape() -> ServiceModel {
                 streaming: false,
                 enum_values: Vec::new(),
                 build_fallible: false,
+                deprecated: false,
             },
             ShapeModel {
                 name: "UnreferencedValue".to_owned(),
@@ -77,6 +82,7 @@ fn service_with_unreferenced_shape() -> ServiceModel {
                 streaming: false,
                 enum_values: Vec::new(),
                 build_fallible: false,
+                deprecated: false,
             },
         ],
     }

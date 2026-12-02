@@ -173,82 +173,82 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeTrainingPlanExtensionHistory" | "describe_training_plan_extension_history" => op_describe_training_plan_extension_history::invoke(context, input).await,
-        "ListAIBenchmarkJobs" | "list_ai_benchmark_jobs" => op_list_ai_benchmark_jobs::invoke(context, input).await,
-        "ListAIRecommendationJobs" | "list_ai_recommendation_jobs" => op_list_ai_recommendation_jobs::invoke(context, input).await,
-        "ListAIWorkloadConfigs" | "list_ai_workload_configs" => op_list_ai_workload_configs::invoke(context, input).await,
-        "ListActions" | "list_actions" => op_list_actions::invoke(context, input).await,
-        "ListAlgorithms" | "list_algorithms" => op_list_algorithms::invoke(context, input).await,
-        "ListAliases" | "list_aliases" => op_list_aliases::invoke(context, input).await,
-        "ListApps" | "list_apps" => op_list_apps::invoke(context, input).await,
-        "ListArtifacts" | "list_artifacts" => op_list_artifacts::invoke(context, input).await,
-        "ListAssociations" | "list_associations" => op_list_associations::invoke(context, input).await,
-        "ListAutoMLJobs" | "list_auto_ml_jobs" => op_list_auto_ml_jobs::invoke(context, input).await,
-        "ListCandidatesForAutoMLJob" | "list_candidates_for_auto_ml_job" => op_list_candidates_for_auto_ml_job::invoke(context, input).await,
-        "ListCapacityReservations" | "list_capacity_reservations" => op_list_capacity_reservations::invoke(context, input).await,
-        "ListClusterEvents" | "list_cluster_events" => op_list_cluster_events::invoke(context, input).await,
-        "ListClusterExtensions" | "list_cluster_extensions" => op_list_cluster_extensions::invoke(context, input).await,
-        "ListClusterNodes" | "list_cluster_nodes" => op_list_cluster_nodes::invoke(context, input).await,
-        "ListClusterSchedulerConfigs" | "list_cluster_scheduler_configs" => op_list_cluster_scheduler_configs::invoke(context, input).await,
-        "ListClusters" | "list_clusters" => op_list_clusters::invoke(context, input).await,
-        "ListCodeRepositories" | "list_code_repositories" => op_list_code_repositories::invoke(context, input).await,
-        "ListCompilationJobs" | "list_compilation_jobs" => op_list_compilation_jobs::invoke(context, input).await,
-        "ListComputeQuotas" | "list_compute_quotas" => op_list_compute_quotas::invoke(context, input).await,
-        "ListContexts" | "list_contexts" => op_list_contexts::invoke(context, input).await,
-        "ListDataQualityJobDefinitions" | "list_data_quality_job_definitions" => op_list_data_quality_job_definitions::invoke(context, input).await,
-        "ListDeviceFleets" | "list_device_fleets" => op_list_device_fleets::invoke(context, input).await,
-        "ListDevices" | "list_devices" => op_list_devices::invoke(context, input).await,
-        "ListDomains" | "list_domains" => op_list_domains::invoke(context, input).await,
-        "ListEdgeDeploymentPlans" | "list_edge_deployment_plans" => op_list_edge_deployment_plans::invoke(context, input).await,
-        "ListEdgePackagingJobs" | "list_edge_packaging_jobs" => op_list_edge_packaging_jobs::invoke(context, input).await,
-        "ListEndpointConfigs" | "list_endpoint_configs" => op_list_endpoint_configs::invoke(context, input).await,
-        "ListEndpoints" | "list_endpoints" => op_list_endpoints::invoke(context, input).await,
-        "ListExperiments" | "list_experiments" => op_list_experiments::invoke(context, input).await,
-        "ListFeatureGroups" | "list_feature_groups" => op_list_feature_groups::invoke(context, input).await,
-        "ListFlowDefinitions" | "list_flow_definitions" => op_list_flow_definitions::invoke(context, input).await,
-        "ListGlobalInferenceGateways" | "list_global_inference_gateways" => op_list_global_inference_gateways::invoke(context, input).await,
-        "ListHubs" | "list_hubs" => op_list_hubs::invoke(context, input).await,
-        "ListHumanTaskUis" | "list_human_task_uis" => op_list_human_task_uis::invoke(context, input).await,
-        "ListHyperParameterTuningJobs" | "list_hyper_parameter_tuning_jobs" => op_list_hyper_parameter_tuning_jobs::invoke(context, input).await,
-        "ListImageVersions" | "list_image_versions" => op_list_image_versions::invoke(context, input).await,
-        "ListImages" | "list_images" => op_list_images::invoke(context, input).await,
-        "ListInferenceComponents" | "list_inference_components" => op_list_inference_components::invoke(context, input).await,
-        "ListInferenceExperiments" | "list_inference_experiments" => op_list_inference_experiments::invoke(context, input).await,
-        "ListInferenceGateways" | "list_inference_gateways" => op_list_inference_gateways::invoke(context, input).await,
-        "ListInferenceRecommendationsJobs" | "list_inference_recommendations_jobs" => op_list_inference_recommendations_jobs::invoke(context, input).await,
-        "ListInferenceRouters" | "list_inference_routers" => op_list_inference_routers::invoke(context, input).await,
-        "ListLabelingJobs" | "list_labeling_jobs" => op_list_labeling_jobs::invoke(context, input).await,
-        "ListMlflowApps" | "list_mlflow_apps" => op_list_mlflow_apps::invoke(context, input).await,
-        "ListMlflowTrackingServers" | "list_mlflow_tracking_servers" => op_list_mlflow_tracking_servers::invoke(context, input).await,
-        "ListModelBiasJobDefinitions" | "list_model_bias_job_definitions" => op_list_model_bias_job_definitions::invoke(context, input).await,
-        "ListModelCardVersions" | "list_model_card_versions" => op_list_model_card_versions::invoke(context, input).await,
-        "ListModelCards" | "list_model_cards" => op_list_model_cards::invoke(context, input).await,
-        "ListModelExplainabilityJobDefinitions" | "list_model_explainability_job_definitions" => op_list_model_explainability_job_definitions::invoke(context, input).await,
-        "ListModelPackageGroups" | "list_model_package_groups" => op_list_model_package_groups::invoke(context, input).await,
-        "ListModelPackages" | "list_model_packages" => op_list_model_packages::invoke(context, input).await,
-        "ListModelQualityJobDefinitions" | "list_model_quality_job_definitions" => op_list_model_quality_job_definitions::invoke(context, input).await,
-        "ListModels" | "list_models" => op_list_models::invoke(context, input).await,
-        "ListMonitoringSchedules" | "list_monitoring_schedules" => op_list_monitoring_schedules::invoke(context, input).await,
-        "ListNotebookInstanceLifecycleConfigs" | "list_notebook_instance_lifecycle_configs" => op_list_notebook_instance_lifecycle_configs::invoke(context, input).await,
-        "ListNotebookInstances" | "list_notebook_instances" => op_list_notebook_instances::invoke(context, input).await,
-        "ListOptimizationJobs" | "list_optimization_jobs" => op_list_optimization_jobs::invoke(context, input).await,
-        "ListPartnerApps" | "list_partner_apps" => op_list_partner_apps::invoke(context, input).await,
-        "ListPipelines" | "list_pipelines" => op_list_pipelines::invoke(context, input).await,
-        "ListProcessingJobs" | "list_processing_jobs" => op_list_processing_jobs::invoke(context, input).await,
-        "ListProjects" | "list_projects" => op_list_projects::invoke(context, input).await,
-        "ListResourceCatalogs" | "list_resource_catalogs" => op_list_resource_catalogs::invoke(context, input).await,
-        "ListSpaces" | "list_spaces" => op_list_spaces::invoke(context, input).await,
-        "ListStudioLifecycleConfigs" | "list_studio_lifecycle_configs" => op_list_studio_lifecycle_configs::invoke(context, input).await,
-        "ListTags" | "list_tags" => op_list_tags::invoke(context, input).await,
-        "ListTrainingJobs" | "list_training_jobs" => op_list_training_jobs::invoke(context, input).await,
-        "ListTrainingPlans" | "list_training_plans" => op_list_training_plans::invoke(context, input).await,
-        "ListTrainingSessions" | "list_training_sessions" => op_list_training_sessions::invoke(context, input).await,
-        "ListTransformJobs" | "list_transform_jobs" => op_list_transform_jobs::invoke(context, input).await,
-        "ListTrialComponents" | "list_trial_components" => op_list_trial_components::invoke(context, input).await,
-        "ListTrials" | "list_trials" => op_list_trials::invoke(context, input).await,
-        "ListUserProfiles" | "list_user_profiles" => op_list_user_profiles::invoke(context, input).await,
-        "ListWorkforces" | "list_workforces" => op_list_workforces::invoke(context, input).await,
-        "ListWorkteams" | "list_workteams" => op_list_workteams::invoke(context, input).await,
+        "DescribeTrainingPlanExtensionHistory" | "describe_training_plan_extension_history" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_training_plan_extension_history::invoke(context, input)); future.await }
+        "ListAIBenchmarkJobs" | "list_ai_benchmark_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_ai_benchmark_jobs::invoke(context, input)); future.await }
+        "ListAIRecommendationJobs" | "list_ai_recommendation_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_ai_recommendation_jobs::invoke(context, input)); future.await }
+        "ListAIWorkloadConfigs" | "list_ai_workload_configs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_ai_workload_configs::invoke(context, input)); future.await }
+        "ListActions" | "list_actions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_actions::invoke(context, input)); future.await }
+        "ListAlgorithms" | "list_algorithms" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_algorithms::invoke(context, input)); future.await }
+        "ListAliases" | "list_aliases" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_aliases::invoke(context, input)); future.await }
+        "ListApps" | "list_apps" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_apps::invoke(context, input)); future.await }
+        "ListArtifacts" | "list_artifacts" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_artifacts::invoke(context, input)); future.await }
+        "ListAssociations" | "list_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_associations::invoke(context, input)); future.await }
+        "ListAutoMLJobs" | "list_auto_ml_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_auto_ml_jobs::invoke(context, input)); future.await }
+        "ListCandidatesForAutoMLJob" | "list_candidates_for_auto_ml_job" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_candidates_for_auto_ml_job::invoke(context, input)); future.await }
+        "ListCapacityReservations" | "list_capacity_reservations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_capacity_reservations::invoke(context, input)); future.await }
+        "ListClusterEvents" | "list_cluster_events" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_cluster_events::invoke(context, input)); future.await }
+        "ListClusterExtensions" | "list_cluster_extensions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_cluster_extensions::invoke(context, input)); future.await }
+        "ListClusterNodes" | "list_cluster_nodes" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_cluster_nodes::invoke(context, input)); future.await }
+        "ListClusterSchedulerConfigs" | "list_cluster_scheduler_configs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_cluster_scheduler_configs::invoke(context, input)); future.await }
+        "ListClusters" | "list_clusters" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_clusters::invoke(context, input)); future.await }
+        "ListCodeRepositories" | "list_code_repositories" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_code_repositories::invoke(context, input)); future.await }
+        "ListCompilationJobs" | "list_compilation_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_compilation_jobs::invoke(context, input)); future.await }
+        "ListComputeQuotas" | "list_compute_quotas" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_compute_quotas::invoke(context, input)); future.await }
+        "ListContexts" | "list_contexts" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_contexts::invoke(context, input)); future.await }
+        "ListDataQualityJobDefinitions" | "list_data_quality_job_definitions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_data_quality_job_definitions::invoke(context, input)); future.await }
+        "ListDeviceFleets" | "list_device_fleets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_device_fleets::invoke(context, input)); future.await }
+        "ListDevices" | "list_devices" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_devices::invoke(context, input)); future.await }
+        "ListDomains" | "list_domains" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_domains::invoke(context, input)); future.await }
+        "ListEdgeDeploymentPlans" | "list_edge_deployment_plans" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_edge_deployment_plans::invoke(context, input)); future.await }
+        "ListEdgePackagingJobs" | "list_edge_packaging_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_edge_packaging_jobs::invoke(context, input)); future.await }
+        "ListEndpointConfigs" | "list_endpoint_configs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_endpoint_configs::invoke(context, input)); future.await }
+        "ListEndpoints" | "list_endpoints" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_endpoints::invoke(context, input)); future.await }
+        "ListExperiments" | "list_experiments" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_experiments::invoke(context, input)); future.await }
+        "ListFeatureGroups" | "list_feature_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_feature_groups::invoke(context, input)); future.await }
+        "ListFlowDefinitions" | "list_flow_definitions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_flow_definitions::invoke(context, input)); future.await }
+        "ListGlobalInferenceGateways" | "list_global_inference_gateways" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_global_inference_gateways::invoke(context, input)); future.await }
+        "ListHubs" | "list_hubs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_hubs::invoke(context, input)); future.await }
+        "ListHumanTaskUis" | "list_human_task_uis" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_human_task_uis::invoke(context, input)); future.await }
+        "ListHyperParameterTuningJobs" | "list_hyper_parameter_tuning_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_hyper_parameter_tuning_jobs::invoke(context, input)); future.await }
+        "ListImageVersions" | "list_image_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_image_versions::invoke(context, input)); future.await }
+        "ListImages" | "list_images" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_images::invoke(context, input)); future.await }
+        "ListInferenceComponents" | "list_inference_components" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_inference_components::invoke(context, input)); future.await }
+        "ListInferenceExperiments" | "list_inference_experiments" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_inference_experiments::invoke(context, input)); future.await }
+        "ListInferenceGateways" | "list_inference_gateways" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_inference_gateways::invoke(context, input)); future.await }
+        "ListInferenceRecommendationsJobs" | "list_inference_recommendations_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_inference_recommendations_jobs::invoke(context, input)); future.await }
+        "ListInferenceRouters" | "list_inference_routers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_inference_routers::invoke(context, input)); future.await }
+        "ListLabelingJobs" | "list_labeling_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_labeling_jobs::invoke(context, input)); future.await }
+        "ListMlflowApps" | "list_mlflow_apps" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_mlflow_apps::invoke(context, input)); future.await }
+        "ListMlflowTrackingServers" | "list_mlflow_tracking_servers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_mlflow_tracking_servers::invoke(context, input)); future.await }
+        "ListModelBiasJobDefinitions" | "list_model_bias_job_definitions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_model_bias_job_definitions::invoke(context, input)); future.await }
+        "ListModelCardVersions" | "list_model_card_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_model_card_versions::invoke(context, input)); future.await }
+        "ListModelCards" | "list_model_cards" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_model_cards::invoke(context, input)); future.await }
+        "ListModelExplainabilityJobDefinitions" | "list_model_explainability_job_definitions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_model_explainability_job_definitions::invoke(context, input)); future.await }
+        "ListModelPackageGroups" | "list_model_package_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_model_package_groups::invoke(context, input)); future.await }
+        "ListModelPackages" | "list_model_packages" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_model_packages::invoke(context, input)); future.await }
+        "ListModelQualityJobDefinitions" | "list_model_quality_job_definitions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_model_quality_job_definitions::invoke(context, input)); future.await }
+        "ListModels" | "list_models" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_models::invoke(context, input)); future.await }
+        "ListMonitoringSchedules" | "list_monitoring_schedules" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_monitoring_schedules::invoke(context, input)); future.await }
+        "ListNotebookInstanceLifecycleConfigs" | "list_notebook_instance_lifecycle_configs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_notebook_instance_lifecycle_configs::invoke(context, input)); future.await }
+        "ListNotebookInstances" | "list_notebook_instances" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_notebook_instances::invoke(context, input)); future.await }
+        "ListOptimizationJobs" | "list_optimization_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_optimization_jobs::invoke(context, input)); future.await }
+        "ListPartnerApps" | "list_partner_apps" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_partner_apps::invoke(context, input)); future.await }
+        "ListPipelines" | "list_pipelines" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_pipelines::invoke(context, input)); future.await }
+        "ListProcessingJobs" | "list_processing_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_processing_jobs::invoke(context, input)); future.await }
+        "ListProjects" | "list_projects" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_projects::invoke(context, input)); future.await }
+        "ListResourceCatalogs" | "list_resource_catalogs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_resource_catalogs::invoke(context, input)); future.await }
+        "ListSpaces" | "list_spaces" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_spaces::invoke(context, input)); future.await }
+        "ListStudioLifecycleConfigs" | "list_studio_lifecycle_configs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_studio_lifecycle_configs::invoke(context, input)); future.await }
+        "ListTags" | "list_tags" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags::invoke(context, input)); future.await }
+        "ListTrainingJobs" | "list_training_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_training_jobs::invoke(context, input)); future.await }
+        "ListTrainingPlans" | "list_training_plans" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_training_plans::invoke(context, input)); future.await }
+        "ListTrainingSessions" | "list_training_sessions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_training_sessions::invoke(context, input)); future.await }
+        "ListTransformJobs" | "list_transform_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_transform_jobs::invoke(context, input)); future.await }
+        "ListTrialComponents" | "list_trial_components" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_trial_components::invoke(context, input)); future.await }
+        "ListTrials" | "list_trials" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_trials::invoke(context, input)); future.await }
+        "ListUserProfiles" | "list_user_profiles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_user_profiles::invoke(context, input)); future.await }
+        "ListWorkforces" | "list_workforces" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_workforces::invoke(context, input)); future.await }
+        "ListWorkteams" | "list_workteams" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_workteams::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "sagemaker"))),
     }
 }

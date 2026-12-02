@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateProfile" | "create_profile" => op_create_profile::invoke(context, input).await,
-        "CreateTrustAnchor" | "create_trust_anchor" => op_create_trust_anchor::invoke(context, input).await,
-        "ImportCrl" | "import_crl" => op_import_crl::invoke(context, input).await,
+        "CreateProfile" | "create_profile" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_profile::invoke(context, input)); future.await }
+        "CreateTrustAnchor" | "create_trust_anchor" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_trust_anchor::invoke(context, input)); future.await }
+        "ImportCrl" | "import_crl" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_import_crl::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "rolesanywhere"))),
     }
 }

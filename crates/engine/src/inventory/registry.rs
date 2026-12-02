@@ -10,8 +10,18 @@ impl SchemaRegistry {
             return Err(StoreError::Invalid("catalog size or kind schema count"));
         }
         let runtime = RuntimeCatalog::from_bytes(catalog)?;
-        let operations = operations(&runtime);
-        let permissions = relation_permissions::Permissions::new(catalog, &runtime)?;
+        Self::from_runtime(&runtime, schemas)
+    }
+
+    pub(crate) fn from_runtime(
+        runtime: &RuntimeCatalog<'_>,
+        schemas: Vec<Arc<KindSchema>>,
+    ) -> Result<Self, StoreError> {
+        if schemas.is_empty() {
+            return Err(StoreError::Invalid("catalog size or kind schema count"));
+        }
+        let operations = operations(runtime);
+        let permissions = relation_permissions::Permissions::new(runtime.raw_bytes(), runtime)?;
         let registry = Self::stored(*runtime.source_digest(), schemas, operations, permissions)?;
         if !schema_sets_match(&registry.schemas, runtime.schemas()) {
             return Err(StoreError::Invalid(

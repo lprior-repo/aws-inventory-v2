@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetApp" | "get_app" => op_get_app::invoke(context, input).await,
-        "GetBranch" | "get_branch" => op_get_branch::invoke(context, input).await,
-        "ListApps" | "list_apps" => op_list_apps::invoke(context, input).await,
-        "ListBranches" | "list_branches" => op_list_branches::invoke(context, input).await,
-        "ListDomainAssociations" | "list_domain_associations" => op_list_domain_associations::invoke(context, input).await,
+        "GetApp" | "get_app" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_app::invoke(context, input)); future.await }
+        "GetBranch" | "get_branch" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_branch::invoke(context, input)); future.await }
+        "ListApps" | "list_apps" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_apps::invoke(context, input)); future.await }
+        "ListBranches" | "list_branches" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_branches::invoke(context, input)); future.await }
+        "ListDomainAssociations" | "list_domain_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_domain_associations::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "amplify"))),
     }
 }

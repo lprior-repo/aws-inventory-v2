@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateSecurityConfiguration" | "create_security_configuration" => op_create_security_configuration::invoke(context, input).await,
-        "CreateStudio" | "create_studio" => op_create_studio::invoke(context, input).await,
-        "CreateStudioSessionMapping" | "create_studio_session_mapping" => op_create_studio_session_mapping::invoke(context, input).await,
-        "RunJobFlow" | "run_job_flow" => op_run_job_flow::invoke(context, input).await,
-        "StartNotebookExecution" | "start_notebook_execution" => op_start_notebook_execution::invoke(context, input).await,
+        "CreateSecurityConfiguration" | "create_security_configuration" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_security_configuration::invoke(context, input)); future.await }
+        "CreateStudio" | "create_studio" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_studio::invoke(context, input)); future.await }
+        "CreateStudioSessionMapping" | "create_studio_session_mapping" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_studio_session_mapping::invoke(context, input)); future.await }
+        "RunJobFlow" | "run_job_flow" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_run_job_flow::invoke(context, input)); future.await }
+        "StartNotebookExecution" | "start_notebook_execution" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_start_notebook_execution::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "emr"))),
     }
 }

@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateBackup" | "create_backup" => op_create_backup::invoke(context, input).await,
-        "CreateDataRepositoryAssociation" | "create_data_repository_association" => op_create_data_repository_association::invoke(context, input).await,
-        "CreateFileSystem" | "create_file_system" => op_create_file_system::invoke(context, input).await,
+        "CreateBackup" | "create_backup" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_backup::invoke(context, input)); future.await }
+        "CreateDataRepositoryAssociation" | "create_data_repository_association" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_data_repository_association::invoke(context, input)); future.await }
+        "CreateFileSystem" | "create_file_system" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_file_system::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "fsx"))),
     }
 }

@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateApplication" | "create_application" => op_create_application::invoke(context, input).await,
-        "CreateConnector" | "create_connector" => op_create_connector::invoke(context, input).await,
-        "CreateWave" | "create_wave" => op_create_wave::invoke(context, input).await,
-        "InitializeService" | "initialize_service" => op_initialize_service::invoke(context, input).await,
+        "CreateApplication" | "create_application" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_application::invoke(context, input)); future.await }
+        "CreateConnector" | "create_connector" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_connector::invoke(context, input)); future.await }
+        "CreateWave" | "create_wave" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_wave::invoke(context, input)); future.await }
+        "InitializeService" | "initialize_service" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_initialize_service::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "mgn"))),
     }
 }

@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateIPSet" | "create_ip_set" => op_create_ip_set::invoke(context, input).await,
-        "CreateRateBasedRule" | "create_rate_based_rule" => op_create_rate_based_rule::invoke(context, input).await,
-        "CreateRule" | "create_rule" => op_create_rule::invoke(context, input).await,
-        "CreateXssMatchSet" | "create_xss_match_set" => op_create_xss_match_set::invoke(context, input).await,
-        "GetChangeToken" | "get_change_token" => op_get_change_token::invoke(context, input).await,
+        "CreateIPSet" | "create_ip_set" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_ip_set::invoke(context, input)); future.await }
+        "CreateRateBasedRule" | "create_rate_based_rule" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_rate_based_rule::invoke(context, input)); future.await }
+        "CreateRule" | "create_rule" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_rule::invoke(context, input)); future.await }
+        "CreateXssMatchSet" | "create_xss_match_set" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_xss_match_set::invoke(context, input)); future.await }
+        "GetChangeToken" | "get_change_token" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_change_token::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "waf-regional"))),
     }
 }

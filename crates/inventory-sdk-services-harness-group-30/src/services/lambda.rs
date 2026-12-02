@@ -35,13 +35,13 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateAlias" | "create_alias" => op_create_alias::invoke(context, input).await,
-        "CreateCapacityProvider" | "create_capacity_provider" => op_create_capacity_provider::invoke(context, input).await,
-        "CreateCodeSigningConfig" | "create_code_signing_config" => op_create_code_signing_config::invoke(context, input).await,
-        "CreateEventSourceMapping" | "create_event_source_mapping" => op_create_event_source_mapping::invoke(context, input).await,
-        "CreateFunction" | "create_function" => op_create_function::invoke(context, input).await,
-        "PublishLayerVersion" | "publish_layer_version" => op_publish_layer_version::invoke(context, input).await,
-        "PublishVersion" | "publish_version" => op_publish_version::invoke(context, input).await,
+        "CreateAlias" | "create_alias" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_alias::invoke(context, input)); future.await }
+        "CreateCapacityProvider" | "create_capacity_provider" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_capacity_provider::invoke(context, input)); future.await }
+        "CreateCodeSigningConfig" | "create_code_signing_config" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_code_signing_config::invoke(context, input)); future.await }
+        "CreateEventSourceMapping" | "create_event_source_mapping" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_event_source_mapping::invoke(context, input)); future.await }
+        "CreateFunction" | "create_function" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_function::invoke(context, input)); future.await }
+        "PublishLayerVersion" | "publish_layer_version" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_publish_layer_version::invoke(context, input)); future.await }
+        "PublishVersion" | "publish_version" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_publish_version::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "lambda"))),
     }
 }

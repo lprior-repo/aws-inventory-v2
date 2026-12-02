@@ -96,30 +96,48 @@ async fn run_worker(
     let executor = context.bootstrap.executor;
     let owned = worker.ledger;
     let activity = worker.activity;
+    let store = context.store;
+    let lease_ms = context.lease_ms;
+    let delay_ms = u64::try_from(lease_ms / 3)
+        .map_err(|_| SweepError::Operation("invalid lease heartbeat interval"))?
+        .max(1);
+    let heartbeat = Duration::from_millis(delay_ms);
     let work = scheduler::run(
         worker.concurrency,
         || may_claim(executor, budget, slice_exhausted),
         |limit| claim(context, sweep, owned, worker.all, limit),
         |admitted: Admitted| async move {
-            let _permit = admitted.permit;
+            let permit = admitted.permit;
             let lease = admitted.lease;
             let id = admitted.id;
             owned
                 .settle(
-                    id,
-                    lease,
+                    admission::SettleRequest {
+                        id,
+                        lease,
+                        heartbeat,
+                        permit,
+                        page_slots: context.page_slots.cloned(),
+                    },
                     || may_claim(executor, budget, slice_exhausted),
-                    |lease, keep| async move {
-                        let lease_for_renewal = lease.clone();
-                        let result =
-                            process_page_with_renewal(context, lease, lease_for_renewal, keep)
-                                .await;
+                    |lease, keep| page::stage_page(context, lease, keep),
+                    |stage, lease| async move {
+                        let result = page::commit_stage(context, stage, lease).await;
+                        if let Ok(paged) = &result {
+                            context.progress.scope(&paged.summary);
+                        }
                         if let Some(activity) = activity
                             && result.as_ref().is_ok_and(|page| page.work_available)
                         {
                             activity.page_committed();
                         }
                         result
+                    },
+                    |lease| async move {
+                        store
+                            .renew_lease(&lease, lease_ms)
+                            .await
+                            .map_err(SweepError::Store)
                     },
                 )
                 .await
@@ -140,45 +158,6 @@ async fn run_worker(
         },
     )
     .await
-}
-async fn process_page_with_renewal(
-    context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
-    lease: inventory_engine::inventory::WorkLease,
-    renewal_lease: inventory_engine::inventory::WorkLease,
-    keep: bool,
-) -> Result<page::Paged, SweepError> {
-    let delay_ms = u64::try_from(context.lease_ms / 3)
-        .map_err(|_| SweepError::Operation("invalid lease heartbeat interval"))?
-        .max(1);
-    let interval = Duration::from_millis(delay_ms);
-    let first_tick = tokio::time::Instant::now()
-        .checked_add(interval)
-        .ok_or(SweepError::Operation("lease heartbeat deadline overflow"))?;
-    let mut ticker = tokio::time::interval_at(first_tick, interval);
-    let process = page::process(context, lease, keep);
-    tokio::pin!(process);
-    let renew = async {
-        loop {
-            ticker.tick().await;
-            match context
-                .store
-                .renew_lease(&renewal_lease, context.lease_ms)
-                .await
-            {
-                Ok(()) => {}
-                Err(error) => return Err(error),
-            }
-        }
-    };
-    tokio::pin!(renew);
-    tokio::select! {
-        biased;
-        result = &mut process => result,
-        renewed = &mut renew => match renewed {
-            Err(error) => Err(SweepError::Store(error)),
-            Ok(()) => Err(SweepError::Operation("lease heartbeat stopped unexpectedly")),
-        },
-    }
 }
 
 fn may_claim(

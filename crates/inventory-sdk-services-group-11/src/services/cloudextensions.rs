@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListProfileEntries" | "list_profile_entries" => op_list_profile_entries::invoke(context, input).await,
-        "ListProfiles" | "list_profiles" => op_list_profiles::invoke(context, input).await,
+        "ListProfileEntries" | "list_profile_entries" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_profile_entries::invoke(context, input)); future.await }
+        "ListProfiles" | "list_profiles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_profiles::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "cloudextensions"))),
     }
 }

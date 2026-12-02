@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetDomain" | "get_domain" => op_get_domain::invoke(context, input).await,
-        "ListDomains" | "list_domains" => op_list_domains::invoke(context, input).await,
-        "ListLayouts" | "list_layouts" => op_list_layouts::invoke(context, input).await,
-        "ListTemplates" | "list_templates" => op_list_templates::invoke(context, input).await,
+        "GetDomain" | "get_domain" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_domain::invoke(context, input)); future.await }
+        "ListDomains" | "list_domains" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_domains::invoke(context, input)); future.await }
+        "ListLayouts" | "list_layouts" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_layouts::invoke(context, input)); future.await }
+        "ListTemplates" | "list_templates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_templates::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "connectcases"))),
     }
 }

@@ -1,3 +1,6 @@
+type PublicTypeLocation = (PathBuf, String);
+type PublicTypeHint = (String, PublicTypeLocation);
+
 use super::*;
 
 impl<'a> SourceParser<'a> {
@@ -25,18 +28,12 @@ impl<'a> SourceParser<'a> {
         crate_name: &str,
     ) -> Result<(Declaration, String), SourceLayoutError> {
         self.ensure_types_index()?;
-        if let Some(hint) = last_path_ident(&shape.sdk_type) {
-            if let Some((public_name, (module, source_name))) = self.hinted_public_type(&hint)? {
-                if let Some(candidate) = self.public_type_candidate(
-                    shape,
-                    crate_name,
-                    &public_name,
-                    &module,
-                    &source_name,
-                )? {
-                    return Ok(candidate);
-                }
-            }
+        if let Some(hint) = last_path_ident(&shape.sdk_type)
+            && let Some((public_name, (module, source_name))) = self.hinted_public_type(&hint)?
+            && let Some(candidate) =
+                self.public_type_candidate(shape, crate_name, &public_name, &module, &source_name)?
+        {
+            return Ok(candidate);
         }
         self.ensure_public_declarations()?;
         self.public_type_candidates(shape, crate_name)
@@ -103,10 +100,7 @@ impl<'a> SourceParser<'a> {
     /// Finds the public SDK type a model hint names. An exact spelling wins; otherwise the
     /// single type whose name matches under case and underscore folding (`ACMManaged` ->
     /// `AcmManaged`). Several folded matches are ambiguous and yield no hint.
-    fn hinted_public_type(
-        &self,
-        hint: &str,
-    ) -> Result<Option<(String, (PathBuf, String))>, SourceLayoutError> {
+    fn hinted_public_type(&self, hint: &str) -> Result<Option<PublicTypeHint>, SourceLayoutError> {
         let index = self.type_index()?;
         if let Some((module, source_name)) = index.get(hint) {
             return Ok(Some((

@@ -41,16 +41,16 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeDetector" | "describe_detector" => op_describe_detector::invoke(context, input).await,
-        "GetBatchImportJobs" | "get_batch_import_jobs" => op_get_batch_import_jobs::invoke(context, input).await,
-        "GetBatchPredictionJobs" | "get_batch_prediction_jobs" => op_get_batch_prediction_jobs::invoke(context, input).await,
-        "GetDetectors" | "get_detectors" => op_get_detectors::invoke(context, input).await,
-        "GetEntityTypes" | "get_entity_types" => op_get_entity_types::invoke(context, input).await,
-        "GetEventTypes" | "get_event_types" => op_get_event_types::invoke(context, input).await,
-        "GetLabels" | "get_labels" => op_get_labels::invoke(context, input).await,
-        "GetListsMetadata" | "get_lists_metadata" => op_get_lists_metadata::invoke(context, input).await,
-        "GetModels" | "get_models" => op_get_models::invoke(context, input).await,
-        "GetOutcomes" | "get_outcomes" => op_get_outcomes::invoke(context, input).await,
+        "DescribeDetector" | "describe_detector" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_detector::invoke(context, input)); future.await }
+        "GetBatchImportJobs" | "get_batch_import_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_batch_import_jobs::invoke(context, input)); future.await }
+        "GetBatchPredictionJobs" | "get_batch_prediction_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_batch_prediction_jobs::invoke(context, input)); future.await }
+        "GetDetectors" | "get_detectors" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_detectors::invoke(context, input)); future.await }
+        "GetEntityTypes" | "get_entity_types" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_entity_types::invoke(context, input)); future.await }
+        "GetEventTypes" | "get_event_types" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_event_types::invoke(context, input)); future.await }
+        "GetLabels" | "get_labels" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_labels::invoke(context, input)); future.await }
+        "GetListsMetadata" | "get_lists_metadata" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_lists_metadata::invoke(context, input)); future.await }
+        "GetModels" | "get_models" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_models::invoke(context, input)); future.await }
+        "GetOutcomes" | "get_outcomes" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_outcomes::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "frauddetector"))),
     }
 }

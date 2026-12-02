@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListScheduleGroups" | "list_schedule_groups" => op_list_schedule_groups::invoke(context, input).await,
-        "ListSchedules" | "list_schedules" => op_list_schedules::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
+        "ListScheduleGroups" | "list_schedule_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_schedule_groups::invoke(context, input)); future.await }
+        "ListSchedules" | "list_schedules" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_schedules::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "scheduler"))),
     }
 }

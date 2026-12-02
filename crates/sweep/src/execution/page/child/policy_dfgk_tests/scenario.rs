@@ -1,5 +1,26 @@
 use super::*;
 use crate::sdk_test_support::{ReplayResponse, SdkReplay, value_from_record};
+fn fms_replay_body(operation: &str) -> TestResult<bytes::Bytes> {
+    let mut encoder = minicbor::Encoder::new(Vec::new());
+    match operation {
+        "GetNotificationChannel" => {
+            encoder
+                .map(2)?
+                .str("SnsTopicArn")?
+                .str("arn:aws:sns:us-east-1:123456789012:inventory-notifications")?
+                .str("SnsRoleName")?
+                .str("arn:aws:iam::123456789012:role/fms-notification")?;
+        }
+        "ListResourceSets" => {
+            encoder.map(1)?.str("ResourceSets")?.array(0)?;
+        }
+        "ListResourceSetResources" => {
+            encoder.map(1)?.str("Items")?.array(0)?;
+        }
+        _ => return Err(format!("unexpected FMS operation {operation}").into()),
+    }
+    Ok(bytes::Bytes::from(encoder.into_writer()))
+}
 impl<'a, 'catalog> Scenario<'a, 'catalog> {
     pub(super) async fn new(catalog: &'a RuntimeCatalog<'catalog>, name: &str) -> TestResult<Self> {
         let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
@@ -54,7 +75,9 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             lease.scope().branch(),
         )?;
         if plan.service_name() == "global-accelerator" {
+            let endpoint = routing::resolve(plan, &region)?;
             assert_eq!(region.as_str(), "us-west-2");
+            assert_eq!(endpoint.signing_region, "us-west-2");
             assert_eq!(lease.scope().region(), &Region::Global);
         }
         let base = Record::from_bytes(lease.bindings().to_vec())?;
@@ -67,12 +90,25 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             });
         }
         let request = input::merge_input(&base, &fields)?;
-        let replay = SdkReplay::new([ReplayResponse::new(
-            http::StatusCode::OK,
-            http::HeaderMap::new(),
-            bytes::Bytes::new(),
-        )])
-        .await?;
+        let (headers, body) = if plan.service_name() == "fms" {
+            let mut headers = http::HeaderMap::new();
+            headers.insert(
+                http::header::CONTENT_TYPE,
+                http::HeaderValue::from_static("application/cbor"),
+            );
+            (headers, fms_replay_body(plan.operation_name())?)
+        } else {
+            (http::HeaderMap::new(), bytes::Bytes::new())
+        };
+        let replay =
+            SdkReplay::new([ReplayResponse::new(http::StatusCode::OK, headers, body)]).await?;
+        let replay_endpoint = http::Uri::try_from(replay.endpoint())?;
+        let replay_host = replay_endpoint
+            .host()
+            .ok_or("SDK replay endpoint host absent")?;
+        if !replay_host.ends_with(".localhost") {
+            return Err("SDK replay endpoint is not local".into());
+        }
         let context = replay
             .context(region.as_str(), plan.service_name(), plan.operation_name())
             .await?;
@@ -82,7 +118,14 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             plan.operation_name(),
             value_from_record(&request)?,
         )
-        .await?;
+        .await
+        .map_err(|error| {
+            format!(
+                "SDK request {}.{} failed: {error}",
+                plan.service_name(),
+                plan.operation_name()
+            )
+        })?;
         let mut requests = replay.captured_requests()?.into_iter();
         let captured = requests.next().ok_or("SDK issued no page request")?;
         if requests.next().is_some() {

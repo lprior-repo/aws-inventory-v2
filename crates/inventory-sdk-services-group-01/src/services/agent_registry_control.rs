@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetPublisher" | "get_publisher" => op_get_publisher::invoke(context, input).await,
-        "ListPublisherAssociations" | "list_publisher_associations" => op_list_publisher_associations::invoke(context, input).await,
-        "ListPublishers" | "list_publishers" => op_list_publishers::invoke(context, input).await,
-        "ListRegistries" | "list_registries" => op_list_registries::invoke(context, input).await,
+        "GetPublisher" | "get_publisher" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_publisher::invoke(context, input)); future.await }
+        "ListPublisherAssociations" | "list_publisher_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_publisher_associations::invoke(context, input)); future.await }
+        "ListPublishers" | "list_publishers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_publishers::invoke(context, input)); future.await }
+        "ListRegistries" | "list_registries" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_registries::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "agent-registry-control"))),
     }
 }

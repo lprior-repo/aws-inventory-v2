@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeApplicationVersions" | "describe_application_versions" => op_describe_application_versions::invoke(context, input).await,
-        "DescribeApplications" | "describe_applications" => op_describe_applications::invoke(context, input).await,
-        "DescribeEnvironments" | "describe_environments" => op_describe_environments::invoke(context, input).await,
+        "DescribeApplicationVersions" | "describe_application_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_application_versions::invoke(context, input)); future.await }
+        "DescribeApplications" | "describe_applications" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_applications::invoke(context, input)); future.await }
+        "DescribeEnvironments" | "describe_environments" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_environments::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "elastic-beanstalk"))),
     }
 }

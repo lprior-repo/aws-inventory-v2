@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateCapacityProvider" | "create_capacity_provider" => op_create_capacity_provider::invoke(context, input).await,
-        "CreateCluster" | "create_cluster" => op_create_cluster::invoke(context, input).await,
-        "CreateDaemon" | "create_daemon" => op_create_daemon::invoke(context, input).await,
-        "CreateService" | "create_service" => op_create_service::invoke(context, input).await,
-        "RegisterDaemonTaskDefinition" | "register_daemon_task_definition" => op_register_daemon_task_definition::invoke(context, input).await,
-        "RegisterTaskDefinition" | "register_task_definition" => op_register_task_definition::invoke(context, input).await,
+        "CreateCapacityProvider" | "create_capacity_provider" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_capacity_provider::invoke(context, input)); future.await }
+        "CreateCluster" | "create_cluster" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_cluster::invoke(context, input)); future.await }
+        "CreateDaemon" | "create_daemon" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_daemon::invoke(context, input)); future.await }
+        "CreateService" | "create_service" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_service::invoke(context, input)); future.await }
+        "RegisterDaemonTaskDefinition" | "register_daemon_task_definition" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_register_daemon_task_definition::invoke(context, input)); future.await }
+        "RegisterTaskDefinition" | "register_task_definition" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_register_task_definition::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "ecs"))),
     }
 }

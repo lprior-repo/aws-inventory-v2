@@ -43,17 +43,17 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeAppBlockBuilders" | "describe_app_block_builders" => op_describe_app_block_builders::invoke(context, input).await,
-        "DescribeAppBlocks" | "describe_app_blocks" => op_describe_app_blocks::invoke(context, input).await,
-        "DescribeApplications" | "describe_applications" => op_describe_applications::invoke(context, input).await,
-        "DescribeDirectoryConfigs" | "describe_directory_configs" => op_describe_directory_configs::invoke(context, input).await,
-        "DescribeEntitlements" | "describe_entitlements" => op_describe_entitlements::invoke(context, input).await,
-        "DescribeFleets" | "describe_fleets" => op_describe_fleets::invoke(context, input).await,
-        "DescribeImageBuilders" | "describe_image_builders" => op_describe_image_builders::invoke(context, input).await,
-        "DescribeImages" | "describe_images" => op_describe_images::invoke(context, input).await,
-        "DescribeStacks" | "describe_stacks" => op_describe_stacks::invoke(context, input).await,
-        "DescribeUsageReportSubscriptions" | "describe_usage_report_subscriptions" => op_describe_usage_report_subscriptions::invoke(context, input).await,
-        "ListExportImageTasks" | "list_export_image_tasks" => op_list_export_image_tasks::invoke(context, input).await,
+        "DescribeAppBlockBuilders" | "describe_app_block_builders" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_app_block_builders::invoke(context, input)); future.await }
+        "DescribeAppBlocks" | "describe_app_blocks" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_app_blocks::invoke(context, input)); future.await }
+        "DescribeApplications" | "describe_applications" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_applications::invoke(context, input)); future.await }
+        "DescribeDirectoryConfigs" | "describe_directory_configs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_directory_configs::invoke(context, input)); future.await }
+        "DescribeEntitlements" | "describe_entitlements" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_entitlements::invoke(context, input)); future.await }
+        "DescribeFleets" | "describe_fleets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_fleets::invoke(context, input)); future.await }
+        "DescribeImageBuilders" | "describe_image_builders" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_image_builders::invoke(context, input)); future.await }
+        "DescribeImages" | "describe_images" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_images::invoke(context, input)); future.await }
+        "DescribeStacks" | "describe_stacks" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_stacks::invoke(context, input)); future.await }
+        "DescribeUsageReportSubscriptions" | "describe_usage_report_subscriptions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_usage_report_subscriptions::invoke(context, input)); future.await }
+        "ListExportImageTasks" | "list_export_image_tasks" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_export_image_tasks::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "appstream"))),
     }
 }

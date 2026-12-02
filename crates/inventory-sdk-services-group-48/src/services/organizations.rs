@@ -45,18 +45,18 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeAccount" | "describe_account" => op_describe_account::invoke(context, input).await,
-        "DescribeCreateAccountStatus" | "describe_create_account_status" => op_describe_create_account_status::invoke(context, input).await,
-        "DescribeOrganization" | "describe_organization" => op_describe_organization::invoke(context, input).await,
-        "DescribeResourcePolicy" | "describe_resource_policy" => op_describe_resource_policy::invoke(context, input).await,
-        "ListAWSServiceAccessForOrganization" | "list_aws_service_access_for_organization" => op_list_aws_service_access_for_organization::invoke(context, input).await,
-        "ListAccounts" | "list_accounts" => op_list_accounts::invoke(context, input).await,
-        "ListCreateAccountStatus" | "list_create_account_status" => op_list_create_account_status::invoke(context, input).await,
-        "ListDelegatedAdministrators" | "list_delegated_administrators" => op_list_delegated_administrators::invoke(context, input).await,
-        "ListDelegatedServicesForAccount" | "list_delegated_services_for_account" => op_list_delegated_services_for_account::invoke(context, input).await,
-        "ListInboundResponsibilityTransfers" | "list_inbound_responsibility_transfers" => op_list_inbound_responsibility_transfers::invoke(context, input).await,
-        "ListOutboundResponsibilityTransfers" | "list_outbound_responsibility_transfers" => op_list_outbound_responsibility_transfers::invoke(context, input).await,
-        "ListRoots" | "list_roots" => op_list_roots::invoke(context, input).await,
+        "DescribeAccount" | "describe_account" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_account::invoke(context, input)); future.await }
+        "DescribeCreateAccountStatus" | "describe_create_account_status" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_create_account_status::invoke(context, input)); future.await }
+        "DescribeOrganization" | "describe_organization" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_organization::invoke(context, input)); future.await }
+        "DescribeResourcePolicy" | "describe_resource_policy" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_resource_policy::invoke(context, input)); future.await }
+        "ListAWSServiceAccessForOrganization" | "list_aws_service_access_for_organization" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_aws_service_access_for_organization::invoke(context, input)); future.await }
+        "ListAccounts" | "list_accounts" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_accounts::invoke(context, input)); future.await }
+        "ListCreateAccountStatus" | "list_create_account_status" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_create_account_status::invoke(context, input)); future.await }
+        "ListDelegatedAdministrators" | "list_delegated_administrators" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_delegated_administrators::invoke(context, input)); future.await }
+        "ListDelegatedServicesForAccount" | "list_delegated_services_for_account" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_delegated_services_for_account::invoke(context, input)); future.await }
+        "ListInboundResponsibilityTransfers" | "list_inbound_responsibility_transfers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_inbound_responsibility_transfers::invoke(context, input)); future.await }
+        "ListOutboundResponsibilityTransfers" | "list_outbound_responsibility_transfers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_outbound_responsibility_transfers::invoke(context, input)); future.await }
+        "ListRoots" | "list_roots" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_roots::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "organizations"))),
     }
 }

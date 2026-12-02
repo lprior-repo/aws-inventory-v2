@@ -25,9 +25,8 @@ fn convert_metricnamespace_4d65747269634e616d657370616365_15(value: &inventory_c
 fn convert_metricvalue_4d657472696356616c7565_11(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("MetricValue")) } }
 fn convert_standardunit_5374616e64617264556e6974_12(value: &inventory_core::record::Value) -> Result<aws_sdk_cloudwatchlogs::types::StandardUnit, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_cloudwatchlogs::types::StandardUnit::from(value.as_str())), _ => Err(input_value_error("StandardUnit")) } }
 fn convert_systemfield_53797374656d4669656c64_11(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("SystemField")) } }
-pub(super) fn convert_put_metric_filter(output: &aws_sdk_cloudwatchlogs::operation::put_metric_filter::PutMetricFilterOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
-    let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
+pub(super) fn convert_put_metric_filter() -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
+    let fields = std::collections::BTreeMap::new();
     inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
@@ -46,11 +45,11 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(40168).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_log_group_name(Some(convert_loggroupname_4c6f6747726f75704e616d65_12(field_value)?)), None => return Err(input_value_error("missing required field logGroupName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(40865).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_metric_transformations(Some(convert_metrictransformations_4d65747269635472616e73666f726d6174696f6e73_21(field_value)?)), None => return Err(input_value_error("missing required field metricTransformations")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
-    let output = context.await_sdk(async {
+    context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
     }).await?;
     let response = capture.take()?;
-    let record = convert_put_metric_filter(&output, &context.exclusions())?;
+    let record = convert_put_metric_filter()?;
     Ok(Page::new(record, response.headers, response.http_version))
 }

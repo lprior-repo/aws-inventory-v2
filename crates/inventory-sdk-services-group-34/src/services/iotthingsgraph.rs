@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "SearchFlowTemplates" | "search_flow_templates" => op_search_flow_templates::invoke(context, input).await,
-        "SearchSystemInstances" | "search_system_instances" => op_search_system_instances::invoke(context, input).await,
-        "SearchSystemTemplates" | "search_system_templates" => op_search_system_templates::invoke(context, input).await,
+        "SearchFlowTemplates" | "search_flow_templates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_search_flow_templates::invoke(context, input)); future.await }
+        "SearchSystemInstances" | "search_system_instances" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_search_system_instances::invoke(context, input)); future.await }
+        "SearchSystemTemplates" | "search_system_templates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_search_system_templates::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "iotthingsgraph"))),
     }
 }

@@ -176,9 +176,8 @@ fn convert_xmlstringmaxlen32_586d6c537472696e674d61784c656e3332_17(value: &inven
 fn convert_xmlstringmaxlen5000_586d6c537472696e674d61784c656e35303030_19(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("XmlStringMaxLen5000")) } }
 fn convert_xmlstringmaxlen511_586d6c537472696e674d61784c656e353131_18(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("XmlStringMaxLen511")) } }
 fn convert_zonalshiftenabled_5a6f6e616c5368696674456e61626c6564_17(value: &inventory_core::record::Value) -> Result<bool, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Bool(value) => Ok(*value), _ => Err(input_value_error("ZonalShiftEnabled")) } }
-pub(super) fn convert_create_auto_scaling_group(output: &aws_sdk_autoscaling::operation::create_auto_scaling_group::CreateAutoScalingGroupOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
-    let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
+pub(super) fn convert_create_auto_scaling_group() -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
+    let fields = std::collections::BTreeMap::new();
     inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
@@ -226,11 +225,11 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(28352).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_traffic_sources(Some(convert_trafficsources_54726166666963536f7572636573_14(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(29547).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_vpc_zone_identifier(Some(convert_xmlstringmaxlen5000_586d6c537472696e674d61784c656e35303030_19(field_value)?)), None => builder, };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
-    let output = context.await_sdk(async {
+    context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
     }).await?;
     let response = capture.take()?;
-    let record = convert_create_auto_scaling_group(&output, &context.exclusions())?;
+    let record = convert_create_auto_scaling_group()?;
     Ok(Page::new(record, response.headers, response.http_version))
 }

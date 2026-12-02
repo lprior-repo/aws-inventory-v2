@@ -23,7 +23,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateAssessment" | "create_assessment" => op_create_assessment::invoke(context, input).await,
+        "CreateAssessment" | "create_assessment" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_assessment::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "auditmanager"))),
     }
 }

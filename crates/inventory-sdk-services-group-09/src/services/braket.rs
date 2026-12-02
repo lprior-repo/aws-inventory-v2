@@ -23,7 +23,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "SearchSpendingLimits" | "search_spending_limits" => op_search_spending_limits::invoke(context, input).await,
+        "SearchSpendingLimits" | "search_spending_limits" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_search_spending_limits::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "braket"))),
     }
 }

@@ -79,35 +79,35 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetAgentInsightStore" | "get_agent_insight_store" => op_get_agent_insight_store::invoke(context, input).await,
-        "GetBrowser" | "get_browser" => op_get_browser::invoke(context, input).await,
-        "GetCodeInterpreter" | "get_code_interpreter" => op_get_code_interpreter::invoke(context, input).await,
-        "ListAgentInsightStores" | "list_agent_insight_stores" => op_list_agent_insight_stores::invoke(context, input).await,
-        "ListAgentRuntimeEndpoints" | "list_agent_runtime_endpoints" => op_list_agent_runtime_endpoints::invoke(context, input).await,
-        "ListAgentRuntimes" | "list_agent_runtimes" => op_list_agent_runtimes::invoke(context, input).await,
-        "ListApiKeyCredentialProviders" | "list_api_key_credential_providers" => op_list_api_key_credential_providers::invoke(context, input).await,
-        "ListBrowserProfiles" | "list_browser_profiles" => op_list_browser_profiles::invoke(context, input).await,
-        "ListBrowsers" | "list_browsers" => op_list_browsers::invoke(context, input).await,
-        "ListCapacityProviders" | "list_capacity_providers" => op_list_capacity_providers::invoke(context, input).await,
-        "ListCodeInterpreters" | "list_code_interpreters" => op_list_code_interpreters::invoke(context, input).await,
-        "ListConfigurationBundles" | "list_configuration_bundles" => op_list_configuration_bundles::invoke(context, input).await,
-        "ListConsentPortals" | "list_consent_portals" => op_list_consent_portals::invoke(context, input).await,
-        "ListDatasets" | "list_datasets" => op_list_datasets::invoke(context, input).await,
-        "ListGatewayRateLimits" | "list_gateway_rate_limits" => op_list_gateway_rate_limits::invoke(context, input).await,
-        "ListGatewayTargets" | "list_gateway_targets" => op_list_gateway_targets::invoke(context, input).await,
-        "ListGateways" | "list_gateways" => op_list_gateways::invoke(context, input).await,
-        "ListHarnessEndpoints" | "list_harness_endpoints" => op_list_harness_endpoints::invoke(context, input).await,
-        "ListHarnesses" | "list_harnesses" => op_list_harnesses::invoke(context, input).await,
-        "ListMemories" | "list_memories" => op_list_memories::invoke(context, input).await,
-        "ListOauth2CredentialProviders" | "list_oauth2_credential_providers" => op_list_oauth2_credential_providers::invoke(context, input).await,
-        "ListOnlineEvaluationConfigs" | "list_online_evaluation_configs" => op_list_online_evaluation_configs::invoke(context, input).await,
-        "ListPaymentConnectors" | "list_payment_connectors" => op_list_payment_connectors::invoke(context, input).await,
-        "ListPaymentCredentialProviders" | "list_payment_credential_providers" => op_list_payment_credential_providers::invoke(context, input).await,
-        "ListPaymentManagers" | "list_payment_managers" => op_list_payment_managers::invoke(context, input).await,
-        "ListPolicyEngineSummaries" | "list_policy_engine_summaries" => op_list_policy_engine_summaries::invoke(context, input).await,
-        "ListPolicySummaries" | "list_policy_summaries" => op_list_policy_summaries::invoke(context, input).await,
-        "ListRegistries" | "list_registries" => op_list_registries::invoke(context, input).await,
-        "ListWorkloadIdentities" | "list_workload_identities" => op_list_workload_identities::invoke(context, input).await,
+        "GetAgentInsightStore" | "get_agent_insight_store" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_agent_insight_store::invoke(context, input)); future.await }
+        "GetBrowser" | "get_browser" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_browser::invoke(context, input)); future.await }
+        "GetCodeInterpreter" | "get_code_interpreter" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_code_interpreter::invoke(context, input)); future.await }
+        "ListAgentInsightStores" | "list_agent_insight_stores" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_agent_insight_stores::invoke(context, input)); future.await }
+        "ListAgentRuntimeEndpoints" | "list_agent_runtime_endpoints" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_agent_runtime_endpoints::invoke(context, input)); future.await }
+        "ListAgentRuntimes" | "list_agent_runtimes" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_agent_runtimes::invoke(context, input)); future.await }
+        "ListApiKeyCredentialProviders" | "list_api_key_credential_providers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_api_key_credential_providers::invoke(context, input)); future.await }
+        "ListBrowserProfiles" | "list_browser_profiles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_browser_profiles::invoke(context, input)); future.await }
+        "ListBrowsers" | "list_browsers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_browsers::invoke(context, input)); future.await }
+        "ListCapacityProviders" | "list_capacity_providers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_capacity_providers::invoke(context, input)); future.await }
+        "ListCodeInterpreters" | "list_code_interpreters" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_code_interpreters::invoke(context, input)); future.await }
+        "ListConfigurationBundles" | "list_configuration_bundles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_configuration_bundles::invoke(context, input)); future.await }
+        "ListConsentPortals" | "list_consent_portals" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_consent_portals::invoke(context, input)); future.await }
+        "ListDatasets" | "list_datasets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_datasets::invoke(context, input)); future.await }
+        "ListGatewayRateLimits" | "list_gateway_rate_limits" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_gateway_rate_limits::invoke(context, input)); future.await }
+        "ListGatewayTargets" | "list_gateway_targets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_gateway_targets::invoke(context, input)); future.await }
+        "ListGateways" | "list_gateways" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_gateways::invoke(context, input)); future.await }
+        "ListHarnessEndpoints" | "list_harness_endpoints" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_harness_endpoints::invoke(context, input)); future.await }
+        "ListHarnesses" | "list_harnesses" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_harnesses::invoke(context, input)); future.await }
+        "ListMemories" | "list_memories" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_memories::invoke(context, input)); future.await }
+        "ListOauth2CredentialProviders" | "list_oauth2_credential_providers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_oauth2_credential_providers::invoke(context, input)); future.await }
+        "ListOnlineEvaluationConfigs" | "list_online_evaluation_configs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_online_evaluation_configs::invoke(context, input)); future.await }
+        "ListPaymentConnectors" | "list_payment_connectors" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_payment_connectors::invoke(context, input)); future.await }
+        "ListPaymentCredentialProviders" | "list_payment_credential_providers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_payment_credential_providers::invoke(context, input)); future.await }
+        "ListPaymentManagers" | "list_payment_managers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_payment_managers::invoke(context, input)); future.await }
+        "ListPolicyEngineSummaries" | "list_policy_engine_summaries" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_policy_engine_summaries::invoke(context, input)); future.await }
+        "ListPolicySummaries" | "list_policy_summaries" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_policy_summaries::invoke(context, input)); future.await }
+        "ListRegistries" | "list_registries" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_registries::invoke(context, input)); future.await }
+        "ListWorkloadIdentities" | "list_workload_identities" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_workload_identities::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "bedrock-agentcore-control"))),
     }
 }

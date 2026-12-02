@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateLicenseServerEndpoint" | "create_license_server_endpoint" => op_create_license_server_endpoint::invoke(context, input).await,
-        "RegisterIdentityProvider" | "register_identity_provider" => op_register_identity_provider::invoke(context, input).await,
+        "CreateLicenseServerEndpoint" | "create_license_server_endpoint" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_license_server_endpoint::invoke(context, input)); future.await }
+        "RegisterIdentityProvider" | "register_identity_provider" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_register_identity_provider::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "license-manager-user-subscriptions"))),
     }
 }

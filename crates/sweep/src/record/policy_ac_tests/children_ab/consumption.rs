@@ -47,7 +47,7 @@ pub(super) async fn consume(
             "AWS::CodeArtifact::Domain" => "name",
             _ => continue,
         };
-        let response = decode(plan, &page.response)?;
+        let response = fixture_record(&page.response)?;
         let rows = record::item_records(&response, plan.items())?;
         assert_eq!(rows.len(), page.ids.len());
         for (row, id) in rows.iter().zip(&page.ids) {
@@ -151,8 +151,8 @@ pub(super) async fn consume(
         );
         let wire = super::super::sdk_request(plan, &actual_request, &page.response).await?;
         assert_wire(&page, &wire)?;
-        let response = decode(plan, &page.response)?;
-        assert_rows(&page, plan, &response, &compiled.fields)?;
+        let response = &wire.record;
+        assert_rows(&page, plan, response, &compiled.fields)?;
         let context = child::Context::new(plan, &sweep, &account, &home, &consumers);
         let (observations, children) = child::policy_dfgk_tests::project_children(
             &catalog,

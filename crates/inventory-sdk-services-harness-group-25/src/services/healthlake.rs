@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateDataTransformationProfile" | "create_data_transformation_profile" => op_create_data_transformation_profile::invoke(context, input).await,
-        "CreateFHIRDatastore" | "create_fhir_datastore" => op_create_fhir_datastore::invoke(context, input).await,
-        "PublishDataTransformationProfile" | "publish_data_transformation_profile" => op_publish_data_transformation_profile::invoke(context, input).await,
+        "CreateDataTransformationProfile" | "create_data_transformation_profile" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_data_transformation_profile::invoke(context, input)); future.await }
+        "CreateFHIRDatastore" | "create_fhir_datastore" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_fhir_datastore::invoke(context, input)); future.await }
+        "PublishDataTransformationProfile" | "publish_data_transformation_profile" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_publish_data_transformation_profile::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "healthlake"))),
     }
 }

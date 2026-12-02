@@ -1,3 +1,5 @@
+#[path = "postgres_support/catalog_store.rs"]
+mod catalog_store;
 mod postgres_support;
 
 use inventory_core::catalog::runtime::RuntimeCatalog;
@@ -69,7 +71,7 @@ async fn check_reopen(url: &DatabaseUrl, _: &PgPool) -> TestResult {
         Err(StoreError::CatalogMismatch)
     ));
     store.close().await;
-    let reopened = PgStore::open(url, PgWriteConfig::default()).await?;
+    let reopened = crate::catalog_store::open_store(url, PgWriteConfig::default()).await?;
     check_runtime_identity(&reopened, &bytes).await?;
     assert_eq!(*reopened.registry().digest(), expected);
     assert_eq!(reopened.config().max_connections(), 8);
@@ -96,7 +98,11 @@ async fn check_runtime_identity(store: &impl InventoryStore, bytes: &[u8]) -> Te
 }
 
 async fn check_empty(url: &DatabaseUrl, _: &PgPool) -> TestResult {
-    assert!(PgStore::open(url, PgWriteConfig::default()).await.is_err());
+    assert!(
+        crate::catalog_store::open_store(url, PgWriteConfig::default())
+            .await
+            .is_err()
+    );
     Ok(())
 }
 
@@ -115,9 +121,11 @@ async fn check_version(url: &DatabaseUrl, pool: &PgPool) -> TestResult {
         .bind(b"99".as_slice())
         .execute(pool)
         .await?;
+    let result = crate::catalog_store::open_store(url, PgWriteConfig::default()).await;
     assert!(matches!(
-        PgStore::open(url, PgWriteConfig::default()).await,
-        Err(StoreError::SchemaVersion { found: 99 })
+        result,
+        Err(error) if error.downcast_ref::<StoreError>()
+            .is_some_and(|error| matches!(error, StoreError::SchemaVersion { found: 99 }))
     ));
     Ok(())
 }
@@ -128,9 +136,11 @@ async fn check_digest(url: &DatabaseUrl, pool: &PgPool) -> TestResult {
         .bind(vec![0_u8; 32])
         .execute(pool)
         .await?;
+    let result = crate::catalog_store::open_store(url, PgWriteConfig::default()).await;
     assert!(matches!(
-        PgStore::open(url, PgWriteConfig::default()).await,
-        Err(StoreError::CatalogMismatch)
+        result,
+        Err(error) if error.downcast_ref::<StoreError>()
+            .is_some_and(|error| matches!(error, StoreError::CatalogMismatch))
     ));
     Ok(())
 }
@@ -143,7 +153,7 @@ async fn postgres_given_connection_error_when_reported_then_password_is_absent()
         directory.path().display()
     );
     let url = DatabaseUrl::parse(&address)?;
-    let error = match PgStore::open(&url, PgWriteConfig::default()).await {
+    let error = match crate::catalog_store::open_store(&url, PgWriteConfig::default()).await {
         Err(error) => error,
         Ok(store) => {
             store.close().await;

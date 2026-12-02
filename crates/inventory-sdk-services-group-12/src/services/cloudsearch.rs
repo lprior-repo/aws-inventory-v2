@@ -23,7 +23,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeDomains" | "describe_domains" => op_describe_domains::invoke(context, input).await,
+        "DescribeDomains" | "describe_domains" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_domains::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "cloudsearch"))),
     }
 }

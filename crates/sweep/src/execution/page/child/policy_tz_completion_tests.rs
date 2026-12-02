@@ -68,6 +68,20 @@ fn correlated(parts: &[&str]) -> String {
         .join("|")
 }
 
+fn assert_replay_host(wire: &http::Request<bytes::Bytes>) -> TestResult {
+    let host = wire
+        .headers()
+        .get(http::header::HOST)
+        .ok_or("captured SDK request omitted Host")?
+        .to_str()?;
+    let uri = http::Uri::try_from(format!("https://{host}"))?;
+    let host = uri.host().ok_or("captured SDK request host absent")?;
+    assert!(
+        host == "localhost" || host == "127.0.0.1" || host.ends_with(".localhost"),
+        "captured SDK request escaped local replay host: {host}"
+    );
+    Ok(())
+}
 fn assert_token(wire: &http::Request<bytes::Bytes>, name: &str, resumed: bool) -> TestResult {
     let expected = resumed.then_some("page-two");
     if wire.method() == http::Method::GET {

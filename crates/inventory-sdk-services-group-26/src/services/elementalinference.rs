@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListDictionaries" | "list_dictionaries" => op_list_dictionaries::invoke(context, input).await,
-        "ListFeeds" | "list_feeds" => op_list_feeds::invoke(context, input).await,
-        "ListFunctions" | "list_functions" => op_list_functions::invoke(context, input).await,
-        "ListQuestionSetVersions" | "list_question_set_versions" => op_list_question_set_versions::invoke(context, input).await,
-        "ListQuestionSets" | "list_question_sets" => op_list_question_sets::invoke(context, input).await,
-        "ListScheduleActions" | "list_schedule_actions" => op_list_schedule_actions::invoke(context, input).await,
+        "ListDictionaries" | "list_dictionaries" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_dictionaries::invoke(context, input)); future.await }
+        "ListFeeds" | "list_feeds" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_feeds::invoke(context, input)); future.await }
+        "ListFunctions" | "list_functions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_functions::invoke(context, input)); future.await }
+        "ListQuestionSetVersions" | "list_question_set_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_question_set_versions::invoke(context, input)); future.await }
+        "ListQuestionSets" | "list_question_sets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_question_sets::invoke(context, input)); future.await }
+        "ListScheduleActions" | "list_schedule_actions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_schedule_actions::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "elementalinference"))),
     }
 }

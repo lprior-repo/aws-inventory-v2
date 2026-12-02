@@ -125,7 +125,7 @@ pub(super) async fn filtered_roots(
                 Some(*value)
             );
         }
-        let response = decode(plan, &body)?;
+        let response = &wire.record;
         let context = child::Context::new(plan, &sweep, &account, &home, &consumers);
         let (observations, children) = child::policy_dfgk_tests::project_children(
             &catalog,

@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListEnvironmentConnectors" | "list_environment_connectors" => op_list_environment_connectors::invoke(context, input).await,
-        "ListEnvironmentHosts" | "list_environment_hosts" => op_list_environment_hosts::invoke(context, input).await,
-        "ListEnvironmentVlans" | "list_environment_vlans" => op_list_environment_vlans::invoke(context, input).await,
-        "ListEnvironments" | "list_environments" => op_list_environments::invoke(context, input).await,
-        "ListVmEntitlements" | "list_vm_entitlements" => op_list_vm_entitlements::invoke(context, input).await,
+        "ListEnvironmentConnectors" | "list_environment_connectors" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_environment_connectors::invoke(context, input)); future.await }
+        "ListEnvironmentHosts" | "list_environment_hosts" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_environment_hosts::invoke(context, input)); future.await }
+        "ListEnvironmentVlans" | "list_environment_vlans" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_environment_vlans::invoke(context, input)); future.await }
+        "ListEnvironments" | "list_environments" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_environments::invoke(context, input)); future.await }
+        "ListVmEntitlements" | "list_vm_entitlements" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_vm_entitlements::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "evs"))),
     }
 }

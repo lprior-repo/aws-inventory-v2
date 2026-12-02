@@ -17,6 +17,12 @@ use std::{collections::BTreeMap, sync::LazyLock};
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 static CATALOG: LazyLock<Result<Vec<u8>, String>> =
     LazyLock::new(|| compile().map_err(|error| error.to_string()));
+static SDK_RUNTIME: LazyLock<Result<tokio::runtime::Runtime, std::io::Error>> =
+    LazyLock::new(|| {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+    });
 
 fn bytes() -> TestResult<&'static [u8]> {
     CATALOG
@@ -41,6 +47,7 @@ fn compile() -> TestResult<Vec<u8>> {
                 "ListMultiRegionAccessPoints",
             ][..],
         ),
+        ("s3", "2006-03-01", &["ListBuckets"][..]),
         (
             "transfer",
             "2018-11-05",
@@ -157,6 +164,21 @@ fn decode(plan: &CallablePlan<'_>, body: &[u8]) -> TestResult<Record> {
 fn decode_with(plan: &CallablePlan<'_>, request: &Record, body: &[u8]) -> TestResult<Record> {
     Ok(run_sdk(plan, request, body.to_vec())?.0)
 }
+async fn decode_with_async(
+    plan: &CallablePlan<'_>,
+    request: &Record,
+    body: &[u8],
+) -> TestResult<Record> {
+    let (page, _) =
+        crate::sdk_test_support::invoke_replay(plan, "us-east-1", request, body.to_vec()).await?;
+    Ok(page.record)
+}
+async fn decode_async(plan: &CallablePlan<'_>, body: &[u8]) -> TestResult<Record> {
+    let bindings = request_bindings(plan, &[])?;
+    let (page, _) =
+        crate::sdk_test_support::invoke_replay(plan, "us-east-1", &bindings, body.to_vec()).await?;
+    Ok(page.record)
+}
 
 fn request_bindings(
     plan: &CallablePlan<'_>,
@@ -189,6 +211,17 @@ fn request_in_region(
     Ok(run_sdk_in_region(plan, region, &bindings, body)?.1)
 }
 
+async fn request_async(
+    plan: &CallablePlan<'_>,
+    fields: &[super::super::input::InputField],
+) -> TestResult<crate::sdk_test_support::CapturedRequest> {
+    let bindings = request_bindings(plan, fields)?;
+    let (_, wire) =
+        crate::sdk_test_support::invoke_replay(plan, "us-east-1", &bindings, empty_response(plan)?)
+            .await?;
+    Ok(wire)
+}
+
 fn run_sdk(
     plan: &CallablePlan<'_>,
     request: &Record,
@@ -203,25 +236,14 @@ fn run_sdk_in_region(
     request: &Record,
     body: Vec<u8>,
 ) -> TestResult<(Record, crate::sdk_test_support::CapturedRequest)> {
-    std::thread::scope(|scope| {
-        let worker = scope.spawn(|| {
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .map_err(|error| error.to_string())?;
-            let (page, wire) = runtime
-                .block_on(crate::sdk_test_support::invoke_replay(
-                    plan, region, request, body,
-                ))
-                .map_err(|error| error.to_string())?;
-            Ok::<_, String>((page.record, wire))
-        });
-        let result = worker
-            .join()
-            .map_err(|_| -> Box<dyn std::error::Error> { "SDK replay worker panicked".into() })?
-            .map_err(std::io::Error::other)?;
-        Ok(result)
-    })
+    match &*SDK_RUNTIME {
+        Ok(runtime) => runtime
+            .block_on(crate::sdk_test_support::invoke_replay(
+                plan, region, request, body,
+            ))
+            .map(|(page, wire)| (page.record, wire)),
+        Err(error) => Err(std::io::Error::new(error.kind(), error.to_string()).into()),
+    }
 }
 
 fn empty_response(plan: &CallablePlan<'_>) -> TestResult<Vec<u8>> {
@@ -236,6 +258,11 @@ fn empty_response(plan: &CallablePlan<'_>) -> TestResult<Vec<u8>> {
             plan.operation_name()
         )
         .into_bytes()),
+        RuntimeProtocol::RestXml
+            if plan.service_name() == "s3" && plan.operation_name() == "ListBuckets" =>
+        {
+            Ok(b"<ListAllMyBucketsResult/>".to_vec())
+        }
         RuntimeProtocol::RestXml if plan.service_name() == "route-53" => {
             Ok(format!("<{}Response/>", plan.operation_name()).into_bytes())
         }

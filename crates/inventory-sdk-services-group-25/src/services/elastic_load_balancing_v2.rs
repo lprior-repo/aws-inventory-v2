@@ -39,15 +39,15 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeAccountLimits" | "describe_account_limits" => op_describe_account_limits::invoke(context, input).await,
-        "DescribeListenerCertificates" | "describe_listener_certificates" => op_describe_listener_certificates::invoke(context, input).await,
-        "DescribeListeners" | "describe_listeners" => op_describe_listeners::invoke(context, input).await,
-        "DescribeLoadBalancers" | "describe_load_balancers" => op_describe_load_balancers::invoke(context, input).await,
-        "DescribeRules" | "describe_rules" => op_describe_rules::invoke(context, input).await,
-        "DescribeTargetGroups" | "describe_target_groups" => op_describe_target_groups::invoke(context, input).await,
-        "DescribeTrustStoreAssociations" | "describe_trust_store_associations" => op_describe_trust_store_associations::invoke(context, input).await,
-        "DescribeTrustStoreRevocations" | "describe_trust_store_revocations" => op_describe_trust_store_revocations::invoke(context, input).await,
-        "DescribeTrustStores" | "describe_trust_stores" => op_describe_trust_stores::invoke(context, input).await,
+        "DescribeAccountLimits" | "describe_account_limits" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_account_limits::invoke(context, input)); future.await }
+        "DescribeListenerCertificates" | "describe_listener_certificates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_listener_certificates::invoke(context, input)); future.await }
+        "DescribeListeners" | "describe_listeners" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_listeners::invoke(context, input)); future.await }
+        "DescribeLoadBalancers" | "describe_load_balancers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_load_balancers::invoke(context, input)); future.await }
+        "DescribeRules" | "describe_rules" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_rules::invoke(context, input)); future.await }
+        "DescribeTargetGroups" | "describe_target_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_target_groups::invoke(context, input)); future.await }
+        "DescribeTrustStoreAssociations" | "describe_trust_store_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_trust_store_associations::invoke(context, input)); future.await }
+        "DescribeTrustStoreRevocations" | "describe_trust_store_revocations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_trust_store_revocations::invoke(context, input)); future.await }
+        "DescribeTrustStores" | "describe_trust_stores" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_trust_stores::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "elastic-load-balancing-v2"))),
     }
 }

@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListCapacityReservations" | "list_capacity_reservations" => op_list_capacity_reservations::invoke(context, input).await,
-        "ListDataCatalogs" | "list_data_catalogs" => op_list_data_catalogs::invoke(context, input).await,
-        "ListDatabases" | "list_databases" => op_list_databases::invoke(context, input).await,
-        "ListNamedQueries" | "list_named_queries" => op_list_named_queries::invoke(context, input).await,
-        "ListPreparedStatements" | "list_prepared_statements" => op_list_prepared_statements::invoke(context, input).await,
-        "ListWorkGroups" | "list_work_groups" => op_list_work_groups::invoke(context, input).await,
+        "ListCapacityReservations" | "list_capacity_reservations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_capacity_reservations::invoke(context, input)); future.await }
+        "ListDataCatalogs" | "list_data_catalogs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_data_catalogs::invoke(context, input)); future.await }
+        "ListDatabases" | "list_databases" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_databases::invoke(context, input)); future.await }
+        "ListNamedQueries" | "list_named_queries" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_named_queries::invoke(context, input)); future.await }
+        "ListPreparedStatements" | "list_prepared_statements" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_prepared_statements::invoke(context, input)); future.await }
+        "ListWorkGroups" | "list_work_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_work_groups::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "athena"))),
     }
 }

@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListDataLakeDatasets" | "list_data_lake_datasets" => op_list_data_lake_datasets::invoke(context, input).await,
-        "ListDataLakeNamespaces" | "list_data_lake_namespaces" => op_list_data_lake_namespaces::invoke(context, input).await,
-        "ListInstances" | "list_instances" => op_list_instances::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
+        "ListDataLakeDatasets" | "list_data_lake_datasets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_data_lake_datasets::invoke(context, input)); future.await }
+        "ListDataLakeNamespaces" | "list_data_lake_namespaces" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_data_lake_namespaces::invoke(context, input)); future.await }
+        "ListInstances" | "list_instances" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_instances::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "supplychain"))),
     }
 }

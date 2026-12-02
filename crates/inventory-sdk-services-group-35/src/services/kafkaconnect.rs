@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeCustomPlugin" | "describe_custom_plugin" => op_describe_custom_plugin::invoke(context, input).await,
-        "ListConnectorOperations" | "list_connector_operations" => op_list_connector_operations::invoke(context, input).await,
-        "ListConnectors" | "list_connectors" => op_list_connectors::invoke(context, input).await,
-        "ListCustomPlugins" | "list_custom_plugins" => op_list_custom_plugins::invoke(context, input).await,
-        "ListWorkerConfigurations" | "list_worker_configurations" => op_list_worker_configurations::invoke(context, input).await,
+        "DescribeCustomPlugin" | "describe_custom_plugin" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_custom_plugin::invoke(context, input)); future.await }
+        "ListConnectorOperations" | "list_connector_operations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_connector_operations::invoke(context, input)); future.await }
+        "ListConnectors" | "list_connectors" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_connectors::invoke(context, input)); future.await }
+        "ListCustomPlugins" | "list_custom_plugins" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_custom_plugins::invoke(context, input)); future.await }
+        "ListWorkerConfigurations" | "list_worker_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_worker_configurations::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "kafkaconnect"))),
     }
 }

@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateLandingZone" | "create_landing_zone" => op_create_landing_zone::invoke(context, input).await,
-        "EnableBaseline" | "enable_baseline" => op_enable_baseline::invoke(context, input).await,
-        "EnableControl" | "enable_control" => op_enable_control::invoke(context, input).await,
-        "ListBaselines" | "list_baselines" => op_list_baselines::invoke(context, input).await,
+        "CreateLandingZone" | "create_landing_zone" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_landing_zone::invoke(context, input)); future.await }
+        "EnableBaseline" | "enable_baseline" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_enable_baseline::invoke(context, input)); future.await }
+        "EnableControl" | "enable_control" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_enable_control::invoke(context, input)); future.await }
+        "ListBaselines" | "list_baselines" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_baselines::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "controltower"))),
     }
 }

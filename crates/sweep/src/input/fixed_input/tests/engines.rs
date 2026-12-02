@@ -2,11 +2,6 @@ use super::support::{compiled, filter_input, filters, invoke_input};
 use crate::sdk_test_support::TestResult;
 use inventory_core::record::Value;
 
-/// Member id of `Filter.Name` in the fixture registry.
-const NAME_FIELD: u32 = 9;
-/// Member id of `Filter.Values` in the fixture registry.
-const VALUES_FIELD: u32 = 16;
-
 #[test]
 fn given_mixed_database_engines_when_query_filters_signed_then_each_request_selects_only_its_own_engine()
 -> TestResult {
@@ -17,10 +12,10 @@ fn given_mixed_database_engines_when_query_filters_signed_then_each_request_sele
     {
         let input = invoke_input(&compiled("aws.protocols#awsJson1_0", filters(engine)?)?)?;
         assert_eq!(
-            filter_input(&input, NAME_FIELD)?,
+            filter_input(&input, "Name")?,
             &Value::Text("engine".to_owned())
         );
-        let Value::List(selected) = filter_input(&input, VALUES_FIELD)? else {
+        let Value::List(selected) = filter_input(&input, "Values")? else {
             return Err("Values list absent".into());
         };
         let [Value::Text(selected)] = selected.as_slice() else {

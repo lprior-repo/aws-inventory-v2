@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateAccessGrant" | "create_access_grant" => op_create_access_grant::invoke(context, input).await,
-        "CreateAccessGrantsInstance" | "create_access_grants_instance" => op_create_access_grants_instance::invoke(context, input).await,
-        "CreateAccessGrantsLocation" | "create_access_grants_location" => op_create_access_grants_location::invoke(context, input).await,
-        "CreateJob" | "create_job" => op_create_job::invoke(context, input).await,
-        "PutStorageLensConfiguration" | "put_storage_lens_configuration" => op_put_storage_lens_configuration::invoke(context, input).await,
+        "CreateAccessGrant" | "create_access_grant" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_access_grant::invoke(context, input)); future.await }
+        "CreateAccessGrantsInstance" | "create_access_grants_instance" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_access_grants_instance::invoke(context, input)); future.await }
+        "CreateAccessGrantsLocation" | "create_access_grants_location" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_access_grants_location::invoke(context, input)); future.await }
+        "CreateJob" | "create_job" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_job::invoke(context, input)); future.await }
+        "PutStorageLensConfiguration" | "put_storage_lens_configuration" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_put_storage_lens_configuration::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "s3-control"))),
     }
 }

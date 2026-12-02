@@ -71,7 +71,7 @@ async fn given_required_tag_collection_when_sdk_decodes_absent_tags_then_default
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn given_missing_required_tag_scalars_or_completion_flag_when_decoded_then_known_snapshot_survives()
+async fn given_missing_required_tag_scalars_or_sdk_corrected_completion_when_decoded_then_known_snapshot_survives()
 -> TestResult {
     let compiled = iam()?;
     let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
@@ -110,17 +110,25 @@ async fn given_missing_required_tag_scalars_or_completion_flag_when_decoded_then
         store.close().await;
         database.finish().await?;
     }
-    let (database, store, owner, sweep) = seeded(&compiled, "missing-completion").await?;
+    let (database, store, owner, sweep) = seeded(&compiled, "sdk-default-completion").await?;
     let lease = claim(&store, &sweep, 2).await?;
-    let body = json!({"Tags":[]});
-    let record = crate::sdk_test_support::record_from_json(&compiled.fields, &body)?;
+    let plan = catalog
+        .lookup("iam", "ListRoleTags")
+        .ok_or("tag endpoint missing")?;
+    let record = sdk_decode(
+        plan,
+        "<ListRoleTagsResponse><ListRoleTagsResult/></ListRoleTagsResponse>",
+    )
+    .await?;
     let response = call::DecodedResponse {
         http_version: None,
         record,
         headers: http::HeaderMap::new(),
     };
+    let parts = consume(&catalog, &lease, response, 10)?;
     assert!(
-        matches!(consume(&catalog, &lease, response, 10), Err(error) if matches!(error.downcast_ref::<SweepError>(), Some(SweepError::Operation(message)) if *message == "tag response omitted explicit pagination completion evidence"))
+        parts.next.is_none(),
+        "SDK-corrected false IsTruncated must complete the empty page"
     );
     store
         .finish_scope(lease, ScopeOutcome::Failed, 3, None)

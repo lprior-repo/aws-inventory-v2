@@ -1,5 +1,5 @@
 use super::{Cli, Command};
-use clap::Parser;
+use clap::{Parser, error::ErrorKind};
 
 #[test]
 fn sweep_and_serve_accept_account_worker_overrides() -> Result<(), Box<dyn std::error::Error>> {
@@ -23,7 +23,7 @@ fn sweep_and_serve_accept_account_worker_overrides() -> Result<(), Box<dyn std::
 }
 
 #[test]
-fn removed_rate_and_concurrency_flags_are_rejected() {
+fn removed_rate_and_concurrency_flags_are_rejected() -> Result<(), Box<dyn std::error::Error>> {
     for command in ["sweep", "serve"] {
         for option in [
             "--concurrency",
@@ -31,11 +31,19 @@ fn removed_rate_and_concurrency_flags_are_rejected() {
             "--initial-rps",
             "--per-bucket-concurrency",
         ] {
-            assert!(
-                Cli::try_parse_from(["inventory", command, "--database", "fixture", option, "1"])
-                    .is_err(),
-                "{option} remained available"
-            );
+            let error = match Cli::try_parse_from([
+                "inventory",
+                command,
+                "--database",
+                "fixture",
+                option,
+                "1",
+            ]) {
+                Ok(_) => return Err(format!("{option} remained available").into()),
+                Err(error) => error,
+            };
+            assert_eq!(error.kind(), ErrorKind::UnknownArgument, "{option}");
         }
     }
+    Ok(())
 }

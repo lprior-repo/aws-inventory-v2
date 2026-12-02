@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetGateway" | "get_gateway" => op_get_gateway::invoke(context, input).await,
-        "GetHypervisor" | "get_hypervisor" => op_get_hypervisor::invoke(context, input).await,
-        "GetVirtualMachine" | "get_virtual_machine" => op_get_virtual_machine::invoke(context, input).await,
-        "ListGateways" | "list_gateways" => op_list_gateways::invoke(context, input).await,
-        "ListHypervisors" | "list_hypervisors" => op_list_hypervisors::invoke(context, input).await,
-        "ListVirtualMachines" | "list_virtual_machines" => op_list_virtual_machines::invoke(context, input).await,
+        "GetGateway" | "get_gateway" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_gateway::invoke(context, input)); future.await }
+        "GetHypervisor" | "get_hypervisor" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_hypervisor::invoke(context, input)); future.await }
+        "GetVirtualMachine" | "get_virtual_machine" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_virtual_machine::invoke(context, input)); future.await }
+        "ListGateways" | "list_gateways" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_gateways::invoke(context, input)); future.await }
+        "ListHypervisors" | "list_hypervisors" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_hypervisors::invoke(context, input)); future.await }
+        "ListVirtualMachines" | "list_virtual_machines" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_virtual_machines::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "backup-gateway"))),
     }
 }

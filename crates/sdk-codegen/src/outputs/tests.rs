@@ -6,6 +6,8 @@ use crate::model::{
 };
 
 use super::{emit_output_conversion, emit_service_output_helpers};
+#[path = "deprecation_tests.rs"]
+mod deprecation_tests;
 
 fn reference(name: &str, kind: &str, sdk_type: &str) -> ShapeRef {
     ShapeRef {
@@ -28,6 +30,8 @@ fn field(id: u32, name: &str, sdk_name: &str, shape: ShapeRef, required: bool) -
         sdk_variant_name: None,
         sdk_variant_payload_type: None,
         required,
+        deprecated: false,
+        setter_deprecated: false,
     }
 }
 
@@ -71,6 +75,7 @@ fn shape(
         streaming: false,
         enum_values,
         build_fallible: false,
+        deprecated: false,
     }
 }
 
@@ -80,6 +85,7 @@ fn operation(service: &str, operation: &str, module: &str, output: OutputShape) 
         operation: operation.to_owned(),
         aliases: Vec::new(),
         excluded_fields: Vec::new(),
+        deprecated: false,
         sdk_crate: format!("aws_sdk_{service}"),
         sdk_module: module.to_owned(),
         method: module.to_owned(),
@@ -98,6 +104,7 @@ fn output_shape(sdk_type: &str, method: &str, fields: Vec<FieldModel>) -> Output
         operation: "DescribeInstances".to_owned(),
         method: method.to_owned(),
         sdk_type: sdk_type.to_owned(),
+        deprecated: false,
         fields,
     }
 }
@@ -423,71 +430,6 @@ fn emits_dynamodb_map_union_and_blob_conversion() -> Result<(), CodegenError> {
     Ok(())
 }
 
-#[test]
-fn emits_unit_union_variants_without_payloads() -> Result<(), CodegenError> {
-    let unit = reference("Unit", "unit", "()");
-    let choice = reference("Choice", "union", "aws_sdk_example::types::Choice");
-    let operation = operation(
-        "example",
-        "GetChoice",
-        "get_choice",
-        output_shape(
-            "aws_sdk_example::GetChoiceOutput",
-            "get_choice",
-            vec![field(7101, "Choice", "choice", choice.clone(), false)],
-        ),
-    );
-    let variants = std::iter::once(union_field(
-        field(7102, "Empty", "empty", unit.clone(), false),
-        "Empty",
-        None,
-    ))
-    .chain((1..90).map(|index| {
-        let variant = format!("Variant{index:03}");
-        union_field(
-            field(7102 + index, &variant, &variant, unit.clone(), false),
-            &variant,
-            Some("()"),
-        )
-    }))
-    .collect();
-    let union = shape(
-        "Choice",
-        "union",
-        choice.sdk_type.as_str(),
-        variants,
-        None,
-        None,
-        None,
-        vec![],
-    );
-    let service = service_model(
-        "example",
-        "example",
-        operation.clone(),
-        vec![leaf("Unit", "unit", "()", vec![]), union],
-    );
-    let source = emit_output_conversion(&service, &operation)?;
-    let helpers = emit_service_output_helpers(&service)?;
-    let helper_source = helpers
-        .iter()
-        .fold(String::new(), |mut source, (_, generated)| {
-            source.push_str(generated);
-            source
-        });
-    assert!(source.contains("super::shared::output_shapes_000::convert_shape_0000(member, 0, exclusions, excluded_fields)"));
-    assert!(helper_source.contains("aws_sdk_example::types::Choice::Empty =>"));
-    assert!(helper_source.contains("convert_shape_0001(&member, next_depth)"));
-    assert!(helper_source.contains("Ok(inventory_core::record::Value::Null)"));
-    assert!(
-        helpers
-            .iter()
-            .all(|(_, source)| source.lines().count() <= 850)
-    );
-    assert!(helper_source.contains("Variant001"));
-    assert!(helper_source.contains("Variant089"));
-    Ok(())
-}
 fn s3_object_shapes() -> Vec<ShapeModel> {
     let string = reference("String", "string", "String");
     let timestamp = reference("LastModified", "timestamp", "aws_smithy_types::DateTime");

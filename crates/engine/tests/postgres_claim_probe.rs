@@ -64,8 +64,19 @@ async fn measure(store: &PgStore, pool: &PgPool, count: u32, mixed: bool) -> Tes
         let generation = i64::from(sample).saturating_add(1);
         let now = generation.saturating_mul(1_000);
         let start = Instant::now();
-        let leases = store.claim_batch(&sweep, now, 1_000, LIMIT).await?;
+        let leases = store
+            .claim_batch_with_depth(&sweep, now, 1_000, LIMIT)
+            .await?;
         let ns = start.elapsed().as_nanos();
+        let pending = if mixed {
+            count.saturating_sub(count / 4)
+        } else {
+            count
+        };
+        assert_eq!(
+            leases.first().and_then(|lease| lease.pending_work()),
+            Some(u64::from(pending))
+        );
         assert_eq!(leases.len(), usize::from(LIMIT));
         assert!(leases.iter().all(|lease| lease.generation() == generation));
         let scopes: Vec<_> = leases.iter().map(|lease| lease.scope().clone()).collect();

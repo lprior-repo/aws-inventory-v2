@@ -12,9 +12,8 @@ let builder = match members.get(&inventory_core::record::Key::Field(inventory_co
 let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(12435).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_ignore_public_acls(Some(convert_setting_53657474696e67_7(field_value)?)), None => builder, };
 let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(22584).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_restrict_public_buckets(Some(convert_setting_53657474696e67_7(field_value)?)), None => builder, }; Ok(builder.build()) }, _ => Err(input_value_error("PublicAccessBlockConfiguration")) } }
 fn convert_setting_53657474696e67_7(value: &inventory_core::record::Value) -> Result<bool, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Bool(value) => Ok(*value), _ => Err(input_value_error("Setting")) } }
-pub(super) fn convert_put_public_access_block(output: &aws_sdk_s3::operation::put_public_access_block::PutPublicAccessBlockOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
-    let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
+pub(super) fn convert_put_public_access_block() -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
+    let fields = std::collections::BTreeMap::new();
     inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
@@ -31,11 +30,11 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(9896).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_expected_bucket_owner(Some(convert_accountid_4163636f756e744964_9(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(20533).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_public_access_block_configuration(Some(convert_publicaccessblockconfiguration_5075626c6963416363657373426c6f636b436f6e66696775726174696f6e_30(field_value)?)), None => return Err(input_value_error("missing required field PublicAccessBlockConfiguration")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
-    let output = context.await_sdk(async {
+    context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
     }).await?;
     let response = capture.take()?;
-    let record = convert_put_public_access_block(&output, &context.exclusions())?;
+    let record = convert_put_public_access_block()?;
     Ok(Page::new(record, response.headers, response.http_version))
 }

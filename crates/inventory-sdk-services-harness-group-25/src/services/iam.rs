@@ -61,26 +61,26 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "AddRoleToInstanceProfile" | "add_role_to_instance_profile" => op_add_role_to_instance_profile::invoke(context, input).await,
-        "AttachRolePolicy" | "attach_role_policy" => op_attach_role_policy::invoke(context, input).await,
-        "CreateAccessKey" | "create_access_key" => op_create_access_key::invoke(context, input).await,
-        "CreateAccountAlias" | "create_account_alias" => op_create_account_alias::invoke(context, input).await,
-        "CreateGroup" | "create_group" => op_create_group::invoke(context, input).await,
-        "CreateInstanceProfile" | "create_instance_profile" => op_create_instance_profile::invoke(context, input).await,
-        "CreateLoginProfile" | "create_login_profile" => op_create_login_profile::invoke(context, input).await,
-        "CreateOpenIDConnectProvider" | "create_open_id_connect_provider" => op_create_open_id_connect_provider::invoke(context, input).await,
-        "CreatePolicy" | "create_policy" => op_create_policy::invoke(context, input).await,
-        "CreatePolicyVersion" | "create_policy_version" => op_create_policy_version::invoke(context, input).await,
-        "CreateRole" | "create_role" => op_create_role::invoke(context, input).await,
-        "CreateSAMLProvider" | "create_saml_provider" => op_create_saml_provider::invoke(context, input).await,
-        "CreateServiceSpecificCredential" | "create_service_specific_credential" => op_create_service_specific_credential::invoke(context, input).await,
-        "CreateUser" | "create_user" => op_create_user::invoke(context, input).await,
-        "PutGroupPolicy" | "put_group_policy" => op_put_group_policy::invoke(context, input).await,
-        "PutRolePolicy" | "put_role_policy" => op_put_role_policy::invoke(context, input).await,
-        "PutUserPolicy" | "put_user_policy" => op_put_user_policy::invoke(context, input).await,
-        "TagRole" | "tag_role" => op_tag_role::invoke(context, input).await,
-        "UploadSSHPublicKey" | "upload_ssh_public_key" => op_upload_ssh_public_key::invoke(context, input).await,
-        "UploadServerCertificate" | "upload_server_certificate" => op_upload_server_certificate::invoke(context, input).await,
+        "AddRoleToInstanceProfile" | "add_role_to_instance_profile" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_add_role_to_instance_profile::invoke(context, input)); future.await }
+        "AttachRolePolicy" | "attach_role_policy" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_attach_role_policy::invoke(context, input)); future.await }
+        "CreateAccessKey" | "create_access_key" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_access_key::invoke(context, input)); future.await }
+        "CreateAccountAlias" | "create_account_alias" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_account_alias::invoke(context, input)); future.await }
+        "CreateGroup" | "create_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_group::invoke(context, input)); future.await }
+        "CreateInstanceProfile" | "create_instance_profile" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_instance_profile::invoke(context, input)); future.await }
+        "CreateLoginProfile" | "create_login_profile" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_login_profile::invoke(context, input)); future.await }
+        "CreateOpenIDConnectProvider" | "create_open_id_connect_provider" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_open_id_connect_provider::invoke(context, input)); future.await }
+        "CreatePolicy" | "create_policy" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_policy::invoke(context, input)); future.await }
+        "CreatePolicyVersion" | "create_policy_version" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_policy_version::invoke(context, input)); future.await }
+        "CreateRole" | "create_role" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_role::invoke(context, input)); future.await }
+        "CreateSAMLProvider" | "create_saml_provider" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_saml_provider::invoke(context, input)); future.await }
+        "CreateServiceSpecificCredential" | "create_service_specific_credential" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_service_specific_credential::invoke(context, input)); future.await }
+        "CreateUser" | "create_user" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_user::invoke(context, input)); future.await }
+        "PutGroupPolicy" | "put_group_policy" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_put_group_policy::invoke(context, input)); future.await }
+        "PutRolePolicy" | "put_role_policy" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_put_role_policy::invoke(context, input)); future.await }
+        "PutUserPolicy" | "put_user_policy" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_put_user_policy::invoke(context, input)); future.await }
+        "TagRole" | "tag_role" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_tag_role::invoke(context, input)); future.await }
+        "UploadSSHPublicKey" | "upload_ssh_public_key" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_upload_ssh_public_key::invoke(context, input)); future.await }
+        "UploadServerCertificate" | "upload_server_certificate" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_upload_server_certificate::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "iam"))),
     }
 }

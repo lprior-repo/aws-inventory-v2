@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateAccessPoint" | "create_access_point" => op_create_access_point::invoke(context, input).await,
-        "CreateFileSystem" | "create_file_system" => op_create_file_system::invoke(context, input).await,
+        "CreateAccessPoint" | "create_access_point" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_access_point::invoke(context, input)); future.await }
+        "CreateFileSystem" | "create_file_system" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_file_system::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "s3files"))),
     }
 }

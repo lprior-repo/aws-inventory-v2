@@ -30,7 +30,7 @@ async fn given_bound_channel_when_summary_parent_is_equal_absent_or_hostile_then
             Some(json!("arn:aws-cn:ivs:us-east-1:123456789012:channel/owner")),
             false,
         ),
-        ("null", Some(Json::Null), true),
+        ("null", Some(Json::Null), false),
         ("wrong-type", Some(json!(7)), false),
     ] {
         let scenario = Scenario::new(&catalog, label).await?;

@@ -236,6 +236,7 @@ pub(super) fn convert_create_domain(output: &aws_sdk_sagemaker::operation::creat
 }
 
 
+#[expect(deprecated, reason = "AWS marks this API deprecated; inventory still exercises it")]
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_domain();

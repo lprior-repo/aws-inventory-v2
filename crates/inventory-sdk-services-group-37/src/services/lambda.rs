@@ -55,23 +55,23 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetCapacityProvider" | "get_capacity_provider" => op_get_capacity_provider::invoke(context, input).await,
-        "GetCodeSigningConfig" | "get_code_signing_config" => op_get_code_signing_config::invoke(context, input).await,
-        "GetEventSourceMapping" | "get_event_source_mapping" => op_get_event_source_mapping::invoke(context, input).await,
-        "GetFunctionConfiguration" | "get_function_configuration" => op_get_function_configuration::invoke(context, input).await,
-        "ListAliases" | "list_aliases" => op_list_aliases::invoke(context, input).await,
-        "ListCapacityProviders" | "list_capacity_providers" => op_list_capacity_providers::invoke(context, input).await,
-        "ListCodeSigningConfigs" | "list_code_signing_configs" => op_list_code_signing_configs::invoke(context, input).await,
-        "ListEventSourceMappings" | "list_event_source_mappings" => op_list_event_source_mappings::invoke(context, input).await,
-        "ListFunctionEventInvokeConfigs" | "list_function_event_invoke_configs" => op_list_function_event_invoke_configs::invoke(context, input).await,
-        "ListFunctionUrlConfigs" | "list_function_url_configs" => op_list_function_url_configs::invoke(context, input).await,
-        "ListFunctionVersionsByCapacityProvider" | "list_function_versions_by_capacity_provider" => op_list_function_versions_by_capacity_provider::invoke(context, input).await,
-        "ListFunctions" | "list_functions" => op_list_functions::invoke(context, input).await,
-        "ListFunctionsByCodeSigningConfig" | "list_functions_by_code_signing_config" => op_list_functions_by_code_signing_config::invoke(context, input).await,
-        "ListLayerVersions" | "list_layer_versions" => op_list_layer_versions::invoke(context, input).await,
-        "ListLayers" | "list_layers" => op_list_layers::invoke(context, input).await,
-        "ListProvisionedConcurrencyConfigs" | "list_provisioned_concurrency_configs" => op_list_provisioned_concurrency_configs::invoke(context, input).await,
-        "ListVersionsByFunction" | "list_versions_by_function" => op_list_versions_by_function::invoke(context, input).await,
+        "GetCapacityProvider" | "get_capacity_provider" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_capacity_provider::invoke(context, input)); future.await }
+        "GetCodeSigningConfig" | "get_code_signing_config" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_code_signing_config::invoke(context, input)); future.await }
+        "GetEventSourceMapping" | "get_event_source_mapping" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_event_source_mapping::invoke(context, input)); future.await }
+        "GetFunctionConfiguration" | "get_function_configuration" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_function_configuration::invoke(context, input)); future.await }
+        "ListAliases" | "list_aliases" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_aliases::invoke(context, input)); future.await }
+        "ListCapacityProviders" | "list_capacity_providers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_capacity_providers::invoke(context, input)); future.await }
+        "ListCodeSigningConfigs" | "list_code_signing_configs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_code_signing_configs::invoke(context, input)); future.await }
+        "ListEventSourceMappings" | "list_event_source_mappings" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_event_source_mappings::invoke(context, input)); future.await }
+        "ListFunctionEventInvokeConfigs" | "list_function_event_invoke_configs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_function_event_invoke_configs::invoke(context, input)); future.await }
+        "ListFunctionUrlConfigs" | "list_function_url_configs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_function_url_configs::invoke(context, input)); future.await }
+        "ListFunctionVersionsByCapacityProvider" | "list_function_versions_by_capacity_provider" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_function_versions_by_capacity_provider::invoke(context, input)); future.await }
+        "ListFunctions" | "list_functions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_functions::invoke(context, input)); future.await }
+        "ListFunctionsByCodeSigningConfig" | "list_functions_by_code_signing_config" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_functions_by_code_signing_config::invoke(context, input)); future.await }
+        "ListLayerVersions" | "list_layer_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_layer_versions::invoke(context, input)); future.await }
+        "ListLayers" | "list_layers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_layers::invoke(context, input)); future.await }
+        "ListProvisionedConcurrencyConfigs" | "list_provisioned_concurrency_configs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_provisioned_concurrency_configs::invoke(context, input)); future.await }
+        "ListVersionsByFunction" | "list_versions_by_function" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_versions_by_function::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "lambda"))),
     }
 }

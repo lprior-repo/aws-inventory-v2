@@ -65,28 +65,28 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetAlarms" | "get_alarms" => op_get_alarms::invoke(context, input).await,
-        "GetBuckets" | "get_buckets" => op_get_buckets::invoke(context, input).await,
-        "GetCertificates" | "get_certificates" => op_get_certificates::invoke(context, input).await,
-        "GetContainerServiceDeployments" | "get_container_service_deployments" => op_get_container_service_deployments::invoke(context, input).await,
-        "GetContainerServices" | "get_container_services" => op_get_container_services::invoke(context, input).await,
-        "GetDisk" | "get_disk" => op_get_disk::invoke(context, input).await,
-        "GetDiskSnapshot" | "get_disk_snapshot" => op_get_disk_snapshot::invoke(context, input).await,
-        "GetDiskSnapshots" | "get_disk_snapshots" => op_get_disk_snapshots::invoke(context, input).await,
-        "GetDisks" | "get_disks" => op_get_disks::invoke(context, input).await,
-        "GetDistributions" | "get_distributions" => op_get_distributions::invoke(context, input).await,
-        "GetDomain" | "get_domain" => op_get_domain::invoke(context, input).await,
-        "GetDomains" | "get_domains" => op_get_domains::invoke(context, input).await,
-        "GetInstance" | "get_instance" => op_get_instance::invoke(context, input).await,
-        "GetInstanceSnapshot" | "get_instance_snapshot" => op_get_instance_snapshot::invoke(context, input).await,
-        "GetInstanceSnapshots" | "get_instance_snapshots" => op_get_instance_snapshots::invoke(context, input).await,
-        "GetInstances" | "get_instances" => op_get_instances::invoke(context, input).await,
-        "GetLoadBalancer" | "get_load_balancer" => op_get_load_balancer::invoke(context, input).await,
-        "GetLoadBalancers" | "get_load_balancers" => op_get_load_balancers::invoke(context, input).await,
-        "GetRelationalDatabaseSnapshot" | "get_relational_database_snapshot" => op_get_relational_database_snapshot::invoke(context, input).await,
-        "GetRelationalDatabaseSnapshots" | "get_relational_database_snapshots" => op_get_relational_database_snapshots::invoke(context, input).await,
-        "GetStaticIp" | "get_static_ip" => op_get_static_ip::invoke(context, input).await,
-        "GetStaticIps" | "get_static_ips" => op_get_static_ips::invoke(context, input).await,
+        "GetAlarms" | "get_alarms" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_alarms::invoke(context, input)); future.await }
+        "GetBuckets" | "get_buckets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_buckets::invoke(context, input)); future.await }
+        "GetCertificates" | "get_certificates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_certificates::invoke(context, input)); future.await }
+        "GetContainerServiceDeployments" | "get_container_service_deployments" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_container_service_deployments::invoke(context, input)); future.await }
+        "GetContainerServices" | "get_container_services" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_container_services::invoke(context, input)); future.await }
+        "GetDisk" | "get_disk" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_disk::invoke(context, input)); future.await }
+        "GetDiskSnapshot" | "get_disk_snapshot" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_disk_snapshot::invoke(context, input)); future.await }
+        "GetDiskSnapshots" | "get_disk_snapshots" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_disk_snapshots::invoke(context, input)); future.await }
+        "GetDisks" | "get_disks" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_disks::invoke(context, input)); future.await }
+        "GetDistributions" | "get_distributions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_distributions::invoke(context, input)); future.await }
+        "GetDomain" | "get_domain" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_domain::invoke(context, input)); future.await }
+        "GetDomains" | "get_domains" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_domains::invoke(context, input)); future.await }
+        "GetInstance" | "get_instance" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_instance::invoke(context, input)); future.await }
+        "GetInstanceSnapshot" | "get_instance_snapshot" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_instance_snapshot::invoke(context, input)); future.await }
+        "GetInstanceSnapshots" | "get_instance_snapshots" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_instance_snapshots::invoke(context, input)); future.await }
+        "GetInstances" | "get_instances" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_instances::invoke(context, input)); future.await }
+        "GetLoadBalancer" | "get_load_balancer" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_load_balancer::invoke(context, input)); future.await }
+        "GetLoadBalancers" | "get_load_balancers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_load_balancers::invoke(context, input)); future.await }
+        "GetRelationalDatabaseSnapshot" | "get_relational_database_snapshot" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_relational_database_snapshot::invoke(context, input)); future.await }
+        "GetRelationalDatabaseSnapshots" | "get_relational_database_snapshots" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_relational_database_snapshots::invoke(context, input)); future.await }
+        "GetStaticIp" | "get_static_ip" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_static_ip::invoke(context, input)); future.await }
+        "GetStaticIps" | "get_static_ips" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_static_ips::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "lightsail"))),
     }
 }

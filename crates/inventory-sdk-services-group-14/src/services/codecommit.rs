@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetRepository" | "get_repository" => op_get_repository::invoke(context, input).await,
-        "ListApprovalRuleTemplates" | "list_approval_rule_templates" => op_list_approval_rule_templates::invoke(context, input).await,
-        "ListBranches" | "list_branches" => op_list_branches::invoke(context, input).await,
-        "ListRepositories" | "list_repositories" => op_list_repositories::invoke(context, input).await,
+        "GetRepository" | "get_repository" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_repository::invoke(context, input)); future.await }
+        "ListApprovalRuleTemplates" | "list_approval_rule_templates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_approval_rule_templates::invoke(context, input)); future.await }
+        "ListBranches" | "list_branches" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_branches::invoke(context, input)); future.await }
+        "ListRepositories" | "list_repositories" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_repositories::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "codecommit"))),
     }
 }

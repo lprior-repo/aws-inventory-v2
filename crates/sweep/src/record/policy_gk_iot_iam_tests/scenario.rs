@@ -138,9 +138,10 @@ impl Scenario {
             &self.home,
             lease.scope().branch(),
         )?;
+        let endpoint = routing::resolve(plan, &region)?;
         let (sdk_page, wire) = crate::sdk_test_support::invoke_replay_result(
             plan,
-            region.as_str(),
+            &endpoint.signing_region,
             request,
             body.to_vec(),
         )
@@ -149,6 +150,9 @@ impl Scenario {
             .last_request
             .lock()
             .map_err(|error| std::io::Error::other(error.to_string()))? = Some(wire.clone());
+        let captured = self.last_request()?;
+        assert_eq!(captured, wire);
+        verify_request(plan, &endpoint.signing_region, &captured)?;
         let response = sdk_page?.record;
         let branch = routing::execution_branch(plan, lease.scope().branch())?;
         for row in item_records(&response, plan.items())? {
@@ -243,6 +247,121 @@ impl Scenario {
 
 pub(super) fn xml(operation: &str, result: &str) -> Vec<u8> {
     format!("<{operation}Response xmlns=\"https://iam.amazonaws.com/doc/2010-05-08/\"><{operation}Result>{result}</{operation}Result></{operation}Response>").into_bytes()
+}
+fn verify_request(
+    plan: &CallablePlan<'_>,
+    region: &str,
+    wire: &crate::sdk_test_support::CapturedRequest,
+) -> TestResult {
+    use inventory_core::catalog::runtime::RuntimeProtocol;
+
+    let expected_method = match plan.protocol() {
+        RuntimeProtocol::AwsQuery => http::Method::POST,
+        RuntimeProtocol::AwsJson10 | RuntimeProtocol::AwsJson11 => http::Method::POST,
+        RuntimeProtocol::RestJson1 if plan.operation_name() == "ListAuditSuppressions" => {
+            http::Method::POST
+        }
+        RuntimeProtocol::RestJson1 if plan.service_name() == "iot" => http::Method::GET,
+        RuntimeProtocol::RestJson1 => http::Method::POST,
+        _ => return Err("unreviewed IoT/IAM request protocol".into()),
+    };
+    assert_eq!(wire.method, expected_method);
+    if expected_method == http::Method::GET {
+        assert!(!wire.uri.path().is_empty());
+        assert!(wire.body.is_empty());
+    } else {
+        assert_eq!(wire.uri.path(), path_for_operation(plan.operation_name()));
+        assert_eq!(wire.uri.query(), None);
+    }
+    let content_type = match plan.protocol() {
+        RuntimeProtocol::AwsQuery => "application/x-www-form-urlencoded",
+        RuntimeProtocol::AwsJson10 => "application/x-amz-json-1.0",
+        RuntimeProtocol::AwsJson11 => "application/x-amz-json-1.1",
+        RuntimeProtocol::RestJson1 => "application/json",
+        _ => return Err("unreviewed IoT/IAM request protocol".into()),
+    };
+    if expected_method != http::Method::GET {
+        assert_eq!(
+            wire.headers
+                .get(http::header::CONTENT_TYPE)
+                .ok_or("SDK request omitted content-type")?
+                .to_str()?,
+            content_type
+        );
+    }
+    let target = wire
+        .headers
+        .get("x-amz-target")
+        .map(http::HeaderValue::to_str)
+        .transpose()?;
+    match plan.protocol() {
+        RuntimeProtocol::AwsQuery => {
+            assert_eq!(target, None);
+            request_contains(wire, &format!("Action={}", plan.operation_name()))?;
+        }
+        RuntimeProtocol::AwsJson10 | RuntimeProtocol::AwsJson11 => {
+            assert_eq!(
+                target,
+                Some(
+                    format!(
+                        "{}.{}",
+                        if plan.service_name() == "kms" {
+                            "TrentService"
+                        } else {
+                            plan.service_name()
+                        },
+                        plan.operation_name()
+                    )
+                    .as_str()
+                )
+            );
+            let _: Json = serde_json::from_slice(&wire.body)?;
+        }
+        RuntimeProtocol::RestJson1 => {
+            assert_eq!(target, None);
+            if expected_method != http::Method::GET {
+                let _: Json = serde_json::from_slice(&wire.body)?;
+            }
+        }
+        _ => return Err("unreviewed IoT/IAM request protocol".into()),
+    }
+    assert_sigv4_scope(plan, region, wire)?;
+    Ok(())
+}
+
+fn path_for_operation(operation: &str) -> &'static str {
+    match operation {
+        "ListAuditSuppressions" => "/audit/suppressions/list",
+        _ => "/",
+    }
+}
+
+fn assert_sigv4_scope(
+    plan: &CallablePlan<'_>,
+    region: &str,
+    wire: &crate::sdk_test_support::CapturedRequest,
+) -> TestResult {
+    let authorization = wire
+        .headers
+        .get(http::header::AUTHORIZATION)
+        .ok_or("SDK request omitted SigV4 authorization")?
+        .to_str()?;
+    let credential = authorization
+        .split("Credential=")
+        .nth(1)
+        .and_then(|value| value.split(',').next())
+        .ok_or("SigV4 credential scope absent")?;
+    let signing_name = if plan.service_name() == "iam" {
+        "iam"
+    } else {
+        plan.service_name()
+    };
+    let suffix = format!("/{region}/{signing_name}/aws4_request");
+    assert!(
+        credential.starts_with("FIXTUREKEY/") && credential.ends_with(&suffix),
+        "unexpected SigV4 credential scope: {credential}"
+    );
+    Ok(())
 }
 
 pub(super) fn request_contains(

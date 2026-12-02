@@ -23,6 +23,7 @@ pub(super) fn convert_list_service_template_versions(output: &aws_sdk_proton::op
 }
 
 
+#[expect(deprecated, reason = "AWS marks this API deprecated; inventory still exercises it")]
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.list_service_template_versions();

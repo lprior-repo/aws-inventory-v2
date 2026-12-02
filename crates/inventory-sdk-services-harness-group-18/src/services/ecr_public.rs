@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CompleteLayerUpload" | "complete_layer_upload" => op_complete_layer_upload::invoke(context, input).await,
-        "CreateRepository" | "create_repository" => op_create_repository::invoke(context, input).await,
-        "InitiateLayerUpload" | "initiate_layer_upload" => op_initiate_layer_upload::invoke(context, input).await,
-        "PutImage" | "put_image" => op_put_image::invoke(context, input).await,
-        "UploadLayerPart" | "upload_layer_part" => op_upload_layer_part::invoke(context, input).await,
+        "CompleteLayerUpload" | "complete_layer_upload" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_complete_layer_upload::invoke(context, input)); future.await }
+        "CreateRepository" | "create_repository" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_repository::invoke(context, input)); future.await }
+        "InitiateLayerUpload" | "initiate_layer_upload" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_initiate_layer_upload::invoke(context, input)); future.await }
+        "PutImage" | "put_image" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_put_image::invoke(context, input)); future.await }
+        "UploadLayerPart" | "upload_layer_part" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_upload_layer_part::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "ecr-public"))),
     }
 }

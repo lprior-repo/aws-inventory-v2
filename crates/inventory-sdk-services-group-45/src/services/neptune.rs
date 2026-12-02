@@ -39,15 +39,15 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeDBClusterEndpoints" | "describe_db_cluster_endpoints" => op_describe_db_cluster_endpoints::invoke(context, input).await,
-        "DescribeDBClusterParameterGroups" | "describe_db_cluster_parameter_groups" => op_describe_db_cluster_parameter_groups::invoke(context, input).await,
-        "DescribeDBClusterSnapshots" | "describe_db_cluster_snapshots" => op_describe_db_cluster_snapshots::invoke(context, input).await,
-        "DescribeDBClusters" | "describe_db_clusters" => op_describe_db_clusters::invoke(context, input).await,
-        "DescribeDBInstances" | "describe_db_instances" => op_describe_db_instances::invoke(context, input).await,
-        "DescribeDBParameterGroups" | "describe_db_parameter_groups" => op_describe_db_parameter_groups::invoke(context, input).await,
-        "DescribeDBSubnetGroups" | "describe_db_subnet_groups" => op_describe_db_subnet_groups::invoke(context, input).await,
-        "DescribeEventSubscriptions" | "describe_event_subscriptions" => op_describe_event_subscriptions::invoke(context, input).await,
-        "DescribeGlobalClusters" | "describe_global_clusters" => op_describe_global_clusters::invoke(context, input).await,
+        "DescribeDBClusterEndpoints" | "describe_db_cluster_endpoints" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_db_cluster_endpoints::invoke(context, input)); future.await }
+        "DescribeDBClusterParameterGroups" | "describe_db_cluster_parameter_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_db_cluster_parameter_groups::invoke(context, input)); future.await }
+        "DescribeDBClusterSnapshots" | "describe_db_cluster_snapshots" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_db_cluster_snapshots::invoke(context, input)); future.await }
+        "DescribeDBClusters" | "describe_db_clusters" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_db_clusters::invoke(context, input)); future.await }
+        "DescribeDBInstances" | "describe_db_instances" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_db_instances::invoke(context, input)); future.await }
+        "DescribeDBParameterGroups" | "describe_db_parameter_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_db_parameter_groups::invoke(context, input)); future.await }
+        "DescribeDBSubnetGroups" | "describe_db_subnet_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_db_subnet_groups::invoke(context, input)); future.await }
+        "DescribeEventSubscriptions" | "describe_event_subscriptions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_event_subscriptions::invoke(context, input)); future.await }
+        "DescribeGlobalClusters" | "describe_global_clusters" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_global_clusters::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "neptune"))),
     }
 }

@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateAccountAssociation" | "create_account_association" => op_create_account_association::invoke(context, input).await,
-        "CreateCloudConnector" | "create_cloud_connector" => op_create_cloud_connector::invoke(context, input).await,
-        "CreateConnectorDestination" | "create_connector_destination" => op_create_connector_destination::invoke(context, input).await,
-        "CreateCredentialLocker" | "create_credential_locker" => op_create_credential_locker::invoke(context, input).await,
-        "CreateEventLogConfiguration" | "create_event_log_configuration" => op_create_event_log_configuration::invoke(context, input).await,
-        "CreateManagedThing" | "create_managed_thing" => op_create_managed_thing::invoke(context, input).await,
+        "CreateAccountAssociation" | "create_account_association" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_account_association::invoke(context, input)); future.await }
+        "CreateCloudConnector" | "create_cloud_connector" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_cloud_connector::invoke(context, input)); future.await }
+        "CreateConnectorDestination" | "create_connector_destination" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_connector_destination::invoke(context, input)); future.await }
+        "CreateCredentialLocker" | "create_credential_locker" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_credential_locker::invoke(context, input)); future.await }
+        "CreateEventLogConfiguration" | "create_event_log_configuration" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_event_log_configuration::invoke(context, input)); future.await }
+        "CreateManagedThing" | "create_managed_thing" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_managed_thing::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "iot-managed-integrations"))),
     }
 }

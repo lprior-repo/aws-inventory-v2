@@ -22,7 +22,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateExport" | "create_export" => op_create_export::invoke(context, input).await,
+        "CreateExport" | "create_export" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_export::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "bcm-data-exports"))),
     }
 }

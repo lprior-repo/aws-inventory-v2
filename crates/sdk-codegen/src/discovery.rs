@@ -1,11 +1,13 @@
 use crate::model::{
-    build_model, invalid, io_error, read, read_json, CodegenError, OperationSelection, ServiceModel,
+    CodegenError, OperationSelection, ServiceModel, build_model, invalid, io_error, read, read_json,
 };
 use crate::sdk_source::sdk_operations;
-use inventory_core::catalog::runtime::{CallablePlan, RuntimeCatalog};
 use inventory_core::catalog::Service;
+use inventory_core::catalog::runtime::{CallablePlan, RuntimeCatalog};
 use std::fs;
 use std::path::{Path, PathBuf};
+type DiscoveryResult = Result<([u8; 32], Vec<ServiceModel>, Vec<ServiceModel>), CodegenError>;
+
 #[derive(Clone, Debug)]
 pub(crate) struct SdkInstall {
     pub(crate) package: String,
@@ -36,7 +38,7 @@ pub fn discover_all(
     catalog_path: &Path,
     models_dir: &Path,
     registry_dir: &Path,
-) -> Result<([u8; 32], Vec<ServiceModel>, Vec<ServiceModel>), CodegenError> {
+) -> DiscoveryResult {
     discover_models(catalog_path, models_dir, registry_dir, true, true)
 }
 
@@ -56,7 +58,7 @@ fn discover_models(
     registry_dir: &Path,
     include_inventory: bool,
     include_harness: bool,
-) -> Result<([u8; 32], Vec<ServiceModel>, Vec<ServiceModel>), CodegenError> {
+) -> DiscoveryResult {
     let catalog_bytes = read(catalog_path)?;
     let runtime = RuntimeCatalog::from_bytes(&catalog_bytes)?;
     let digest = runtime.catalog().field_registry_digest();
@@ -164,15 +166,15 @@ fn discover_catalog(
                 published,
                 installs,
             )?;
-            if let Some(model) = production {
-                if inventory.insert(name.clone(), model).is_some() {
-                    return Err(invalid(&name, "duplicate catalog service model"));
-                }
+            if let Some(model) = production
+                && inventory.insert(name.clone(), model).is_some()
+            {
+                return Err(invalid(&name, "duplicate catalog service model"));
             }
-            if let Some(model) = seed {
-                if harness.insert(name.clone(), model).is_some() {
-                    return Err(invalid(&name, "duplicate seed service model"));
-                }
+            if let Some(model) = seed
+                && harness.insert(name.clone(), model).is_some()
+            {
+                return Err(invalid(&name, "duplicate seed service model"));
             }
             Ok((inventory, harness))
         },

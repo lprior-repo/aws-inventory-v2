@@ -67,12 +67,13 @@ pub fn run(
             Ok(prefixes)
         },
     )?;
-    let service_ssm_names = service_prefixes
+    let service_candidates = service_prefixes
         .into_iter()
-        .map(|(service, prefix)| (service, ssm_service_name(&prefix).to_owned()))
+        .map(|(service, prefix)| (service.clone(), ssm_service_candidates(&service, &prefix)))
         .collect::<BTreeMap<_, _>>();
-    let ssm_names = service_ssm_names
+    let ssm_names = service_candidates
         .values()
+        .flatten()
         .map(String::as_str)
         .collect::<BTreeSet<_>>();
     let ssm_regions = ssm_names.into_iter().try_fold(
@@ -84,6 +85,15 @@ pub fn run(
             Ok(regions_by_service)
         },
     )?;
+    let service_ssm_names = service_candidates
+        .into_iter()
+        .filter_map(|(service, candidates)| {
+            candidates
+                .into_iter()
+                .find(|candidate| ssm_regions.contains_key(candidate))
+                .map(|ssm_name| (service, ssm_name))
+        })
+        .collect::<BTreeMap<_, _>>();
     let text = render(snapshot_date, &service_ssm_names, &ssm_regions);
     let report_path = root.join("catalog").join(REPORT_FILE);
     report::publish(&report_path, &text, mode)?;
@@ -172,6 +182,28 @@ fn ssm_service_name(endpoint_prefix: &str) -> &str {
         // Everything else uses the endpoint prefix as-is
         _ => endpoint_prefix,
     }
+}
+fn ssm_service_candidates(service: &str, endpoint_prefix: &str) -> Vec<String> {
+    let mapped_prefix = ssm_service_name(endpoint_prefix);
+    let normalized_prefix = normalize_ssm_name(endpoint_prefix);
+    let normalized_service = normalize_ssm_name(service);
+    let mut seen = BTreeSet::new();
+    [
+        mapped_prefix.to_owned(),
+        endpoint_prefix.to_owned(),
+        normalized_prefix,
+        service.to_owned(),
+        normalized_service,
+    ]
+    .into_iter()
+    .filter(|candidate| !candidate.is_empty() && seen.insert(candidate.clone()))
+    .collect()
+}
+
+fn normalize_ssm_name(name: &str) -> String {
+    name.chars()
+        .filter(|character| !matches!(character, '-' | '.'))
+        .collect()
 }
 
 fn endpoint_prefix(file: &Path) -> Result<Option<String>, Error> {
@@ -345,6 +377,11 @@ mod tests {
             ssm_service_name("api.iotmanagedintegrations"),
             "iot-managed-integrations"
         );
+        let cloudwatch = ssm_service_candidates("cloudwatch", "monitoring");
+        assert_eq!(cloudwatch.first().map(String::as_str), Some("monitoring"));
+        assert!(cloudwatch.contains(&"cloudwatch".to_owned()));
+        let tagging = ssm_service_candidates("resource-groups-tagging-api", "tagging");
+        assert!(tagging.contains(&"resourcegroupstaggingapi".to_owned()));
     }
 
     #[test]

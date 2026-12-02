@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateDataIntegration" | "create_data_integration" => op_create_data_integration::invoke(context, input).await,
-        "CreateDataIntegrationAssociation" | "create_data_integration_association" => op_create_data_integration_association::invoke(context, input).await,
-        "CreateEventIntegration" | "create_event_integration" => op_create_event_integration::invoke(context, input).await,
+        "CreateDataIntegration" | "create_data_integration" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_data_integration::invoke(context, input)); future.await }
+        "CreateDataIntegrationAssociation" | "create_data_integration_association" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_data_integration_association::invoke(context, input)); future.await }
+        "CreateEventIntegration" | "create_event_integration" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_event_integration::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "appintegrations"))),
     }
 }
