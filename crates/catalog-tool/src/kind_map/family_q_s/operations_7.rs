@@ -1,115 +1,33 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation(
-        "sagemaker",
-        "ListDataQualityJobDefinitions",
-        "AWS::SageMaker::DataQualityJobDefinition",
-    ),
-    operation("sagemaker", "ListDevices", "AWS::SageMaker::Device"),
-    operation(
-        "sagemaker",
-        "ListEdgeDeploymentPlans",
-        "AWS::ApiOnly::SageMakerEdgeDeploymentPlan",
-    ),
-    operation(
-        "sagemaker",
-        "ListEdgePackagingJobs",
-        "AWS::ApiOnly::SageMakerEdgePackagingJob",
-    ),
-    operation(
-        "sagemaker",
-        "ListFlowDefinitions",
-        "AWS::ApiOnly::SageMakerFlowDefinition",
-    ),
-    operation("sagemaker", "ListHubs", "AWS::ApiOnly::SageMakerHub"),
-    operation(
-        "sagemaker",
-        "ListHumanTaskUis",
-        "AWS::ApiOnly::SageMakerHumanTaskUi",
-    ),
-    operation(
-        "sagemaker",
-        "ListHyperParameterTuningJobs",
-        "AWS::ApiOnly::SageMakerHyperParameterTuningJob",
-    ),
-    operation(
-        "sagemaker",
-        "ListInferenceExperiments",
-        "AWS::SageMaker::InferenceExperiment",
-    ),
-    operation(
-        "sagemaker",
-        "ListLabelingJobs",
-        "AWS::ApiOnly::SageMakerLabelingJob",
-    ),
-    operation(
-        "sagemaker",
-        "ListModelBiasJobDefinitions",
-        "AWS::SageMaker::ModelBiasJobDefinition",
-    ),
-    operation("sagemaker", "ListModelCards", "AWS::SageMaker::ModelCard"),
-    operation(
-        "sagemaker",
-        "ListModelExplainabilityJobDefinitions",
-        "AWS::SageMaker::ModelExplainabilityJobDefinition",
-    ),
-    operation(
-        "sagemaker",
-        "ListModelPackages",
-        "AWS::SageMaker::ModelPackage",
-    ),
-    operation(
-        "sagemaker",
-        "ListModelQualityJobDefinitions",
-        "AWS::SageMaker::ModelQualityJobDefinition",
-    ),
-    operation(
-        "sagemaker",
-        "ListMonitoringSchedules",
-        "AWS::SageMaker::MonitoringSchedule",
-    ),
-    operation(
-        "sagemaker",
-        "ListOptimizationJobs",
-        "AWS::ApiOnly::SageMakerOptimizationJob",
-    ),
-    operation("sagemaker", "ListPartnerApps", "AWS::SageMaker::PartnerApp"),
-    operation(
-        "sagemaker",
-        "ListProcessingJobs",
-        "AWS::ApiOnly::SageMakerProcessingJob",
-    ),
-    operation("sagemaker", "ListProjects", "AWS::SageMaker::Project"),
-    operation(
-        "sagemaker",
-        "ListCapacityReservations",
-        "AWS::ApiOnly::SageMakerCapacityReservation",
-    ),
-    operation(
-        "sagemaker",
-        "ListGlobalInferenceGateways",
-        "AWS::ApiOnly::SageMakerGlobalInferenceGateway",
-    ),
-    operation(
-        "sagemaker",
-        "ListInferenceRouters",
-        "AWS::ApiOnly::SageMakerInferenceRouter",
-    ),
-    operation(
-        "sagemaker",
-        "ListClusterNodes",
-        "AWS::ApiOnly::SageMakerClusterNode",
-    ),
-    operation(
-        "sagemaker",
-        "ListModelCardVersions",
-        "AWS::ApiOnly::SageMakerModelCardVersion",
-    ),
-    operation(
-        "sagemaker",
-        "ListInferenceGateways",
-        "AWS::ApiOnly::SageMakerGlobalInferenceGatewayMember",
-    ),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "sagemaker" => {
+        "ListDataQualityJobDefinitions" => "AWS::SageMaker::DataQualityJobDefinition",
+        "ListDevices" => "AWS::SageMaker::Device",
+        "ListEdgeDeploymentPlans" => "AWS::ApiOnly::SageMakerEdgeDeploymentPlan",
+        "ListEdgePackagingJobs" => "AWS::ApiOnly::SageMakerEdgePackagingJob",
+        "ListFlowDefinitions" => "AWS::ApiOnly::SageMakerFlowDefinition",
+        "ListHubs" => "AWS::ApiOnly::SageMakerHub",
+        "ListHumanTaskUis" => "AWS::ApiOnly::SageMakerHumanTaskUi",
+        "ListHyperParameterTuningJobs" => "AWS::ApiOnly::SageMakerHyperParameterTuningJob",
+        "ListInferenceExperiments" => "AWS::SageMaker::InferenceExperiment",
+        "ListLabelingJobs" => "AWS::ApiOnly::SageMakerLabelingJob",
+        "ListModelBiasJobDefinitions" => "AWS::SageMaker::ModelBiasJobDefinition",
+        "ListModelCards" => "AWS::SageMaker::ModelCard",
+        "ListModelExplainabilityJobDefinitions" => "AWS::SageMaker::ModelExplainabilityJobDefinition",
+        "ListModelPackages" => "AWS::SageMaker::ModelPackage",
+        "ListModelQualityJobDefinitions" => "AWS::SageMaker::ModelQualityJobDefinition",
+        "ListMonitoringSchedules" => "AWS::SageMaker::MonitoringSchedule",
+        "ListOptimizationJobs" => "AWS::ApiOnly::SageMakerOptimizationJob",
+        "ListPartnerApps" => "AWS::SageMaker::PartnerApp",
+        "ListProcessingJobs" => "AWS::ApiOnly::SageMakerProcessingJob",
+        "ListProjects" => "AWS::SageMaker::Project",
+        "ListCapacityReservations" => "AWS::ApiOnly::SageMakerCapacityReservation",
+        "ListGlobalInferenceGateways" => "AWS::ApiOnly::SageMakerGlobalInferenceGateway",
+        "ListInferenceRouters" => "AWS::ApiOnly::SageMakerInferenceRouter",
+        "ListClusterNodes" => "AWS::ApiOnly::SageMakerClusterNode",
+        "ListModelCardVersions" => "AWS::ApiOnly::SageMakerModelCardVersion",
+        "ListInferenceGateways" => "AWS::ApiOnly::SageMakerGlobalInferenceGatewayMember",
+    },
 ];

@@ -1,91 +1,43 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation(
-        "medialive",
-        "ListCloudWatchAlarmTemplateGroups",
-        "AWS::MediaLive::CloudWatchAlarmTemplateGroup",
-    ),
-    operation(
-        "medialive",
-        "ListEventBridgeRuleTemplates",
-        "AWS::MediaLive::EventBridgeRuleTemplate",
-    ),
-    operation(
-        "medialive",
-        "ListEventBridgeRuleTemplateGroups",
-        "AWS::MediaLive::EventBridgeRuleTemplateGroup",
-    ),
-    operation(
-        "mediapackage-vod",
-        "ListPackagingConfigurations",
-        "AWS::MediaPackage::PackagingConfiguration",
-    ),
-    operation(
-        "mediapackage-vod",
-        "ListPackagingGroups",
-        "AWS::MediaPackage::PackagingGroup",
-    ),
-    operation(
-        "mediapackage-vod",
-        "ListAssets",
-        "AWS::ApiOnly::MediaPackageVodAsset",
-    ),
-    operation(
-        "mediapackage",
-        "ListOriginEndpoints",
-        "AWS::MediaPackage::OriginEndpoint",
-    ),
-    operation(
-        "mediapackage",
-        "ListVodAssets",
-        "AWS::ApiOnly::MediaPackageVodAsset",
-    ),
-    operation(
-        "mediapackagev2",
-        "ListChannelGroups",
-        "AWS::MediaPackageV2::ChannelGroup",
-    ),
-    operation(
-        "mediapackagev2",
-        "ListChannels",
-        "AWS::MediaPackageV2::Channel",
-    ),
-    operation(
-        "mediapackagev2",
-        "ListOriginEndpoints",
-        "AWS::MediaPackageV2::OriginEndpoint",
-    ),
-    operation("mediastore", "ListContainers", "AWS::MediaStore::Container"),
-    operation("mediatailor", "ListChannels", "AWS::MediaTailor::Channel"),
-    operation(
-        "mediatailor",
-        "ListSourceLocations",
-        "AWS::MediaTailor::SourceLocation",
-    ),
-    operation(
-        "medical-imaging",
-        "ListDatastores",
-        "AWS::HealthImaging::Datastore",
-    ),
-    operation("memorydb", "DescribeClusters", "AWS::MemoryDB::Cluster"),
-    operation(
-        "memorydb",
-        "DescribeMultiRegionClusters",
-        "AWS::MemoryDB::MultiRegionCluster",
-    ),
-    operation(
-        "memorydb",
-        "DescribeParameterGroups",
-        "AWS::MemoryDB::ParameterGroup",
-    ),
-    operation(
-        "memorydb",
-        "DescribeSubnetGroups",
-        "AWS::MemoryDB::SubnetGroup",
-    ),
-    operation("memorydb", "DescribeACLs", "AWS::MemoryDB::ACL"),
-    operation("memorydb", "DescribeUsers", "AWS::MemoryDB::User"),
-    operation("memorydb", "DescribeSnapshots", "AWS::MemoryDB::Snapshot"),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "medialive" => {
+        "ListCloudWatchAlarmTemplateGroups" => "AWS::MediaLive::CloudWatchAlarmTemplateGroup",
+        "ListEventBridgeRuleTemplates" => "AWS::MediaLive::EventBridgeRuleTemplate",
+        "ListEventBridgeRuleTemplateGroups" => "AWS::MediaLive::EventBridgeRuleTemplateGroup",
+    },
+    "mediapackage-vod" => {
+        "ListPackagingConfigurations" => "AWS::MediaPackage::PackagingConfiguration",
+        "ListPackagingGroups" => "AWS::MediaPackage::PackagingGroup",
+        "ListAssets" => "AWS::ApiOnly::MediaPackageVodAsset",
+    },
+    "mediapackage" => {
+        "ListOriginEndpoints" => "AWS::MediaPackage::OriginEndpoint",
+        "ListVodAssets" => "AWS::ApiOnly::MediaPackageVodAsset",
+    },
+    "mediapackagev2" => {
+        "ListChannelGroups" => "AWS::MediaPackageV2::ChannelGroup",
+        "ListChannels" => "AWS::MediaPackageV2::Channel",
+        "ListOriginEndpoints" => "AWS::MediaPackageV2::OriginEndpoint",
+    },
+    "mediastore" => {
+        "ListContainers" => "AWS::MediaStore::Container",
+    },
+    "mediatailor" => {
+        "ListChannels" => "AWS::MediaTailor::Channel",
+        "ListSourceLocations" => "AWS::MediaTailor::SourceLocation",
+    },
+    "medical-imaging" => {
+        "ListDatastores" => "AWS::HealthImaging::Datastore",
+    },
+    "memorydb" => {
+        "DescribeClusters" => "AWS::MemoryDB::Cluster",
+        "DescribeMultiRegionClusters" => "AWS::MemoryDB::MultiRegionCluster",
+        "DescribeParameterGroups" => "AWS::MemoryDB::ParameterGroup",
+        "DescribeSubnetGroups" => "AWS::MemoryDB::SubnetGroup",
+        "DescribeACLs" => "AWS::MemoryDB::ACL",
+        "DescribeUsers" => "AWS::MemoryDB::User",
+        "DescribeSnapshots" => "AWS::MemoryDB::Snapshot",
+    },
 ];

@@ -1,105 +1,27 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation(
-        "redshift",
-        "DescribeClusterSnapshots",
-        "AWS::ApiOnly::RedshiftSnapshot",
-    ),
-    operation(
-        "redshift",
-        "DescribeClusterParameterGroups",
-        "AWS::Redshift::ClusterParameterGroup",
-    ),
-    operation(
-        "redshift",
-        "DescribeClusterSecurityGroups",
-        "AWS::Redshift::ClusterSecurityGroup",
-    ),
-    operation(
-        "redshift",
-        "DescribeClusterSubnetGroups",
-        "AWS::Redshift::ClusterSubnetGroup",
-    ),
-    operation(
-        "redshift",
-        "DescribeHsmClientCertificates",
-        "AWS::ApiOnly::RedshiftHsmClientCertificate",
-    ),
-    operation(
-        "redshift",
-        "DescribeHsmConfigurations",
-        "AWS::ApiOnly::RedshiftHsmConfiguration",
-    ),
-    operation(
-        "redshift",
-        "DescribeEventSubscriptions",
-        "AWS::Redshift::EventSubscription",
-    ),
-    operation(
-        "redshift",
-        "DescribeReservedNodes",
-        "AWS::ApiOnly::RedshiftReservedNode",
-    ),
-    operation(
-        "redshift",
-        "DescribeEndpointAccess",
-        "AWS::Redshift::EndpointAccess",
-    ),
-    operation(
-        "redshift",
-        "DescribeRedshiftIdcApplications",
-        "AWS::ApiOnly::RedshiftIdcApplication",
-    ),
-    operation(
-        "redshift",
-        "DescribeIntegrations",
-        "AWS::Redshift::Integration",
-    ),
-    operation(
-        "redshift",
-        "DescribeScheduledActions",
-        "AWS::Redshift::ScheduledAction",
-    ),
-    operation(
-        "redshift",
-        "DescribeSnapshotCopyGrants",
-        "AWS::Redshift::SnapshotCopyGrant",
-    ),
-    operation(
-        "redshift",
-        "DescribeSnapshotSchedules",
-        "AWS::ApiOnly::RedshiftSnapshotSchedule",
-    ),
-    operation(
-        "redshift",
-        "DescribeUsageLimits",
-        "AWS::ApiOnly::RedshiftUsageLimit",
-    ),
-    operation(
-        "redshift",
-        "DescribeInboundIntegrations",
-        "AWS::ApiOnly::RedshiftInboundIntegration",
-    ),
-    operation(
-        "redshift",
-        "DescribeQev2IdcApplications",
-        "AWS::ApiOnly::RedshiftQev2IdcApplication",
-    ),
-    operation(
-        "redshift",
-        "DescribeDataSharesForProducer",
-        "AWS::ApiOnly::RedshiftDataShare",
-    ),
-    operation(
-        "redshift",
-        "DescribeEndpointAuthorization",
-        "AWS::Redshift::EndpointAuthorization",
-    ),
-    operation(
-        "redshift",
-        "DescribeReservedNodeExchangeStatus",
-        "AWS::ApiOnly::RedshiftReservedNodeExchange",
-    ),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "redshift" => {
+        "DescribeClusterSnapshots" => "AWS::ApiOnly::RedshiftSnapshot",
+        "DescribeClusterParameterGroups" => "AWS::Redshift::ClusterParameterGroup",
+        "DescribeClusterSecurityGroups" => "AWS::Redshift::ClusterSecurityGroup",
+        "DescribeClusterSubnetGroups" => "AWS::Redshift::ClusterSubnetGroup",
+        "DescribeHsmClientCertificates" => "AWS::ApiOnly::RedshiftHsmClientCertificate",
+        "DescribeHsmConfigurations" => "AWS::ApiOnly::RedshiftHsmConfiguration",
+        "DescribeEventSubscriptions" => "AWS::Redshift::EventSubscription",
+        "DescribeReservedNodes" => "AWS::ApiOnly::RedshiftReservedNode",
+        "DescribeEndpointAccess" => "AWS::Redshift::EndpointAccess",
+        "DescribeRedshiftIdcApplications" => "AWS::ApiOnly::RedshiftIdcApplication",
+        "DescribeIntegrations" => "AWS::Redshift::Integration",
+        "DescribeScheduledActions" => "AWS::Redshift::ScheduledAction",
+        "DescribeSnapshotCopyGrants" => "AWS::Redshift::SnapshotCopyGrant",
+        "DescribeSnapshotSchedules" => "AWS::ApiOnly::RedshiftSnapshotSchedule",
+        "DescribeUsageLimits" => "AWS::ApiOnly::RedshiftUsageLimit",
+        "DescribeInboundIntegrations" => "AWS::ApiOnly::RedshiftInboundIntegration",
+        "DescribeQev2IdcApplications" => "AWS::ApiOnly::RedshiftQev2IdcApplication",
+        "DescribeDataSharesForProducer" => "AWS::ApiOnly::RedshiftDataShare",
+        "DescribeEndpointAuthorization" => "AWS::Redshift::EndpointAuthorization",
+        "DescribeReservedNodeExchangeStatus" => "AWS::ApiOnly::RedshiftReservedNodeExchange",
+    },
 ];

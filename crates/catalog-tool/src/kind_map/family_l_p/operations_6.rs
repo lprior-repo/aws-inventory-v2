@@ -1,94 +1,38 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation("mwaa", "ListEnvironments", "AWS::MWAA::Environment"),
-    operation(
-        "mwaa-serverless",
-        "ListWorkflows",
-        "AWS::ApiOnly::MwaaServerlessWorkflow",
-    ),
-    operation("neptune-graph", "ListGraphs", "AWS::NeptuneGraph::Graph"),
-    operation(
-        "neptune-graph",
-        "ListGraphSnapshots",
-        "AWS::NeptuneGraph::GraphSnapshot",
-    ),
-    operation("neptune", "DescribeDBClusters", "AWS::Neptune::DBCluster"),
-    operation(
-        "neptune",
-        "DescribeDBClusterEndpoints",
-        "AWS::ApiOnly::NeptuneClusterEndpoint",
-    ),
-    operation(
-        "neptune",
-        "DescribeDBClusterParameterGroups",
-        "AWS::Neptune::DBClusterParameterGroup",
-    ),
-    operation(
-        "neptune",
-        "DescribeDBParameterGroups",
-        "AWS::Neptune::DBParameterGroup",
-    ),
-    operation(
-        "neptune",
-        "DescribeDBSubnetGroups",
-        "AWS::Neptune::DBSubnetGroup",
-    ),
-    operation(
-        "neptune",
-        "DescribeDBClusterSnapshots",
-        "AWS::ApiOnly::NeptuneClusterSnapshot",
-    ),
-    operation("neptune", "DescribeDBInstances", "AWS::Neptune::DBInstance"),
-    operation(
-        "neptune",
-        "DescribeEventSubscriptions",
-        "AWS::Neptune::EventSubscription",
-    ),
-    operation(
-        "neptune",
-        "DescribeGlobalClusters",
-        "AWS::Neptune::GlobalCluster",
-    ),
-    operation(
-        "network-firewall",
-        "ListFirewalls",
-        "AWS::NetworkFirewall::Firewall",
-    ),
-    operation(
-        "network-firewall",
-        "ListFirewallPolicies",
-        "AWS::NetworkFirewall::FirewallPolicy",
-    ),
-    operation(
-        "network-firewall",
-        "ListRuleGroups",
-        "AWS::NetworkFirewall::RuleGroup",
-    ),
-    operation(
-        "network-firewall",
-        "ListTLSInspectionConfigurations",
-        "AWS::NetworkFirewall::TLSInspectionConfiguration",
-    ),
-    operation(
-        "network-firewall",
-        "ListVpcEndpointAssociations",
-        "AWS::NetworkFirewall::VpcEndpointAssociation",
-    ),
-    operation(
-        "network-security-manager",
-        "ListScopes",
-        "AWS::NetworkSecurityManager::Scope",
-    ),
-    operation(
-        "network-security-manager",
-        "ListPolicies",
-        "AWS::NetworkSecurityManager::Policy",
-    ),
-    operation(
-        "network-security-manager",
-        "ListRules",
-        "AWS::NetworkSecurityManager::Rule",
-    ),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "mwaa" => {
+        "ListEnvironments" => "AWS::MWAA::Environment",
+    },
+    "mwaa-serverless" => {
+        "ListWorkflows" => "AWS::ApiOnly::MwaaServerlessWorkflow",
+    },
+    "neptune-graph" => {
+        "ListGraphs" => "AWS::NeptuneGraph::Graph",
+        "ListGraphSnapshots" => "AWS::NeptuneGraph::GraphSnapshot",
+    },
+    "neptune" => {
+        "DescribeDBClusters" => "AWS::Neptune::DBCluster",
+        "DescribeDBClusterEndpoints" => "AWS::ApiOnly::NeptuneClusterEndpoint",
+        "DescribeDBClusterParameterGroups" => "AWS::Neptune::DBClusterParameterGroup",
+        "DescribeDBParameterGroups" => "AWS::Neptune::DBParameterGroup",
+        "DescribeDBSubnetGroups" => "AWS::Neptune::DBSubnetGroup",
+        "DescribeDBClusterSnapshots" => "AWS::ApiOnly::NeptuneClusterSnapshot",
+        "DescribeDBInstances" => "AWS::Neptune::DBInstance",
+        "DescribeEventSubscriptions" => "AWS::Neptune::EventSubscription",
+        "DescribeGlobalClusters" => "AWS::Neptune::GlobalCluster",
+    },
+    "network-firewall" => {
+        "ListFirewalls" => "AWS::NetworkFirewall::Firewall",
+        "ListFirewallPolicies" => "AWS::NetworkFirewall::FirewallPolicy",
+        "ListRuleGroups" => "AWS::NetworkFirewall::RuleGroup",
+        "ListTLSInspectionConfigurations" => "AWS::NetworkFirewall::TLSInspectionConfiguration",
+        "ListVpcEndpointAssociations" => "AWS::NetworkFirewall::VpcEndpointAssociation",
+    },
+    "network-security-manager" => {
+        "ListScopes" => "AWS::NetworkSecurityManager::Scope",
+        "ListPolicies" => "AWS::NetworkSecurityManager::Policy",
+        "ListRules" => "AWS::NetworkSecurityManager::Rule",
+    },
 ];

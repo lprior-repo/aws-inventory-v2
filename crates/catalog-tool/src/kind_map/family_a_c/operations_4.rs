@@ -1,89 +1,31 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation(
-        "applicationcostprofiler",
-        "ListReportDefinitions",
-        "AWS::ApiOnly::ApplicationCostProfilerReportDefinition",
-    ),
-    operation(
-        "apprunner",
-        "DescribeAutoScalingConfiguration",
-        "AWS::AppRunner::AutoScalingConfiguration",
-    ),
-    operation(
-        "apprunner",
-        "DescribeObservabilityConfiguration",
-        "AWS::AppRunner::ObservabilityConfiguration",
-    ),
-    operation(
-        "apprunner",
-        "DescribeVpcConnector",
-        "AWS::AppRunner::VpcConnector",
-    ),
-    operation(
-        "apprunner",
-        "DescribeVpcIngressConnection",
-        "AWS::AppRunner::VpcIngressConnection",
-    ),
-    operation(
-        "apprunner",
-        "ListAutoScalingConfigurations",
-        "AWS::AppRunner::AutoScalingConfiguration",
-    ),
-    operation(
-        "apprunner",
-        "ListConnections",
-        "AWS::ApiOnly::AppRunnerConnection",
-    ),
-    operation(
-        "apprunner",
-        "ListObservabilityConfigurations",
-        "AWS::AppRunner::ObservabilityConfiguration",
-    ),
-    operation("apprunner", "ListServices", "AWS::AppRunner::Service"),
-    operation(
-        "apprunner",
-        "ListVpcConnectors",
-        "AWS::AppRunner::VpcConnector",
-    ),
-    operation(
-        "apprunner",
-        "ListVpcIngressConnections",
-        "AWS::AppRunner::VpcIngressConnection",
-    ),
-    operation(
-        "appstream",
-        "DescribeAppBlockBuilders",
-        "AWS::AppStream::AppBlockBuilder",
-    ),
-    operation("appstream", "DescribeAppBlocks", "AWS::AppStream::AppBlock"),
-    operation(
-        "appstream",
-        "DescribeApplications",
-        "AWS::AppStream::Application",
-    ),
-    operation(
-        "appstream",
-        "DescribeEntitlements",
-        "AWS::AppStream::Entitlement",
-    ),
-    operation("appstream", "DescribeFleets", "AWS::AppStream::Fleet"),
-    operation(
-        "appstream",
-        "DescribeImageBuilders",
-        "AWS::AppStream::ImageBuilder",
-    ),
-    operation(
-        "appstream",
-        "DescribeImages",
-        "AWS::ApiOnly::AppStreamImage",
-    ),
-    operation("appstream", "DescribeStacks", "AWS::AppStream::Stack"),
-    operation(
-        "appstream",
-        "DescribeUsageReportSubscriptions",
-        "AWS::ApiOnly::AppStreamUsageReportSubscription",
-    ),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "applicationcostprofiler" => {
+        "ListReportDefinitions" => "AWS::ApiOnly::ApplicationCostProfilerReportDefinition",
+    },
+    "apprunner" => {
+        "DescribeAutoScalingConfiguration" => "AWS::AppRunner::AutoScalingConfiguration",
+        "DescribeObservabilityConfiguration" => "AWS::AppRunner::ObservabilityConfiguration",
+        "DescribeVpcConnector" => "AWS::AppRunner::VpcConnector",
+        "DescribeVpcIngressConnection" => "AWS::AppRunner::VpcIngressConnection",
+        "ListAutoScalingConfigurations" => "AWS::AppRunner::AutoScalingConfiguration",
+        "ListConnections" => "AWS::ApiOnly::AppRunnerConnection",
+        "ListObservabilityConfigurations" => "AWS::AppRunner::ObservabilityConfiguration",
+        "ListServices" => "AWS::AppRunner::Service",
+        "ListVpcConnectors" => "AWS::AppRunner::VpcConnector",
+        "ListVpcIngressConnections" => "AWS::AppRunner::VpcIngressConnection",
+    },
+    "appstream" => {
+        "DescribeAppBlockBuilders" => "AWS::AppStream::AppBlockBuilder",
+        "DescribeAppBlocks" => "AWS::AppStream::AppBlock",
+        "DescribeApplications" => "AWS::AppStream::Application",
+        "DescribeEntitlements" => "AWS::AppStream::Entitlement",
+        "DescribeFleets" => "AWS::AppStream::Fleet",
+        "DescribeImageBuilders" => "AWS::AppStream::ImageBuilder",
+        "DescribeImages" => "AWS::ApiOnly::AppStreamImage",
+        "DescribeStacks" => "AWS::AppStream::Stack",
+        "DescribeUsageReportSubscriptions" => "AWS::ApiOnly::AppStreamUsageReportSubscription",
+    },
 ];

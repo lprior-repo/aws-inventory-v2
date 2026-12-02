@@ -1,98 +1,34 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation(
-        "bcm-pricing-calculator",
-        "ListBillScenarios",
-        "AWS::ApiOnly::BCMPricingCalculatorBillScenario",
-    ),
-    operation(
-        "bcm-pricing-calculator",
-        "ListWorkloadEstimates",
-        "AWS::ApiOnly::BCMPricingCalculatorWorkloadEstimate",
-    ),
-    operation(
-        "bedrock",
-        "ListPromptRouters",
-        "AWS::Bedrock::IntelligentPromptRouter",
-    ),
-    operation(
-        "bedrock-agent",
-        "GetKnowledgeBase",
-        "AWS::Bedrock::KnowledgeBase",
-    ),
-    operation("bedrock-agent", "ListAgents", "AWS::Bedrock::Agent"),
-    operation("bedrock-agent", "ListFlows", "AWS::Bedrock::Flow"),
-    operation(
-        "bedrock-agent",
-        "ListKnowledgeBases",
-        "AWS::Bedrock::KnowledgeBase",
-    ),
-    operation("bedrock-agent", "ListPrompts", "AWS::Bedrock::Prompt"),
-    operation(
-        "bedrock-agent",
-        "ListRetrievalInstructions",
-        "AWS::ApiOnly::BedrockRetrievalInstruction",
-    ),
-    operation(
-        "bedrock-agentcore-control",
-        "GetBrowser",
-        "AWS::BedrockAgentCore::BrowserCustom",
-    ),
-    operation(
-        "bedrock-agentcore-control",
-        "GetCodeInterpreter",
-        "AWS::BedrockAgentCore::CodeInterpreterCustom",
-    ),
-    operation(
-        "bedrock-agentcore-control",
-        "ListAgentRuntimes",
-        "AWS::BedrockAgentCore::Runtime",
-    ),
-    operation(
-        "bedrock-agentcore-control",
-        "ListBrowserProfiles",
-        "AWS::BedrockAgentCore::BrowserProfile",
-    ),
-    operation(
-        "bedrock-agentcore-control",
-        "ListBrowsers",
-        "AWS::BedrockAgentCore::BrowserCustom",
-    ),
-    operation(
-        "bedrock-agentcore-control",
-        "ListCapacityProviders",
-        "AWS::BedrockAgentCore::CapacityProvider",
-    ),
-    operation(
-        "bedrock-agentcore-control",
-        "ListCodeInterpreters",
-        "AWS::BedrockAgentCore::CodeInterpreterCustom",
-    ),
-    operation(
-        "bedrock-agentcore-control",
-        "ListConfigurationBundles",
-        "AWS::BedrockAgentCore::ConfigurationBundle",
-    ),
-    operation(
-        "bedrock-agentcore-control",
-        "ListConsentPortals",
-        "AWS::BedrockAgentCore::ConsentPortal",
-    ),
-    operation(
-        "bedrock-agentcore-control",
-        "ListDatasets",
-        "AWS::BedrockAgentCore::Dataset",
-    ),
-    operation(
-        "bedrock-agentcore-control",
-        "ListEvaluators",
-        "AWS::BedrockAgentCore::Evaluator",
-    ),
-    operation(
-        "bedrock-agentcore-control",
-        "ListGateways",
-        "AWS::BedrockAgentCore::Gateway",
-    ),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "bcm-pricing-calculator" => {
+        "ListBillScenarios" => "AWS::ApiOnly::BCMPricingCalculatorBillScenario",
+        "ListWorkloadEstimates" => "AWS::ApiOnly::BCMPricingCalculatorWorkloadEstimate",
+    },
+    "bedrock" => {
+        "ListPromptRouters" => "AWS::Bedrock::IntelligentPromptRouter",
+    },
+    "bedrock-agent" => {
+        "GetKnowledgeBase" => "AWS::Bedrock::KnowledgeBase",
+        "ListAgents" => "AWS::Bedrock::Agent",
+        "ListFlows" => "AWS::Bedrock::Flow",
+        "ListKnowledgeBases" => "AWS::Bedrock::KnowledgeBase",
+        "ListPrompts" => "AWS::Bedrock::Prompt",
+        "ListRetrievalInstructions" => "AWS::ApiOnly::BedrockRetrievalInstruction",
+    },
+    "bedrock-agentcore-control" => {
+        "GetBrowser" => "AWS::BedrockAgentCore::BrowserCustom",
+        "GetCodeInterpreter" => "AWS::BedrockAgentCore::CodeInterpreterCustom",
+        "ListAgentRuntimes" => "AWS::BedrockAgentCore::Runtime",
+        "ListBrowserProfiles" => "AWS::BedrockAgentCore::BrowserProfile",
+        "ListBrowsers" => "AWS::BedrockAgentCore::BrowserCustom",
+        "ListCapacityProviders" => "AWS::BedrockAgentCore::CapacityProvider",
+        "ListCodeInterpreters" => "AWS::BedrockAgentCore::CodeInterpreterCustom",
+        "ListConfigurationBundles" => "AWS::BedrockAgentCore::ConfigurationBundle",
+        "ListConsentPortals" => "AWS::BedrockAgentCore::ConsentPortal",
+        "ListDatasets" => "AWS::BedrockAgentCore::Dataset",
+        "ListEvaluators" => "AWS::BedrockAgentCore::Evaluator",
+        "ListGateways" => "AWS::BedrockAgentCore::Gateway",
+    },
 ];

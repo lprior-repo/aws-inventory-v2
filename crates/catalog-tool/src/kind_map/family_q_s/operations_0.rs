@@ -1,73 +1,33 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation(
-        "qbusiness",
-        "ListApplications",
-        "AWS::QBusiness::Application",
-    ),
-    operation("qbusiness", "ListRetrievers", "AWS::QBusiness::Retriever"),
-    operation("qconnect", "ListAssistants", "AWS::Wisdom::Assistant"),
-    operation(
-        "qconnect",
-        "ListKnowledgeBases",
-        "AWS::Wisdom::KnowledgeBase",
-    ),
-    operation(
-        "qconnect",
-        "ListAssistantAssociations",
-        "AWS::Wisdom::AssistantAssociation",
-    ),
-    operation("quicksight", "ListAnalyses", "AWS::QuickSight::Analysis"),
-    operation("quicksight", "ListDashboards", "AWS::QuickSight::Dashboard"),
-    operation("quicksight", "ListDataSets", "AWS::QuickSight::DataSet"),
-    operation(
-        "quicksight",
-        "ListDataSources",
-        "AWS::QuickSight::DataSource",
-    ),
-    operation("quicksight", "ListFolders", "AWS::QuickSight::Folder"),
-    operation("quicksight", "ListThemes", "AWS::QuickSight::Theme"),
-    operation(
-        "quicksight",
-        "ListNamespaces",
-        "AWS::ApiOnly::QuickSightNamespace",
-    ),
-    operation(
-        "quicksight",
-        "ListVPCConnections",
-        "AWS::QuickSight::VPCConnection",
-    ),
-    operation(
-        "quicksight",
-        "ListCustomPermissions",
-        "AWS::QuickSight::CustomPermissions",
-    ),
-    operation(
-        "quicksight",
-        "ListApprovalPolicies",
-        "AWS::QuickSight::ApprovalPolicy",
-    ),
-    operation("ram", "GetResourceShares", "AWS::RAM::ResourceShare"),
-    operation(
-        "ram",
-        "GetResourceShareInvitations",
-        "AWS::ApiOnly::RAMResourceShareInvitation",
-    ),
-    operation(
-        "ram",
-        "ListPermissionAssociations",
-        "AWS::ApiOnly::RAMPermissionAssociation",
-    ),
-    operation(
-        "ram",
-        "ListSourceAssociations",
-        "AWS::ApiOnly::RAMSourceAssociation",
-    ),
-    operation(
-        "ram",
-        "ListReplacePermissionAssociationsWork",
-        "AWS::ApiOnly::RAMPermissionReplacement",
-    ),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "qbusiness" => {
+        "ListApplications" => "AWS::QBusiness::Application",
+        "ListRetrievers" => "AWS::QBusiness::Retriever",
+    },
+    "qconnect" => {
+        "ListAssistants" => "AWS::Wisdom::Assistant",
+        "ListKnowledgeBases" => "AWS::Wisdom::KnowledgeBase",
+        "ListAssistantAssociations" => "AWS::Wisdom::AssistantAssociation",
+    },
+    "quicksight" => {
+        "ListAnalyses" => "AWS::QuickSight::Analysis",
+        "ListDashboards" => "AWS::QuickSight::Dashboard",
+        "ListDataSets" => "AWS::QuickSight::DataSet",
+        "ListDataSources" => "AWS::QuickSight::DataSource",
+        "ListFolders" => "AWS::QuickSight::Folder",
+        "ListThemes" => "AWS::QuickSight::Theme",
+        "ListNamespaces" => "AWS::ApiOnly::QuickSightNamespace",
+        "ListVPCConnections" => "AWS::QuickSight::VPCConnection",
+        "ListCustomPermissions" => "AWS::QuickSight::CustomPermissions",
+        "ListApprovalPolicies" => "AWS::QuickSight::ApprovalPolicy",
+    },
+    "ram" => {
+        "GetResourceShares" => "AWS::RAM::ResourceShare",
+        "GetResourceShareInvitations" => "AWS::ApiOnly::RAMResourceShareInvitation",
+        "ListPermissionAssociations" => "AWS::ApiOnly::RAMPermissionAssociation",
+        "ListSourceAssociations" => "AWS::ApiOnly::RAMSourceAssociation",
+        "ListReplacePermissionAssociationsWork" => "AWS::ApiOnly::RAMPermissionReplacement",
+    },
 ];

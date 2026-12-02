@@ -1,94 +1,40 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation("appfabric", "ListIngestions", "AWS::AppFabric::Ingestion"),
-    operation(
-        "appflow",
-        "DescribeConnectorProfiles",
-        "AWS::AppFlow::ConnectorProfile",
-    ),
-    operation("appflow", "DescribeFlow", "AWS::AppFlow::Flow"),
-    operation("appflow", "ListConnectors", "AWS::AppFlow::Connector"),
-    operation("appflow", "ListFlows", "AWS::AppFlow::Flow"),
-    operation(
-        "appintegrations",
-        "GetApplication",
-        "AWS::AppIntegrations::Application",
-    ),
-    operation(
-        "appintegrations",
-        "GetEventIntegration",
-        "AWS::AppIntegrations::EventIntegration",
-    ),
-    operation(
-        "appintegrations",
-        "ListApplicationAssociations",
-        "AWS::ApiOnly::AppIntegrationsApplicationAssociation",
-    ),
-    operation(
-        "appintegrations",
-        "ListApplications",
-        "AWS::AppIntegrations::Application",
-    ),
-    operation(
-        "appintegrations",
-        "ListDataIntegrationAssociations",
-        "AWS::ApiOnly::AppIntegrationsDataIntegrationAssociation",
-    ),
-    operation(
-        "appintegrations",
-        "ListDataIntegrations",
-        "AWS::AppIntegrations::DataIntegration",
-    ),
-    operation(
-        "appintegrations",
-        "ListEventIntegrationAssociations",
-        "AWS::ApiOnly::AppIntegrationsEventIntegrationAssociation",
-    ),
-    operation(
-        "appintegrations",
-        "ListEventIntegrations",
-        "AWS::AppIntegrations::EventIntegration",
-    ),
-    operation(
-        "application-discovery-service",
-        "DescribeAgents",
-        "AWS::ApiOnly::DiscoveryAgent",
-    ),
-    operation(
-        "application-discovery-service",
-        "DescribeContinuousExports",
-        "AWS::ApiOnly::DiscoveryContinuousExport",
-    ),
-    operation(
-        "application-insights",
-        "DescribeApplication",
-        "AWS::ApplicationInsights::Application",
-    ),
-    operation(
-        "application-insights",
-        "ListApplications",
-        "AWS::ApplicationInsights::Application",
-    ),
-    operation(
-        "application-signals",
-        "GetServiceLevelObjective",
-        "AWS::ApplicationSignals::ServiceLevelObjective",
-    ),
-    operation(
-        "application-signals",
-        "ListServiceLevelObjectives",
-        "AWS::ApplicationSignals::ServiceLevelObjective",
-    ),
-    operation(
-        "application-signals",
-        "ListGroupingAttributeDefinitions",
-        "AWS::ApiOnly::ApplicationSignalsGroupingAttributeDefinition",
-    ),
-    operation(
-        "applicationcostprofiler",
-        "GetReportDefinition",
-        "AWS::ApiOnly::ApplicationCostProfilerReportDefinition",
-    ),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "appfabric" => {
+        "ListIngestions" => "AWS::AppFabric::Ingestion",
+    },
+    "appflow" => {
+        "DescribeConnectorProfiles" => "AWS::AppFlow::ConnectorProfile",
+        "DescribeFlow" => "AWS::AppFlow::Flow",
+        "ListConnectors" => "AWS::AppFlow::Connector",
+        "ListFlows" => "AWS::AppFlow::Flow",
+    },
+    "appintegrations" => {
+        "GetApplication" => "AWS::AppIntegrations::Application",
+        "GetEventIntegration" => "AWS::AppIntegrations::EventIntegration",
+        "ListApplicationAssociations" => "AWS::ApiOnly::AppIntegrationsApplicationAssociation",
+        "ListApplications" => "AWS::AppIntegrations::Application",
+        "ListDataIntegrationAssociations" => "AWS::ApiOnly::AppIntegrationsDataIntegrationAssociation",
+        "ListDataIntegrations" => "AWS::AppIntegrations::DataIntegration",
+        "ListEventIntegrationAssociations" => "AWS::ApiOnly::AppIntegrationsEventIntegrationAssociation",
+        "ListEventIntegrations" => "AWS::AppIntegrations::EventIntegration",
+    },
+    "application-discovery-service" => {
+        "DescribeAgents" => "AWS::ApiOnly::DiscoveryAgent",
+        "DescribeContinuousExports" => "AWS::ApiOnly::DiscoveryContinuousExport",
+    },
+    "application-insights" => {
+        "DescribeApplication" => "AWS::ApplicationInsights::Application",
+        "ListApplications" => "AWS::ApplicationInsights::Application",
+    },
+    "application-signals" => {
+        "GetServiceLevelObjective" => "AWS::ApplicationSignals::ServiceLevelObjective",
+        "ListServiceLevelObjectives" => "AWS::ApplicationSignals::ServiceLevelObjective",
+        "ListGroupingAttributeDefinitions" => "AWS::ApiOnly::ApplicationSignalsGroupingAttributeDefinition",
+    },
+    "applicationcostprofiler" => {
+        "GetReportDefinition" => "AWS::ApiOnly::ApplicationCostProfilerReportDefinition",
+    },
 ];

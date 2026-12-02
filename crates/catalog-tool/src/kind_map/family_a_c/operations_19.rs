@@ -1,174 +1,82 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation(
-        "bedrock",
-        "ListInferenceProfiles",
-        "AWS::Bedrock::ApplicationInferenceProfile",
-    ),
-    operation(
-        "apigatewayv2",
-        "ListPortals",
-        "AWS::ApiOnly::ApiGatewayV2Portal",
-    ),
-    operation(
-        "connect",
-        "ListSecurityProfiles",
-        "AWS::Connect::SecurityProfile",
-    ),
-    operation(
-        "connect",
-        "ListTrafficDistributionGroups",
-        "AWS::Connect::TrafficDistributionGroup",
-    ),
-    operation(
-        "connectcampaigns",
-        "DescribeCampaign",
-        "AWS::ConnectCampaigns::Campaign",
-    ),
-    operation(
-        "connectcampaigns",
-        "ListCampaigns",
-        "AWS::ConnectCampaigns::Campaign",
-    ),
-    operation(
-        "connectcampaignsv2",
-        "DescribeCampaign",
-        "AWS::ConnectCampaignsV2::Campaign",
-    ),
-    operation(
-        "connectcampaignsv2",
-        "ListCampaigns",
-        "AWS::ConnectCampaignsV2::Campaign",
-    ),
-    operation("connectcases", "GetDomain", "AWS::Cases::Domain"),
-    operation("connectcases", "ListDomains", "AWS::Cases::Domain"),
-    operation(
-        "connecthealth",
-        "ListDomains",
-        "AWS::ApiOnly::ConnectHealthDomain",
-    ),
-    operation(
-        "connecthealth",
-        "ListDatasets",
-        "AWS::ApiOnly::ConnectHealthDataset",
-    ),
-    operation(
-        "continuum",
-        "ListCollectors",
-        "AWS::ApiOnly::ContinuumCollector",
-    ),
-    operation(
-        "continuum",
-        "ListEnvironments",
-        "AWS::ApiOnly::ContinuumEnvironment",
-    ),
-    operation(
-        "continuum",
-        "ListIntegrations",
-        "AWS::ApiOnly::ContinuumIntegration",
-    ),
-    operation(
-        "controltower",
-        "ListControlOperations",
-        "AWS::ApiOnly::ControlTowerControlOperation",
-    ),
-    operation(
-        "controltower",
-        "ListEnabledBaselines",
-        "AWS::ControlTower::EnabledBaseline",
-    ),
-    operation(
-        "controltower",
-        "ListEnabledControls",
-        "AWS::ControlTower::EnabledControl",
-    ),
-    operation(
-        "controltower",
-        "ListLandingZoneOperations",
-        "AWS::ApiOnly::ControlTowerLandingZoneOperation",
-    ),
-    operation(
-        "cost-and-usage-report-service",
-        "DescribeReportDefinitions",
-        "AWS::CUR::ReportDefinition",
-    ),
-    operation(
-        "customer-profiles",
-        "GetDomain",
-        "AWS::CustomerProfiles::Domain",
-    ),
-    operation(
-        "customer-profiles",
-        "ListDomains",
-        "AWS::CustomerProfiles::Domain",
-    ),
-    operation("cloudwatch-logs", "ListLogGroups", "AWS::Logs::LogGroup"),
-    operation(
-        "config-service",
-        "ListConfigurationRecorders",
-        "AWS::Config::ConfigurationRecorder",
-    ),
-    operation(
-        "config-service",
-        "DescribeConfigRuleEvaluationStatus",
-        "AWS::ApiOnly::ConfigRuleEvaluationStatus",
-    ),
-    operation(
-        "config-service",
-        "DescribeConfigurationRecorderStatus",
-        "AWS::ApiOnly::ConfigurationRecorderStatus",
-    ),
-    operation(
-        "config-service",
-        "DescribeConformancePackStatus",
-        "AWS::ApiOnly::ConformancePackStatus",
-    ),
-    operation(
-        "arc-region-switch",
-        "ListPlansInRegion",
-        "AWS::ARCRegionSwitch::Plan",
-    ),
-    operation("batch", "ListServiceJobs", "AWS::ApiOnly::BatchServiceJob"),
-    operation(
-        "chime-sdk-media-pipelines",
-        "ListMediaCapturePipelines",
-        "AWS::ApiOnly::ChimeSDKMediaPipelinesMediaPipeline",
-    ),
-    operation(
-        "chime-sdk-voice",
-        "ListPhoneNumbers",
-        "AWS::ApiOnly::ChimeSDKVoicePhoneNumber",
-    ),
-    operation(
-        "chime-sdk-voice",
-        "ListVoiceProfileDomains",
-        "AWS::ApiOnly::ChimeSDKVoiceProfileDomain",
-    ),
-    operation(
-        "cloudformation",
-        "ListTypes",
-        "AWS::ApiOnly::CloudFormationRegistryType",
-    ),
-    operation(
-        "cloudformation",
-        "ListTypeVersions",
-        "AWS::ApiOnly::CloudFormationRegistryTypeVersion",
-    ),
-    operation(
-        "codebuild",
-        "ListSourceCredentials",
-        "AWS::CodeBuild::SourceCredential",
-    ),
-    operation(
-        "cloudfront",
-        "GetDistribution",
-        "AWS::CloudFront::Distribution",
-    ),
-    operation(
-        "cloudfront",
-        "ListDistributions",
-        "AWS::CloudFront::Distribution",
-    ),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "bedrock" => {
+        "ListInferenceProfiles" => "AWS::Bedrock::ApplicationInferenceProfile",
+    },
+    "apigatewayv2" => {
+        "ListPortals" => "AWS::ApiOnly::ApiGatewayV2Portal",
+    },
+    "connect" => {
+        "ListSecurityProfiles" => "AWS::Connect::SecurityProfile",
+        "ListTrafficDistributionGroups" => "AWS::Connect::TrafficDistributionGroup",
+    },
+    "connectcampaigns" => {
+        "DescribeCampaign" => "AWS::ConnectCampaigns::Campaign",
+        "ListCampaigns" => "AWS::ConnectCampaigns::Campaign",
+    },
+    "connectcampaignsv2" => {
+        "DescribeCampaign" => "AWS::ConnectCampaignsV2::Campaign",
+        "ListCampaigns" => "AWS::ConnectCampaignsV2::Campaign",
+    },
+    "connectcases" => {
+        "GetDomain" => "AWS::Cases::Domain",
+        "ListDomains" => "AWS::Cases::Domain",
+    },
+    "connecthealth" => {
+        "ListDomains" => "AWS::ApiOnly::ConnectHealthDomain",
+        "ListDatasets" => "AWS::ApiOnly::ConnectHealthDataset",
+    },
+    "continuum" => {
+        "ListCollectors" => "AWS::ApiOnly::ContinuumCollector",
+        "ListEnvironments" => "AWS::ApiOnly::ContinuumEnvironment",
+        "ListIntegrations" => "AWS::ApiOnly::ContinuumIntegration",
+    },
+    "controltower" => {
+        "ListControlOperations" => "AWS::ApiOnly::ControlTowerControlOperation",
+        "ListEnabledBaselines" => "AWS::ControlTower::EnabledBaseline",
+        "ListEnabledControls" => "AWS::ControlTower::EnabledControl",
+        "ListLandingZoneOperations" => "AWS::ApiOnly::ControlTowerLandingZoneOperation",
+    },
+    "cost-and-usage-report-service" => {
+        "DescribeReportDefinitions" => "AWS::CUR::ReportDefinition",
+    },
+    "customer-profiles" => {
+        "GetDomain" => "AWS::CustomerProfiles::Domain",
+        "ListDomains" => "AWS::CustomerProfiles::Domain",
+    },
+    "cloudwatch-logs" => {
+        "ListLogGroups" => "AWS::Logs::LogGroup",
+    },
+    "config-service" => {
+        "ListConfigurationRecorders" => "AWS::Config::ConfigurationRecorder",
+        "DescribeConfigRuleEvaluationStatus" => "AWS::ApiOnly::ConfigRuleEvaluationStatus",
+        "DescribeConfigurationRecorderStatus" => "AWS::ApiOnly::ConfigurationRecorderStatus",
+        "DescribeConformancePackStatus" => "AWS::ApiOnly::ConformancePackStatus",
+    },
+    "arc-region-switch" => {
+        "ListPlansInRegion" => "AWS::ARCRegionSwitch::Plan",
+    },
+    "batch" => {
+        "ListServiceJobs" => "AWS::ApiOnly::BatchServiceJob",
+    },
+    "chime-sdk-media-pipelines" => {
+        "ListMediaCapturePipelines" => "AWS::ApiOnly::ChimeSDKMediaPipelinesMediaPipeline",
+    },
+    "chime-sdk-voice" => {
+        "ListPhoneNumbers" => "AWS::ApiOnly::ChimeSDKVoicePhoneNumber",
+        "ListVoiceProfileDomains" => "AWS::ApiOnly::ChimeSDKVoiceProfileDomain",
+    },
+    "cloudformation" => {
+        "ListTypes" => "AWS::ApiOnly::CloudFormationRegistryType",
+        "ListTypeVersions" => "AWS::ApiOnly::CloudFormationRegistryTypeVersion",
+    },
+    "codebuild" => {
+        "ListSourceCredentials" => "AWS::CodeBuild::SourceCredential",
+    },
+    "cloudfront" => {
+        "GetDistribution" => "AWS::CloudFront::Distribution",
+        "ListDistributions" => "AWS::CloudFront::Distribution",
+    },
 ];

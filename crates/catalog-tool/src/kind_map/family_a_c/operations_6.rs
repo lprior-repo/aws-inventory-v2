@@ -1,53 +1,31 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation("b2bi", "GetPartnership", "AWS::B2BI::Partnership"),
-    operation("b2bi", "GetProfile", "AWS::B2BI::Profile"),
-    operation("b2bi", "ListCapabilities", "AWS::B2BI::Capability"),
-    operation("b2bi", "ListPartnerships", "AWS::B2BI::Partnership"),
-    operation("b2bi", "ListProfiles", "AWS::B2BI::Profile"),
-    operation(
-        "backup-gateway",
-        "GetGateway",
-        "AWS::ApiOnly::BackupGatewayGateway",
-    ),
-    operation(
-        "backup-gateway",
-        "GetHypervisor",
-        "AWS::BackupGateway::Hypervisor",
-    ),
-    operation(
-        "backup-gateway",
-        "GetVirtualMachine",
-        "AWS::ApiOnly::BackupGatewayVirtualMachine",
-    ),
-    operation(
-        "backup-gateway",
-        "ListGateways",
-        "AWS::ApiOnly::BackupGatewayGateway",
-    ),
-    operation(
-        "backup-gateway",
-        "ListHypervisors",
-        "AWS::BackupGateway::Hypervisor",
-    ),
-    operation(
-        "backup-gateway",
-        "ListVirtualMachines",
-        "AWS::ApiOnly::BackupGatewayVirtualMachine",
-    ),
-    operation("backup", "DescribeBackupVault", "AWS::Backup::BackupVault"),
-    operation("backup", "DescribeFramework", "AWS::Backup::Framework"),
-    operation("backup", "DescribeReportPlan", "AWS::Backup::ReportPlan"),
-    operation(
-        "backup",
-        "ListBackupAccessPoints",
-        "AWS::ApiOnly::BackupAccessPoint",
-    ),
-    operation("backup", "ListBackupJobs", "AWS::ApiOnly::BackupBackupJob"),
-    operation("backup", "ListBackupPlans", "AWS::Backup::BackupPlan"),
-    operation("backup", "ListBackupVaults", "AWS::Backup::BackupVault"),
-    operation("backup", "ListCopyJobs", "AWS::ApiOnly::BackupCopyJob"),
-    operation("backup", "ListFrameworks", "AWS::Backup::Framework"),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "b2bi" => {
+        "GetPartnership" => "AWS::B2BI::Partnership",
+        "GetProfile" => "AWS::B2BI::Profile",
+        "ListCapabilities" => "AWS::B2BI::Capability",
+        "ListPartnerships" => "AWS::B2BI::Partnership",
+        "ListProfiles" => "AWS::B2BI::Profile",
+    },
+    "backup-gateway" => {
+        "GetGateway" => "AWS::ApiOnly::BackupGatewayGateway",
+        "GetHypervisor" => "AWS::BackupGateway::Hypervisor",
+        "GetVirtualMachine" => "AWS::ApiOnly::BackupGatewayVirtualMachine",
+        "ListGateways" => "AWS::ApiOnly::BackupGatewayGateway",
+        "ListHypervisors" => "AWS::BackupGateway::Hypervisor",
+        "ListVirtualMachines" => "AWS::ApiOnly::BackupGatewayVirtualMachine",
+    },
+    "backup" => {
+        "DescribeBackupVault" => "AWS::Backup::BackupVault",
+        "DescribeFramework" => "AWS::Backup::Framework",
+        "DescribeReportPlan" => "AWS::Backup::ReportPlan",
+        "ListBackupAccessPoints" => "AWS::ApiOnly::BackupAccessPoint",
+        "ListBackupJobs" => "AWS::ApiOnly::BackupBackupJob",
+        "ListBackupPlans" => "AWS::Backup::BackupPlan",
+        "ListBackupVaults" => "AWS::Backup::BackupVault",
+        "ListCopyJobs" => "AWS::ApiOnly::BackupCopyJob",
+        "ListFrameworks" => "AWS::Backup::Framework",
+    },
 ];
