@@ -8,22 +8,6 @@ pub(super) const DECISIONS: Decisions = Decisions {
             "Required selectors ClusterIdentifier or TableRestoreRequestId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling. Pinned purpose: Gets the status of a table restore request.",
         ),
         (
-            "AuthorizeDataShare",
-            "Required selectors DataShareArn, ConsumerIdentifier are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members DataShareArn, ProducerArn, AllowPubliclyAccessibleConsumers, DataShareAssociations, ManagedBy, DataShareType. Pinned purpose: From a data producer account, authorizes the sharing of a datashare with one or more consumer accounts or managing entities. To authorize a datashare for a data consumer, the producer account must have the correct access permissions.",
-        ),
-        (
-            "AuthorizeEndpointAccess",
-            "Required selectors Account are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Grantor, Grantee, ClusterIdentifier, AuthorizeTime, ClusterStatus, Status, AllowedAllVPCs, AllowedVPCs, EndpointCount. Pinned purpose: Grants access to a cluster.",
-        ),
-        (
-            "AuthorizeSnapshotAccess",
-            "Required selectors AccountWithRestoreAccess are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Snapshot. Pinned purpose: Authorizes the specified Amazon Web Services account to restore the specified snapshot. For more information about working with snapshots, go to Amazon Redshift Snapshots in the Amazon Redshift Cluster Management Guide .",
-        ),
-        (
-            "DeauthorizeDataShare",
-            "Required selectors DataShareArn, ConsumerIdentifier are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members DataShareArn, ProducerArn, AllowPubliclyAccessibleConsumers, DataShareAssociations, ManagedBy, DataShareType. Pinned purpose: From a datashare producer account, removes authorization from the specified datashare.",
-        ),
-        (
             "DescribeAccountAttributes",
             "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members AccountAttributes. Pinned request/ownership contract: Returns a list of attributes attached to an account",
         ),
