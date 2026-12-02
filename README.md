@@ -56,7 +56,7 @@ the cluster when the command exits.
 cargo run --locked -p inventory-harness --bin inventory-harness -- postgres fixture -- \
   cargo test --locked --workspace
 cargo run --locked -p inventory-harness --bin inventory-harness -- postgres fixture -- \
-  cargo test --locked --features fleet --test fleet_e2e -- --ignored --test-threads=1
+  cargo test --locked --features fleet --test it -- fleet_e2e:: --ignored --test-threads=1
 ```
 
 ### Optional Moon tasks
