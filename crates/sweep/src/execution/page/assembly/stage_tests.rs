@@ -1,4 +1,5 @@
 use super::*;
+use catalog_tool::smithy::Registry;
 mod resume;
 use crate::execution::{draining, now_ms, routing};
 use crate::input;
@@ -54,18 +55,24 @@ fn root_work(
     Ok(work)
 }
 
-fn production_key(fields: &catalog_tool::smithy::Registry, name: &str) -> TestResult<Key> {
+fn fixture_fields() -> TestResult<Registry> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let source = std::fs::read_to_string(root.join("catalog/field-ids.txt"))?;
+    Ok(Registry::parse(&source)?)
+}
+
+fn production_key(fields: &Registry, name: &str) -> TestResult<Key> {
     fields
         .id(name)
         .map(Key::Field)
-        .ok_or_else(|| format!("production field {name} absent").into())
+        .ok_or_else(|| format!("fixture field {name} absent").into())
 }
 
 fn field_text<'a>(record: &'a Record, name: &str) -> TestResult<Option<&'a str>> {
-    let fields = crate::sdk_test_support::production_fields()?;
+    let fields = fixture_fields()?;
     let field = fields
         .id(name)
-        .ok_or_else(|| format!("production field {name} absent"))?;
+        .ok_or_else(|| format!("fixture field {name} absent"))?;
     Ok(match record.root().get_field(field)? {
         Some(ValueRef::Text(value)) => Some(value),
         None | Some(ValueRef::Null) => None,
@@ -90,14 +97,14 @@ fn wire_request(
     }
     let record = input::merge_input(&base, &fields)?;
     assert_eq!(
-        field_text(&record, "NextToken")?,
+        field_text(&record, "nextToken")?,
         lease.token().is_some().then_some(NEXT)
     );
     Ok(PageRequest { record, region })
 }
 
 fn native_page(plan: &CallablePlan<'_>, lease: &WorkLease, request: &Record) -> TestResult<Record> {
-    let fields = crate::sdk_test_support::production_fields()?;
+    let fields = fixture_fields()?;
     let second = lease.token().is_some();
     let mut root = BTreeMap::new();
     if plan.operation_name() == "ListServiceTemplates" {
@@ -183,7 +190,7 @@ fn native_page(plan: &CallablePlan<'_>, lease: &WorkLease, request: &Record) -> 
                     Value::Time(Time::new(1, 0)?),
                 ),
                 (
-                    production_key(&fields, "Arn")?,
+                    production_key(&fields, "arn")?,
                     Value::Text(format!("{}:{major}.{minor}", template_arn(name))),
                 ),
             ]))]),
@@ -191,7 +198,7 @@ fn native_page(plan: &CallablePlan<'_>, lease: &WorkLease, request: &Record) -> 
     }
     if !second {
         root.insert(
-            production_key(&fields, "NextToken")?,
+            production_key(&fields, "nextToken")?,
             Value::Text(NEXT.to_owned()),
         );
     }

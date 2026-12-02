@@ -99,12 +99,20 @@ async fn prepare_page(
     Ok((parts, region))
 }
 fn record_with_items(name: &str, rows: Vec<Value>) -> TestResult<Record> {
+    record_with_items_and_truncated(name, rows, None)
+}
+
+fn record_with_items_and_truncated(
+    name: &str,
+    rows: Vec<Value>,
+    truncated: Option<bool>,
+) -> TestResult<Record> {
     let fields = production_fields()?;
-    Record::encode(&Value::Map(BTreeMap::from([(
-        catalog_key(&fields, name)?,
-        Value::List(rows),
-    )])))
-    .map_err(Into::into)
+    let mut response = BTreeMap::from([(catalog_key(&fields, name)?, Value::List(rows))]);
+    if let Some(truncated) = truncated {
+        response.insert(catalog_key(&fields, "IsTruncated")?, Value::Bool(truncated));
+    }
+    Record::encode(&Value::Map(response)).map_err(Into::into)
 }
 
 fn record_value(fields: &[(&str, Value)]) -> TestResult<Value> {
@@ -127,7 +135,7 @@ fn catalog_key(fields: &catalog_tool::smithy::Registry, name: &str) -> TestResul
 async fn given_global_role_lease_when_page_assembled_then_whole_key_remains_global() -> TestResult {
     let catalog = fixture::catalog()?;
     let plan = fixture::plan(&catalog, "iam", "ListRoles")?;
-    let record = record_with_items(
+    let record = record_with_items_and_truncated(
         "Roles",
         vec![record_value(&[
             ("Path", Value::Text("/".to_owned())),
@@ -139,6 +147,7 @@ async fn given_global_role_lease_when_page_assembled_then_whole_key_remains_glob
             ),
             ("CreateDate", Value::Time(Time::new(1_704_067_200, 0)?)),
         ])?],
+        Some(false),
     )?;
     let (parts, request_region) = prepare_page(&catalog, plan, record, Region::Global).await?;
     assert_eq!(request_region, RegionId::parse("us-east-1")?);

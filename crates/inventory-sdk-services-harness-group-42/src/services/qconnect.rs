@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateAIPrompt" | "create_ai_prompt" => op_create_ai_prompt::invoke(context, input).await,
-        "CreateAssistant" | "create_assistant" => op_create_assistant::invoke(context, input).await,
-        "CreateAssistantAssociation" | "create_assistant_association" => op_create_assistant_association::invoke(context, input).await,
-        "CreateKnowledgeBase" | "create_knowledge_base" => op_create_knowledge_base::invoke(context, input).await,
+        "CreateAIPrompt" | "create_ai_prompt" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_ai_prompt::invoke(context, input)); future.await }
+        "CreateAssistant" | "create_assistant" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_assistant::invoke(context, input)); future.await }
+        "CreateAssistantAssociation" | "create_assistant_association" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_assistant_association::invoke(context, input)); future.await }
+        "CreateKnowledgeBase" | "create_knowledge_base" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_knowledge_base::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "qconnect"))),
     }
 }

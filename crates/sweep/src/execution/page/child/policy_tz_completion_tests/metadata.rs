@@ -14,6 +14,7 @@ async fn given_custom_lenses_and_agent_profiles_when_native_pages_execute_then_o
         )
         .await?;
     let (scenario, seen) = scenario.drain(&catalog, "wellarchitected", |plan, request, wire, resumed| {
+        assert_replay_host(wire)?;
         let p = if resumed { "2" } else { "1" };
         let endpoint = routing::resolve(plan, &RegionId::parse("us-east-1")?)?;
         assert_eq!(endpoint.signing_name, "wellarchitected");

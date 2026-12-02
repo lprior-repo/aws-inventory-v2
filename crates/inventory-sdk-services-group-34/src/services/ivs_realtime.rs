@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListCompositions" | "list_compositions" => op_list_compositions::invoke(context, input).await,
-        "ListEncoderConfigurations" | "list_encoder_configurations" => op_list_encoder_configurations::invoke(context, input).await,
-        "ListIngestConfigurations" | "list_ingest_configurations" => op_list_ingest_configurations::invoke(context, input).await,
-        "ListPublicKeys" | "list_public_keys" => op_list_public_keys::invoke(context, input).await,
-        "ListStages" | "list_stages" => op_list_stages::invoke(context, input).await,
-        "ListStorageConfigurations" | "list_storage_configurations" => op_list_storage_configurations::invoke(context, input).await,
+        "ListCompositions" | "list_compositions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_compositions::invoke(context, input)); future.await }
+        "ListEncoderConfigurations" | "list_encoder_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_encoder_configurations::invoke(context, input)); future.await }
+        "ListIngestConfigurations" | "list_ingest_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_ingest_configurations::invoke(context, input)); future.await }
+        "ListPublicKeys" | "list_public_keys" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_public_keys::invoke(context, input)); future.await }
+        "ListStages" | "list_stages" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_stages::invoke(context, input)); future.await }
+        "ListStorageConfigurations" | "list_storage_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_storage_configurations::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "ivs-realtime"))),
     }
 }

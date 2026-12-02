@@ -24,8 +24,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateDataSourceFromS3" | "create_data_source_from_s3" => op_create_data_source_from_s3::invoke(context, input).await,
-        "CreateMLModel" | "create_ml_model" => op_create_ml_model::invoke(context, input).await,
+        "CreateDataSourceFromS3" | "create_data_source_from_s3" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_data_source_from_s3::invoke(context, input)); future.await }
+        "CreateMLModel" | "create_ml_model" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_ml_model::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "machine-learning"))),
     }
 }

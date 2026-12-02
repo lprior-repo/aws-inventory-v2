@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListAIPromptVersions" | "list_ai_prompt_versions" => op_list_ai_prompt_versions::invoke(context, input).await,
-        "ListAIPrompts" | "list_ai_prompts" => op_list_ai_prompts::invoke(context, input).await,
-        "ListAssistantAssociations" | "list_assistant_associations" => op_list_assistant_associations::invoke(context, input).await,
-        "ListAssistants" | "list_assistants" => op_list_assistants::invoke(context, input).await,
-        "ListKnowledgeBases" | "list_knowledge_bases" => op_list_knowledge_bases::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
+        "ListAIPromptVersions" | "list_ai_prompt_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_ai_prompt_versions::invoke(context, input)); future.await }
+        "ListAIPrompts" | "list_ai_prompts" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_ai_prompts::invoke(context, input)); future.await }
+        "ListAssistantAssociations" | "list_assistant_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_assistant_associations::invoke(context, input)); future.await }
+        "ListAssistants" | "list_assistants" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_assistants::invoke(context, input)); future.await }
+        "ListKnowledgeBases" | "list_knowledge_bases" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_knowledge_bases::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "qconnect"))),
     }
 }

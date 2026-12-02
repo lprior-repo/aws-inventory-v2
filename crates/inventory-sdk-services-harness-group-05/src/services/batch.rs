@@ -39,15 +39,15 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateComputeEnvironment" | "create_compute_environment" => op_create_compute_environment::invoke(context, input).await,
-        "CreateConsumableResource" | "create_consumable_resource" => op_create_consumable_resource::invoke(context, input).await,
-        "CreateJobQueue" | "create_job_queue" => op_create_job_queue::invoke(context, input).await,
-        "CreateQuotaShare" | "create_quota_share" => op_create_quota_share::invoke(context, input).await,
-        "CreateSchedulingPolicy" | "create_scheduling_policy" => op_create_scheduling_policy::invoke(context, input).await,
-        "CreateServiceEnvironment" | "create_service_environment" => op_create_service_environment::invoke(context, input).await,
-        "RegisterJobDefinition" | "register_job_definition" => op_register_job_definition::invoke(context, input).await,
-        "SubmitJob" | "submit_job" => op_submit_job::invoke(context, input).await,
-        "SubmitServiceJob" | "submit_service_job" => op_submit_service_job::invoke(context, input).await,
+        "CreateComputeEnvironment" | "create_compute_environment" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_compute_environment::invoke(context, input)); future.await }
+        "CreateConsumableResource" | "create_consumable_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_consumable_resource::invoke(context, input)); future.await }
+        "CreateJobQueue" | "create_job_queue" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_job_queue::invoke(context, input)); future.await }
+        "CreateQuotaShare" | "create_quota_share" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_quota_share::invoke(context, input)); future.await }
+        "CreateSchedulingPolicy" | "create_scheduling_policy" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_scheduling_policy::invoke(context, input)); future.await }
+        "CreateServiceEnvironment" | "create_service_environment" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_service_environment::invoke(context, input)); future.await }
+        "RegisterJobDefinition" | "register_job_definition" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_register_job_definition::invoke(context, input)); future.await }
+        "SubmitJob" | "submit_job" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_submit_job::invoke(context, input)); future.await }
+        "SubmitServiceJob" | "submit_service_job" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_submit_service_job::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "batch"))),
     }
 }

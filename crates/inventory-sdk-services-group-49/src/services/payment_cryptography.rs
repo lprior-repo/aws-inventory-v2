@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetAlias" | "get_alias" => op_get_alias::invoke(context, input).await,
-        "ListAliases" | "list_aliases" => op_list_aliases::invoke(context, input).await,
-        "ListKeys" | "list_keys" => op_list_keys::invoke(context, input).await,
+        "GetAlias" | "get_alias" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_alias::invoke(context, input)); future.await }
+        "ListAliases" | "list_aliases" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_aliases::invoke(context, input)); future.await }
+        "ListKeys" | "list_keys" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_keys::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "payment-cryptography"))),
     }
 }

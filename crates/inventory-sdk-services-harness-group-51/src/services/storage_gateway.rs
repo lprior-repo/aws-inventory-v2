@@ -24,8 +24,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ActivateGateway" | "activate_gateway" => op_activate_gateway::invoke(context, input).await,
-        "CreateNFSFileShare" | "create_nfs_file_share" => op_create_nfs_file_share::invoke(context, input).await,
+        "ActivateGateway" | "activate_gateway" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_activate_gateway::invoke(context, input)); future.await }
+        "CreateNFSFileShare" | "create_nfs_file_share" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_nfs_file_share::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "storage-gateway"))),
     }
 }

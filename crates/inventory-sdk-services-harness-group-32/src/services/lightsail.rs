@@ -47,19 +47,19 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "AllocateStaticIp" | "allocate_static_ip" => op_allocate_static_ip::invoke(context, input).await,
-        "CreateBucket" | "create_bucket" => op_create_bucket::invoke(context, input).await,
-        "CreateCertificate" | "create_certificate" => op_create_certificate::invoke(context, input).await,
-        "CreateDisk" | "create_disk" => op_create_disk::invoke(context, input).await,
-        "CreateDiskSnapshot" | "create_disk_snapshot" => op_create_disk_snapshot::invoke(context, input).await,
-        "CreateDistribution" | "create_distribution" => op_create_distribution::invoke(context, input).await,
-        "CreateDomain" | "create_domain" => op_create_domain::invoke(context, input).await,
-        "CreateInstanceSnapshot" | "create_instance_snapshot" => op_create_instance_snapshot::invoke(context, input).await,
-        "CreateInstances" | "create_instances" => op_create_instances::invoke(context, input).await,
-        "CreateLoadBalancer" | "create_load_balancer" => op_create_load_balancer::invoke(context, input).await,
-        "CreateRelationalDatabase" | "create_relational_database" => op_create_relational_database::invoke(context, input).await,
-        "CreateRelationalDatabaseSnapshot" | "create_relational_database_snapshot" => op_create_relational_database_snapshot::invoke(context, input).await,
-        "PutAlarm" | "put_alarm" => op_put_alarm::invoke(context, input).await,
+        "AllocateStaticIp" | "allocate_static_ip" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_allocate_static_ip::invoke(context, input)); future.await }
+        "CreateBucket" | "create_bucket" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_bucket::invoke(context, input)); future.await }
+        "CreateCertificate" | "create_certificate" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_certificate::invoke(context, input)); future.await }
+        "CreateDisk" | "create_disk" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_disk::invoke(context, input)); future.await }
+        "CreateDiskSnapshot" | "create_disk_snapshot" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_disk_snapshot::invoke(context, input)); future.await }
+        "CreateDistribution" | "create_distribution" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_distribution::invoke(context, input)); future.await }
+        "CreateDomain" | "create_domain" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_domain::invoke(context, input)); future.await }
+        "CreateInstanceSnapshot" | "create_instance_snapshot" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_instance_snapshot::invoke(context, input)); future.await }
+        "CreateInstances" | "create_instances" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_instances::invoke(context, input)); future.await }
+        "CreateLoadBalancer" | "create_load_balancer" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_load_balancer::invoke(context, input)); future.await }
+        "CreateRelationalDatabase" | "create_relational_database" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_relational_database::invoke(context, input)); future.await }
+        "CreateRelationalDatabaseSnapshot" | "create_relational_database_snapshot" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_relational_database_snapshot::invoke(context, input)); future.await }
+        "PutAlarm" | "put_alarm" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_put_alarm::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "lightsail"))),
     }
 }

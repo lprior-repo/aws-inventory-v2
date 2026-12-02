@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeInboundCrossClusterSearchConnections" | "describe_inbound_cross_cluster_search_connections" => op_describe_inbound_cross_cluster_search_connections::invoke(context, input).await,
-        "DescribeOutboundCrossClusterSearchConnections" | "describe_outbound_cross_cluster_search_connections" => op_describe_outbound_cross_cluster_search_connections::invoke(context, input).await,
-        "DescribePackages" | "describe_packages" => op_describe_packages::invoke(context, input).await,
-        "DescribeReservedElasticsearchInstances" | "describe_reserved_elasticsearch_instances" => op_describe_reserved_elasticsearch_instances::invoke(context, input).await,
-        "ListDomainNames" | "list_domain_names" => op_list_domain_names::invoke(context, input).await,
-        "ListVpcEndpoints" | "list_vpc_endpoints" => op_list_vpc_endpoints::invoke(context, input).await,
+        "DescribeInboundCrossClusterSearchConnections" | "describe_inbound_cross_cluster_search_connections" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_inbound_cross_cluster_search_connections::invoke(context, input)); future.await }
+        "DescribeOutboundCrossClusterSearchConnections" | "describe_outbound_cross_cluster_search_connections" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_outbound_cross_cluster_search_connections::invoke(context, input)); future.await }
+        "DescribePackages" | "describe_packages" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_packages::invoke(context, input)); future.await }
+        "DescribeReservedElasticsearchInstances" | "describe_reserved_elasticsearch_instances" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_reserved_elasticsearch_instances::invoke(context, input)); future.await }
+        "ListDomainNames" | "list_domain_names" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_domain_names::invoke(context, input)); future.await }
+        "ListVpcEndpoints" | "list_vpc_endpoints" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_vpc_endpoints::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "elasticsearch-service"))),
     }
 }

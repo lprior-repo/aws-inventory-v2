@@ -34,6 +34,7 @@ pub(crate) fn convert_shape_0002(value: &aws_sdk_budgets::types::AutoAdjustType,
     Ok(inventory_core::record::Value::Text(value.as_str().to_owned()))
 }
 
+#[expect(deprecated, reason = "AWS marks this API deprecated; inventory still exercises it")]
 pub(crate) fn convert_shape_0003(value: &aws_sdk_budgets::types::Budget, depth: usize, exclusions: &inventory_core::record::MemberExclusions, excluded_fields: &[u32]) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));

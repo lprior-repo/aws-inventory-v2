@@ -10,11 +10,11 @@ inventory-core.workspace = true
 inventory-sdk-runtime = { path = "../sdk-runtime" }
 aws-smithy-types = "1"
 num-traits = "0.2"
-aws-sdk-kinesisanalyticsv2 = { version = "=1.130.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-kinesisvideo = { version = "=1.126.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-kms = { version = "=1.134.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-lakeformation = { version = "=1.131.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-lambda = { version = "=1.163.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-kinesisanalyticsv2 = { version = "=1.130.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-kinesisvideo = { version = "=1.126.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-kms = { version = "=1.134.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-lakeformation = { version = "=1.131.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-lambda = { version = "=1.163.0", default-features = false, features = ["rt-tokio"] }
 
 [lints]
 workspace = true

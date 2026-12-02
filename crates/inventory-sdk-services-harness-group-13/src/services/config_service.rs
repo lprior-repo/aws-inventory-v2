@@ -41,16 +41,16 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "PutAggregationAuthorization" | "put_aggregation_authorization" => op_put_aggregation_authorization::invoke(context, input).await,
-        "PutConfigRule" | "put_config_rule" => op_put_config_rule::invoke(context, input).await,
-        "PutConfigurationAggregator" | "put_configuration_aggregator" => op_put_configuration_aggregator::invoke(context, input).await,
-        "PutConfigurationRecorder" | "put_configuration_recorder" => op_put_configuration_recorder::invoke(context, input).await,
-        "PutConformancePack" | "put_conformance_pack" => op_put_conformance_pack::invoke(context, input).await,
-        "PutDeliveryChannel" | "put_delivery_channel" => op_put_delivery_channel::invoke(context, input).await,
-        "PutRetentionConfiguration" | "put_retention_configuration" => op_put_retention_configuration::invoke(context, input).await,
-        "PutStoredQuery" | "put_stored_query" => op_put_stored_query::invoke(context, input).await,
-        "StartConfigRulesEvaluation" | "start_config_rules_evaluation" => op_start_config_rules_evaluation::invoke(context, input).await,
-        "StartResourceEvaluation" | "start_resource_evaluation" => op_start_resource_evaluation::invoke(context, input).await,
+        "PutAggregationAuthorization" | "put_aggregation_authorization" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_put_aggregation_authorization::invoke(context, input)); future.await }
+        "PutConfigRule" | "put_config_rule" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_put_config_rule::invoke(context, input)); future.await }
+        "PutConfigurationAggregator" | "put_configuration_aggregator" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_put_configuration_aggregator::invoke(context, input)); future.await }
+        "PutConfigurationRecorder" | "put_configuration_recorder" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_put_configuration_recorder::invoke(context, input)); future.await }
+        "PutConformancePack" | "put_conformance_pack" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_put_conformance_pack::invoke(context, input)); future.await }
+        "PutDeliveryChannel" | "put_delivery_channel" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_put_delivery_channel::invoke(context, input)); future.await }
+        "PutRetentionConfiguration" | "put_retention_configuration" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_put_retention_configuration::invoke(context, input)); future.await }
+        "PutStoredQuery" | "put_stored_query" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_put_stored_query::invoke(context, input)); future.await }
+        "StartConfigRulesEvaluation" | "start_config_rules_evaluation" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_start_config_rules_evaluation::invoke(context, input)); future.await }
+        "StartResourceEvaluation" | "start_resource_evaluation" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_start_resource_evaluation::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "config-service"))),
     }
 }

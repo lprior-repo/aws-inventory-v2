@@ -41,16 +41,16 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeConfigurationSets" | "describe_configuration_sets" => op_describe_configuration_sets::invoke(context, input).await,
-        "DescribeNotifyConfigurations" | "describe_notify_configurations" => op_describe_notify_configurations::invoke(context, input).await,
-        "DescribeOptOutLists" | "describe_opt_out_lists" => op_describe_opt_out_lists::invoke(context, input).await,
-        "DescribePhoneNumbers" | "describe_phone_numbers" => op_describe_phone_numbers::invoke(context, input).await,
-        "DescribePools" | "describe_pools" => op_describe_pools::invoke(context, input).await,
-        "DescribeProtectConfigurations" | "describe_protect_configurations" => op_describe_protect_configurations::invoke(context, input).await,
-        "DescribeRcsAgents" | "describe_rcs_agents" => op_describe_rcs_agents::invoke(context, input).await,
-        "DescribeRegistrations" | "describe_registrations" => op_describe_registrations::invoke(context, input).await,
-        "DescribeSenderIds" | "describe_sender_ids" => op_describe_sender_ids::invoke(context, input).await,
-        "DescribeVerifiedDestinationNumbers" | "describe_verified_destination_numbers" => op_describe_verified_destination_numbers::invoke(context, input).await,
+        "DescribeConfigurationSets" | "describe_configuration_sets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_configuration_sets::invoke(context, input)); future.await }
+        "DescribeNotifyConfigurations" | "describe_notify_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_notify_configurations::invoke(context, input)); future.await }
+        "DescribeOptOutLists" | "describe_opt_out_lists" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_opt_out_lists::invoke(context, input)); future.await }
+        "DescribePhoneNumbers" | "describe_phone_numbers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_phone_numbers::invoke(context, input)); future.await }
+        "DescribePools" | "describe_pools" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_pools::invoke(context, input)); future.await }
+        "DescribeProtectConfigurations" | "describe_protect_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_protect_configurations::invoke(context, input)); future.await }
+        "DescribeRcsAgents" | "describe_rcs_agents" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_rcs_agents::invoke(context, input)); future.await }
+        "DescribeRegistrations" | "describe_registrations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_registrations::invoke(context, input)); future.await }
+        "DescribeSenderIds" | "describe_sender_ids" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_sender_ids::invoke(context, input)); future.await }
+        "DescribeVerifiedDestinationNumbers" | "describe_verified_destination_numbers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_verified_destination_numbers::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "pinpoint-sms-voice-v2"))),
     }
 }

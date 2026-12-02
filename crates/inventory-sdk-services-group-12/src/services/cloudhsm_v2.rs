@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeBackups" | "describe_backups" => op_describe_backups::invoke(context, input).await,
-        "DescribeClusters" | "describe_clusters" => op_describe_clusters::invoke(context, input).await,
+        "DescribeBackups" | "describe_backups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_backups::invoke(context, input)); future.await }
+        "DescribeClusters" | "describe_clusters" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_clusters::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "cloudhsm-v2"))),
     }
 }

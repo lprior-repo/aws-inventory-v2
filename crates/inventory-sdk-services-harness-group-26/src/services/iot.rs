@@ -28,10 +28,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateCommand" | "create_command" => op_create_command::invoke(context, input).await,
-        "CreateJob" | "create_job" => op_create_job::invoke(context, input).await,
-        "CreateThing" | "create_thing" => op_create_thing::invoke(context, input).await,
-        "CreateTopicRule" | "create_topic_rule" => op_create_topic_rule::invoke(context, input).await,
+        "CreateCommand" | "create_command" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_command::invoke(context, input)); future.await }
+        "CreateJob" | "create_job" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_job::invoke(context, input)); future.await }
+        "CreateThing" | "create_thing" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_thing::invoke(context, input)); future.await }
+        "CreateTopicRule" | "create_topic_rule" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_topic_rule::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "iot"))),
     }
 }

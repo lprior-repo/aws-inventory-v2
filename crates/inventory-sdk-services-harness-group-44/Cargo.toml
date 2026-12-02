@@ -10,11 +10,11 @@ inventory-core.workspace = true
 inventory-sdk-runtime = { path = "../sdk-runtime" }
 aws-smithy-types = "1"
 num-traits = "0.2"
-aws-sdk-resiliencehub = { version = "=1.127.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-resiliencehubv2 = { version = "=1.28.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-resourceexplorer2 = { version = "=1.128.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-resourcegroups = { version = "=1.127.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-rolesanywhere = { version = "=1.132.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-resiliencehub = { version = "=1.127.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-resiliencehubv2 = { version = "=1.28.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-resourceexplorer2 = { version = "=1.128.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-resourcegroups = { version = "=1.127.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-rolesanywhere = { version = "=1.132.0", default-features = false, features = ["rt-tokio"] }
 
 [lints]
 workspace = true

@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListClusterSnapshots" | "list_cluster_snapshots" => op_list_cluster_snapshots::invoke(context, input).await,
-        "ListClusters" | "list_clusters" => op_list_clusters::invoke(context, input).await,
-        "ListPendingMaintenanceActions" | "list_pending_maintenance_actions" => op_list_pending_maintenance_actions::invoke(context, input).await,
+        "ListClusterSnapshots" | "list_cluster_snapshots" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_cluster_snapshots::invoke(context, input)); future.await }
+        "ListClusters" | "list_clusters" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_clusters::invoke(context, input)); future.await }
+        "ListPendingMaintenanceActions" | "list_pending_maintenance_actions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_pending_maintenance_actions::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "docdb-elastic"))),
     }
 }

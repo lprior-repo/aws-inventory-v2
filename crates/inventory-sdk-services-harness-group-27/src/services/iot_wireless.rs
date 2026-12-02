@@ -28,10 +28,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateDestination" | "create_destination" => op_create_destination::invoke(context, input).await,
-        "CreateDeviceProfile" | "create_device_profile" => op_create_device_profile::invoke(context, input).await,
-        "CreateServiceProfile" | "create_service_profile" => op_create_service_profile::invoke(context, input).await,
-        "CreateWirelessDevice" | "create_wireless_device" => op_create_wireless_device::invoke(context, input).await,
+        "CreateDestination" | "create_destination" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_destination::invoke(context, input)); future.await }
+        "CreateDeviceProfile" | "create_device_profile" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_device_profile::invoke(context, input)); future.await }
+        "CreateServiceProfile" | "create_service_profile" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_service_profile::invoke(context, input)); future.await }
+        "CreateWirelessDevice" | "create_wireless_device" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_wireless_device::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "iot-wireless"))),
     }
 }

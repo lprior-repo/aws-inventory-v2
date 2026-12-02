@@ -28,10 +28,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateCrawler" | "create_crawler" => op_create_crawler::invoke(context, input).await,
-        "CreateDatabase" | "create_database" => op_create_database::invoke(context, input).await,
-        "CreateJob" | "create_job" => op_create_job::invoke(context, input).await,
-        "CreateTable" | "create_table" => op_create_table::invoke(context, input).await,
+        "CreateCrawler" | "create_crawler" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_crawler::invoke(context, input)); future.await }
+        "CreateDatabase" | "create_database" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_database::invoke(context, input)); future.await }
+        "CreateJob" | "create_job" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_job::invoke(context, input)); future.await }
+        "CreateTable" | "create_table" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_table::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "glue"))),
     }
 }

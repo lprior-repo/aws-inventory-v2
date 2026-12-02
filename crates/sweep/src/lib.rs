@@ -49,7 +49,7 @@ pub use execution::{
     SharedSweep, SharedSweepConfig, SweepTarget,
 };
 pub use inventory_engine::limiter::BucketLimit;
-pub use metrics::SweepMetrics;
+pub use metrics::{SlowScopeMetric, SweepMetrics, SweepPhaseTiming};
 pub use probe::{
     call_once, probe_children, probe_pair, ChildProbeOutcome, ChildProbeSamples, ProbeAnswer,
     ProbeChildren, ProbePage, ProbeScope, ProbeSession,
@@ -68,8 +68,11 @@ pub struct SweepConfig {
     pub pool_idle_per_host: Option<usize>,
     pub slice_timeout_secs: Option<u64>,
     pub max_page_size: Option<u32>,
+    /// Milliseconds from CLI start until the runtime catalog has been loaded.
+    pub catalog_loaded_ms: u64,
+    /// CLI start instant used as the origin for phase timing.
+    pub phase_origin: Option<std::time::Instant>,
 }
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ScopeOutcomes {
     pub complete: u64,
@@ -144,9 +147,9 @@ pub enum SweepError {
     },
     #[error(
         "invalid sweep configuration: --pool-idle-per-host (INVENTORY_SWEEP_POOL_IDLE_PER_HOST) \
-         was {given}; allowed range is 1..={max}"
+         was {given}; must be at least {min}"
     )]
-    InvalidPoolIdlePerHost { given: usize, max: usize },
+    InvalidPoolIdlePerHost { given: usize, min: usize },
     #[error("inventory domain value is invalid: {0}")]
     Inventory(#[from] inventory_core::inventory::InventoryError),
     #[error(transparent)]

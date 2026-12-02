@@ -41,16 +41,16 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "AssociateEmailIdentityCertificate" | "associate_email_identity_certificate" => op_associate_email_identity_certificate::invoke(context, input).await,
-        "CreateConfigurationSet" | "create_configuration_set" => op_create_configuration_set::invoke(context, input).await,
-        "CreateContactList" | "create_contact_list" => op_create_contact_list::invoke(context, input).await,
-        "CreateDedicatedIpPool" | "create_dedicated_ip_pool" => op_create_dedicated_ip_pool::invoke(context, input).await,
-        "CreateEmailIdentity" | "create_email_identity" => op_create_email_identity::invoke(context, input).await,
-        "CreateEmailTemplate" | "create_email_template" => op_create_email_template::invoke(context, input).await,
-        "CreateExportJob" | "create_export_job" => op_create_export_job::invoke(context, input).await,
-        "CreateMultiRegionEndpoint" | "create_multi_region_endpoint" => op_create_multi_region_endpoint::invoke(context, input).await,
-        "CreateTenant" | "create_tenant" => op_create_tenant::invoke(context, input).await,
-        "UpdateReputationEntityCustomerManagedStatus" | "update_reputation_entity_customer_managed_status" => op_update_reputation_entity_customer_managed_status::invoke(context, input).await,
+        "AssociateEmailIdentityCertificate" | "associate_email_identity_certificate" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_associate_email_identity_certificate::invoke(context, input)); future.await }
+        "CreateConfigurationSet" | "create_configuration_set" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_configuration_set::invoke(context, input)); future.await }
+        "CreateContactList" | "create_contact_list" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_contact_list::invoke(context, input)); future.await }
+        "CreateDedicatedIpPool" | "create_dedicated_ip_pool" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_dedicated_ip_pool::invoke(context, input)); future.await }
+        "CreateEmailIdentity" | "create_email_identity" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_email_identity::invoke(context, input)); future.await }
+        "CreateEmailTemplate" | "create_email_template" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_email_template::invoke(context, input)); future.await }
+        "CreateExportJob" | "create_export_job" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_export_job::invoke(context, input)); future.await }
+        "CreateMultiRegionEndpoint" | "create_multi_region_endpoint" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_multi_region_endpoint::invoke(context, input)); future.await }
+        "CreateTenant" | "create_tenant" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_tenant::invoke(context, input)); future.await }
+        "UpdateReputationEntityCustomerManagedStatus" | "update_reputation_entity_customer_managed_status" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_update_reputation_entity_customer_managed_status::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "sesv2"))),
     }
 }

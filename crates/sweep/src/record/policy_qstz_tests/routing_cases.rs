@@ -1,4 +1,5 @@
 use super::*;
+use inventory_core::record::Record;
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_two_outposts_when_bucket_pages_fan_out_then_wire_signing_headers_and_bucket_arns_are_correct()
@@ -11,7 +12,12 @@ async fn given_two_outposts_when_bucket_pages_fan_out_then_wire_signing_headers_
     let plan = catalog
         .lookup("s3-control", "ListRegionalBuckets")
         .ok_or("regional buckets absent")?;
-    let outposts = decode(parent, br#"{"Outposts":[{"OutpostId":"op-01234567890123456","OutpostArn":"arn:aws:outposts:us-east-1:123456789012:outpost/op-01234567890123456"},{"OutpostId":"op-fedcba98765432100","OutpostArn":"arn:aws:outposts:us-east-1:123456789012:outpost/op-fedcba98765432100"}]}"#)?;
+    let outposts = decode_async(
+        parent,
+        &request_bindings(parent, &[])?,
+        br#"{"Outposts":[{"OutpostId":"op-01234567890123456","OutpostArn":"arn:aws:outposts:us-east-1:123456789012:outpost/op-01234567890123456"},{"OutpostId":"op-fedcba98765432100","OutpostArn":"arn:aws:outposts:us-east-1:123456789012:outpost/op-fedcba98765432100"}]}"#,
+    )
+    .await?;
     let parent_bindings = request_bindings(parent, &[])?;
     let owners = observations_with_request(
         parent,
@@ -32,7 +38,7 @@ async fn given_two_outposts_when_bucket_pages_fan_out_then_wire_signing_headers_
             endpoint.path_mode,
             inventory_core::catalog::runtime::EndpointPathMode::S3
         );
-        let first = request(plan, &fields)?;
+        let first = request_async(plan, &fields).await?;
         assert_eq!(first.method, http::Method::GET);
         assert_eq!(
             first
@@ -80,7 +86,7 @@ async fn given_two_outposts_when_bucket_pages_fan_out_then_wire_signing_headers_
             let body = format!(
                 "<ListRegionalBucketsResult><RegionalBucketList><RegionalBucket><Bucket>bucket-{page}</Bucket><BucketArn>{arn}</BucketArn><OutpostId>{outpost}</OutpostId><PublicAccessBlockEnabled>false</PublicAccessBlockEnabled><CreationDate>2026-01-01T00:00:00Z</CreationDate></RegionalBucket></RegionalBucketList>{token}</ListRegionalBucketsResult>"
             );
-            let response = decode_with(plan, &bindings, body.as_bytes())?;
+            let response = decode_async(plan, &bindings, body.as_bytes()).await?;
             if page == 1 {
                 let token = plan
                     .pagination()
@@ -95,7 +101,7 @@ async fn given_two_outposts_when_bucket_pages_fan_out_then_wire_signing_headers_
                     path: token.request_path.clone(),
                     value,
                 });
-                let second = request(plan, &second_fields)?;
+                let second = request_async(plan, &second_fields).await?;
                 assert_eq!(
                     second.headers.get("x-amz-outpost-id"),
                     first.headers.get("x-amz-outpost-id")
@@ -132,6 +138,15 @@ async fn given_two_outposts_when_bucket_pages_fan_out_then_wire_signing_headers_
             .all(|(kind, _, _)| kind == plan.kind().as_str())
     );
     Ok(())
+}
+async fn decode_async(
+    plan: &CallablePlan<'_>,
+    bindings: &Record,
+    body: &[u8],
+) -> TestResult<Record> {
+    let (page, _) =
+        crate::sdk_test_support::invoke_replay(plan, "us-east-1", bindings, body.to_vec()).await?;
+    Ok(page.record)
 }
 
 #[test]
@@ -234,7 +249,7 @@ fn given_s3_global_and_directory_buckets_when_routes_resolve_then_request_destin
     let endpoint = crate::execution::routing::resolve(mrap, &request_region)?;
     assert_eq!(
         endpoint.url.parse::<http::Uri>()?.host(),
-        Some("123456789012.s3-control.us-west-2.amazonaws.com")
+        Some("s3-control.us-west-2.amazonaws.com")
     );
     assert_eq!(
         endpoint.path_mode,
@@ -246,6 +261,13 @@ fn given_s3_global_and_directory_buckets_when_routes_resolve_then_request_destin
         &request_bindings(mrap, &[])?,
         empty_response(mrap)?,
     )?;
+    let authority = mrap_wire
+        .headers
+        .get(http::header::HOST)
+        .ok_or("MRAP host header absent")?
+        .to_str()?
+        .parse::<http::uri::Authority>()?;
+    assert_eq!(authority.host(), "123456789012.replay.localhost");
     assert_eq!(mrap_wire.method, http::Method::GET);
     let mrap_auth = mrap_wire
         .headers
@@ -274,6 +296,30 @@ fn given_s3_global_and_directory_buckets_when_routes_resolve_then_request_destin
     assert_eq!(
         express.path_mode,
         inventory_core::catalog::runtime::EndpointPathMode::S3
+    );
+    Ok(())
+}
+
+#[test]
+fn given_s3_list_buckets_when_sdk_signs_endpoint_override_then_empty_payload_hash_is_signed()
+-> TestResult {
+    let catalog = RuntimeCatalog::from_bytes(bytes()?)?;
+    let plan = catalog
+        .lookup("s3", "ListBuckets")
+        .ok_or("S3 ListBuckets absent")?;
+    let captured = request(plan, &[])?;
+    let authorization = captured
+        .headers
+        .get(http::header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .ok_or("S3 ListBuckets request was not SigV4 signed")?;
+    assert!(authorization.contains("SignedHeaders=host;x-amz-content-sha256;x-amz-date"));
+    assert_eq!(
+        captured
+            .headers
+            .get("x-amz-content-sha256")
+            .and_then(|value| value.to_str().ok()),
+        Some("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
     );
     Ok(())
 }

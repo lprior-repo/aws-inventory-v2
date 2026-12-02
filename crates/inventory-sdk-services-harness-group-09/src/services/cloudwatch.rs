@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "PutAlarmMuteRule" | "put_alarm_mute_rule" => op_put_alarm_mute_rule::invoke(context, input).await,
-        "PutAnomalyDetector" | "put_anomaly_detector" => op_put_anomaly_detector::invoke(context, input).await,
-        "PutDashboard" | "put_dashboard" => op_put_dashboard::invoke(context, input).await,
-        "PutInsightRule" | "put_insight_rule" => op_put_insight_rule::invoke(context, input).await,
-        "PutMetricAlarm" | "put_metric_alarm" => op_put_metric_alarm::invoke(context, input).await,
-        "PutMetricStream" | "put_metric_stream" => op_put_metric_stream::invoke(context, input).await,
+        "PutAlarmMuteRule" | "put_alarm_mute_rule" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_put_alarm_mute_rule::invoke(context, input)); future.await }
+        "PutAnomalyDetector" | "put_anomaly_detector" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_put_anomaly_detector::invoke(context, input)); future.await }
+        "PutDashboard" | "put_dashboard" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_put_dashboard::invoke(context, input)); future.await }
+        "PutInsightRule" | "put_insight_rule" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_put_insight_rule::invoke(context, input)); future.await }
+        "PutMetricAlarm" | "put_metric_alarm" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_put_metric_alarm::invoke(context, input)); future.await }
+        "PutMetricStream" | "put_metric_stream" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_put_metric_stream::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "cloudwatch"))),
     }
 }

@@ -19,6 +19,14 @@ pub fn emit_service_output_helpers(
 ) -> Result<Vec<(String, String)>, CodegenError> {
     render::emit_service_helpers(service)
 }
+
+fn deprecation_attribute(deprecated: bool) -> &'static str {
+    if deprecated {
+        "#[expect(deprecated, reason = \"AWS marks this API deprecated; inventory still exercises it\")]\n"
+    } else {
+        ""
+    }
+}
 #[cfg(test)]
 mod reachability_tests;
 #[cfg(test)]

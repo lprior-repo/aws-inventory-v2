@@ -33,13 +33,10 @@ async fn given_two_analyzers_with_identical_rule_names_when_later_pages_and_deta
         None,
     )?;
     let root_request = input::root_bindings(parent, Some(&account), Some(&region))?;
-    let response = decode(
-        parent,
-        &json!({"analyzers":[
-            {"arn":"arn:aws:access-analyzer:us-east-1:123456789012:analyzer/analyzer-a","name":"analyzer-a","type":"ACCOUNT","status":"ACTIVE","createdAt":"2026-01-01T00:00:00Z"},
-            {"arn":"arn:aws:access-analyzer:us-east-1:123456789012:analyzer/analyzer-b","name":"analyzer-b","type":"ACCOUNT","status":"ACTIVE","createdAt":"2026-01-01T00:00:00Z"}
-        ]}),
-    )?;
+    let response = fixture_record(&json!({"analyzers":[
+        {"arn":"arn:aws:access-analyzer:us-east-1:123456789012:analyzer/analyzer-a","name":"analyzer-a","type":"ACCOUNT","status":"ACTIVE","createdAt":"2026-01-01T00:00:00Z"},
+        {"arn":"arn:aws:access-analyzer:us-east-1:123456789012:analyzer/analyzer-b","name":"analyzer-b","type":"ACCOUNT","status":"ACTIVE","createdAt":"2026-01-01T00:00:00Z"}
+    ]}))?;
     let context = child::Context::new(parent, &sweep, &account, &home, &consumers);
     let (analyzers, children) = child::policy_dfgk_tests::project_children(
         &catalog,
@@ -141,8 +138,8 @@ async fn given_two_analyzers_with_identical_rule_names_when_later_pages_and_deta
             }
             _ => return Err("unexpected archive child operation".into()),
         };
-        let response = decode(plan, &response_body)?;
         let wire = super::super::sdk_request(plan, &actual_request, &response_body).await?;
+        let response = &wire.record;
         assert!(
             wire.uri
                 .path()

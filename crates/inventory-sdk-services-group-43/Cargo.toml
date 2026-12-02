@@ -10,11 +10,11 @@ inventory-core.workspace = true
 inventory-sdk-runtime = { path = "../sdk-runtime" }
 aws-smithy-types = "1"
 num-traits = "0.2"
-aws-sdk-memorydb = { version = "=1.128.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-mgn = { version = "=1.131.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-migrationhub = { version = "=1.124.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-migrationhubconfig = { version = "=1.123.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-migrationhubrefactorspaces = { version = "=1.123.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-memorydb = { version = "=1.128.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-mgn = { version = "=1.131.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-migrationhub = { version = "=1.124.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-migrationhubconfig = { version = "=1.123.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-migrationhubrefactorspaces = { version = "=1.123.0", default-features = false, features = ["rt-tokio"] }
 
 [lints]
 workspace = true

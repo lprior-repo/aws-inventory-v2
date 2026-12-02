@@ -39,15 +39,15 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetApplication" | "get_application" => op_get_application::invoke(context, input).await,
-        "GetDeploymentStrategy" | "get_deployment_strategy" => op_get_deployment_strategy::invoke(context, input).await,
-        "GetExtensionAssociation" | "get_extension_association" => op_get_extension_association::invoke(context, input).await,
-        "ListApplications" | "list_applications" => op_list_applications::invoke(context, input).await,
-        "ListConfigurationProfiles" | "list_configuration_profiles" => op_list_configuration_profiles::invoke(context, input).await,
-        "ListDeploymentStrategies" | "list_deployment_strategies" => op_list_deployment_strategies::invoke(context, input).await,
-        "ListEnvironments" | "list_environments" => op_list_environments::invoke(context, input).await,
-        "ListExperimentDefinitions" | "list_experiment_definitions" => op_list_experiment_definitions::invoke(context, input).await,
-        "ListExtensionAssociations" | "list_extension_associations" => op_list_extension_associations::invoke(context, input).await,
+        "GetApplication" | "get_application" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_application::invoke(context, input)); future.await }
+        "GetDeploymentStrategy" | "get_deployment_strategy" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_deployment_strategy::invoke(context, input)); future.await }
+        "GetExtensionAssociation" | "get_extension_association" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_extension_association::invoke(context, input)); future.await }
+        "ListApplications" | "list_applications" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_applications::invoke(context, input)); future.await }
+        "ListConfigurationProfiles" | "list_configuration_profiles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_configuration_profiles::invoke(context, input)); future.await }
+        "ListDeploymentStrategies" | "list_deployment_strategies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_deployment_strategies::invoke(context, input)); future.await }
+        "ListEnvironments" | "list_environments" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_environments::invoke(context, input)); future.await }
+        "ListExperimentDefinitions" | "list_experiment_definitions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_experiment_definitions::invoke(context, input)); future.await }
+        "ListExtensionAssociations" | "list_extension_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_extension_associations::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "appconfig"))),
     }
 }

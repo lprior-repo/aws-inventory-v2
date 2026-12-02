@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListBotAliases" | "list_bot_aliases" => op_list_bot_aliases::invoke(context, input).await,
-        "ListBotVersions" | "list_bot_versions" => op_list_bot_versions::invoke(context, input).await,
-        "ListBots" | "list_bots" => op_list_bots::invoke(context, input).await,
+        "ListBotAliases" | "list_bot_aliases" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_bot_aliases::invoke(context, input)); future.await }
+        "ListBotVersions" | "list_bot_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_bot_versions::invoke(context, input)); future.await }
+        "ListBots" | "list_bots" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_bots::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "lex-models-v2"))),
     }
 }

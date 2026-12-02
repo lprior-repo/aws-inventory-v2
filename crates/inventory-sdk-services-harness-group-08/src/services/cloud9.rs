@@ -22,7 +22,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateEnvironmentEC2" | "create_environment_ec2" => op_create_environment_ec2::invoke(context, input).await,
+        "CreateEnvironmentEC2" | "create_environment_ec2" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_environment_ec2::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "cloud9"))),
     }
 }

@@ -72,7 +72,7 @@ async fn persist_scoped(
     let plan = catalog
         .lookup("workspaces-web", operation)
         .ok_or("fixture plan absent")?;
-    let fields = crate::sdk_test_support::production_fields()?;
+    let fields = catalog_tool::smithy::Registry::parse(fixture::FIELDS)?;
     let response = crate::sdk_test_support::record_from_json(&fields, &body)?;
     let mut rows = record::item_records(&response, plan.items())?;
     for row in &mut rows {

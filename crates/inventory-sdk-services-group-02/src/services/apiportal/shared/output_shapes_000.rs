@@ -291,11 +291,10 @@ pub(crate) fn convert_shape_0015(value: &aws_sdk_apiportal::types::ManagedApiSum
     Ok(inventory_core::record::Value::Map(fields))
 }
 
-pub(crate) fn convert_shape_0016(value: &aws_sdk_apiportal::types::None, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
+pub(crate) fn convert_shape_0016(_value: &aws_sdk_apiportal::types::None, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
     }
-    drop(value);
     let fields = std::collections::BTreeMap::new();
     Ok(inventory_core::record::Value::Map(fields))
 }

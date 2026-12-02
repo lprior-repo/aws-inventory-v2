@@ -1,3 +1,4 @@
+#[expect(deprecated, reason = "AWS marks this API deprecated; inventory still exercises it")]
 pub(crate) fn convert_shape_0035(value: &aws_sdk_devopsagent::types::GitLabConfiguration, depth: usize, exclusions: &inventory_core::record::MemberExclusions, excluded_fields: &[u32]) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
@@ -276,11 +277,10 @@ pub(crate) fn convert_shape_0050(value: &aws_sdk_devopsagent::types::McpServerSi
     Ok(inventory_core::record::Value::Map(fields))
 }
 
-pub(crate) fn convert_shape_0051(value: &aws_sdk_devopsagent::types::McpServerSplunkConfiguration, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
+pub(crate) fn convert_shape_0051(_value: &aws_sdk_devopsagent::types::McpServerSplunkConfiguration, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
     }
-    drop(value);
     let fields = std::collections::BTreeMap::new();
     Ok(inventory_core::record::Value::Map(fields))
 }

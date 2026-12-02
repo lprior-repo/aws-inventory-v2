@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListDatasets" | "list_datasets" => op_list_datasets::invoke(context, input).await,
-        "ListDomains" | "list_domains" => op_list_domains::invoke(context, input).await,
-        "ListSubscriptions" | "list_subscriptions" => op_list_subscriptions::invoke(context, input).await,
+        "ListDatasets" | "list_datasets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_datasets::invoke(context, input)); future.await }
+        "ListDomains" | "list_domains" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_domains::invoke(context, input)); future.await }
+        "ListSubscriptions" | "list_subscriptions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_subscriptions::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "connecthealth"))),
     }
 }

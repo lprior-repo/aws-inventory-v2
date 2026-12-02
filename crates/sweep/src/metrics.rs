@@ -1,11 +1,15 @@
 mod process;
 #[cfg(test)]
 mod tests;
-
+use std::cmp::{Ordering as Comparison, Reverse};
+use std::collections::{BinaryHeap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::Instant;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+use crate::execution::availability::KnownAbsentEndpoints;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SweepMetrics {
     pub bootstrap_ms: u64,
     pub seed_ms: u64,
@@ -16,6 +20,11 @@ pub struct SweepMetrics {
     pub requests_sent: Option<u64>,
     pub bytes_read: Option<u64>,
     pub request_errors: Option<u64>,
+    pub connections_opened: Option<u64>,
+    pub requests_reused: Option<u64>,
+    pub http2_requests: Option<u64>,
+    pub handshake_ns: Option<u64>,
+    pub hosts: Option<u64>,
     pub pages: u64,
     pub decode_ns: u64,
     pub store_commit_ns: u64,
@@ -27,7 +36,75 @@ pub struct SweepMetrics {
     pub process_metrics_available: bool,
     pub progress_dropped: u64,
     pub child_requests_skipped: u64,
+    pub endpoint_absent_scopes: u64,
+
+    pub phase_timing: Option<SweepPhaseTiming>,
+    pub slowest_scopes: Vec<SlowScopeMetric>,
 }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SweepPhaseTiming {
+    pub catalog_loaded_ms: u64,
+    pub first_aws_request_ms: Option<u64>,
+    pub last_aws_response_ms: Option<u64>,
+    pub final_commit_ms: Option<u64>,
+    pub exit_ms: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SlowScopeMetric {
+    pub service: String,
+    pub operation: String,
+    pub region: String,
+    pub wall_ns: u64,
+    pub pages: u64,
+    pub retries: u64,
+}
+
+#[derive(Default)]
+struct ScopeTotals {
+    wall_ns: u64,
+    pages: u64,
+    retries: u64,
+}
+
+const PHASE_NOT_RECORDED: u64 = u64::MAX;
+
+struct PhaseInstants {
+    started: Instant,
+    catalog_loaded_ms: u64,
+    first_aws_request_ms: AtomicU64,
+    last_aws_response_ms: AtomicU64,
+    final_commit_ms: AtomicU64,
+    exit_ms: AtomicU64,
+}
+
+#[derive(Eq, PartialEq)]
+struct HeapScope {
+    wall_ns: u64,
+    key: String,
+    pages: u64,
+    retries: u64,
+}
+
+impl Ord for HeapScope {
+    fn cmp(&self, other: &Self) -> Comparison {
+        self.wall_ns
+            .cmp(&other.wall_ns)
+            .then_with(|| self.key.cmp(&other.key))
+            .then_with(|| self.pages.cmp(&other.pages))
+            .then_with(|| self.retries.cmp(&other.retries))
+    }
+}
+
+impl PartialOrd for HeapScope {
+    fn partial_cmp(&self, other: &Self) -> Option<Comparison> {
+        Some(self.cmp(other))
+    }
+}
+
+const SLOW_SCOPE_LIMIT: usize = 10;
+
 #[derive(Default)]
 pub(crate) struct Accumulators {
     decode_ns: AtomicU64,
@@ -35,10 +112,68 @@ pub(crate) struct Accumulators {
     store_commits: AtomicU64,
     claims: AtomicU64,
     child_requests_skipped: AtomicU64,
+    scope_calls: Mutex<HashMap<String, ScopeTotals>>,
+    phases: OnceLock<PhaseInstants>,
+    pub(crate) known_absent_endpoints: KnownAbsentEndpoints,
     pub(crate) attempts: Option<std::sync::Arc<crate::AttemptedOperations>>,
 }
-
 impl Accumulators {
+    pub(crate) fn begin_collection(&self, catalog_loaded_ms: u64, phase_origin: Option<Instant>) {
+        self.phases.get_or_init(|| PhaseInstants {
+            started: match phase_origin {
+                Some(origin) => origin,
+                None => Instant::now(),
+            },
+            catalog_loaded_ms,
+            first_aws_request_ms: AtomicU64::new(PHASE_NOT_RECORDED),
+            last_aws_response_ms: AtomicU64::new(PHASE_NOT_RECORDED),
+            final_commit_ms: AtomicU64::new(PHASE_NOT_RECORDED),
+            exit_ms: AtomicU64::new(PHASE_NOT_RECORDED),
+        });
+    }
+
+    pub(crate) fn first_aws_request(&self) {
+        if let Some(phases) = self.phases.get() {
+            phases
+                .first_aws_request_ms
+                .fetch_min(phase_elapsed_ms(phases.started), Ordering::Relaxed);
+        }
+    }
+
+    pub(crate) fn aws_response(&self) {
+        if let Some(phases) = self.phases.get() {
+            record_latest(
+                &phases.last_aws_response_ms,
+                phase_elapsed_ms(phases.started),
+            );
+        }
+    }
+
+    pub(crate) fn finished(&self) {
+        if let Some(phases) = self.phases.get() {
+            phases
+                .exit_ms
+                .store(phase_elapsed_ms(phases.started), Ordering::Relaxed);
+        }
+    }
+
+    pub(crate) fn record_scope_call(
+        &self,
+        service: &str,
+        operation: &str,
+        region: &str,
+        wall_ns: u64,
+        pages: u64,
+        retries: u64,
+    ) {
+        let key = format!("{service}\0{operation}\0{region}");
+        let mut calls = lock(&self.scope_calls);
+        let totals = calls.entry(key).or_default();
+        totals.wall_ns = totals.wall_ns.saturating_add(wall_ns);
+        totals.pages = totals.pages.saturating_add(pages);
+        totals.retries = totals.retries.saturating_add(retries);
+    }
+
     pub(crate) fn decoded(&self, started: Instant) {
         add(&self.decode_ns, bounded(started.elapsed().as_nanos()));
     }
@@ -47,11 +182,18 @@ impl Accumulators {
         add(&self.store_commit_ns, bounded(started.elapsed().as_nanos()));
         if succeeded {
             add(&self.store_commits, 1);
+            if let Some(phases) = self.phases.get() {
+                record_latest(&phases.final_commit_ms, phase_elapsed_ms(phases.started));
+            }
         }
     }
 
     pub(crate) fn claimed(&self, leases: usize) {
-        add(&self.claims, u64::try_from(leases).unwrap_or(u64::MAX));
+        let leases = match u64::try_from(leases) {
+            Ok(value) if value != u64::MAX => value,
+            _ => u64::MAX,
+        };
+        add(&self.claims, leases);
     }
 
     pub(crate) fn skipped_children(&self, count: u64) {
@@ -65,9 +207,94 @@ impl Accumulators {
         metrics.pages = metrics.store_commits;
         metrics.claims = self.claims.load(Ordering::Relaxed);
         metrics.child_requests_skipped = self.child_requests_skipped.load(Ordering::Relaxed);
+        metrics.phase_timing = phase_snapshot(&self.phases);
+        metrics.slowest_scopes = slowest_scopes(&self.scope_calls);
     }
 }
 
+fn phase_snapshot(phases: &OnceLock<PhaseInstants>) -> Option<SweepPhaseTiming> {
+    let phases = phases.get()?;
+    Some(SweepPhaseTiming {
+        catalog_loaded_ms: phases.catalog_loaded_ms,
+        first_aws_request_ms: phase_value(&phases.first_aws_request_ms),
+        last_aws_response_ms: phase_value(&phases.last_aws_response_ms),
+        final_commit_ms: phase_value(&phases.final_commit_ms),
+        exit_ms: match phase_value(&phases.exit_ms) {
+            Some(value) => value,
+            None => phase_elapsed_ms(phases.started),
+        },
+    })
+}
+
+fn phase_value(value: &AtomicU64) -> Option<u64> {
+    let value = value.load(Ordering::Relaxed);
+    (value != PHASE_NOT_RECORDED).then_some(value)
+}
+
+/// `fetch_max` would never move a slot off its `u64::MAX` "not recorded" sentinel.
+fn record_latest(slot: &AtomicU64, value: u64) {
+    let mut current = slot.load(Ordering::Relaxed);
+    while current == PHASE_NOT_RECORDED || current < value {
+        match slot.compare_exchange_weak(current, value, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => return,
+            Err(seen) => current = seen,
+        }
+    }
+}
+
+fn phase_elapsed_ms(started: Instant) -> u64 {
+    bounded(started.elapsed().as_millis())
+}
+
+fn slowest_scopes(scope_calls: &Mutex<HashMap<String, ScopeTotals>>) -> Vec<SlowScopeMetric> {
+    let calls = lock(scope_calls);
+    let mut heap: BinaryHeap<Reverse<HeapScope>> = BinaryHeap::with_capacity(SLOW_SCOPE_LIMIT);
+    calls.iter().for_each(|(key, totals)| {
+        let replace = heap.len() < SLOW_SCOPE_LIMIT
+            || match heap.peek() {
+                None => true,
+                Some(Reverse(slowest)) => {
+                    (totals.wall_ns, key.as_str()) > (slowest.wall_ns, slowest.key.as_str())
+                }
+            };
+        if replace {
+            let candidate = HeapScope {
+                wall_ns: totals.wall_ns,
+                key: key.clone(),
+                pages: totals.pages,
+                retries: totals.retries,
+            };
+            if heap.len() == SLOW_SCOPE_LIMIT {
+                if heap.pop().is_some() {
+                    heap.push(Reverse(candidate));
+                }
+            } else {
+                heap.push(Reverse(candidate));
+            }
+        }
+    });
+    heap.into_sorted_vec()
+        .into_iter()
+        .filter_map(|Reverse(scope)| {
+            let mut fields = scope.key.split('\0');
+            Some(SlowScopeMetric {
+                service: fields.next()?.to_owned(),
+                operation: fields.next()?.to_owned(),
+                region: fields.next()?.to_owned(),
+                wall_ns: scope.wall_ns,
+                pages: scope.pages,
+                retries: scope.retries,
+            })
+        })
+        .collect()
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    match mutex.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    }
+}
 pub(crate) fn complete(
     metrics: &mut SweepMetrics,
     counters: &Accumulators,
@@ -82,6 +309,11 @@ pub(crate) fn complete(
         metrics.requests_sent = Some(transport.requests_sent);
         metrics.bytes_read = Some(transport.bytes_read);
         metrics.request_errors = Some(transport.request_errors);
+        metrics.connections_opened = Some(transport.connections_opened);
+        metrics.requests_reused = Some(transport.requests_reused);
+        metrics.http2_requests = Some(transport.http2_requests);
+        metrics.handshake_ns = Some(transport.handshake_ns);
+        metrics.hosts = Some(transport.hosts);
     }
     if let Some((user, system, rss)) = process::snapshot() {
         metrics.cpu_user_ms = user;
@@ -93,6 +325,9 @@ pub(crate) fn complete(
 
 pub(crate) fn elapsed_ms(started: Instant) -> u64 {
     bounded(started.elapsed().as_millis())
+}
+pub(crate) fn elapsed_ns(started: Instant) -> u64 {
+    bounded(started.elapsed().as_nanos())
 }
 
 fn bounded(value: u128) -> u64 {
@@ -106,4 +341,38 @@ fn add(counter: &AtomicU64, amount: u64) {
     counter.update(Ordering::Relaxed, Ordering::Relaxed, |value| {
         value.saturating_add(amount)
     });
+}
+
+#[cfg(test)]
+mod scope_timing_tests {
+    use super::{slowest_scopes, Accumulators};
+
+    #[test]
+    fn scope_timings_aggregate_calls_and_keep_only_the_slowest_ten() {
+        let metrics = Accumulators::default();
+        (0_u64..12).for_each(|index| {
+            metrics.record_scope_call(
+                "ec2",
+                &format!("operation-{index}"),
+                "us-east-1",
+                index.saturating_mul(100),
+                1,
+                index,
+            );
+        });
+        metrics.record_scope_call("ec2", "operation-11", "us-east-1", 50, 1, 1);
+        let slowest = slowest_scopes(&metrics.scope_calls);
+        assert_eq!(slowest.len(), 10);
+        assert_eq!(
+            slowest.first().map(|scope| scope.operation.as_str()),
+            Some("operation-11")
+        );
+        assert_eq!(
+            slowest.last().map(|scope| scope.operation.as_str()),
+            Some("operation-2")
+        );
+        assert_eq!(slowest.first().map(|scope| scope.wall_ns), Some(1_150));
+        assert_eq!(slowest.first().map(|scope| scope.pages), Some(2));
+        assert_eq!(slowest.first().map(|scope| scope.retries), Some(12));
+    }
 }

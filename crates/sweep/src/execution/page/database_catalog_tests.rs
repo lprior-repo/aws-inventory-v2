@@ -1,6 +1,6 @@
 use super::*;
 use crate::execution::test_transport::{Resources, TestResult};
-use catalog_tool::{classes::DenyList, kind_map, overlay, runtime_catalog, smithy};
+use catalog_tool::{classes::DenyList, endpoints, kind_map, overlay, runtime_catalog, smithy};
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
     inventory::{AccountId, OperationId, Region, RegionId, ScopeKey, ServiceId},
@@ -113,10 +113,7 @@ fn compile_catalog(address: SocketAddr) -> TestResult<Vec<u8>> {
             })
             .collect::<TestResult<Vec<_>>>()?;
         policies.push(overlay::ServiceOverlay::new(service, selected)?);
-        endpoint_map.insert(
-            service.to_owned(),
-            crate::execution::test_catalog::loopback_endpoint(service, address)?,
-        );
+        endpoint_map.insert(service.to_owned(), database_endpoint(service, address)?);
     }
     let checked = overlay::check_policies(source.path(), &policies, &DenyList::builtin())?;
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -132,6 +129,38 @@ fn compile_catalog(address: SocketAddr) -> TestResult<Vec<u8>> {
         &kinds,
         &endpoint_map,
     )?)
+}
+
+fn database_endpoint(
+    service: &str,
+    address: SocketAddr,
+) -> TestResult<endpoints::VerifiedEndpoint> {
+    let auth = |region| {
+        serde_json::json!({"authSchemes":[{
+            "name":"sigv4", "signingName":"rds", "signingRegion":region
+        }]})
+    };
+    let regional = format!("http://{address}/{service}/{{Region}}");
+    let global = format!("http://{address}/{service}/global");
+    let document = serde_json::json!({"version":"1.0", "parameters":{"Region":{"type":"string"}},
+    "rules":[
+        {"type":"endpoint", "conditions":[{"fn":"isSet","argv":[{"ref":"Region"}]}],
+         "endpoint":{"url":regional, "properties":auth("{Region}")}},
+        {"type":"endpoint", "conditions":[],
+         "endpoint":{"url":global, "properties":auth("us-east-1")}}
+    ]});
+    let rules = endpoints::RuleSet::parse(Path::new("database-endpoints.json"), &document)?;
+    let cases: Vec<endpoints::Case> = serde_json::from_value(serde_json::json!([
+        {"params":{"Region":"us-east-1"}, "expect":{"endpoint":{
+            "url":format!("http://{address}/{service}/us-east-1"), "properties":auth("us-east-1")}}},
+        {"params":{"Region":"us-west-2"}, "expect":{"endpoint":{
+            "url":format!("http://{address}/{service}/us-west-2"), "properties":auth("us-west-2")}}},
+        {"params":{}, "expect":{"endpoint":{"url":global, "properties":auth("us-east-1")}}}
+    ]))?;
+    rules
+        .run_cases(&cases)?
+        .verified_endpoint(Some("rds"))
+        .map_err(|error| format!("database endpoint evidence failed: {error:?}").into())
 }
 
 fn namespaces(catalog: &RuntimeCatalog<'_>) -> TestResult<BTreeMap<String, String>> {
@@ -256,16 +285,16 @@ async fn read_request(socket: &mut TcpStream) -> Result<(String, String), String
 }
 
 fn request_service(headers: &str) -> Result<&str, String> {
-    let authorization = request_header(headers, "authorization")?;
-    let scope = authorization
-        .split("Credential=")
-        .nth(1)
-        .and_then(|value| value.split(',').next())
-        .ok_or("SigV4 credential absent")?;
-    scope
-        .split('/')
-        .nth(3)
-        .ok_or_else(|| "SigV4 service absent".to_owned())
+    let target = headers
+        .lines()
+        .next()
+        .and_then(|line| line.split_whitespace().nth(1))
+        .ok_or_else(|| "request target absent".to_owned())?;
+    target
+        .strip_prefix('/')
+        .and_then(|path| path.split('/').next())
+        .filter(|service| !service.is_empty())
+        .ok_or_else(|| "database service route absent".to_owned())
 }
 
 fn request_action(body: &str) -> Result<&str, String> {
@@ -298,23 +327,11 @@ fn query_response(service: &str, operation: &str, namespace: &str) -> String {
 
 fn cluster_items(service: &str) -> String {
     let rows = match service {
-        "rds" => vec![
-            (
-                "rds-cluster-1",
-                "arn:aws:rds:us-east-1:123456789012:cluster:rds-1",
-                "postgres",
-            ),
-            (
-                "docdb-cluster-1",
-                "arn:aws:rds:us-east-1:123456789012:cluster:docdb-1",
-                "docdb",
-            ),
-            (
-                "neptune-cluster-1",
-                "arn:aws:rds:us-east-1:123456789012:cluster:neptune-1",
-                "neptune",
-            ),
-        ],
+        "rds" => vec![(
+            "rds-cluster-1",
+            "arn:aws:rds:us-east-1:123456789012:cluster:rds-1",
+            "postgres",
+        )],
         "docdb" => vec![(
             "docdb-cluster-1",
             "arn:aws:rds:us-east-1:123456789012:cluster:docdb-1",
@@ -339,11 +356,8 @@ fn cluster_items(service: &str) -> String {
 
 fn instance_items(service: &str) -> String {
     let rows = match service {
-        "rds" | "docdb" => vec![
-            ("dbi-rds-1", "rds-1", "postgres"),
-            ("dbi-docdb-1", "docdb-1", "docdb"),
-            ("dbi-neptune-1", "neptune-1", "neptune"),
-        ],
+        "rds" => vec![("dbi-rds-1", "rds-1", "postgres")],
+        "docdb" => vec![("dbi-docdb-1", "docdb-1", "docdb")],
         "neptune" => vec![("dbi-neptune-1", "neptune-1", "neptune")],
         _ => Vec::new(),
     };

@@ -30,8 +30,8 @@ run_candidate() {
         cd -- "$repo_root"
         INVENTORY_FLEET_PROBE_BINARY="$binary" \
             cargo run --locked -p inventory-harness --bin inventory-harness -- \
-            postgres fixture -- cargo test --locked --features fleet --test fleet_e2e \
-            fleet_throughput_probe -- --ignored --exact --test-threads=1 --nocapture
+            postgres fixture -- cargo test --locked --features fleet --test integration \
+            fleet_e2e::fleet_throughput_probe -- --ignored --exact --test-threads=1 --nocapture
     ) >"$results/$label.log" 2>&1; then
         status=0
     else

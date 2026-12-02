@@ -10,11 +10,11 @@ inventory-core.workspace = true
 inventory-sdk-runtime = { path = "../sdk-runtime" }
 aws-smithy-types = "1"
 num-traits = "0.2"
-aws-sdk-waf = { version = "=1.123.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-wafregional = { version = "=1.125.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-wafv2 = { version = "=1.146.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-wellarchitected = { version = "=1.126.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-wickr = { version = "=1.34.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-waf = { version = "=1.123.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-wafregional = { version = "=1.125.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-wafv2 = { version = "=1.146.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-wellarchitected = { version = "=1.126.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-wickr = { version = "=1.34.0", default-features = false, features = ["rt-tokio"] }
 
 [lints]
 workspace = true

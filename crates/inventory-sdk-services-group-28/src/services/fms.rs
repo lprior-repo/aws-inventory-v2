@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetNotificationChannel" | "get_notification_channel" => op_get_notification_channel::invoke(context, input).await,
-        "ListAppsLists" | "list_apps_lists" => op_list_apps_lists::invoke(context, input).await,
-        "ListPolicies" | "list_policies" => op_list_policies::invoke(context, input).await,
-        "ListProtocolsLists" | "list_protocols_lists" => op_list_protocols_lists::invoke(context, input).await,
-        "ListResourceSetResources" | "list_resource_set_resources" => op_list_resource_set_resources::invoke(context, input).await,
-        "ListResourceSets" | "list_resource_sets" => op_list_resource_sets::invoke(context, input).await,
+        "GetNotificationChannel" | "get_notification_channel" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_notification_channel::invoke(context, input)); future.await }
+        "ListAppsLists" | "list_apps_lists" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_apps_lists::invoke(context, input)); future.await }
+        "ListPolicies" | "list_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_policies::invoke(context, input)); future.await }
+        "ListProtocolsLists" | "list_protocols_lists" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_protocols_lists::invoke(context, input)); future.await }
+        "ListResourceSetResources" | "list_resource_set_resources" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_resource_set_resources::invoke(context, input)); future.await }
+        "ListResourceSets" | "list_resource_sets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_resource_sets::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "fms"))),
     }
 }

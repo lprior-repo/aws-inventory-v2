@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateProfile" | "create_profile" => op_create_profile::invoke(context, input).await,
-        "CreateReviewTemplate" | "create_review_template" => op_create_review_template::invoke(context, input).await,
-        "CreateWorkload" | "create_workload" => op_create_workload::invoke(context, input).await,
-        "ImportLens" | "import_lens" => op_import_lens::invoke(context, input).await,
+        "CreateProfile" | "create_profile" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_profile::invoke(context, input)); future.await }
+        "CreateReviewTemplate" | "create_review_template" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_review_template::invoke(context, input)); future.await }
+        "CreateWorkload" | "create_workload" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_workload::invoke(context, input)); future.await }
+        "ImportLens" | "import_lens" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_import_lens::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "wellarchitected"))),
     }
 }

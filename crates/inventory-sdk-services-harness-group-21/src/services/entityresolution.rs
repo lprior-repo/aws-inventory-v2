@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateIdMappingWorkflow" | "create_id_mapping_workflow" => op_create_id_mapping_workflow::invoke(context, input).await,
-        "CreateMatchingWorkflow" | "create_matching_workflow" => op_create_matching_workflow::invoke(context, input).await,
-        "CreateSchemaMapping" | "create_schema_mapping" => op_create_schema_mapping::invoke(context, input).await,
-        "StartMatchingJob" | "start_matching_job" => op_start_matching_job::invoke(context, input).await,
+        "CreateIdMappingWorkflow" | "create_id_mapping_workflow" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_id_mapping_workflow::invoke(context, input)); future.await }
+        "CreateMatchingWorkflow" | "create_matching_workflow" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_matching_workflow::invoke(context, input)); future.await }
+        "CreateSchemaMapping" | "create_schema_mapping" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_schema_mapping::invoke(context, input)); future.await }
+        "StartMatchingJob" | "start_matching_job" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_start_matching_job::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "entityresolution"))),
     }
 }

@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListApplicationStates" | "list_application_states" => op_list_application_states::invoke(context, input).await,
-        "ListProgressUpdateStreams" | "list_progress_update_streams" => op_list_progress_update_streams::invoke(context, input).await,
+        "ListApplicationStates" | "list_application_states" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_application_states::invoke(context, input)); future.await }
+        "ListProgressUpdateStreams" | "list_progress_update_streams" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_progress_update_streams::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "migration-hub"))),
     }
 }

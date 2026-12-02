@@ -23,7 +23,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateRequesterGateway" | "create_requester_gateway" => op_create_requester_gateway::invoke(context, input).await,
+        "CreateRequesterGateway" | "create_requester_gateway" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_requester_gateway::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "rtbfabric"))),
     }
 }

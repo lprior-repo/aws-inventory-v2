@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListActivityTypes" | "list_activity_types" => op_list_activity_types::invoke(context, input).await,
-        "ListDomains" | "list_domains" => op_list_domains::invoke(context, input).await,
-        "ListWorkflowTypes" | "list_workflow_types" => op_list_workflow_types::invoke(context, input).await,
+        "ListActivityTypes" | "list_activity_types" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_activity_types::invoke(context, input)); future.await }
+        "ListDomains" | "list_domains" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_domains::invoke(context, input)); future.await }
+        "ListWorkflowTypes" | "list_workflow_types" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_workflow_types::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "swf"))),
     }
 }

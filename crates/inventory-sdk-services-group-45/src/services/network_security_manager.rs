@@ -37,14 +37,14 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetDeployment" | "get_deployment" => op_get_deployment::invoke(context, input).await,
-        "GetPolicy" | "get_policy" => op_get_policy::invoke(context, input).await,
-        "GetRule" | "get_rule" => op_get_rule::invoke(context, input).await,
-        "GetScope" | "get_scope" => op_get_scope::invoke(context, input).await,
-        "ListDeployments" | "list_deployments" => op_list_deployments::invoke(context, input).await,
-        "ListPolicies" | "list_policies" => op_list_policies::invoke(context, input).await,
-        "ListRules" | "list_rules" => op_list_rules::invoke(context, input).await,
-        "ListScopes" | "list_scopes" => op_list_scopes::invoke(context, input).await,
+        "GetDeployment" | "get_deployment" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_deployment::invoke(context, input)); future.await }
+        "GetPolicy" | "get_policy" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_policy::invoke(context, input)); future.await }
+        "GetRule" | "get_rule" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_rule::invoke(context, input)); future.await }
+        "GetScope" | "get_scope" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_scope::invoke(context, input)); future.await }
+        "ListDeployments" | "list_deployments" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_deployments::invoke(context, input)); future.await }
+        "ListPolicies" | "list_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_policies::invoke(context, input)); future.await }
+        "ListRules" | "list_rules" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_rules::invoke(context, input)); future.await }
+        "ListScopes" | "list_scopes" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_scopes::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "network-security-manager"))),
     }
 }

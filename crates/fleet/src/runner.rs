@@ -258,6 +258,8 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
             pool_idle_per_host: None,
             slice_timeout_secs: None,
             max_page_size: budget.max_page_size,
+            catalog_loaded_ms: 0,
+            phase_origin: None,
         }
     }
 }

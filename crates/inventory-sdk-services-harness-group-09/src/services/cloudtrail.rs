@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateChannel" | "create_channel" => op_create_channel::invoke(context, input).await,
-        "CreateDashboard" | "create_dashboard" => op_create_dashboard::invoke(context, input).await,
-        "CreateEventDataStore" | "create_event_data_store" => op_create_event_data_store::invoke(context, input).await,
-        "CreateTrail" | "create_trail" => op_create_trail::invoke(context, input).await,
-        "StartImport" | "start_import" => op_start_import::invoke(context, input).await,
+        "CreateChannel" | "create_channel" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_channel::invoke(context, input)); future.await }
+        "CreateDashboard" | "create_dashboard" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_dashboard::invoke(context, input)); future.await }
+        "CreateEventDataStore" | "create_event_data_store" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_event_data_store::invoke(context, input)); future.await }
+        "CreateTrail" | "create_trail" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_trail::invoke(context, input)); future.await }
+        "StartImport" | "start_import" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_start_import::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "cloudtrail"))),
     }
 }

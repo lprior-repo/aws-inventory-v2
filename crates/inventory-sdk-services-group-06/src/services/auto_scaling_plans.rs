@@ -23,7 +23,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeScalingPlans" | "describe_scaling_plans" => op_describe_scaling_plans::invoke(context, input).await,
+        "DescribeScalingPlans" | "describe_scaling_plans" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_scaling_plans::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "auto-scaling-plans"))),
     }
 }

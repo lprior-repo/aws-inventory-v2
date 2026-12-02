@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListGeofenceCollections" | "list_geofence_collections" => op_list_geofence_collections::invoke(context, input).await,
-        "ListMaps" | "list_maps" => op_list_maps::invoke(context, input).await,
-        "ListPlaceIndexes" | "list_place_indexes" => op_list_place_indexes::invoke(context, input).await,
-        "ListRouteCalculators" | "list_route_calculators" => op_list_route_calculators::invoke(context, input).await,
-        "ListTrackers" | "list_trackers" => op_list_trackers::invoke(context, input).await,
+        "ListGeofenceCollections" | "list_geofence_collections" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_geofence_collections::invoke(context, input)); future.await }
+        "ListMaps" | "list_maps" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_maps::invoke(context, input)); future.await }
+        "ListPlaceIndexes" | "list_place_indexes" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_place_indexes::invoke(context, input)); future.await }
+        "ListRouteCalculators" | "list_route_calculators" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_route_calculators::invoke(context, input)); future.await }
+        "ListTrackers" | "list_trackers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_trackers::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "location"))),
     }
 }

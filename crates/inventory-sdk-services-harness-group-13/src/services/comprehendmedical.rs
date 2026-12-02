@@ -24,8 +24,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "StartEntitiesDetectionV2Job" | "start_entities_detection_v2_job" => op_start_entities_detection_v2_job::invoke(context, input).await,
-        "StartPHIDetectionJob" | "start_phi_detection_job" => op_start_phi_detection_job::invoke(context, input).await,
+        "StartEntitiesDetectionV2Job" | "start_entities_detection_v2_job" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_start_entities_detection_v2_job::invoke(context, input)); future.await }
+        "StartPHIDetectionJob" | "start_phi_detection_job" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_start_phi_detection_job::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "comprehendmedical"))),
     }
 }

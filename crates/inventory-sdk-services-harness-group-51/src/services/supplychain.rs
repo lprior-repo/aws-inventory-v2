@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateDataLakeDataset" | "create_data_lake_dataset" => op_create_data_lake_dataset::invoke(context, input).await,
-        "CreateDataLakeNamespace" | "create_data_lake_namespace" => op_create_data_lake_namespace::invoke(context, input).await,
-        "CreateInstance" | "create_instance" => op_create_instance::invoke(context, input).await,
+        "CreateDataLakeDataset" | "create_data_lake_dataset" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_data_lake_dataset::invoke(context, input)); future.await }
+        "CreateDataLakeNamespace" | "create_data_lake_namespace" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_data_lake_namespace::invoke(context, input)); future.await }
+        "CreateInstance" | "create_instance" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_instance::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "supplychain"))),
     }
 }

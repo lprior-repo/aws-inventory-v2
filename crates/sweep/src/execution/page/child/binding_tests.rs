@@ -1,5 +1,3 @@
-use crate::sdk_test_support::production_fields;
-
 use crate::consumer_fixture as native;
 use crate::test_bindings as synthetic;
 mod native_pages;
@@ -30,13 +28,18 @@ fn given_region_list_when_roots_are_routed_then_request_record_uses_actual_reque
         let routed = routing::request_region(plan, &region, &home, None)?;
         let base = input::root_bindings(plan, None, Some(&Region::Regional(routed.clone())))?;
         let request = input::merge_input(&base, &[])?;
-        let fields = production_fields()?;
-        let regions = production_key(&fields, "Regions")?;
-        let Some(ValueRef::List(actual)) = request.root().get_field(match regions {
-            Key::Field(field) => field,
-            Key::Name(_) => return Err("region field must use its catalog ID".into()),
-        })?
-        else {
+        let binding = plan
+            .bindings()
+            .iter()
+            .find(|binding| {
+                matches!(
+                    &binding.source,
+                    inventory_core::catalog::runtime::BindingSource::RegionList
+                )
+            })
+            .ok_or("region list binding missing")?;
+        let field = binding.path.first().ok_or("region list path missing")?;
+        let Some(ValueRef::List(actual)) = request.root().get_field(*field)? else {
             return Err("region list missing from request".into());
         };
         assert_eq!(actual.count()?, 1);
@@ -142,7 +145,7 @@ fn given_a_kinesis_stream_when_building_mapped_config_input_then_only_its_arn_id
         .lookup("kinesis-video", "DescribeMappedResourceConfiguration")
         .ok_or("child")?;
     let arn = "arn:aws:kinesisvideo:us-east-1:123456789012:stream/inventory/1";
-    let field_registry = production_fields()?;
+    let field_registry = compiled.fields;
     let stream = Value::Map(BTreeMap::from([
         (
             production_key(&field_registry, "StreamARN")?,

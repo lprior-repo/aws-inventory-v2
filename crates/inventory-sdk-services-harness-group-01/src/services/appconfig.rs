@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateApplication" | "create_application" => op_create_application::invoke(context, input).await,
-        "CreateConfigurationProfile" | "create_configuration_profile" => op_create_configuration_profile::invoke(context, input).await,
-        "CreateEnvironment" | "create_environment" => op_create_environment::invoke(context, input).await,
-        "CreateExperimentDefinition" | "create_experiment_definition" => op_create_experiment_definition::invoke(context, input).await,
-        "CreateExtension" | "create_extension" => op_create_extension::invoke(context, input).await,
-        "CreateExtensionAssociation" | "create_extension_association" => op_create_extension_association::invoke(context, input).await,
+        "CreateApplication" | "create_application" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_application::invoke(context, input)); future.await }
+        "CreateConfigurationProfile" | "create_configuration_profile" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_configuration_profile::invoke(context, input)); future.await }
+        "CreateEnvironment" | "create_environment" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_environment::invoke(context, input)); future.await }
+        "CreateExperimentDefinition" | "create_experiment_definition" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_experiment_definition::invoke(context, input)); future.await }
+        "CreateExtension" | "create_extension" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_extension::invoke(context, input)); future.await }
+        "CreateExtensionAssociation" | "create_extension_association" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_extension_association::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "appconfig"))),
     }
 }

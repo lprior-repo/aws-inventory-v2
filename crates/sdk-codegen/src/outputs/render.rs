@@ -1,3 +1,4 @@
+use super::deprecation_attribute;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::model::{CodegenError, FieldModel, OperationModel, ServiceModel, ShapeModel};
@@ -363,20 +364,53 @@ fn emit_shape_chunk(
 }
 
 fn emit_operation(operation: &OperationModel, plan: &HelperPlan) -> Result<String, CodegenError> {
+    let has_fields = !operation.output.fields.is_empty();
+    let deprecated = operation.output.deprecated && has_fields
+        || operation.output.fields.iter().any(|field| field.deprecated);
+    let deprecation = deprecation_attribute(deprecated);
     let excluded_fields = format!("&{:?}", operation.excluded_fields);
-    let mut source = format!(
-        "pub(super) fn convert_{}(output: &{}, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {{\n",
-        operation.method, operation.output.sdk_type
-    );
-    source.push_str(&format!(
-        "    let excluded_fields: &[u32] = {excluded_fields};\n"
-    ));
-    source.push_str("    let mut fields = std::collections::BTreeMap::new();\n");
-    operation
-        .output
-        .fields
-        .iter()
-        .try_for_each(|field| emit_field(field, "output", "fields", 1, true, plan, &mut source))?;
+    let has_presence =
+        !operation.snapshot_source_fields.is_empty() || operation.completion_flag_field.is_some();
+    let presence_parameter = if has_presence {
+        ", presence: &inventory_sdk_runtime::WirePresence"
+    } else {
+        ""
+    };
+    let mut source = if has_fields {
+        format!(
+            "{deprecation}pub(super) fn convert_{}(output: &{}, exclusions: &inventory_core::record::MemberExclusions{presence_parameter}) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {{\n    let excluded_fields: &[u32] = {excluded_fields};\n    let mut fields = std::collections::BTreeMap::new();\n",
+            operation.method, operation.output.sdk_type
+        )
+    } else {
+        format!(
+            "{deprecation}pub(super) fn convert_{}() -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {{\n    let fields = std::collections::BTreeMap::new();\n",
+            operation.method
+        )
+    };
+    operation.output.fields.iter().try_for_each(|field| {
+        let has_wire_presence = operation.snapshot_source_fields.contains(&field.name)
+            || operation.completion_flag_field.as_ref() == Some(&field.name);
+        let mut field_source = String::new();
+        let indent = if has_wire_presence { 2 } else { 1 };
+        emit_field(
+            field,
+            "output",
+            "fields",
+            indent,
+            true,
+            plan,
+            &mut field_source,
+        )?;
+        if has_wire_presence {
+            source.push_str(&format!(
+                "    if presence.contains({:?}) {{\n{field_source}    }}\n",
+                field.name
+            ));
+        } else {
+            source.push_str(&field_source);
+        }
+        Ok::<(), CodegenError>(())
+    })?;
     source.push_str(
         "    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)\n}\n\n",
     );
@@ -408,8 +442,18 @@ fn emit_shape(shape: &ShapeModel, plan: &HelperPlan) -> Result<String, CodegenEr
     } else {
         ""
     };
+    let chunked = plan.shape_chunk_modules_by_shape.contains_key(&shape.name);
+    let deprecated =
+        shape.deprecated || !chunked && shape.members.iter().any(|field| field.deprecated);
+    let deprecation = deprecation_attribute(deprecated);
+    let value_parameter =
+        if shape.kind == "unit" || shape.kind == "structure" && shape.members.is_empty() {
+            "_value"
+        } else {
+            "value"
+        };
     let mut source = format!(
-        "pub(crate) fn {function}(value: &{input_type}, depth: usize{context_parameters}) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {{\n\
+        "{deprecation}pub(crate) fn {function}({value_parameter}: &{input_type}, depth: usize{context_parameters}) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {{\n\
          \x20   if depth > inventory_core::record::MAX_DEPTH {{\n\
          \x20       return Err(inventory_sdk_runtime::SdkServiceError::invalid_input(\"output nesting exceeds record depth limit\"));\n\
          \x20   }}\n",
@@ -439,13 +483,10 @@ fn emit_structure(
         return emit_chunked_structure(shape, modules, source);
     }
     if shape.members.is_empty() {
-        source.push_str("    drop(value);\n");
-    }
-    source.push_str(if shape.members.is_empty() {
-        "    let fields = std::collections::BTreeMap::new();\n"
+        source.push_str("    let fields = std::collections::BTreeMap::new();\n");
     } else {
-        "    let mut fields = std::collections::BTreeMap::new();\n"
-    });
+        source.push_str("    let mut fields = std::collections::BTreeMap::new();\n");
+    }
     if shape.members.iter().any(|field| !is_string_field(field)) {
         source.push_str("    let next_depth = depth.checked_add(1).ok_or_else(|| inventory_sdk_runtime::SdkServiceError::invalid_input(\"output nesting depth overflow\"))?;\n");
     }
@@ -499,8 +540,10 @@ fn emit_structure_chunk(
     } else {
         ""
     };
+    let deprecation =
+        deprecation_attribute(shape.deprecated || members.iter().any(|field| field.deprecated));
     let mut source = format!(
-        "pub(crate) fn insert_fields(value: &{}, fields: &mut std::collections::BTreeMap<inventory_core::record::Key, inventory_core::record::Value>{depth_parameter}, exclusions: &inventory_core::record::MemberExclusions, excluded_fields: &[u32]) -> Result<(), inventory_sdk_runtime::SdkServiceError> {{\n",
+        "{deprecation}pub(crate) fn insert_fields(value: &{}, fields: &mut std::collections::BTreeMap<inventory_core::record::Key, inventory_core::record::Value>{depth_parameter}, exclusions: &inventory_core::record::MemberExclusions, excluded_fields: &[u32]) -> Result<(), inventory_sdk_runtime::SdkServiceError> {{\n",
         shape.sdk_type
     );
     members
@@ -558,8 +601,10 @@ fn emit_union_chunk(
     members: &[FieldModel],
     plan: &HelperPlan,
 ) -> Result<String, CodegenError> {
+    let deprecation =
+        deprecation_attribute(shape.deprecated || members.iter().any(|field| field.deprecated));
     let mut source = format!(
-        "pub(crate) fn convert(value: &{}, next_depth: usize, exclusions: &inventory_core::record::MemberExclusions, excluded_fields: &[u32]) -> Result<Option<inventory_core::record::Value>, inventory_sdk_runtime::SdkServiceError> {{\n    match value {{\n",
+        "{deprecation}pub(crate) fn convert(value: &{}, next_depth: usize, exclusions: &inventory_core::record::MemberExclusions, excluded_fields: &[u32]) -> Result<Option<inventory_core::record::Value>, inventory_sdk_runtime::SdkServiceError> {{\n    match value {{\n",
         shape.sdk_type
     );
     members.iter().try_for_each(|field| {
@@ -706,7 +751,7 @@ fn emit_scalar(
         return Ok(());
     }
     if shape.kind == "unit" {
-        source.push_str("    drop(value);\n    Ok(inventory_core::record::Value::Null)\n");
+        source.push_str("    Ok(inventory_core::record::Value::Null)\n");
         return Ok(());
     }
 
@@ -936,43 +981,4 @@ fn document_converter() -> String {
          \x20   }}\n\
          }}\n\n"
     )
-}
-#[cfg(test)]
-pub(super) fn compile_rust_fixture(fixture: String) -> Result<(), Box<dyn std::error::Error>> {
-    use std::process::Command;
-
-    let directory = std::env::temp_dir().join(format!(
-        "aws-output-helper-fixture-{}-{:?}",
-        std::process::id(),
-        std::thread::current().id()
-    ));
-    std::fs::create_dir_all(&directory)?;
-    let source_path = directory.join("fixture.rs");
-    std::fs::write(&source_path, fixture)?;
-    let executable = directory.join("fixture-tests");
-    let compiled = Command::new("rustc")
-        .arg("--edition=2021")
-        .arg("--test")
-        .arg(&source_path)
-        .arg("-o")
-        .arg(&executable)
-        .output()?;
-    if !compiled.status.success() {
-        std::fs::remove_dir_all(&directory)?;
-        return Err(format!(
-            "rustc rejected emitted nested helper fixture: {}",
-            String::from_utf8_lossy(&compiled.stderr)
-        )
-        .into());
-    }
-    let tested = Command::new(executable).output()?;
-    std::fs::remove_dir_all(&directory)?;
-    if !tested.status.success() {
-        return Err(format!(
-            "emitted nested helper behavior failed: {}",
-            String::from_utf8_lossy(&tested.stderr)
-        )
-        .into());
-    }
-    Ok(())
 }

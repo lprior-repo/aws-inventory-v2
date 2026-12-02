@@ -86,12 +86,25 @@ pub struct ProjectionReport {
     pub rebuild_required: bool,
 }
 
-/// Fleet-wide observations; the official SDK transport does not expose socket handshakes or reuse.
+/// Fleet-wide SDK transport observations, shared by CLI and warm-job reports.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct TransportReport {
     pub requests_sent: u64,
     pub bytes_read: u64,
+    pub bytes_written: u64,
     pub request_errors: u64,
+    pub connections_opened: u64,
+    pub connections_closed: u64,
+    pub connections_open: u64,
+    pub requests_reused: u64,
+    pub http2_requests: u64,
+    pub handshake_ns: u64,
+    pub handshake_p99_ns: u64,
+    pub handshake_max_ns: u64,
+    pub timeouts: u64,
+    pub idle_pool_evictions: u64,
+    pub connection_admission_wait_ns: u64,
+    pub hosts: u64,
     pub successful_api_latency: SuccessfulApiLatencyReport,
 }
 
@@ -122,7 +135,22 @@ impl From<inventory_sdk_runtime::Statistics> for TransportReport {
         Self {
             requests_sent: value.requests_sent,
             bytes_read: value.bytes_read,
+            bytes_written: value.bytes_written,
             request_errors: value.request_errors,
+            connections_opened: value.connections_opened,
+            connections_closed: value.connections_closed,
+            connections_open: value
+                .connections_opened
+                .saturating_sub(value.connections_closed),
+            requests_reused: value.requests_reused,
+            http2_requests: value.http2_requests,
+            handshake_ns: value.handshake_ns,
+            handshake_p99_ns: value.handshake_p99_ns,
+            handshake_max_ns: value.handshake_max_ns,
+            timeouts: value.timeouts,
+            idle_pool_evictions: value.idle_pool_evictions,
+            connection_admission_wait_ns: value.connection_admission_wait_ns,
+            hosts: value.hosts,
             successful_api_latency: SuccessfulApiLatencyReport::default(),
         }
     }
@@ -232,8 +260,25 @@ mod tests {
     fn fleet_summary_serializes_latency_percentiles_and_top_services(
     ) -> Result<(), Box<dyn std::error::Error>> {
         let value = serde_json::to_value(report_with_telemetry()?)?;
-        assert_eq!(report_number(&value, "/transport/requests_sent")?, 100);
-        assert_eq!(report_number(&value, "/transport/request_errors")?, 3);
+        for (path, expected) in [
+            ("/transport/requests_sent", 100),
+            ("/transport/request_errors", 3),
+            ("/transport/bytes_written", 8_192),
+            ("/transport/connections_opened", 20),
+            ("/transport/connections_closed", 7),
+            ("/transport/connections_open", 13),
+            ("/transport/requests_reused", 80),
+            ("/transport/http2_requests", 90),
+            ("/transport/handshake_ns", 1_234),
+            ("/transport/handshake_p99_ns", 333),
+            ("/transport/handshake_max_ns", 444),
+            ("/transport/timeouts", 2),
+            ("/transport/idle_pool_evictions", 3),
+            ("/transport/connection_admission_wait_ns", 555),
+            ("/transport/hosts", 2),
+        ] {
+            assert_eq!(report_number(&value, path)?, expected);
+        }
         assert_eq!(
             report_number(&value, "/transport/successful_api_latency/overall/p999_ns")?,
             38
@@ -265,8 +310,20 @@ mod tests {
         let transport = TransportReport::from((
             inventory_sdk_runtime::Statistics {
                 requests_sent: 100,
+                bytes_read: 4_096,
+                bytes_written: 8_192,
                 request_errors: 3,
-                ..Default::default()
+                connections_opened: 20,
+                connections_closed: 7,
+                requests_reused: 80,
+                http2_requests: 90,
+                handshake_ns: 1_234,
+                handshake_p99_ns: 333,
+                handshake_max_ns: 444,
+                timeouts: 2,
+                idle_pool_evictions: 3,
+                connection_admission_wait_ns: 555,
+                hosts: 2,
             },
             inventory_sdk_runtime::ApiLatencySummary {
                 overall: inventory_sdk_runtime::LatencySummary {

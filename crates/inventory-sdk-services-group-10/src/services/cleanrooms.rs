@@ -47,19 +47,19 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetCollaboration" | "get_collaboration" => op_get_collaboration::invoke(context, input).await,
-        "GetConfiguredTable" | "get_configured_table" => op_get_configured_table::invoke(context, input).await,
-        "GetMembership" | "get_membership" => op_get_membership::invoke(context, input).await,
-        "ListAnalysisTemplates" | "list_analysis_templates" => op_list_analysis_templates::invoke(context, input).await,
-        "ListCollaborations" | "list_collaborations" => op_list_collaborations::invoke(context, input).await,
-        "ListConfiguredAudienceModelAssociations" | "list_configured_audience_model_associations" => op_list_configured_audience_model_associations::invoke(context, input).await,
-        "ListConfiguredTableAssociations" | "list_configured_table_associations" => op_list_configured_table_associations::invoke(context, input).await,
-        "ListConfiguredTables" | "list_configured_tables" => op_list_configured_tables::invoke(context, input).await,
-        "ListIdMappingTables" | "list_id_mapping_tables" => op_list_id_mapping_tables::invoke(context, input).await,
-        "ListIdNamespaceAssociations" | "list_id_namespace_associations" => op_list_id_namespace_associations::invoke(context, input).await,
-        "ListIntermediateTables" | "list_intermediate_tables" => op_list_intermediate_tables::invoke(context, input).await,
-        "ListMemberships" | "list_memberships" => op_list_memberships::invoke(context, input).await,
-        "ListPrivacyBudgetTemplates" | "list_privacy_budget_templates" => op_list_privacy_budget_templates::invoke(context, input).await,
+        "GetCollaboration" | "get_collaboration" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_collaboration::invoke(context, input)); future.await }
+        "GetConfiguredTable" | "get_configured_table" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_configured_table::invoke(context, input)); future.await }
+        "GetMembership" | "get_membership" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_membership::invoke(context, input)); future.await }
+        "ListAnalysisTemplates" | "list_analysis_templates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_analysis_templates::invoke(context, input)); future.await }
+        "ListCollaborations" | "list_collaborations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_collaborations::invoke(context, input)); future.await }
+        "ListConfiguredAudienceModelAssociations" | "list_configured_audience_model_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_configured_audience_model_associations::invoke(context, input)); future.await }
+        "ListConfiguredTableAssociations" | "list_configured_table_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_configured_table_associations::invoke(context, input)); future.await }
+        "ListConfiguredTables" | "list_configured_tables" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_configured_tables::invoke(context, input)); future.await }
+        "ListIdMappingTables" | "list_id_mapping_tables" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_id_mapping_tables::invoke(context, input)); future.await }
+        "ListIdNamespaceAssociations" | "list_id_namespace_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_id_namespace_associations::invoke(context, input)); future.await }
+        "ListIntermediateTables" | "list_intermediate_tables" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_intermediate_tables::invoke(context, input)); future.await }
+        "ListMemberships" | "list_memberships" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_memberships::invoke(context, input)); future.await }
+        "ListPrivacyBudgetTemplates" | "list_privacy_budget_templates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_privacy_budget_templates::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "cleanrooms"))),
     }
 }

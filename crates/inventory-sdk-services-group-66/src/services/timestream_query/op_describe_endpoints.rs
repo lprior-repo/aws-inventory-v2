@@ -1,5 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
+use std::time::Instant;
 
 fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
 
@@ -17,7 +18,7 @@ pub(super) fn convert_describe_endpoints(output: &aws_sdk_timestreamquery::opera
 
 
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
-    let client = super::client(context).await?;
+    let client = super::client_without_discovery(context)?;
     let builder = client.describe_endpoints();
 let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
 let allowed_field_ids: &[u32] = &[];
@@ -27,8 +28,12 @@ if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) =>
     let output = context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
-    }).await?;
-    let response = capture.take()?;
-    let record = convert_describe_endpoints(&output, &context.exclusions())?;
-    Ok(Page::new(record, response.headers, response.http_version))
+    }).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
+    let response = capture.take().map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
+    let conversion_started = Instant::now();
+    let record_result = convert_describe_endpoints(&output, &context.exclusions());
+    let conversion_ns = u64::try_from(conversion_started.elapsed().as_nanos()).map_or(u64::MAX, |value| value);
+    let decode_ns = capture.decode_ns().map(|sdk_ns| sdk_ns.saturating_add(conversion_ns));
+    let record = record_result.map_err(|error| error.with_decode_ns(decode_ns))?;
+    Ok(Page::new(record, response.headers, response.http_version).with_decode_ns(decode_ns))
 }

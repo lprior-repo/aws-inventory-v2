@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetNetwork" | "get_network" => op_get_network::invoke(context, input).await,
-        "ListBots" | "list_bots" => op_list_bots::invoke(context, input).await,
-        "ListNetworks" | "list_networks" => op_list_networks::invoke(context, input).await,
+        "GetNetwork" | "get_network" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_network::invoke(context, input)); future.await }
+        "ListBots" | "list_bots" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_bots::invoke(context, input)); future.await }
+        "ListNetworks" | "list_networks" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_networks::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "wickr"))),
     }
 }

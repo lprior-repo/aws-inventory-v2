@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeAccessPoints" | "describe_access_points" => op_describe_access_points::invoke(context, input).await,
-        "DescribeFileSystems" | "describe_file_systems" => op_describe_file_systems::invoke(context, input).await,
-        "DescribeMountTargets" | "describe_mount_targets" => op_describe_mount_targets::invoke(context, input).await,
-        "DescribeReplicationConfigurations" | "describe_replication_configurations" => op_describe_replication_configurations::invoke(context, input).await,
+        "DescribeAccessPoints" | "describe_access_points" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_access_points::invoke(context, input)); future.await }
+        "DescribeFileSystems" | "describe_file_systems" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_file_systems::invoke(context, input)); future.await }
+        "DescribeMountTargets" | "describe_mount_targets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_mount_targets::invoke(context, input)); future.await }
+        "DescribeReplicationConfigurations" | "describe_replication_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_replication_configurations::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "efs"))),
     }
 }

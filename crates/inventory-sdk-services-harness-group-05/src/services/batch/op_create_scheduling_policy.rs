@@ -1,5 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
+use std::time::Instant;
 
 fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
 
@@ -12,7 +13,7 @@ fn convert_quotashareidleresourceassignmentstrategy_51756f7461536861726549646c65
 fn convert_shareattributeslist_5368617265417474726962757465734c697374_19(value: &inventory_core::record::Value) -> Result<Vec<aws_sdk_batch::types::ShareAttributes>, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::List(values) => values.iter().map(convert_shareattributes_536861726541747472696275746573_15).collect::<Result<Vec<aws_sdk_batch::types::ShareAttributes>, inventory_sdk_runtime::SdkServiceError>>(), _ => Err(input_value_error("ShareAttributesList")) } }
 fn convert_shareattributes_536861726541747472696275746573_15(value: &inventory_core::record::Value) -> Result<aws_sdk_batch::types::ShareAttributes, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Map(members) => { let allowed_ids: &[u32] = &[45626, 48893]; if members.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("structure contains an unknown member")); } let builder = aws_sdk_batch::types::ShareAttributes::builder(); let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(45626).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_share_identifier(Some(convert_string_537472696e67_6(field_value)?)), None => return Err(input_value_error("missing required field shareIdentifier")), };
 let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(48893).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_weight_factor(Some(convert_float_466c6f6174_5(field_value)?)), None => builder, }; Ok(builder.build()) }, _ => Err(input_value_error("ShareAttributes")) } }
-fn convert_float_466c6f6174_5(value: &inventory_core::record::Value) -> Result<f32, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Float(value) => { let number = value.to_f64(); match number.to_string().parse::<f32>() { Ok(converted) if converted.is_finite() => Ok(converted), _ => Err(input_value_error("Float")) } }, _ => Err(input_value_error("Float")) } }
+fn convert_float_466c6f6174_5(value: &inventory_core::record::Value) -> Result<f32, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Float(value) => inventory_sdk_runtime::narrow_f32(value.to_f64()).ok_or_else(|| input_value_error("Float")), _ => Err(input_value_error("Float")) } }
 fn convert_string_537472696e67_6(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("String")) } }
 fn convert_tagristagsmap_546167726973546167734d6170_13(value: &inventory_core::record::Value) -> Result<std::collections::HashMap<String, String>, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Map(values) => values.iter().map(|(key, value)| { let key_value = match key { inventory_core::record::Key::Name(name) => inventory_core::record::Value::Text(name.clone()), inventory_core::record::Key::Field(_) => return Err(input_value_error("TagrisTagsMap")), }; Ok((convert_tagkey_5461674b6579_6(&key_value)?, convert_tagvalue_54616756616c7565_8(value)?)) }).collect::<Result<std::collections::HashMap<String, String>, inventory_sdk_runtime::SdkServiceError>>(), _ => Err(input_value_error("TagrisTagsMap")) } }
 fn convert_tagkey_5461674b6579_6(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("TagKey")) } }
@@ -46,8 +47,12 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
     let output = context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
-    }).await?;
-    let response = capture.take()?;
-    let record = convert_create_scheduling_policy(&output, &context.exclusions())?;
-    Ok(Page::new(record, response.headers, response.http_version))
+    }).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
+    let response = capture.take().map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
+    let conversion_started = Instant::now();
+    let record_result = convert_create_scheduling_policy(&output, &context.exclusions());
+    let conversion_ns = u64::try_from(conversion_started.elapsed().as_nanos()).map_or(u64::MAX, |value| value);
+    let decode_ns = capture.decode_ns().map(|sdk_ns| sdk_ns.saturating_add(conversion_ns));
+    let record = record_result.map_err(|error| error.with_decode_ns(decode_ns))?;
+    Ok(Page::new(record, response.headers, response.http_version).with_decode_ns(decode_ns))
 }

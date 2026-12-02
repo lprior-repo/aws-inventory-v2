@@ -23,7 +23,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "StartZonalShift" | "start_zonal_shift" => op_start_zonal_shift::invoke(context, input).await,
+        "StartZonalShift" | "start_zonal_shift" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_start_zonal_shift::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "arc-zonal-shift"))),
     }
 }

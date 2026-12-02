@@ -110,7 +110,6 @@ impl Scenario {
         assert_eq!(lease.scope().service().as_str(), "gamelift");
         assert_eq!(lease.scope().operation().as_str(), "ListContainerFleets");
         assert_eq!(lease.scope().parent(), None);
-        let _endpoint = routing::resolve(plan, &region)?;
         let actual = input::merge_input(&base, &fields)?;
         let body = crate::record::policy_gk_root_tests::cbor::response(plan, &body)?;
         let (sdk_page, wire) =

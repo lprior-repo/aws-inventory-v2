@@ -10,11 +10,11 @@ inventory-core.workspace = true
 inventory-sdk-runtime = { path = "../sdk-runtime" }
 aws-smithy-types = "1"
 num-traits = "0.2"
-aws-sdk-dsql = { version = "=1.84.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-dynamodb = { version = "=1.141.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-ec2 = { version = "=1.285.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-ecr = { version = "=1.144.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-ecrpublic = { version = "=1.127.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-dsql = { version = "=1.84.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-dynamodb = { version = "=1.141.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-ec2 = { version = "=1.285.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-ecr = { version = "=1.144.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-ecrpublic = { version = "=1.127.0", default-features = false, features = ["rt-tokio"] }
 
 [lints]
 workspace = true

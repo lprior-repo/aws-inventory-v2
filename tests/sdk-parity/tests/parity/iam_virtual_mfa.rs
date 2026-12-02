@@ -28,12 +28,8 @@ const FIRST_REQUEST_BODY: &str = "Action=ListVirtualMFADevices&Version=2010-05-0
 const SECOND_REQUEST_BODY: &str =
     "Action=ListVirtualMFADevices&Version=2010-05-08&Marker=fixture-marker-2";
 
-#[test]
-fn list_virtual_mfa_devices_drops_seed_and_qr_before_record_persistence() -> TestResult<()> {
-    run_with_stack(drops_seed_and_qr_body)
-}
-
-async fn drops_seed_and_qr_body() -> TestResult<()> {
+#[tokio::test]
+async fn list_virtual_mfa_devices_drops_seed_and_qr_before_record_persistence() -> TestResult<()> {
     let catalog_bytes = read_sdk_parity_catalog()?;
     let fields = virtual_mfa_fields(&catalog_bytes)?;
     let replay = replay_client()?;
@@ -52,12 +48,8 @@ async fn drops_seed_and_qr_body() -> TestResult<()> {
     Ok(())
 }
 
-#[test]
-fn list_virtual_mfa_devices_second_page_sends_marker_and_stays_redacted() -> TestResult<()> {
-    run_with_stack(second_page_body)
-}
-
-async fn second_page_body() -> TestResult<()> {
+#[tokio::test]
+async fn list_virtual_mfa_devices_second_page_sends_marker_and_stays_redacted() -> TestResult<()> {
     let catalog_bytes = read_sdk_parity_catalog()?;
     let fields = virtual_mfa_fields(&catalog_bytes)?;
     let (output_marker, input_marker) = marker_fields(&catalog_bytes)?;

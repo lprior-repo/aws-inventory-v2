@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateConfig" | "create_config" => op_create_config::invoke(context, input).await,
-        "CreateDataflowEndpointGroup" | "create_dataflow_endpoint_group" => op_create_dataflow_endpoint_group::invoke(context, input).await,
-        "CreateMissionProfile" | "create_mission_profile" => op_create_mission_profile::invoke(context, input).await,
-        "GetDataflowEndpointGroup" | "get_dataflow_endpoint_group" => op_get_dataflow_endpoint_group::invoke(context, input).await,
+        "CreateConfig" | "create_config" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_config::invoke(context, input)); future.await }
+        "CreateDataflowEndpointGroup" | "create_dataflow_endpoint_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_dataflow_endpoint_group::invoke(context, input)); future.await }
+        "CreateMissionProfile" | "create_mission_profile" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_mission_profile::invoke(context, input)); future.await }
+        "GetDataflowEndpointGroup" | "get_dataflow_endpoint_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_dataflow_endpoint_group::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "groundstation"))),
     }
 }

@@ -74,7 +74,7 @@ async fn exercise(case: Case, parents: [Parent; 2]) -> TestResult {
         .ok_or("root work missing")?;
     let (request, _) = scenario.request(root, &lease).await?;
     scenario.apply(&catalog, root, lease, &request,
-        json!({(cases::wire(&case, case.root_items)):parents.iter().map(|parent| parent.row.clone()).collect::<Vec<_>>()}), 2).await?;
+        json!({(case.root_items):parents.iter().map(|parent| parent.row.clone()).collect::<Vec<_>>()}), 2).await?;
     let scenario =
         consume_children(scenario, &catalog, child, &compiled.fields, &case, &parents).await?;
     let reader = scenario.reader().await?;

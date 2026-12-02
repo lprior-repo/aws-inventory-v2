@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateApplication" | "create_application" => op_create_application::invoke(context, input).await,
-        "StartJobRun" | "start_job_run" => op_start_job_run::invoke(context, input).await,
-        "StartSession" | "start_session" => op_start_session::invoke(context, input).await,
-        "UpdateApplication" | "update_application" => op_update_application::invoke(context, input).await,
+        "CreateApplication" | "create_application" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_application::invoke(context, input)); future.await }
+        "StartJobRun" | "start_job_run" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_start_job_run::invoke(context, input)); future.await }
+        "StartSession" | "start_session" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_start_session::invoke(context, input)); future.await }
+        "UpdateApplication" | "update_application" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_update_application::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "emr-serverless"))),
     }
 }

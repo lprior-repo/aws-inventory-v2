@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListBillingGroups" | "list_billing_groups" => op_list_billing_groups::invoke(context, input).await,
-        "ListCustomLineItems" | "list_custom_line_items" => op_list_custom_line_items::invoke(context, input).await,
-        "ListPricingPlans" | "list_pricing_plans" => op_list_pricing_plans::invoke(context, input).await,
-        "ListPricingRules" | "list_pricing_rules" => op_list_pricing_rules::invoke(context, input).await,
+        "ListBillingGroups" | "list_billing_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_billing_groups::invoke(context, input)); future.await }
+        "ListCustomLineItems" | "list_custom_line_items" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_custom_line_items::invoke(context, input)); future.await }
+        "ListPricingPlans" | "list_pricing_plans" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_pricing_plans::invoke(context, input)); future.await }
+        "ListPricingRules" | "list_pricing_rules" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_pricing_rules::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "billingconductor"))),
     }
 }

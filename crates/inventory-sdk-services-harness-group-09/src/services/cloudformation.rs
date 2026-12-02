@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateGeneratedTemplate" | "create_generated_template" => op_create_generated_template::invoke(context, input).await,
-        "CreateStack" | "create_stack" => op_create_stack::invoke(context, input).await,
-        "CreateStackSet" | "create_stack_set" => op_create_stack_set::invoke(context, input).await,
-        "DescribeType" | "describe_type" => op_describe_type::invoke(context, input).await,
-        "RegisterType" | "register_type" => op_register_type::invoke(context, input).await,
-        "StartResourceScan" | "start_resource_scan" => op_start_resource_scan::invoke(context, input).await,
+        "CreateGeneratedTemplate" | "create_generated_template" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_generated_template::invoke(context, input)); future.await }
+        "CreateStack" | "create_stack" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_stack::invoke(context, input)); future.await }
+        "CreateStackSet" | "create_stack_set" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_stack_set::invoke(context, input)); future.await }
+        "DescribeType" | "describe_type" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_type::invoke(context, input)); future.await }
+        "RegisterType" | "register_type" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_register_type::invoke(context, input)); future.await }
+        "StartResourceScan" | "start_resource_scan" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_start_resource_scan::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "cloudformation"))),
     }
 }

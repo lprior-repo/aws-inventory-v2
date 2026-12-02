@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetConfigurationSet" | "get_configuration_set" => op_get_configuration_set::invoke(context, input).await,
-        "ListConfigurationSets" | "list_configuration_sets" => op_list_configuration_sets::invoke(context, input).await,
-        "ListDedicatedIpPools" | "list_dedicated_ip_pools" => op_list_dedicated_ip_pools::invoke(context, input).await,
-        "ListEmailIdentities" | "list_email_identities" => op_list_email_identities::invoke(context, input).await,
+        "GetConfigurationSet" | "get_configuration_set" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_configuration_set::invoke(context, input)); future.await }
+        "ListConfigurationSets" | "list_configuration_sets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_configuration_sets::invoke(context, input)); future.await }
+        "ListDedicatedIpPools" | "list_dedicated_ip_pools" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_dedicated_ip_pools::invoke(context, input)); future.await }
+        "ListEmailIdentities" | "list_email_identities" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_email_identities::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "pinpoint-email"))),
     }
 }

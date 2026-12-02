@@ -79,12 +79,7 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             });
         }
         let request = input::merge_input(&base, &fields)?;
-        let replay = SdkReplay::new([ReplayResponse::new(
-            http::StatusCode::OK,
-            http::HeaderMap::new(),
-            bytes::Bytes::new(),
-        )])
-        .await?;
+        let replay = SdkReplay::new([replay_response(plan)?]).await?;
         let context = replay
             .context(region.as_str(), plan.service_name(), plan.operation_name())
             .await?;
@@ -225,4 +220,34 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             consumers,
         })
     }
+}
+
+fn replay_response(plan: &CallablePlan<'_>) -> TestResult<ReplayResponse> {
+    use inventory_core::catalog::runtime::RuntimeProtocol;
+    let (content_type, body) = match plan.protocol() {
+        RuntimeProtocol::AwsJson10 => (
+            "application/x-amz-json-1.0",
+            bytes::Bytes::from_static(b"{}"),
+        ),
+        RuntimeProtocol::AwsJson11 => (
+            "application/x-amz-json-1.1",
+            bytes::Bytes::from_static(b"{}"),
+        ),
+        RuntimeProtocol::RestJson1 => ("application/json", bytes::Bytes::from_static(b"{}")),
+        RuntimeProtocol::RpcV2Cbor => ("application/cbor", bytes::Bytes::from_static(b"\xA0")),
+        RuntimeProtocol::AwsQuery | RuntimeProtocol::Ec2Query => (
+            "text/xml",
+            bytes::Bytes::from(format!("<{}Response/>", plan.operation_name())),
+        ),
+        RuntimeProtocol::RestXml => (
+            "application/xml",
+            bytes::Bytes::from(format!("<{}Response/>", plan.operation_name())),
+        ),
+    };
+    let mut headers = http::HeaderMap::new();
+    headers.insert(
+        http::header::CONTENT_TYPE,
+        http::HeaderValue::from_static(content_type),
+    );
+    Ok(ReplayResponse::new(http::StatusCode::OK, headers, body))
 }

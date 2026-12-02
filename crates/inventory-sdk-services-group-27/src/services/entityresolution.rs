@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListIdMappingJobs" | "list_id_mapping_jobs" => op_list_id_mapping_jobs::invoke(context, input).await,
-        "ListIdMappingWorkflows" | "list_id_mapping_workflows" => op_list_id_mapping_workflows::invoke(context, input).await,
-        "ListIdNamespaces" | "list_id_namespaces" => op_list_id_namespaces::invoke(context, input).await,
-        "ListMatchingJobs" | "list_matching_jobs" => op_list_matching_jobs::invoke(context, input).await,
-        "ListMatchingWorkflows" | "list_matching_workflows" => op_list_matching_workflows::invoke(context, input).await,
-        "ListSchemaMappings" | "list_schema_mappings" => op_list_schema_mappings::invoke(context, input).await,
+        "ListIdMappingJobs" | "list_id_mapping_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_id_mapping_jobs::invoke(context, input)); future.await }
+        "ListIdMappingWorkflows" | "list_id_mapping_workflows" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_id_mapping_workflows::invoke(context, input)); future.await }
+        "ListIdNamespaces" | "list_id_namespaces" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_id_namespaces::invoke(context, input)); future.await }
+        "ListMatchingJobs" | "list_matching_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_matching_jobs::invoke(context, input)); future.await }
+        "ListMatchingWorkflows" | "list_matching_workflows" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_matching_workflows::invoke(context, input)); future.await }
+        "ListSchemaMappings" | "list_schema_mappings" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_schema_mappings::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "entityresolution"))),
     }
 }

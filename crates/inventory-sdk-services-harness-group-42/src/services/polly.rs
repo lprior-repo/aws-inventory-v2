@@ -22,7 +22,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "PutLexicon" | "put_lexicon" => op_put_lexicon::invoke(context, input).await,
+        "PutLexicon" | "put_lexicon" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_put_lexicon::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "polly"))),
     }
 }

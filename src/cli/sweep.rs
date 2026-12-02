@@ -10,6 +10,13 @@ pub struct SweepArgs {
         help = "PostgreSQL inventory writer URL"
     )]
     pub database: String,
+    #[arg(
+        long,
+        default_value_t = 32,
+        value_parser = clap::value_parser!(u32).range(1..=64),
+        help = "Maximum PostgreSQL connections for the sweep writer (1 to 64; default: 32)"
+    )]
+    pub database_max_connections: u32,
     #[arg(long, default_value = "catalog/aws-api.catalog")]
     pub catalog: PathBuf,
     #[arg(
@@ -28,20 +35,20 @@ pub struct SweepArgs {
     #[arg(
         long,
         env = "INVENTORY_SWEEP_IDLE_TIMEOUT_MS",
-        help = "Idle lifetime for pooled connections in milliseconds (1 to 90000; default: 1000)"
+        help = "Idle lifetime for pooled connections in milliseconds (1 to 90000; default: 90000)"
     )]
     pub idle_timeout_ms: Option<u64>,
     #[arg(
         long,
         env = "INVENTORY_SWEEP_POOL_IDLE_PER_HOST",
-        help = "Idle connections per endpoint (default: the connection limit, up to 8)"
+        help = "Idle connections per endpoint (default: the connection limit, up to 16)"
     )]
     pub pool_idle_per_host: Option<usize>,
     #[arg(long)]
     pub graph_url: Option<String>,
     #[arg(long, default_value = "aws_inventory")]
     pub graph_name: String,
-    #[arg(long, default_value_t = 100_000)]
+    #[arg(long, default_value_t = inventory_core::DEFAULT_MAX_PAGES)]
     pub max_pages: u32,
     #[arg(long)]
     pub account_execution_workers: Option<usize>,
@@ -69,6 +76,16 @@ pub struct SweepArgs {
         help = "Force a full graph rebuild on this invocation. Clears the existing graph and replays the entire outbox. Use after target identity changes, graph corruption, or when the projection generation has drifted from the inventory"
     )]
     pub rebuild: bool,
+}
+
+impl SweepArgs {
+    #[cfg(any(test, feature = "sweep"))]
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.database_max_connections == 1 && self.graph_url.is_some() {
+            return Err("--database-max-connections must be at least 2 when --graph-url is set");
+        }
+        Ok(())
+    }
 }
 
 impl std::fmt::Debug for SweepArgs {

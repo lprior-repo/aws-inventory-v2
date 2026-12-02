@@ -7,7 +7,7 @@ use crate::{
 };
 use catalog_tool::overlay::{
     Binding, ContextSource, ExecutionBranch, FixedValue, Identity, ItemSelector, MemberPath,
-    OperationName, OverlayClass, Scope,
+    OperationName, OverlayClass, Paginator, Scope, TokenPair,
 };
 use inventory_core::{
     catalog::runtime::{CallablePlan, RuntimeCatalog},
@@ -17,7 +17,7 @@ use inventory_engine::limiter::{ApiExecutor, ExecutorConfig};
 use inventory_sdk_runtime::{Context, ContextOptions, HttpClientOptions, shared_http_client};
 use std::collections::BTreeMap;
 
-#[path = "../../../harness/tests/probe/server.rs"]
+#[path = "../../../harness/tests/integration/probe/server.rs"]
 mod server;
 
 const ACCOUNT: &str = "111122223333";
@@ -61,7 +61,7 @@ async fn given_account_when_sdk_probes_list_analyses_then_request_path_contains_
     let probe = async { Ok(call_once(&catalog, &context, &executor, plan, scope).await?) };
     let (_, requests) = server
         .capture_with(probe, |request| {
-            if request.starts_with("POST /accounts/111122223333/analyses ") {
+            if request.starts_with("GET /accounts/111122223333/analyses") {
                 Ok((200, r#"{"AnalysisSummaryList":[]}"#))
             } else {
                 Err("SDK request did not use the account path".into())
@@ -72,7 +72,7 @@ async fn given_account_when_sdk_probes_list_analyses_then_request_path_contains_
     assert!(
         requests
             .first()
-            .is_some_and(|request| request.starts_with("POST /accounts/111122223333/analyses "))
+            .is_some_and(|request| request.starts_with("GET /accounts/111122223333/analyses"))
     );
     Ok(())
 }
@@ -133,17 +133,20 @@ async fn test_context(
         extra_ca_pem: Some(std::fs::read(&server.ca)?),
         ..HttpClientOptions::default()
     })?;
-    Ok(Context::new(ContextOptions {
-        region: aws_types::region::Region::new(credentials.region().to_owned()),
-        endpoint_url: None,
-        credentials_provider: credentials.credentials_provider(),
-        credential_scope: "inventory-sweep-probe-test".to_owned(),
-        timeout: std::time::Duration::from_secs(30),
-        max_body_bytes: 1_048_576,
-        cancellation: tokio_util::sync::CancellationToken::new(),
-        statistics: None,
-        http_client: Some(http_client),
-    })
+    Ok(Context::new(
+        ContextOptions {
+            region: aws_types::region::Region::new(credentials.region().to_owned()),
+            endpoint_url: None,
+            credentials_provider: credentials.credentials_provider(),
+            credential_scope: "inventory-sweep-probe-test".to_owned(),
+            timeout: std::time::Duration::from_secs(30),
+            max_body_bytes: 1_048_576,
+            cancellation: tokio_util::sync::CancellationToken::new(),
+            statistics: None,
+            http_client: Some(http_client),
+        },
+        credentials.sdk_config(),
+    )
     .await?)
 }
 
@@ -175,7 +178,13 @@ async fn run_probe(
     let probe = async { Ok(call_once(&catalog, &context, &executor, plan, scope).await?) };
     server
         .capture_with(probe, |request| {
-            if server::target(request)? == operation {
+            let matches = match operation {
+                "ListBrowsers" => {
+                    request.starts_with("POST /browsers ") || request.starts_with("POST /browsers?")
+                }
+                _ => server::target(request)? == operation,
+            };
+            if matches {
                 Ok((200, response))
             } else {
                 Err("probe sent an unexpected operation".into())
@@ -193,11 +202,15 @@ fn cognito_catalog(
     mut customize: impl FnMut(&str, &mut catalog_tool::overlay::OperationOverlay) -> TestResult<()>,
 ) -> TestResult<Vec<u8>> {
     test_catalog::compile(
-        "cognito-idp",
+        "cognito-identity-provider",
         "2016-04-18",
         operations,
-        None,
+        Some(cognito_endpoint()?),
         |operation, overlay| {
+            overlay.defer_reason = None;
+            overlay.bind.clear();
+            overlay.fixed.clear();
+            overlay.branches.clear();
             match operation {
                 "ListUserPools" => {
                     overlay.class = Some(OverlayClass::Enumerate);
@@ -224,11 +237,42 @@ fn cognito_catalog(
     )
 }
 
+fn cognito_endpoint() -> TestResult<catalog_tool::endpoints::VerifiedEndpoint> {
+    let properties = serde_json::json!({"authSchemes":[{"name":"sigv4","signingName":"cognito-idp","signingRegion":"{Region}"}]});
+    let document = serde_json::json!({"version":"1.0","parameters":{"Region":{"type":"string"}},"rules":[{"type":"endpoint","conditions":[],"endpoint":{"url":"https://fixture.example.test","properties":properties}}]});
+    let rules = catalog_tool::endpoints::RuleSet::parse(
+        std::path::Path::new("sdk-probe-endpoint.json"),
+        &document,
+    )?;
+    let expected = |region: &str| {
+        let properties = serde_json::json!({"authSchemes":[{"name":"sigv4","signingName":"cognito-idp","signingRegion":region}]});
+        serde_json::json!({"params":{"Region":region},"expect":{"endpoint":{"url":"https://fixture.example.test","properties":properties}}})
+    };
+    let cases: Vec<catalog_tool::endpoints::Case> = serde_json::from_value(serde_json::json!([
+        expected("us-east-1"),
+        expected("us-west-2")
+    ]))?;
+    rules
+        .run_cases(&cases)?
+        .verified_endpoint(Some("cognito-identity-provider"))
+        .map_err(|error| format!("probe endpoint evidence failed: {error:?}").into())
+}
+
 fn cognito_response(request: &str) -> TestResult<(u16, &'static str)> {
     match server::target(request)? {
-        "ListUserPools" => Ok((200, r#"{"UserPools":[{"Id":"pool-1"}]}"#)),
-        "ListUserPoolClients" => Ok((200, r#"{"UserPoolClients":[{"ClientId":"client-1"}]}"#)),
-        "DescribeUserPool" => Ok((200, r#"{"UserPool":{"Id":"pool-second","Name":"second"}}"#)),
+        "ListUserPools" => Ok((200, r#"{"UserPools":[{"Id":"us-east-1_pool1"}]}"#)),
+        "ListUserPoolClients" => Ok((
+            200,
+            r#"{"UserPoolClients":[{"ClientId":"client-1","UserPoolId":"us-east-1_pool2"}]}"#,
+        )),
+        "ListCIMDPolicies" => Ok((
+            200,
+            r#"{"CIMDPolicies":[{"CIMDPolicyId":"policy-1","PolicyName":"test"}]}"#,
+        )),
+        "DescribeUserPool" => Ok((
+            200,
+            r#"{"UserPool":{"Id":"us-east-1_pool2","Name":"second"}}"#,
+        )),
         "DescribeUserPoolClient" => Ok((200, r#"{"UserPoolClient":{"ClientId":"client-1"}}"#)),
         _ => Err("unexpected Cognito operation".into()),
     }
@@ -240,7 +284,7 @@ async fn given_comparison_session_when_reading_root_page_then_no_child_is_sent()
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     crate::validate_sdk_catalog(&catalog)?;
     let root = catalog
-        .lookup("cognito-idp", "ListUserPools")
+        .lookup("cognito-identity-provider", "ListUserPools")
         .ok_or("root plan missing")?;
     let server = server::Server::new().await?;
     let endpoint = server.endpoint()?;
@@ -297,6 +341,7 @@ async fn given_regional_or_global_parent_when_probing_regional_child_then_signin
         let (outcomes, requests) = probe_fixture(
             &catalog,
             "us-west-2",
+            expected,
             ChildProbeSamples::default(),
             &["ListUserPools"],
             cognito_response,
@@ -335,14 +380,21 @@ async fn given_error_in_first_branch_when_probing_child_then_later_bindable_bran
             },
         )]),
     );
-    let mut second = branch("good", BTreeMap::new());
-    second
-        .fixed
-        .insert(user_pool_id, FixedValue::String("chosen-branch".into()));
+    let second = branch(
+        "good",
+        BTreeMap::from([(
+            user_pool_id.clone(),
+            Binding::From {
+                operation: OperationName::new("ListUserPools")?,
+                path: MemberPath::selected("Id")?,
+            },
+        )]),
+    );
     let bytes = cognito_catalog(
         &["ListUserPools", "ListUserPoolClients"],
         |operation, overlay| {
             if operation == "ListUserPoolClients" {
+                overlay.bind.clear();
                 overlay.branches = vec![first.clone(), second.clone()];
             }
             Ok(())
@@ -351,6 +403,7 @@ async fn given_error_in_first_branch_when_probing_child_then_later_bindable_bran
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let (outcomes, requests) = probe_fixture(
         &catalog,
+        "us-east-1",
         "us-east-1",
         ChildProbeSamples::default(),
         &["ListUserPools"],
@@ -363,7 +416,7 @@ async fn given_error_in_first_branch_when_probing_child_then_later_bindable_bran
     );
     assert_eq!(
         body(requests.last().ok_or("child not sent")?)?.get("UserPoolId"),
-        Some(&serde_json::json!("chosen-branch"))
+        Some(&serde_json::json!("us-east-1_pool1"))
     );
     assert!(
         matches!(outcomes.as_slice(), [("ListUserPoolClients", ChildProbeOutcome::Called { items: 1, errors })] if errors.is_empty())
@@ -379,8 +432,9 @@ async fn given_second_producer_only_has_items_when_probing_alternatives_then_chi
     let (outcomes, requests) = probe_fixture(
         &catalog,
         "us-east-1",
+        "us-east-1",
         ChildProbeSamples::default(),
-        &["ListUserPools", "DescribeUserPool"],
+        &["ListUserPools", "ListUserPoolClients"],
         |request| match server::target(request)? {
             "ListUserPools" => Ok((200, r#"{"UserPools":[]}"#)),
             _ => cognito_response(request),
@@ -389,14 +443,14 @@ async fn given_second_producer_only_has_items_when_probing_alternatives_then_chi
     .await?;
     assert_eq!(
         targets(&requests)?,
-        ["ListUserPools", "DescribeUserPool", "ListUserPoolClients"]
+        ["ListUserPools", "ListUserPoolClients", "ListCIMDPolicies"]
     );
     assert_eq!(
         body(requests.last().ok_or("child not sent")?)?.get("UserPoolId"),
-        Some(&serde_json::json!("pool-second"))
+        Some(&serde_json::json!("us-east-1_pool2"))
     );
     assert!(
-        matches!(outcomes.as_slice(), [("ListUserPoolClients", ChildProbeOutcome::Called { items: 1, errors })] if errors.is_empty())
+        matches!(outcomes.as_slice(), [("ListCIMDPolicies", ChildProbeOutcome::Called { items: 1, errors })] if errors.is_empty())
     );
     Ok(())
 }
@@ -405,16 +459,70 @@ fn second_producer_catalog() -> TestResult<Vec<u8>> {
     let user_pool_id = MemberPath::new("UserPoolId")?;
     let id = MemberPath::selected("Id")?;
     cognito_catalog(
-        &["ListUserPools", "DescribeUserPool", "ListUserPoolClients"],
+        &["ListUserPools", "ListUserPoolClients", "ListCIMDPolicies"],
+        |operation, overlay| {
+            if operation == "ListUserPoolClients" {
+                overlay.bind.clear();
+                overlay.fixed.insert(
+                    user_pool_id.clone(),
+                    FixedValue::String("us-east-1_pool2".into()),
+                );
+            }
+            if operation == "ListCIMDPolicies" {
+                overlay.class = Some(OverlayClass::Enumerate);
+                overlay.scope = Some(Scope::Region);
+                overlay.items = Some(ItemSelector::parse("CIMDPolicies")?);
+                overlay.identity = Some(Identity::Key(vec![MemberPath::selected("CIMDPolicyId")?]));
+                overlay.paginator = Some(Paginator::Token(TokenPair::new(
+                    MemberPath::new("NextToken")?,
+                    MemberPath::new("NextToken")?,
+                )));
+                overlay.bind.insert(
+                    user_pool_id.clone(),
+                    Binding::FromAny(vec![
+                        catalog_tool::overlay::BindingAlternative {
+                            operation: OperationName::new("ListUserPools")?,
+                            source: ContextSource::SelectedItem,
+                            path: id.clone(),
+                        },
+                        catalog_tool::overlay::BindingAlternative {
+                            operation: OperationName::new("ListUserPoolClients")?,
+                            source: ContextSource::SelectedItem,
+                            path: MemberPath::selected("UserPoolId")?,
+                        },
+                    ]),
+                );
+            }
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn given_operation_cycle_when_compiling_catalog_then_cycle_is_rejected() -> TestResult {
+    let error = cycle_catalog().err().ok_or("cyclic catalog was accepted")?;
+    assert!(error.to_string().contains("bind: cycle"));
+    Ok(())
+}
+
+fn cycle_catalog() -> TestResult<Vec<u8>> {
+    let user_pool_id = MemberPath::new("UserPoolId")?;
+    let id = MemberPath::selected("Id")?;
+    cognito_catalog(
+        &["ListUserPools", "ListUserPoolClients", "DescribeUserPool"],
         |operation, overlay| {
             if operation == "DescribeUserPool" {
                 overlay.class = Some(OverlayClass::Enumerate);
                 overlay.scope = Some(Scope::Region);
                 overlay.items = Some(ItemSelector::parse("UserPool")?);
                 overlay.identity = Some(Identity::Key(vec![MemberPath::new("Id")?]));
-                overlay.fixed.insert(
+                overlay.paginator = Some(Paginator::None);
+                overlay.bind.insert(
                     user_pool_id.clone(),
-                    FixedValue::String("pool-query".into()),
+                    Binding::From {
+                        operation: OperationName::new("ListUserPoolClients")?,
+                        path: user_pool_id.clone(),
+                    },
                 );
             }
             if operation == "ListUserPoolClients" {
@@ -439,74 +547,6 @@ fn second_producer_catalog() -> TestResult<Vec<u8>> {
     )
 }
 
-#[tokio::test]
-async fn given_staged_operation_cycle_when_probing_children_then_reentry_terminates() -> TestResult
-{
-    let bytes = cycle_catalog()?;
-    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let samples = ChildProbeSamples::new(64).ok_or("invalid test limit")?;
-    let (outcomes, requests) = probe_fixture(
-        &catalog,
-        "us-east-1",
-        samples,
-        &["ListUserPools"],
-        cognito_response,
-    )
-    .await?;
-    assert_eq!(
-        targets(&requests)?,
-        [
-            "ListUserPools",
-            "ListUserPoolClients",
-            "ListUserPoolClients"
-        ]
-    );
-    let pool_ids = requests
-        .iter()
-        .skip(1)
-        .map(|request| body(request).map(|body| body.get("UserPoolId").cloned()))
-        .collect::<TestResult<Vec<_>>>()?;
-    assert_eq!(
-        pool_ids,
-        [
-            Some(serde_json::json!("pool-1")),
-            Some(serde_json::json!("pool-1"))
-        ]
-    );
-    assert!(
-        matches!(outcomes.as_slice(), [("ListUserPoolClients", ChildProbeOutcome::Called { items: 2, errors })] if errors.is_empty())
-    );
-    Ok(())
-}
-
-fn cycle_catalog() -> TestResult<Vec<u8>> {
-    let user_pool_id = MemberPath::new("UserPoolId")?;
-    let id = MemberPath::selected("Id")?;
-    cognito_catalog(
-        &["ListUserPools", "ListUserPoolClients"],
-        |operation, overlay| {
-            if operation == "ListUserPoolClients" {
-                overlay.bind.insert(
-                    user_pool_id.clone(),
-                    Binding::FromAny(vec![
-                        catalog_tool::overlay::BindingAlternative {
-                            operation: OperationName::new("ListUserPools")?,
-                            source: ContextSource::SelectedItem,
-                            path: id.clone(),
-                        },
-                        catalog_tool::overlay::BindingAlternative {
-                            operation: OperationName::new("ListUserPoolClients")?,
-                            source: ContextSource::Request,
-                            path: user_pool_id.clone(),
-                        },
-                    ]),
-                );
-            }
-            Ok(())
-        },
-    )
-}
-
 fn branch(discriminator: &str, bind: BTreeMap<MemberPath, Binding>) -> ExecutionBranch {
     ExecutionBranch {
         discriminator: discriminator.into(),
@@ -522,6 +562,7 @@ fn branch(discriminator: &str, bind: BTreeMap<MemberPath, Binding>) -> Execution
 async fn probe_fixture<'a>(
     catalog: &'a RuntimeCatalog<'_>,
     root_region: &str,
+    child_region: &str,
     samples: ChildProbeSamples,
     roots: &[&str],
     respond: impl Fn(&str) -> TestResult<(u16, &'static str)>,
@@ -530,12 +571,12 @@ async fn probe_fixture<'a>(
     let server = server::Server::new().await?;
     let endpoint = server.endpoint()?;
     let root_region = RegionId::parse(root_region)?;
-    let home = RegionId::parse("us-east-1")?;
-    let credentials = TestCredentials::new("us-east-1");
+    let child_region = RegionId::parse(child_region)?;
+    let credentials = TestCredentials::new(child_region.as_str());
     let context = test_context(&server, &credentials).await?;
     let executor = ApiExecutor::new(ExecutorConfig::default())?;
     let scope = ProbeScope {
-        region: &home,
+        region: &child_region,
         account: None,
         endpoint_override: Some(&endpoint),
     };

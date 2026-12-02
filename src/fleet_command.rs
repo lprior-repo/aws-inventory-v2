@@ -72,6 +72,8 @@ fn validate(options: FleetValidateArgs) -> Result<ExitCode> {
     let shard = Shard::new(options.shard_index, options.shard_count)?;
     let bytes = read_catalog(&options.catalog)?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?.select_services(plan.services())?;
+    #[cfg(feature = "fleet")]
+    inventory_sweep::validate_sdk_catalog(&catalog)?;
     let index = ExecutionIndex::build(&catalog)?;
     ensure!(
         index.bootstrap().account_identity.is_some(),

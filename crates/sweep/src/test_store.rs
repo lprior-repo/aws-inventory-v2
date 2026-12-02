@@ -1,4 +1,4 @@
-use inventory_core::inventory::ResourceKey;
+use inventory_core::{catalog::runtime::RuntimeCatalog, inventory::ResourceKey};
 use inventory_engine::inventory::{
     DatabaseUrl, PgStore, PgWriteConfig, ProjectionEdgeCursor, ProjectionEdgePage,
     ProjectionResource, ProjectionSnapshotRead, ProjectionStore, SchemaRegistry, StoreError,
@@ -20,24 +20,33 @@ pub(crate) async fn create(registry: SchemaRegistry) -> TestResult<(TestDatabase
 }
 
 pub(crate) async fn open(database: &TestDatabase) -> TestResult<PgStore> {
+    let pool = PgPool::connect(database.url()).await?;
+    let bytes = sqlx::query_scalar::<_, Vec<u8>>(
+        "SELECT value FROM inventory.metadata WHERE key='reviewed_catalog'",
+    )
+    .fetch_one(&pool)
+    .await?;
+    pool.close().await;
+    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     Ok(PgStore::open(
         &DatabaseUrl::parse(database.url())?,
         PgWriteConfig::default(),
+        &catalog,
     )
     .await?)
 }
 
 pub(crate) async fn open_with_catalog(
     database: &TestDatabase,
-    catalog: &[u8],
+    catalog_bytes: &[u8],
 ) -> TestResult<PgStore> {
-    let store = PgStore::open(
+    let catalog = RuntimeCatalog::from_bytes(catalog_bytes)?;
+    Ok(PgStore::open(
         &DatabaseUrl::parse(database.url())?,
         PgWriteConfig::default(),
+        &catalog,
     )
-    .await?;
-    store.validate_catalog(catalog).await?;
-    Ok(store)
+    .await?)
 }
 
 pub(crate) async fn reader(database: &TestDatabase) -> TestResult<PgPool> {

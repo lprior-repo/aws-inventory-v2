@@ -7,6 +7,9 @@ pub struct ExecutorConfig {
     pub max_backoff_ms: u64,
 }
 
+/// Throttle retries use a short client backoff; server Retry-After pacing is separate.
+pub(super) const MAX_THROTTLE_BACKOFF_MS: u64 = 3_000;
+
 impl Default for ExecutorConfig {
     fn default() -> Self {
         Self {

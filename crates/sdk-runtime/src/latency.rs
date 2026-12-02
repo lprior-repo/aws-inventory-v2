@@ -32,6 +32,7 @@ pub struct ApiLatencySummary {
     pub top_services_by_max: Vec<ServiceLatencySummary>,
 }
 
+#[derive(Debug)]
 pub(super) struct Histogram {
     buckets: [AtomicU64; LOG_BUCKETS],
     samples: AtomicU64,

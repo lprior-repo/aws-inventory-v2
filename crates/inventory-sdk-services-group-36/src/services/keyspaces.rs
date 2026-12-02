@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetTable" | "get_table" => op_get_table::invoke(context, input).await,
-        "ListKeyspaces" | "list_keyspaces" => op_list_keyspaces::invoke(context, input).await,
-        "ListTables" | "list_tables" => op_list_tables::invoke(context, input).await,
-        "ListTypes" | "list_types" => op_list_types::invoke(context, input).await,
+        "GetTable" | "get_table" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_table::invoke(context, input)); future.await }
+        "ListKeyspaces" | "list_keyspaces" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_keyspaces::invoke(context, input)); future.await }
+        "ListTables" | "list_tables" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tables::invoke(context, input)); future.await }
+        "ListTypes" | "list_types" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_types::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "keyspaces"))),
     }
 }

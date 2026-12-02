@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeClusters" | "describe_clusters" => op_describe_clusters::invoke(context, input).await,
-        "DescribeParameterGroups" | "describe_parameter_groups" => op_describe_parameter_groups::invoke(context, input).await,
-        "DescribeSubnetGroups" | "describe_subnet_groups" => op_describe_subnet_groups::invoke(context, input).await,
+        "DescribeClusters" | "describe_clusters" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_clusters::invoke(context, input)); future.await }
+        "DescribeParameterGroups" | "describe_parameter_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_parameter_groups::invoke(context, input)); future.await }
+        "DescribeSubnetGroups" | "describe_subnet_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_subnet_groups::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "dax"))),
     }
 }

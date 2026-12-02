@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListLinkedWhatsAppBusinessAccounts" | "list_linked_whats_app_business_accounts" => op_list_linked_whats_app_business_accounts::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
+        "ListLinkedWhatsAppBusinessAccounts" | "list_linked_whats_app_business_accounts" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_linked_whats_app_business_accounts::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "socialmessaging"))),
     }
 }

@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateBridge" | "create_bridge" => op_create_bridge::invoke(context, input).await,
-        "CreateFlow" | "create_flow" => op_create_flow::invoke(context, input).await,
-        "CreateGateway" | "create_gateway" => op_create_gateway::invoke(context, input).await,
+        "CreateBridge" | "create_bridge" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_bridge::invoke(context, input)); future.await }
+        "CreateFlow" | "create_flow" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_flow::invoke(context, input)); future.await }
+        "CreateGateway" | "create_gateway" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_gateway::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "mediaconnect"))),
     }
 }

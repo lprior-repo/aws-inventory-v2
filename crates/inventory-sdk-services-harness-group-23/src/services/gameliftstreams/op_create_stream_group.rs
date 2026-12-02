@@ -1,5 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
+use std::time::Instant;
 
 fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
 
@@ -7,6 +8,7 @@ fn convert_clienttoken_436c69656e74546f6b656e_11(value: &inventory_core::record:
 fn convert_description_4465736372697074696f6e_11(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("Description")) } }
 fn convert_identifier_4964656e746966696572_10(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("Identifier")) } }
 fn convert_locationconfigurations_4c6f636174696f6e436f6e66696775726174696f6e73_22(value: &inventory_core::record::Value) -> Result<Vec<aws_sdk_gameliftstreams::types::LocationConfiguration>, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::List(values) => values.iter().map(convert_locationconfiguration_4c6f636174696f6e436f6e66696775726174696f6e_21).collect::<Result<Vec<aws_sdk_gameliftstreams::types::LocationConfiguration>, inventory_sdk_runtime::SdkServiceError>>(), _ => Err(input_value_error("LocationConfigurations")) } }
+#[expect(deprecated, reason = "AWS marks this API deprecated; inventory still exercises it")]
 fn convert_locationconfiguration_4c6f636174696f6e436f6e66696775726174696f6e_21(value: &inventory_core::record::Value) -> Result<aws_sdk_gameliftstreams::types::LocationConfiguration, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Map(members) => { let allowed_ids: &[u32] = &[1114, 15281, 16127, 18049, 27243, 30158]; if members.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("structure contains an unknown member")); } let builder = aws_sdk_gameliftstreams::types::LocationConfiguration::builder(); let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(1114).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_always_on_capacity(Some(convert_alwaysoncapacity_416c776179734f6e4361706163697479_16(field_value)?)), None => builder, };
 let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(15281).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_location_name(Some(convert_locationname_4c6f636174696f6e4e616d65_12(field_value)?)), None => return Err(input_value_error("missing required field LocationName")), };
 let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(16127).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_maximum_capacity(Some(convert_maximumcapacity_4d6178696d756d4361706163697479_15(field_value)?)), None => builder, };
@@ -99,8 +101,12 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
     let output = context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
-    }).await?;
-    let response = capture.take()?;
-    let record = convert_create_stream_group(&output, &context.exclusions())?;
-    Ok(Page::new(record, response.headers, response.http_version))
+    }).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
+    let response = capture.take().map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
+    let conversion_started = Instant::now();
+    let record_result = convert_create_stream_group(&output, &context.exclusions());
+    let conversion_ns = u64::try_from(conversion_started.elapsed().as_nanos()).map_or(u64::MAX, |value| value);
+    let decode_ns = capture.decode_ns().map(|sdk_ns| sdk_ns.saturating_add(conversion_ns));
+    let record = record_result.map_err(|error| error.with_decode_ns(decode_ns))?;
+    Ok(Page::new(record, response.headers, response.http_version).with_decode_ns(decode_ns))
 }

@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeWorkspace" | "describe_workspace" => op_describe_workspace::invoke(context, input).await,
-        "ListAnomalyDetectors" | "list_anomaly_detectors" => op_list_anomaly_detectors::invoke(context, input).await,
-        "ListRuleGroupsNamespaces" | "list_rule_groups_namespaces" => op_list_rule_groups_namespaces::invoke(context, input).await,
-        "ListScrapers" | "list_scrapers" => op_list_scrapers::invoke(context, input).await,
-        "ListWorkspaces" | "list_workspaces" => op_list_workspaces::invoke(context, input).await,
+        "DescribeWorkspace" | "describe_workspace" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_workspace::invoke(context, input)); future.await }
+        "ListAnomalyDetectors" | "list_anomaly_detectors" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_anomaly_detectors::invoke(context, input)); future.await }
+        "ListRuleGroupsNamespaces" | "list_rule_groups_namespaces" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_rule_groups_namespaces::invoke(context, input)); future.await }
+        "ListScrapers" | "list_scrapers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_scrapers::invoke(context, input)); future.await }
+        "ListWorkspaces" | "list_workspaces" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_workspaces::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "amp"))),
     }
 }

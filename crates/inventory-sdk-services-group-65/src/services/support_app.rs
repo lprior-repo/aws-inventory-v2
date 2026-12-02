@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListSlackChannelConfigurations" | "list_slack_channel_configurations" => op_list_slack_channel_configurations::invoke(context, input).await,
-        "ListSlackWorkspaceConfigurations" | "list_slack_workspace_configurations" => op_list_slack_workspace_configurations::invoke(context, input).await,
+        "ListSlackChannelConfigurations" | "list_slack_channel_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_slack_channel_configurations::invoke(context, input)); future.await }
+        "ListSlackWorkspaceConfigurations" | "list_slack_workspace_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_slack_workspace_configurations::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "support-app"))),
     }
 }

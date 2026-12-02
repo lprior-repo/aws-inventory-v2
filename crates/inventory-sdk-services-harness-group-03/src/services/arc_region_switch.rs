@@ -23,7 +23,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreatePlan" | "create_plan" => op_create_plan::invoke(context, input).await,
+        "CreatePlan" | "create_plan" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_plan::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "arc-region-switch"))),
     }
 }

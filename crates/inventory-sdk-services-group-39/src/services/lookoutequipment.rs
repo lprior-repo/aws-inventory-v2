@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListDatasets" | "list_datasets" => op_list_datasets::invoke(context, input).await,
-        "ListInferenceSchedulers" | "list_inference_schedulers" => op_list_inference_schedulers::invoke(context, input).await,
-        "ListLabelGroups" | "list_label_groups" => op_list_label_groups::invoke(context, input).await,
-        "ListModels" | "list_models" => op_list_models::invoke(context, input).await,
-        "ListRetrainingSchedulers" | "list_retraining_schedulers" => op_list_retraining_schedulers::invoke(context, input).await,
+        "ListDatasets" | "list_datasets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_datasets::invoke(context, input)); future.await }
+        "ListInferenceSchedulers" | "list_inference_schedulers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_inference_schedulers::invoke(context, input)); future.await }
+        "ListLabelGroups" | "list_label_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_label_groups::invoke(context, input)); future.await }
+        "ListModels" | "list_models" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_models::invoke(context, input)); future.await }
+        "ListRetrainingSchedulers" | "list_retraining_schedulers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_retraining_schedulers::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "lookoutequipment"))),
     }
 }

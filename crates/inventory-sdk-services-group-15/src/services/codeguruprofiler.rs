@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeProfilingGroup" | "describe_profiling_group" => op_describe_profiling_group::invoke(context, input).await,
-        "ListProfilingGroups" | "list_profiling_groups" => op_list_profiling_groups::invoke(context, input).await,
+        "DescribeProfilingGroup" | "describe_profiling_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_profiling_group::invoke(context, input)); future.await }
+        "ListProfilingGroups" | "list_profiling_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_profiling_groups::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "codeguruprofiler"))),
     }
 }

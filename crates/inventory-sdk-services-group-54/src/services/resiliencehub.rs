@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListAppAssessments" | "list_app_assessments" => op_list_app_assessments::invoke(context, input).await,
-        "ListApps" | "list_apps" => op_list_apps::invoke(context, input).await,
-        "ListRecommendationTemplates" | "list_recommendation_templates" => op_list_recommendation_templates::invoke(context, input).await,
-        "ListResiliencyPolicies" | "list_resiliency_policies" => op_list_resiliency_policies::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
+        "ListAppAssessments" | "list_app_assessments" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_app_assessments::invoke(context, input)); future.await }
+        "ListApps" | "list_apps" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_apps::invoke(context, input)); future.await }
+        "ListRecommendationTemplates" | "list_recommendation_templates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_recommendation_templates::invoke(context, input)); future.await }
+        "ListResiliencyPolicies" | "list_resiliency_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_resiliency_policies::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "resiliencehub"))),
     }
 }

@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateCustomPlugin" | "create_custom_plugin" => op_create_custom_plugin::invoke(context, input).await,
-        "CreateWorkerConfiguration" | "create_worker_configuration" => op_create_worker_configuration::invoke(context, input).await,
+        "CreateCustomPlugin" | "create_custom_plugin" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_custom_plugin::invoke(context, input)); future.await }
+        "CreateWorkerConfiguration" | "create_worker_configuration" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_worker_configuration::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "kafkaconnect"))),
     }
 }

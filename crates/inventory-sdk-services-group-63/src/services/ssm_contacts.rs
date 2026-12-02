@@ -39,15 +39,15 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListContactChannels" | "list_contact_channels" => op_list_contact_channels::invoke(context, input).await,
-        "ListContacts" | "list_contacts" => op_list_contacts::invoke(context, input).await,
-        "ListEngagements" | "list_engagements" => op_list_engagements::invoke(context, input).await,
-        "ListPageResolutions" | "list_page_resolutions" => op_list_page_resolutions::invoke(context, input).await,
-        "ListPagesByContact" | "list_pages_by_contact" => op_list_pages_by_contact::invoke(context, input).await,
-        "ListPagesByEngagement" | "list_pages_by_engagement" => op_list_pages_by_engagement::invoke(context, input).await,
-        "ListRotationOverrides" | "list_rotation_overrides" => op_list_rotation_overrides::invoke(context, input).await,
-        "ListRotations" | "list_rotations" => op_list_rotations::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
+        "ListContactChannels" | "list_contact_channels" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_contact_channels::invoke(context, input)); future.await }
+        "ListContacts" | "list_contacts" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_contacts::invoke(context, input)); future.await }
+        "ListEngagements" | "list_engagements" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_engagements::invoke(context, input)); future.await }
+        "ListPageResolutions" | "list_page_resolutions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_page_resolutions::invoke(context, input)); future.await }
+        "ListPagesByContact" | "list_pages_by_contact" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_pages_by_contact::invoke(context, input)); future.await }
+        "ListPagesByEngagement" | "list_pages_by_engagement" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_pages_by_engagement::invoke(context, input)); future.await }
+        "ListRotationOverrides" | "list_rotation_overrides" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_rotation_overrides::invoke(context, input)); future.await }
+        "ListRotations" | "list_rotations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_rotations::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "ssm-contacts"))),
     }
 }

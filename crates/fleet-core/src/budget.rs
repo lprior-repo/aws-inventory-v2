@@ -39,8 +39,8 @@ impl Default for BudgetSpec {
             max_pages: 100_000,
             max_page_size: None,
             lease_seconds: 120,
-            max_connection_idle_seconds: 2,
-            idle_connections_per_host: 2,
+            max_connection_idle_seconds: 90,
+            idle_connections_per_host: 16,
         }
     }
 }

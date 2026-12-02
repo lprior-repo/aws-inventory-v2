@@ -23,7 +23,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListSuiteDefinitions" | "list_suite_definitions" => op_list_suite_definitions::invoke(context, input).await,
+        "ListSuiteDefinitions" | "list_suite_definitions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_suite_definitions::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "iotdeviceadvisor"))),
     }
 }

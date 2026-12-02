@@ -61,12 +61,25 @@ async fn given_iam_list_and_detail_when_projected_and_stored_then_trust_values_n
         let response = format!(
             "<{operation}Response xmlns=\"https://iam.amazonaws.com/doc/2010-05-08/\"><{operation}Result>{selected}</{operation}Result></{operation}Response>"
         );
-        let saved = persist(
-            catalog.raw_bytes(),
-            plan,
-            observations(plan, rows(plan, response.as_bytes())?)?,
-        )
-        .await?;
+        let rows = if operation == "GetRole" {
+            let path = plan
+                .bindings()
+                .first()
+                .ok_or("GetRole role-name binding absent")?
+                .path
+                .clone();
+            let request = input::merge_input(
+                &Record::encode(&Value::Map(BTreeMap::new()))?,
+                &[input::InputField {
+                    path,
+                    value: Value::Text("collector".to_owned()),
+                }],
+            )?;
+            fixture::rows_with_request(plan, &request, response.as_bytes())?
+        } else {
+            rows(plan, response.as_bytes())?
+        };
+        let saved = persist(catalog.raw_bytes(), plan, observations(plan, rows)?).await?;
         let (kind, id, record) = saved.first().ok_or("IAM role absent from Postgres")?;
         assert_eq!(kind, "AWS::IAM::Role");
         identities.push(id.clone());
@@ -106,15 +119,13 @@ async fn given_iam_list_and_detail_when_projected_and_stored_then_trust_values_n
 }
 
 pub(super) fn listed_role(document: &str) -> Vec<u8> {
-    json!({"Roles":[{
-        "Path":"/",
-        "RoleName":"collector",
-        "RoleId":"AROA12345678901234567",
-        "Arn":"arn:aws:iam::123456789012:role/collector",
-        "CreateDate":"2020-01-01T00:00:00Z",
-        "AssumeRolePolicyDocument":document
-    }]})
-    .to_string()
+    let encoded = document
+        .bytes()
+        .map(|byte| format!("%{byte:02X}"))
+        .collect::<String>();
+    format!(
+        "<ListRolesResponse xmlns=\"https://iam.amazonaws.com/doc/2010-05-08/\"><ListRolesResult><Roles><member><Path>/</Path><RoleName>collector</RoleName><RoleId>AROA12345678901234567</RoleId><Arn>arn:aws:iam::123456789012:role/collector</Arn><CreateDate>2020-01-01T00:00:00Z</CreateDate><AssumeRolePolicyDocument>{encoded}</AssumeRolePolicyDocument></member></Roles><IsTruncated>false</IsTruncated></ListRolesResult></ListRolesResponse>"
+    )
     .into_bytes()
 }
 

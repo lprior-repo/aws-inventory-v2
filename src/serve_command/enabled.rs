@@ -138,6 +138,8 @@ fn sweep_config(options: &ServeArgs) -> SweepConfig {
         pool_idle_per_host: options.pool_idle_per_host,
         slice_timeout_secs: None,
         max_page_size: None,
+        catalog_loaded_ms: 0,
+        phase_origin: None,
     }
 }
 
@@ -314,6 +316,7 @@ impl Environment for ServeEnv<'_> {
         let catalog = self.catalog();
         let config = SweepConfig {
             resume,
+            phase_origin: Some(std::time::Instant::now()),
             ..self.sweep_config.clone()
         };
         let control = SweepControl {

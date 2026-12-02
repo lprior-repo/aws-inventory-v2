@@ -24,8 +24,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateSignalingChannel" | "create_signaling_channel" => op_create_signaling_channel::invoke(context, input).await,
-        "CreateStream" | "create_stream" => op_create_stream::invoke(context, input).await,
+        "CreateSignalingChannel" | "create_signaling_channel" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_signaling_channel::invoke(context, input)); future.await }
+        "CreateStream" | "create_stream" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_stream::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "kinesis-video"))),
     }
 }

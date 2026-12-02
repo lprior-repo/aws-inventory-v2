@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateEncoderConfiguration" | "create_encoder_configuration" => op_create_encoder_configuration::invoke(context, input).await,
-        "CreateIngestConfiguration" | "create_ingest_configuration" => op_create_ingest_configuration::invoke(context, input).await,
-        "CreateStage" | "create_stage" => op_create_stage::invoke(context, input).await,
-        "CreateStorageConfiguration" | "create_storage_configuration" => op_create_storage_configuration::invoke(context, input).await,
-        "ImportPublicKey" | "import_public_key" => op_import_public_key::invoke(context, input).await,
+        "CreateEncoderConfiguration" | "create_encoder_configuration" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_encoder_configuration::invoke(context, input)); future.await }
+        "CreateIngestConfiguration" | "create_ingest_configuration" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_ingest_configuration::invoke(context, input)); future.await }
+        "CreateStage" | "create_stage" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_stage::invoke(context, input)); future.await }
+        "CreateStorageConfiguration" | "create_storage_configuration" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_storage_configuration::invoke(context, input)); future.await }
+        "ImportPublicKey" | "import_public_key" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_import_public_key::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "ivs-realtime"))),
     }
 }

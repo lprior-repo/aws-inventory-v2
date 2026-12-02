@@ -49,20 +49,20 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeBackup" | "describe_backup" => op_describe_backup::invoke(context, input).await,
-        "DescribeBulkOperation" | "describe_bulk_operation" => op_describe_bulk_operation::invoke(context, input).await,
-        "DescribeGlobalTable" | "describe_global_table" => op_describe_global_table::invoke(context, input).await,
-        "DescribeGlobalTableSettings" | "describe_global_table_settings" => op_describe_global_table_settings::invoke(context, input).await,
-        "DescribeImport" | "describe_import" => op_describe_import::invoke(context, input).await,
-        "DescribeKinesisStreamingDestination" | "describe_kinesis_streaming_destination" => op_describe_kinesis_streaming_destination::invoke(context, input).await,
-        "DescribeTable" | "describe_table" => op_describe_table::invoke(context, input).await,
-        "DescribeTableReplicaAutoScaling" | "describe_table_replica_auto_scaling" => op_describe_table_replica_auto_scaling::invoke(context, input).await,
-        "ListBackups" | "list_backups" => op_list_backups::invoke(context, input).await,
-        "ListBulkOperations" | "list_bulk_operations" => op_list_bulk_operations::invoke(context, input).await,
-        "ListExports" | "list_exports" => op_list_exports::invoke(context, input).await,
-        "ListGlobalTables" | "list_global_tables" => op_list_global_tables::invoke(context, input).await,
-        "ListImports" | "list_imports" => op_list_imports::invoke(context, input).await,
-        "ListTables" | "list_tables" => op_list_tables::invoke(context, input).await,
+        "DescribeBackup" | "describe_backup" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_backup::invoke(context, input)); future.await }
+        "DescribeBulkOperation" | "describe_bulk_operation" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_bulk_operation::invoke(context, input)); future.await }
+        "DescribeGlobalTable" | "describe_global_table" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_global_table::invoke(context, input)); future.await }
+        "DescribeGlobalTableSettings" | "describe_global_table_settings" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_global_table_settings::invoke(context, input)); future.await }
+        "DescribeImport" | "describe_import" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_import::invoke(context, input)); future.await }
+        "DescribeKinesisStreamingDestination" | "describe_kinesis_streaming_destination" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_kinesis_streaming_destination::invoke(context, input)); future.await }
+        "DescribeTable" | "describe_table" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_table::invoke(context, input)); future.await }
+        "DescribeTableReplicaAutoScaling" | "describe_table_replica_auto_scaling" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_table_replica_auto_scaling::invoke(context, input)); future.await }
+        "ListBackups" | "list_backups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_backups::invoke(context, input)); future.await }
+        "ListBulkOperations" | "list_bulk_operations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_bulk_operations::invoke(context, input)); future.await }
+        "ListExports" | "list_exports" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_exports::invoke(context, input)); future.await }
+        "ListGlobalTables" | "list_global_tables" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_global_tables::invoke(context, input)); future.await }
+        "ListImports" | "list_imports" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_imports::invoke(context, input)); future.await }
+        "ListTables" | "list_tables" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tables::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "dynamodb"))),
     }
 }

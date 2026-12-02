@@ -1,11 +1,30 @@
 use std::net::{Ipv4Addr, Ipv6Addr};
 
-use inventory_core::inventory::RegionId;
+use inventory_core::{inventory::RegionId, DEFAULT_MAX_PAGES};
 
 use super::{SweepConfig, SweepError};
 
 const MAX_PAGES: u32 = 1_000_000;
 const MAX_PAGE_SIZE: u32 = 1_000_000;
+
+impl Default for SweepConfig {
+    fn default() -> Self {
+        Self {
+            region: None,
+            max_pages: DEFAULT_MAX_PAGES,
+            account_execution_workers: 1,
+            resume: false,
+            endpoint: None,
+            ca_bundle: None,
+            idle_timeout: None,
+            pool_idle_per_host: None,
+            slice_timeout_secs: None,
+            max_page_size: None,
+            catalog_loaded_ms: 0,
+            phase_origin: None,
+        }
+    }
+}
 
 impl SweepConfig {
     pub(super) fn validate(&self) -> Result<(), SweepError> {
@@ -104,6 +123,11 @@ fn loopback(host: &str) -> bool {
         .unwrap_or(host);
     host.eq_ignore_ascii_case("localhost")
         || host
+            .len()
+            .checked_sub(".localhost".len())
+            .and_then(|start| host.get(start..))
+            .is_some_and(|suffix| suffix.eq_ignore_ascii_case(".localhost"))
+        || host
             .parse::<Ipv4Addr>()
             .is_ok_and(|address| address.is_loopback())
         || host
@@ -130,6 +154,12 @@ mod tests {
             max_page_size: None,
         }
         .validate()
+    }
+    #[test]
+    fn default_sweep_configuration_uses_full_cli_page_limit() -> Result<(), SweepError> {
+        let config = SweepConfig::default();
+        assert_eq!(config.max_pages, DEFAULT_MAX_PAGES);
+        config.validate()
     }
 
     #[test]

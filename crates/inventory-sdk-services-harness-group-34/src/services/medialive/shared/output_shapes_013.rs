@@ -40,11 +40,10 @@ pub(crate) fn convert_shape_0469(value: &aws_sdk_medialive::types::RtmpCaptionDa
     Ok(inventory_core::record::Value::Text(value.as_str().to_owned()))
 }
 
-pub(crate) fn convert_shape_0470(value: &aws_sdk_medialive::types::RtmpCaptionInfoDestinationSettings, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
+pub(crate) fn convert_shape_0470(_value: &aws_sdk_medialive::types::RtmpCaptionInfoDestinationSettings, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
     }
-    drop(value);
     let fields = std::collections::BTreeMap::new();
     Ok(inventory_core::record::Value::Map(fields))
 }
@@ -136,11 +135,10 @@ pub(crate) fn convert_shape_0475(value: &aws_sdk_medialive::types::Scte20Convert
     Ok(inventory_core::record::Value::Text(value.as_str().to_owned()))
 }
 
-pub(crate) fn convert_shape_0476(value: &aws_sdk_medialive::types::Scte20PlusEmbeddedDestinationSettings, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
+pub(crate) fn convert_shape_0476(_value: &aws_sdk_medialive::types::Scte20PlusEmbeddedDestinationSettings, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
     }
-    drop(value);
     let fields = std::collections::BTreeMap::new();
     Ok(inventory_core::record::Value::Map(fields))
 }
@@ -162,11 +160,10 @@ pub(crate) fn convert_shape_0477(value: &aws_sdk_medialive::types::Scte20SourceS
     Ok(inventory_core::record::Value::Map(fields))
 }
 
-pub(crate) fn convert_shape_0478(value: &aws_sdk_medialive::types::Scte27DestinationSettings, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
+pub(crate) fn convert_shape_0478(_value: &aws_sdk_medialive::types::Scte27DestinationSettings, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
     }
-    drop(value);
     let fields = std::collections::BTreeMap::new();
     Ok(inventory_core::record::Value::Map(fields))
 }
@@ -507,11 +504,10 @@ pub(crate) fn convert_shape_0509(value: &aws_sdk_medialive::types::Smpte2110Rece
     Ok(inventory_core::record::Value::Map(fields))
 }
 
-pub(crate) fn convert_shape_0510(value: &aws_sdk_medialive::types::SmpteTtDestinationSettings, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
+pub(crate) fn convert_shape_0510(_value: &aws_sdk_medialive::types::SmpteTtDestinationSettings, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
     }
-    drop(value);
     let fields = std::collections::BTreeMap::new();
     Ok(inventory_core::record::Value::Map(fields))
 }

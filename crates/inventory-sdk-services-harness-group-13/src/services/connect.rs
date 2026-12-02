@@ -24,8 +24,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateContactFlow" | "create_contact_flow" => op_create_contact_flow::invoke(context, input).await,
-        "CreateInstance" | "create_instance" => op_create_instance::invoke(context, input).await,
+        "CreateContactFlow" | "create_contact_flow" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_contact_flow::invoke(context, input)); future.await }
+        "CreateInstance" | "create_instance" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_instance::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "connect"))),
     }
 }

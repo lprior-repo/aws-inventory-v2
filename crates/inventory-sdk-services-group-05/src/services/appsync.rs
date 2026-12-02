@@ -43,17 +43,17 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetApi" | "get_api" => op_get_api::invoke(context, input).await,
-        "GetDomainName" | "get_domain_name" => op_get_domain_name::invoke(context, input).await,
-        "GetGraphqlApi" | "get_graphql_api" => op_get_graphql_api::invoke(context, input).await,
-        "ListApis" | "list_apis" => op_list_apis::invoke(context, input).await,
-        "ListChannelNamespaces" | "list_channel_namespaces" => op_list_channel_namespaces::invoke(context, input).await,
-        "ListDataSources" | "list_data_sources" => op_list_data_sources::invoke(context, input).await,
-        "ListDomainNames" | "list_domain_names" => op_list_domain_names::invoke(context, input).await,
-        "ListFunctions" | "list_functions" => op_list_functions::invoke(context, input).await,
-        "ListGraphqlApis" | "list_graphql_apis" => op_list_graphql_apis::invoke(context, input).await,
-        "ListResolvers" | "list_resolvers" => op_list_resolvers::invoke(context, input).await,
-        "ListTypes" | "list_types" => op_list_types::invoke(context, input).await,
+        "GetApi" | "get_api" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_api::invoke(context, input)); future.await }
+        "GetDomainName" | "get_domain_name" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_domain_name::invoke(context, input)); future.await }
+        "GetGraphqlApi" | "get_graphql_api" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_graphql_api::invoke(context, input)); future.await }
+        "ListApis" | "list_apis" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_apis::invoke(context, input)); future.await }
+        "ListChannelNamespaces" | "list_channel_namespaces" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_channel_namespaces::invoke(context, input)); future.await }
+        "ListDataSources" | "list_data_sources" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_data_sources::invoke(context, input)); future.await }
+        "ListDomainNames" | "list_domain_names" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_domain_names::invoke(context, input)); future.await }
+        "ListFunctions" | "list_functions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_functions::invoke(context, input)); future.await }
+        "ListGraphqlApis" | "list_graphql_apis" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_graphql_apis::invoke(context, input)); future.await }
+        "ListResolvers" | "list_resolvers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_resolvers::invoke(context, input)); future.await }
+        "ListTypes" | "list_types" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_types::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "appsync"))),
     }
 }

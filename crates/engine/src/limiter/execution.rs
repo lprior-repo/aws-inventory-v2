@@ -77,8 +77,13 @@ impl ApiExecutor {
                 Ok(value) => return Ok(value),
                 Err(error) if retry_kind(&error) == Some(RetryKind::Throttled) => {
                     throttles = throttles.saturating_add(1);
-                    self.backoff(&bucket, nonce, throttles.saturating_sub(1))
-                        .await?;
+                    self.backoff(
+                        &bucket,
+                        nonce,
+                        throttles.saturating_sub(1),
+                        self.config.max_backoff_ms.min(MAX_THROTTLE_BACKOFF_MS),
+                    )
+                    .await?;
                 }
                 Err(error) if retryable(&error) => {
                     attempts = attempts.saturating_add(1);
@@ -88,8 +93,13 @@ impl ApiExecutor {
                     if attempts >= self.config.max_attempts || timeouts >= 2 {
                         return Err(exhausted(error));
                     }
-                    self.backoff(&bucket, nonce, attempts.saturating_sub(1))
-                        .await?;
+                    self.backoff(
+                        &bucket,
+                        nonce,
+                        attempts.saturating_sub(1),
+                        self.config.max_backoff_ms,
+                    )
+                    .await?;
                 }
                 Err(error) => return Err(error),
             }
@@ -167,6 +177,39 @@ mod parent_cancellation_tests {
         let linked = executor.with_cancellation_parent(&parent);
         assert!(linked.is_cancelled());
         assert!(!parent.is_cancelled());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod throttle_retry_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[tokio::test]
+    async fn throttles_retry_past_attempt_limit_until_success() -> Result<(), ApiError> {
+        let executor = ApiExecutor::new(ExecutorConfig {
+            max_attempts: 3,
+            attempt_timeout_ms: 1_000,
+            max_backoff_ms: 1,
+        })?;
+        let calls = AtomicUsize::new(0);
+        let result = executor
+            .execute("account/service", || {
+                let call = calls.fetch_add(1, Ordering::Relaxed);
+                async move {
+                    if call < 5 {
+                        Err(ApiError::Throttled("rate exceeded".into()))
+                    } else {
+                        Ok(call)
+                    }
+                }
+            })
+            .await;
+
+        assert_eq!(result, Ok(5));
+        assert_eq!(calls.load(Ordering::Relaxed), 6);
+        assert_eq!(executor.stats().throttles, 5);
         Ok(())
     }
 }

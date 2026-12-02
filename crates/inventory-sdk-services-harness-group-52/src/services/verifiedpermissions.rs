@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateIdentitySource" | "create_identity_source" => op_create_identity_source::invoke(context, input).await,
-        "CreatePolicy" | "create_policy" => op_create_policy::invoke(context, input).await,
-        "CreatePolicyStore" | "create_policy_store" => op_create_policy_store::invoke(context, input).await,
-        "CreatePolicyStoreAlias" | "create_policy_store_alias" => op_create_policy_store_alias::invoke(context, input).await,
-        "CreatePolicyTemplate" | "create_policy_template" => op_create_policy_template::invoke(context, input).await,
+        "CreateIdentitySource" | "create_identity_source" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_identity_source::invoke(context, input)); future.await }
+        "CreatePolicy" | "create_policy" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_policy::invoke(context, input)); future.await }
+        "CreatePolicyStore" | "create_policy_store" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_policy_store::invoke(context, input)); future.await }
+        "CreatePolicyStoreAlias" | "create_policy_store_alias" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_policy_store_alias::invoke(context, input)); future.await }
+        "CreatePolicyTemplate" | "create_policy_template" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_policy_template::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "verifiedpermissions"))),
     }
 }

@@ -15,7 +15,7 @@ async fn given_services_networks_listeners_and_ip_or_lambda_groups_when_summary_
         .lookup("s3", "ListBuckets")
         .ok_or("S3 sink producer absent")?;
     let (request, wire) = scenario.request(buckets, &lease).await?;
-    assert_eq!(wire.method(), http::Method::GET);
+    assert_replay_host(&wire)?;
     let endpoint = routing::resolve(buckets, &RegionId::parse("us-east-1")?)?;
     assert_eq!(
         http::Uri::try_from(endpoint.url.as_str())?.host(),

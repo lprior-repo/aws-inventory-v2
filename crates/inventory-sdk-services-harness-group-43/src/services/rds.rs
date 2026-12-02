@@ -37,14 +37,14 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateDBCluster" | "create_db_cluster" => op_create_db_cluster::invoke(context, input).await,
-        "CreateDBClusterParameterGroup" | "create_db_cluster_parameter_group" => op_create_db_cluster_parameter_group::invoke(context, input).await,
-        "CreateDBProxy" | "create_db_proxy" => op_create_db_proxy::invoke(context, input).await,
-        "CreateDBSecurityGroup" | "create_db_security_group" => op_create_db_security_group::invoke(context, input).await,
-        "CreateDBShardGroup" | "create_db_shard_group" => op_create_db_shard_group::invoke(context, input).await,
-        "CreateEventSubscription" | "create_event_subscription" => op_create_event_subscription::invoke(context, input).await,
-        "CreateGlobalCluster" | "create_global_cluster" => op_create_global_cluster::invoke(context, input).await,
-        "CreateIntegration" | "create_integration" => op_create_integration::invoke(context, input).await,
+        "CreateDBCluster" | "create_db_cluster" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_db_cluster::invoke(context, input)); future.await }
+        "CreateDBClusterParameterGroup" | "create_db_cluster_parameter_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_db_cluster_parameter_group::invoke(context, input)); future.await }
+        "CreateDBProxy" | "create_db_proxy" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_db_proxy::invoke(context, input)); future.await }
+        "CreateDBSecurityGroup" | "create_db_security_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_db_security_group::invoke(context, input)); future.await }
+        "CreateDBShardGroup" | "create_db_shard_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_db_shard_group::invoke(context, input)); future.await }
+        "CreateEventSubscription" | "create_event_subscription" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_event_subscription::invoke(context, input)); future.await }
+        "CreateGlobalCluster" | "create_global_cluster" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_global_cluster::invoke(context, input)); future.await }
+        "CreateIntegration" | "create_integration" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_integration::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "rds"))),
     }
 }

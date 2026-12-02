@@ -23,7 +23,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateWorkloadIdentity" | "create_workload_identity" => op_create_workload_identity::invoke(context, input).await,
+        "CreateWorkloadIdentity" | "create_workload_identity" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_workload_identity::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "bedrock-agentcore-control"))),
     }
 }

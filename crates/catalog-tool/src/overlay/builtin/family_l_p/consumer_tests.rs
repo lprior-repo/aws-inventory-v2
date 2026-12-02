@@ -8,7 +8,7 @@ use inventory_core::{
     },
     record::{FieldId, Key},
 };
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{collections::BTreeMap, error::Error, fs, path::Path};
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
@@ -37,7 +37,8 @@ fn compile_pinned(
         env!("CARGO_MANIFEST_DIR"),
         "/../../catalog/cloudcontrol-universal.json"
     )))?;
-    let endpoints = BTreeMap::from([(service.to_owned(), fixture_endpoint(service)?)]);
+    let endpoints =
+        BTreeMap::from([(service.to_owned(), fixture_endpoint(service, &destination)?)]);
     let bytes = runtime_catalog::augment(&base, &checked, &kinds, &endpoints)?;
     let runtime = RuntimeCatalog::from_bytes(&bytes)?;
     let first = operations.first().ok_or("fixture needs an operation")?;
@@ -52,10 +53,29 @@ fn compile_pinned(
     Ok(bytes)
 }
 
-fn fixture_endpoint(service: &str) -> TestResult<endpoints::VerifiedEndpoint> {
+fn sigv4_name(model: &Value) -> TestResult<&str> {
+    model
+        .get("shapes")
+        .and_then(Value::as_object)
+        .and_then(|shapes| {
+            shapes
+                .values()
+                .find(|shape| shape.get("type").and_then(Value::as_str) == Some("service"))
+        })
+        .and_then(|service| service.get("traits"))
+        .and_then(Value::as_object)
+        .and_then(|traits| traits.get("aws.auth#sigv4"))
+        .and_then(|trait_value| trait_value.get("name"))
+        .and_then(Value::as_str)
+        .ok_or_else(|| "service aws.auth#sigv4.name missing".into())
+}
+
+fn fixture_endpoint(service: &str, model_path: &Path) -> TestResult<endpoints::VerifiedEndpoint> {
+    let model: Value = serde_json::from_slice(&fs::read(model_path)?)?;
+    let name = sigv4_name(&model)?;
     let url = format!("https://{service}.test");
     let properties =
-        json!({"authSchemes":[{"name":"sigv4","signingName":service,"signingRegion":"us-east-1"}]});
+        json!({"authSchemes":[{"name":"sigv4","signingName":name,"signingRegion":"us-east-1"}]});
     let rules = json!({"version":"1.0","parameters":{"Region":{"type":"string"}},
         "rules":[{"type":"endpoint","conditions":[],"endpoint":{"url":url,"properties":properties}}]});
     let cases =
@@ -64,7 +84,7 @@ fn fixture_endpoint(service: &str) -> TestResult<endpoints::VerifiedEndpoint> {
     let parsed = endpoints::RuleSet::parse(Path::new("lp-regression-endpoint.json"), &rules)?;
     parsed
         .run_cases(&cases)?
-        .verified_endpoint(Some(service))
+        .verified_endpoint(Some(name))
         .map_err(|failure| format!("fixture endpoint failed: {failure:?}").into())
 }
 

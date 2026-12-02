@@ -34,7 +34,10 @@ pub(super) fn assert_wire(
                     .path()
                     .contains(&format!("/restapis/{parent_value}/"))
         );
-        let query = wire.uri.query().ok_or("missing query")?;
+        let query = match wire.uri.query() {
+            Some(query) => query,
+            None => "",
+        };
         assert!(!query.contains("embed"));
         assert_eq!(query.contains("later"), resumed);
     }

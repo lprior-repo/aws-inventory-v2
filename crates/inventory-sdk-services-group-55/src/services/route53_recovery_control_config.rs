@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListClusters" | "list_clusters" => op_list_clusters::invoke(context, input).await,
-        "ListControlPanels" | "list_control_panels" => op_list_control_panels::invoke(context, input).await,
-        "ListRoutingControls" | "list_routing_controls" => op_list_routing_controls::invoke(context, input).await,
-        "ListSafetyRules" | "list_safety_rules" => op_list_safety_rules::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
+        "ListClusters" | "list_clusters" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_clusters::invoke(context, input)); future.await }
+        "ListControlPanels" | "list_control_panels" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_control_panels::invoke(context, input)); future.await }
+        "ListRoutingControls" | "list_routing_controls" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_routing_controls::invoke(context, input)); future.await }
+        "ListSafetyRules" | "list_safety_rules" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_safety_rules::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "route53-recovery-control-config"))),
     }
 }

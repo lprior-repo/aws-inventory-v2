@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListAnalyzableServers" | "list_analyzable_servers" => op_list_analyzable_servers::invoke(context, input).await,
-        "ListApplicationComponents" | "list_application_components" => op_list_application_components::invoke(context, input).await,
-        "ListCollectors" | "list_collectors" => op_list_collectors::invoke(context, input).await,
-        "ListImportFileTask" | "list_import_file_task" => op_list_import_file_task::invoke(context, input).await,
-        "ListServers" | "list_servers" => op_list_servers::invoke(context, input).await,
+        "ListAnalyzableServers" | "list_analyzable_servers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_analyzable_servers::invoke(context, input)); future.await }
+        "ListApplicationComponents" | "list_application_components" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_application_components::invoke(context, input)); future.await }
+        "ListCollectors" | "list_collectors" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_collectors::invoke(context, input)); future.await }
+        "ListImportFileTask" | "list_import_file_task" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_import_file_task::invoke(context, input)); future.await }
+        "ListServers" | "list_servers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_servers::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "migrationhubstrategy"))),
     }
 }

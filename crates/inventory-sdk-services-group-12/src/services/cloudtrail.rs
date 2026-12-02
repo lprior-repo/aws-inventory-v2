@@ -37,14 +37,14 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeTrails" | "describe_trails" => op_describe_trails::invoke(context, input).await,
-        "GetChannel" | "get_channel" => op_get_channel::invoke(context, input).await,
-        "GetEventDataStore" | "get_event_data_store" => op_get_event_data_store::invoke(context, input).await,
-        "GetTrail" | "get_trail" => op_get_trail::invoke(context, input).await,
-        "ListChannels" | "list_channels" => op_list_channels::invoke(context, input).await,
-        "ListDashboards" | "list_dashboards" => op_list_dashboards::invoke(context, input).await,
-        "ListEventDataStores" | "list_event_data_stores" => op_list_event_data_stores::invoke(context, input).await,
-        "ListImports" | "list_imports" => op_list_imports::invoke(context, input).await,
+        "DescribeTrails" | "describe_trails" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_trails::invoke(context, input)); future.await }
+        "GetChannel" | "get_channel" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_channel::invoke(context, input)); future.await }
+        "GetEventDataStore" | "get_event_data_store" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_event_data_store::invoke(context, input)); future.await }
+        "GetTrail" | "get_trail" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_trail::invoke(context, input)); future.await }
+        "ListChannels" | "list_channels" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_channels::invoke(context, input)); future.await }
+        "ListDashboards" | "list_dashboards" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_dashboards::invoke(context, input)); future.await }
+        "ListEventDataStores" | "list_event_data_stores" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_event_data_stores::invoke(context, input)); future.await }
+        "ListImports" | "list_imports" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_imports::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "cloudtrail"))),
     }
 }

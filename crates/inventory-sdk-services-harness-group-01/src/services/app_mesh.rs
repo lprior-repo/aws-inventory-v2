@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateMesh" | "create_mesh" => op_create_mesh::invoke(context, input).await,
-        "CreateVirtualNode" | "create_virtual_node" => op_create_virtual_node::invoke(context, input).await,
+        "CreateMesh" | "create_mesh" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_mesh::invoke(context, input)); future.await }
+        "CreateVirtualNode" | "create_virtual_node" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_virtual_node::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "app-mesh"))),
     }
 }

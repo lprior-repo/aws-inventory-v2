@@ -57,7 +57,7 @@ pub(super) fn group_manifest(
     );
     versions.iter().for_each(|(package, version)| {
         manifest.push_str(&format!(
-            "{package} = {{ version = \"{version}\", default-features = false, features = [\"rt-tokio\", \"rustls\"] }}\n"
+            "{package} = {{ version = \"{version}\", default-features = false, features = [\"rt-tokio\"] }}\n"
         ));
     });
     manifest.push_str("\n[lints]\nworkspace = true\n");

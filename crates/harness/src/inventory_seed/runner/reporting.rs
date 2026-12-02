@@ -24,7 +24,7 @@ pub async fn run_report_with_concurrency(
             "seed concurrency must be between 1 and 64",
         ));
     }
-    let models = SeedModels::load(catalog, scenario)?;
+    let models = super::preflight(catalog, scenario)?;
     let sdk_context = seed_context(config, credentials).await?;
     let context = context(&models, &sdk_context, config);
     let (account, partition) = caller_account(&context).await?;

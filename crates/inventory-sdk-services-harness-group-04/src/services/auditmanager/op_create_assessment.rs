@@ -1,5 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
+use std::time::Instant;
 
 fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
 
@@ -14,6 +15,7 @@ let builder = match members.get(&inventory_core::record::Key::Field(inventory_co
 fn convert_iamarn_49616d41726e_6(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("IamArn")) } }
 fn convert_roletype_526f6c6554797065_8(value: &inventory_core::record::Value) -> Result<aws_sdk_auditmanager::types::RoleType, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_auditmanager::types::RoleType::from(value.as_str())), _ => Err(input_value_error("RoleType")) } }
 fn convert_s3url_533355726c_5(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("S3Url")) } }
+#[expect(deprecated, reason = "AWS marks this API deprecated; inventory still exercises it")]
 fn convert_scope_53636f7065_5(value: &inventory_core::record::Value) -> Result<aws_sdk_auditmanager::types::Scope, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Map(members) => { let allowed_ids: &[u32] = &[32480, 32525]; if members.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("structure contains an unknown member")); } let builder = aws_sdk_auditmanager::types::Scope::builder(); let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32480).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_aws_accounts(Some(convert_awsaccounts_4157534163636f756e7473_11(field_value)?)), None => builder, };
 let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32525).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_aws_services(Some(convert_awsservices_4157535365727669636573_11(field_value)?)), None => builder, }; Ok(builder.build()) }, _ => Err(input_value_error("Scope")) } }
 fn convert_awsaccounts_4157534163636f756e7473_11(value: &inventory_core::record::Value) -> Result<Vec<aws_sdk_auditmanager::types::AwsAccount>, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::List(values) => values.iter().map(convert_awsaccount_4157534163636f756e74_10).collect::<Result<Vec<aws_sdk_auditmanager::types::AwsAccount>, inventory_sdk_runtime::SdkServiceError>>(), _ => Err(input_value_error("AWSAccounts")) } }
@@ -58,8 +60,12 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
     let output = context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
-    }).await?;
-    let response = capture.take()?;
-    let record = convert_create_assessment(&output, &context.exclusions())?;
-    Ok(Page::new(record, response.headers, response.http_version))
+    }).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
+    let response = capture.take().map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
+    let conversion_started = Instant::now();
+    let record_result = convert_create_assessment(&output, &context.exclusions());
+    let conversion_ns = u64::try_from(conversion_started.elapsed().as_nanos()).map_or(u64::MAX, |value| value);
+    let decode_ns = capture.decode_ns().map(|sdk_ns| sdk_ns.saturating_add(conversion_ns));
+    let record = record_result.map_err(|error| error.with_decode_ns(decode_ns))?;
+    Ok(Page::new(record, response.headers, response.http_version).with_decode_ns(decode_ns))
 }

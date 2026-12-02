@@ -1,5 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
+use std::time::Instant;
 
 fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
 
@@ -13,6 +14,7 @@ fn convert_createaccessconfigrequest_437265617465416363657373436f6e6669675265717
 let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32835).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_bootstrap_cluster_creator_admin_permissions(Some(convert_boxedboolean_426f786564426f6f6c65616e_12(field_value)?)), None => builder, }; Ok(builder.build()) }, _ => Err(input_value_error("CreateAccessConfigRequest")) } }
 fn convert_authenticationmode_41757468656e7469636174696f6e4d6f6465_18(value: &inventory_core::record::Value) -> Result<aws_sdk_eks::types::AuthenticationMode, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_eks::types::AuthenticationMode::from(value.as_str())), _ => Err(input_value_error("AuthenticationMode")) } }
 fn convert_encryptionconfiglist_456e6372797074696f6e436f6e6669674c697374_20(value: &inventory_core::record::Value) -> Result<Vec<aws_sdk_eks::types::EncryptionConfig>, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::List(values) => values.iter().map(convert_encryptionconfig_456e6372797074696f6e436f6e666967_16).collect::<Result<Vec<aws_sdk_eks::types::EncryptionConfig>, inventory_sdk_runtime::SdkServiceError>>(), _ => Err(input_value_error("EncryptionConfigList")) } }
+#[expect(deprecated, reason = "AWS marks this API deprecated; inventory still exercises it")]
 fn convert_encryptionconfig_456e6372797074696f6e436f6e666967_16(value: &inventory_core::record::Value) -> Result<aws_sdk_eks::types::EncryptionConfig, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Map(members) => { let allowed_ids: &[u32] = &[43137, 44349]; if members.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("structure contains an unknown member")); } let builder = aws_sdk_eks::types::EncryptionConfig::builder(); let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(43137).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_provider(Some(convert_provider_50726f7669646572_8(field_value)?)), None => builder, };
 let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(44349).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_resources(Some(convert_stringlist_537472696e674c697374_10(field_value)?)), None => builder, }; Ok(builder.build()) }, _ => Err(input_value_error("EncryptionConfig")) } }
 fn convert_kubeapiserverconfigrequest_4b756265417069536572766572436f6e66696752657175657374_26(value: &inventory_core::record::Value) -> Result<aws_sdk_eks::types::KubeApiServerConfigRequest, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Map(members) => { let allowed_ids: &[u32] = &[36674, 45482]; if members.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("structure contains an unknown member")); } let builder = aws_sdk_eks::types::KubeApiServerConfigRequest::builder(); let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(36674).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_event_ttl(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };
@@ -126,8 +128,12 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
     let output = context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
-    }).await?;
-    let response = capture.take()?;
-    let record = convert_create_cluster(&output, &context.exclusions())?;
-    Ok(Page::new(record, response.headers, response.http_version))
+    }).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
+    let response = capture.take().map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
+    let conversion_started = Instant::now();
+    let record_result = convert_create_cluster(&output, &context.exclusions());
+    let conversion_ns = u64::try_from(conversion_started.elapsed().as_nanos()).map_or(u64::MAX, |value| value);
+    let decode_ns = capture.decode_ns().map(|sdk_ns| sdk_ns.saturating_add(conversion_ns));
+    let record = record_result.map_err(|error| error.with_decode_ns(decode_ns))?;
+    Ok(Page::new(record, response.headers, response.http_version).with_decode_ns(decode_ns))
 }

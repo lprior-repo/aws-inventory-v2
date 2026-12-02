@@ -1,3 +1,5 @@
+#[path = "postgres_support/catalog_store.rs"]
+mod catalog_store;
 #[path = "postgres_support/pages.rs"]
 mod pages;
 mod postgres_support;

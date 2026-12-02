@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListEarthObservationJobs" | "list_earth_observation_jobs" => op_list_earth_observation_jobs::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
-        "ListVectorEnrichmentJobs" | "list_vector_enrichment_jobs" => op_list_vector_enrichment_jobs::invoke(context, input).await,
+        "ListEarthObservationJobs" | "list_earth_observation_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_earth_observation_jobs::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
+        "ListVectorEnrichmentJobs" | "list_vector_enrichment_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_vector_enrichment_jobs::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "sagemaker-geospatial"))),
     }
 }

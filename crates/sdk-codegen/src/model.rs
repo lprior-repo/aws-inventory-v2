@@ -72,17 +72,24 @@ pub struct OperationModel {
     pub operation: String,
     pub aliases: Vec<String>,
     pub excluded_fields: Vec<u32>,
+    pub deprecated: bool,
     pub sdk_crate: String,
     pub sdk_module: String,
     pub method: String,
     pub input: InputShape,
     pub output: OutputShape,
+    pub snapshot_source_fields: Vec<String>,
+    pub completion_flag_field: Option<String>,
+    pub wire_protocol: Option<String>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct OperationSelection<'a> {
     pub(crate) operation: Operation<'a>,
     pub(crate) excluded_members: Option<MemberExclusions>,
+    pub(crate) snapshot_source_ids: Vec<u32>,
+    pub(crate) completion_flag_id: Option<u32>,
+    pub(crate) wire_protocol: Option<&'static str>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -98,6 +105,7 @@ pub struct OutputShape {
     pub operation: String,
     pub method: String,
     pub sdk_type: String,
+    pub deprecated: bool,
     pub fields: Vec<FieldModel>,
 }
 
@@ -113,6 +121,8 @@ pub struct FieldModel {
     pub sdk_variant_payload_type: Option<String>,
     pub shape: ShapeRef,
     pub required: bool,
+    pub deprecated: bool,
+    pub setter_deprecated: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -127,6 +137,7 @@ pub struct ShapeModel {
     pub streaming: bool,
     pub enum_values: Vec<String>,
     pub build_fallible: bool,
+    pub deprecated: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -135,6 +146,15 @@ pub struct ShapeRef {
     pub kind: String,
     pub sdk_type: String,
     pub streaming: bool,
+}
+struct OperationBuildContext<'service, 'data> {
+    service: Service<'service>,
+    namespace: &'data str,
+    model_shapes: &'data serde_json::Map<String, JsonValue>,
+    shapes: &'data [ShapeModel],
+    sdk: &'data SdkInstall,
+    source_operations: &'data std::collections::BTreeMap<String, SdkOperation>,
+    source_layout: &'data crate::source_layout::SdkSourceLayout,
 }
 
 pub(crate) fn build_model(
@@ -183,20 +203,18 @@ pub(crate) fn build_model(
     let source_layout = crate::source_layout::inspect(&sdk.path, &roots, &shapes)?;
     shapes = apply_shape_layouts(shapes, &source_layout, namespace, model_shapes)?;
     shapes = with_prelude_shapes(shapes, &sdk.crate_name)?;
+    let operation_context = OperationBuildContext {
+        service,
+        namespace,
+        model_shapes,
+        shapes: &shapes,
+        sdk,
+        source_operations,
+        source_layout: &source_layout,
+    };
     let mut operations = selections
         .iter()
-        .map(|selection| {
-            build_operation(
-                service,
-                selection,
-                namespace,
-                model_shapes,
-                &shapes,
-                sdk,
-                source_operations,
-                &source_layout,
-            )
-        })
+        .map(|selection| build_operation(selection, &operation_context))
         .collect::<Result<Vec<_>, _>>()?;
     operations.sort_by(|left, right| left.operation.cmp(&right.operation));
     Ok(ServiceModel {
@@ -212,67 +230,102 @@ pub(crate) fn build_model(
 }
 
 fn build_operation(
-    service: Service<'_>,
     selection: &OperationSelection<'_>,
-    namespace: &str,
-    model_shapes: &serde_json::Map<String, JsonValue>,
-    shapes: &[ShapeModel],
-    sdk: &SdkInstall,
-    source_operations: &std::collections::BTreeMap<String, SdkOperation>,
-    source_layout: &crate::source_layout::SdkSourceLayout,
+    context: &OperationBuildContext<'_, '_>,
 ) -> Result<OperationModel, CodegenError> {
     let operation = selection.operation;
-    let service_name = service.name()?.to_owned();
+    let service_name = context.service.name()?.to_owned();
     let operation_name = operation.name()?.to_owned();
-    let source = source_operations
+    let source = context
+        .source_operations
         .get(&operation_name)
-        .ok_or_else(|| missing_operation(&service_name, &operation_name, sdk))?;
-    let layout = source_layout
+        .ok_or_else(|| missing_operation(&service_name, &operation_name, context.sdk))?;
+    let layout = context
+        .source_layout
         .operations
         .get(&source.module)
         .ok_or_else(|| invalid(&service_name, "SDK operation storage layout is missing"))?;
     let (mut input_fields, mut output_fields) = operation_fields(
-        service,
+        context.service,
         operation,
-        namespace,
-        model_shapes,
-        shapes,
+        context.namespace,
+        context.model_shapes,
+        context.shapes,
         &service_name,
     )?;
     apply_field_layouts(
         &mut input_fields,
         &layout.input,
-        &source_layout.shapes,
+        &context.source_layout.shapes,
         &service_name,
     )?;
     apply_field_layouts(
         &mut output_fields,
         &layout.output,
-        &source_layout.shapes,
+        &context.source_layout.shapes,
         &service_name,
     )?;
-    let excluded_fields = excluded_fields(selection, shapes)?;
+    let owner = format!("{service_name}/{operation_name}");
+    let (snapshot_source_fields, completion_flag_field) =
+        wire_presence_fields(&output_fields, selection, &owner)?;
     Ok(OperationModel {
         service: service_name.clone(),
         operation: operation_name.clone(),
         aliases: Vec::new(),
-        excluded_fields,
-        sdk_crate: sdk.crate_name.clone(),
+        excluded_fields: excluded_fields(selection, context.shapes)?,
+        deprecated: source.deprecated,
+        sdk_crate: context.sdk.crate_name.clone(),
         sdk_module: module_ident(&service_name),
         method: source.method.clone(),
         input: InputShape {
             operation: operation_name.clone(),
             method: source.method.clone(),
-            sdk_type: operation_type(sdk, source, &source.input_type),
+            sdk_type: operation_type(context.sdk, source, &source.input_type),
             fields: input_fields,
         },
         output: OutputShape {
             operation: operation_name,
             method: source.method.clone(),
-            sdk_type: operation_type(sdk, source, &source.output_type),
+            sdk_type: operation_type(context.sdk, source, &source.output_type),
+            deprecated: layout.output_deprecated,
             fields: output_fields,
         },
+        snapshot_source_fields,
+        completion_flag_field,
+        wire_protocol: selection.wire_protocol.map(str::to_owned),
     })
+}
+
+fn wire_presence_fields(
+    fields: &[FieldModel],
+    selection: &OperationSelection<'_>,
+    service: &str,
+) -> Result<(Vec<String>, Option<String>), CodegenError> {
+    // Presence scanning is intentionally limited to members on the operation output root.
+    let snapshot = selection
+        .snapshot_source_ids
+        .iter()
+        .filter_map(|id| fields.iter().find(|field| field.id == *id))
+        .map(|field| field.name.clone())
+        .collect();
+    let completion = selection
+        .completion_flag_id
+        .map(|id| root_field_name(fields, id, service))
+        .transpose()?;
+    Ok((snapshot, completion))
+}
+
+fn root_field_name(fields: &[FieldModel], id: u32, service: &str) -> Result<String, CodegenError> {
+    fields
+        .iter()
+        .find(|field| field.id == id)
+        .map(|field| field.name.clone())
+        .ok_or_else(|| {
+            invalid(
+                service,
+                &format!("catalog wire-presence member {id} is missing from output"),
+            )
+        })
 }
 fn apply_shape_layouts(
     mut shapes: Vec<ShapeModel>,
@@ -281,10 +334,12 @@ fn apply_shape_layouts(
     model_shapes: &serde_json::Map<String, JsonValue>,
 ) -> Result<Vec<ShapeModel>, CodegenError> {
     shapes.iter_mut().try_for_each(|shape| {
+        shape.deprecated = false;
         if let Some(layout) = source.shapes.get(&shape.name) {
             shape.sdk_type = layout.sdk_type.clone();
             shape.kind = layout.kind.clone();
             shape.build_fallible = layout.build_fallible;
+            shape.deprecated = layout.deprecated;
             apply_field_layouts(
                 &mut shape.members,
                 &layout.members,
@@ -307,6 +362,21 @@ fn apply_shape_layouts(
             .try_for_each(|reference| resolve_shape_ref(reference, &source.shapes, &shape.name))
     })?;
     resolve_model_shape_types(&mut shapes, namespace, model_shapes)?;
+    for shape in &mut shapes {
+        if matches!(shape.kind.as_str(), "list" | "map") {
+            shape.deprecated |= shape
+                .member
+                .iter()
+                .chain(shape.key.iter())
+                .chain(shape.value.iter())
+                .any(|reference| {
+                    source
+                        .shapes
+                        .get(&reference.name)
+                        .is_some_and(|layout| layout.deprecated)
+                });
+        }
+    }
     Ok(shapes)
 }
 
@@ -336,6 +406,8 @@ fn apply_field_layouts(
                 ));
             }
         };
+        field.deprecated = layout.deprecated;
+        field.setter_deprecated = layout.setter_deprecated;
         field.sdk_name = layout.sdk_name.clone();
         field.sdk_field_name = layout.field_name.clone();
         field.sdk_field_optional = layout.is_optional;
@@ -767,6 +839,7 @@ fn build_shape(
         streaming: is_streaming(model_shape),
         enum_values,
         build_fallible: false,
+        deprecated: false,
     })
 }
 
@@ -820,6 +893,8 @@ fn build_field(
         sdk_variant_name: None,
         sdk_variant_payload_type: None,
         shape: reference,
+        deprecated: false,
+        setter_deprecated: false,
         required: member.required,
     })
 }
@@ -895,6 +970,7 @@ fn prelude_shape_model(name: &str, sdk_crate: &str) -> Result<ShapeModel, Codege
         streaming: false,
         enum_values: Vec::new(),
         build_fallible: false,
+        deprecated: false,
     })
 }
 

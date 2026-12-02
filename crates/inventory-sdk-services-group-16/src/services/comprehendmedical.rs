@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListEntitiesDetectionV2Jobs" | "list_entities_detection_v2_jobs" => op_list_entities_detection_v2_jobs::invoke(context, input).await,
-        "ListICD10CMInferenceJobs" | "list_icd10_cm_inference_jobs" => op_list_icd10_cm_inference_jobs::invoke(context, input).await,
-        "ListPHIDetectionJobs" | "list_phi_detection_jobs" => op_list_phi_detection_jobs::invoke(context, input).await,
-        "ListRxNormInferenceJobs" | "list_rx_norm_inference_jobs" => op_list_rx_norm_inference_jobs::invoke(context, input).await,
-        "ListSNOMEDCTInferenceJobs" | "list_snomedct_inference_jobs" => op_list_snomedct_inference_jobs::invoke(context, input).await,
+        "ListEntitiesDetectionV2Jobs" | "list_entities_detection_v2_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_entities_detection_v2_jobs::invoke(context, input)); future.await }
+        "ListICD10CMInferenceJobs" | "list_icd10_cm_inference_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_icd10_cm_inference_jobs::invoke(context, input)); future.await }
+        "ListPHIDetectionJobs" | "list_phi_detection_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_phi_detection_jobs::invoke(context, input)); future.await }
+        "ListRxNormInferenceJobs" | "list_rx_norm_inference_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_rx_norm_inference_jobs::invoke(context, input)); future.await }
+        "ListSNOMEDCTInferenceJobs" | "list_snomedct_inference_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_snomedct_inference_jobs::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "comprehendmedical"))),
     }
 }

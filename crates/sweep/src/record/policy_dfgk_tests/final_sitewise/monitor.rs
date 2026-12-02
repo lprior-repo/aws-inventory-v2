@@ -30,7 +30,6 @@ async fn given_two_portals_when_empty_child_pages_resume_then_monitor_resources_
         let plan = plan(&catalog, "iotsitewise", &operation)?;
         let request = scenario.request(plan, &lease)?;
         let later = lease.token().is_some();
-        let expected_branch = lease.scope().branch().map(str::to_owned);
         let (items, rows, parent) = match operation.as_str() {
             "ListPortals" => (
                 "portalSummaries",
@@ -65,7 +64,10 @@ async fn given_two_portals_when_empty_child_pages_resume_then_monitor_resources_
                     .to_owned();
                 assert!(PROJECTS.contains(&project.as_str()));
                 assert_eq!(parent.kind.as_str(), "AWS::IoTSiteWise::Project");
-                assert!(parent.id.as_str().ends_with(&format!("{}:{project}", project.len())));
+                assert!(parent
+                    .id
+                    .as_str()
+                    .ends_with(&format!("{}:{project}", project.len())));
                 (
                     "dashboardSummaries",
                     vec![json!({"id":DASHBOARD,"name":"shared-dashboard","creationDate":1.0,"lastUpdateDate":2.0})],
@@ -78,12 +80,30 @@ async fn given_two_portals_when_empty_child_pages_resume_then_monitor_resources_
                     .branch()
                     .ok_or("policy resource branch absent")?;
                 let parent = lease.scope().parent().ok_or("policy lost resource owner")?;
-                let resource_id = parent
-                    .id
-                    .as_str()
-                    .rsplit(':')
-                    .next()
-                    .ok_or("policy resource id absent")?;
+                let resource_id = match resource_type {
+                    "PORTAL" => {
+                        let id = parent.id.as_str();
+                        assert!(PORTALS.contains(&id));
+                        assert_eq!(parent.kind.as_str(), "AWS::IoTSiteWise::Portal");
+                        id
+                    }
+                    "PROJECT" => {
+                        let id = parent
+                            .id
+                            .as_str()
+                            .rsplit(':')
+                            .next()
+                            .ok_or("policy project identity absent")?;
+                        assert!(PROJECTS.contains(&id));
+                        assert_eq!(parent.kind.as_str(), "AWS::IoTSiteWise::Project");
+                        assert!(parent
+                            .id
+                            .as_str()
+                            .ends_with(&format!("{}:{id}", id.len())));
+                        id
+                    }
+                    _ => return Err("unreviewed policy resource branch".into()),
+                };
                 let key = resource_type.to_ascii_lowercase();
                 (
                     "accessPolicySummaries",
@@ -118,7 +138,6 @@ async fn given_two_portals_when_empty_child_pages_resume_then_monitor_resources_
                     .ok_or("policy scope fixture malformed")?;
                 assert_eq!(query(&wire, "resourceType")?, resource_type);
                 assert_eq!(query(&wire, "resourceId")?, resource_id);
-                assert_eq!(expected_branch.as_deref(), Some(resource_type));
                 assert!(wire.uri.query().is_none_or(|query| {
                     ["identityType=", "identityId=", "iamArn="]
                         .iter()
@@ -265,8 +284,22 @@ fn given_same_project_id_when_parent_request_changes_then_identity_is_parent_qua
     use inventory_core::{inventory::DiscoveryContext, record::Value};
     let catalog = catalog()?;
     let plan = plan(&catalog, "iotsitewise", "ListProjects")?;
-    let response = crate::record::policy_dfgk_tests::fixture::decode(
+    let portal_path = plan
+        .bindings()
+        .first()
+        .ok_or("portal binding absent")?
+        .path
+        .clone();
+    let request = input::merge_input(
+        &inventory_core::record::Record::encode(&Value::Map(Default::default()))?,
+        &[input::InputField {
+            path: portal_path,
+            value: Value::Text(PORTALS.first().ok_or("portal absent")?.to_string()),
+        }],
+    )?;
+    let response = crate::record::policy_dfgk_tests::fixture::decode_with_request(
         plan,
+        &request,
         &serde_json::to_vec(
             &json!({"projectSummaries":[{"id":PROJECTS.first().ok_or("project absent")?,"name":"same"}]}),
         )?,

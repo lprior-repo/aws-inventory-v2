@@ -110,10 +110,9 @@ async fn given_another_home_region_when_global_resolver_native_pages_execute_the
             )?;
             let endpoint = routing::resolve(plan, &actual_region)?;
             assert_eq!(endpoint.signing_region, "us-east-2");
-            assert!(
-                wire.uri()
-                    .host()
-                    .is_some_and(|host| host.contains(".us-east-2."))
+            assert_eq!(
+                http::Uri::try_from(endpoint.url.as_str())?.host(),
+                Some("route53globalresolver.us-east-2.api.aws")
             );
             assert_eq!(lease.scope().region(), &Region::Global);
             let second = lease.token().is_some();

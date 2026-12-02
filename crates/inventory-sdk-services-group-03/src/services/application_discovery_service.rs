@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeAgents" | "describe_agents" => op_describe_agents::invoke(context, input).await,
-        "DescribeContinuousExports" | "describe_continuous_exports" => op_describe_continuous_exports::invoke(context, input).await,
-        "DescribeExportConfigurations" | "describe_export_configurations" => op_describe_export_configurations::invoke(context, input).await,
-        "DescribeExportTasks" | "describe_export_tasks" => op_describe_export_tasks::invoke(context, input).await,
-        "DescribeImportTasks" | "describe_import_tasks" => op_describe_import_tasks::invoke(context, input).await,
+        "DescribeAgents" | "describe_agents" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_agents::invoke(context, input)); future.await }
+        "DescribeContinuousExports" | "describe_continuous_exports" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_continuous_exports::invoke(context, input)); future.await }
+        "DescribeExportConfigurations" | "describe_export_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_export_configurations::invoke(context, input)); future.await }
+        "DescribeExportTasks" | "describe_export_tasks" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_export_tasks::invoke(context, input)); future.await }
+        "DescribeImportTasks" | "describe_import_tasks" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_import_tasks::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "application-discovery-service"))),
     }
 }

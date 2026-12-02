@@ -9,7 +9,7 @@ use super::{package, sha256_hex};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-const PUBLIC_CERT: &str = "crates/harness/tests/proxy/amazon-root-ca-1.crt";
+const PUBLIC_CERT: &str = "crates/harness/tests/integration/proxy/amazon-root-ca-1.crt";
 const INCLUDED: [&str; 4] = [
     "README.md",
     "artifacts/keep/note.txt",

@@ -58,6 +58,7 @@ fn assert_endpoint(
     wire: &http::Request<bytes::Bytes>,
     scope: &str,
 ) -> TestResult {
+    super::assert_replay_host(wire)?;
     assert_eq!(wire.method(), http::Method::POST);
     let (region, host) = match scope {
         "REGIONAL" => ("eu-west-1", "wafv2.eu-west-1.amazonaws.com"),

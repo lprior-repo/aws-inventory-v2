@@ -1,0 +1,67 @@
+use super::*;
+use inventory_engine::inventory::{ProjectionReport, ProjectionStore, run_projection};
+
+pub(super) async fn run(
+    database: &Database,
+    environment: &Environment,
+    graph: &str,
+    pending: u64,
+) -> Result<()> {
+    let store = super::super::catalog_store::open_store(database.url()).await?;
+    let result = project(&store, environment, graph, pending).await;
+    store.close().await;
+    result
+}
+
+async fn project<S: ProjectionStore>(
+    store: &S,
+    environment: &Environment,
+    graph: &str,
+    pending: u64,
+) -> Result<()> {
+    let state = store.projection_state().await?;
+    ensure!(
+        pending > 0 && state.pending == pending,
+        "CLI offline projection must match durable outbox state"
+    );
+    drain(store, environment, graph).await
+}
+
+async fn drain<S: ProjectionStore>(
+    store: &S,
+    environment: &Environment,
+    graph: &str,
+) -> Result<()> {
+    let backend = inventory_graph::falkor::FalkorDb::connect(&environment.graph_url, graph)?;
+    let mut acknowledged = 0_u64;
+    for _ in 0..100 {
+        let report = run_projection(store, &backend, 100).await?;
+        acknowledged = advance(acknowledged, &report)?;
+        if report.pending == 0 && !report.rebuild_incomplete {
+            return verify_drained(store, acknowledged).await;
+        }
+    }
+    anyhow::bail!("projection did not drain within its 100-batch budget")
+}
+
+fn advance(acknowledged: u64, report: &ProjectionReport) -> Result<u64> {
+    ensure!(
+        !report.offline,
+        "connected Falkor projection unexpectedly went offline"
+    );
+    acknowledged
+        .checked_add(report.acknowledged)
+        .context("projection acknowledgment count overflow")
+}
+
+async fn verify_drained<S: ProjectionStore>(store: &S, acknowledged: u64) -> Result<()> {
+    ensure!(
+        acknowledged > 0,
+        "reconnected projection acknowledged no durable work"
+    );
+    ensure!(
+        store.projection_state().await?.pending == 0,
+        "projection outbox is not durably drained"
+    );
+    Ok(())
+}

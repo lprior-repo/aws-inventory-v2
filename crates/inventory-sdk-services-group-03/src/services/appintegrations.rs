@@ -37,14 +37,14 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetApplication" | "get_application" => op_get_application::invoke(context, input).await,
-        "GetEventIntegration" | "get_event_integration" => op_get_event_integration::invoke(context, input).await,
-        "ListApplicationAssociations" | "list_application_associations" => op_list_application_associations::invoke(context, input).await,
-        "ListApplications" | "list_applications" => op_list_applications::invoke(context, input).await,
-        "ListDataIntegrationAssociations" | "list_data_integration_associations" => op_list_data_integration_associations::invoke(context, input).await,
-        "ListDataIntegrations" | "list_data_integrations" => op_list_data_integrations::invoke(context, input).await,
-        "ListEventIntegrationAssociations" | "list_event_integration_associations" => op_list_event_integration_associations::invoke(context, input).await,
-        "ListEventIntegrations" | "list_event_integrations" => op_list_event_integrations::invoke(context, input).await,
+        "GetApplication" | "get_application" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_application::invoke(context, input)); future.await }
+        "GetEventIntegration" | "get_event_integration" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_event_integration::invoke(context, input)); future.await }
+        "ListApplicationAssociations" | "list_application_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_application_associations::invoke(context, input)); future.await }
+        "ListApplications" | "list_applications" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_applications::invoke(context, input)); future.await }
+        "ListDataIntegrationAssociations" | "list_data_integration_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_data_integration_associations::invoke(context, input)); future.await }
+        "ListDataIntegrations" | "list_data_integrations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_data_integrations::invoke(context, input)); future.await }
+        "ListEventIntegrationAssociations" | "list_event_integration_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_event_integration_associations::invoke(context, input)); future.await }
+        "ListEventIntegrations" | "list_event_integrations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_event_integrations::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "appintegrations"))),
     }
 }

@@ -26,6 +26,16 @@ impl PgStore {
         self.claim_batch_guarded(sweep, now_ms, lease_ms, limit, None)
             .await
     }
+    pub async fn claim_batch_with_depth(
+        &self,
+        sweep: &SweepId,
+        now_ms: i64,
+        lease_ms: i64,
+        limit: u16,
+    ) -> Result<Vec<WorkLease>, StoreError> {
+        self.claim_batch_with_depth_guarded(sweep, now_ms, lease_ms, limit, None)
+            .await
+    }
 
     pub(super) async fn claim_batch_guarded(
         &self,
@@ -35,6 +45,31 @@ impl PgStore {
         limit: u16,
         guard: Option<&fleet::FleetLease>,
     ) -> Result<Vec<WorkLease>, StoreError> {
+        self.claim_batch_inner(sweep, now_ms, lease_ms, limit, guard, false)
+            .await
+    }
+
+    pub(super) async fn claim_batch_with_depth_guarded(
+        &self,
+        sweep: &SweepId,
+        now_ms: i64,
+        lease_ms: i64,
+        limit: u16,
+        guard: Option<&fleet::FleetLease>,
+    ) -> Result<Vec<WorkLease>, StoreError> {
+        self.claim_batch_inner(sweep, now_ms, lease_ms, limit, guard, true)
+            .await
+    }
+
+    async fn claim_batch_inner(
+        &self,
+        sweep: &SweepId,
+        now_ms: i64,
+        lease_ms: i64,
+        limit: u16,
+        guard: Option<&fleet::FleetLease>,
+        with_depth: bool,
+    ) -> Result<Vec<WorkLease>, StoreError> {
         if limit == 0 {
             return Err(StoreError::Invalid("claim batch limit is zero"));
         }
@@ -42,8 +77,11 @@ impl PgStore {
         let mut tx = self.pool.begin().await?;
         authorize(&mut tx, sweep, guard).await?;
         let mut leases = claim_rows(&mut tx, sweep, now_ms, until, i64::from(limit)).await?;
-        tx.commit().await?;
         leases.sort_unstable_by(|left, right| left.scope().cmp(right.scope()));
+        if with_depth {
+            populate_depth(&mut tx, leases.first_mut()).await?;
+        }
+        tx.commit().await?;
         Ok(leases)
     }
 

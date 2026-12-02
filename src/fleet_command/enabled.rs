@@ -49,7 +49,16 @@ async fn execute(
     let plan = read_plan(&options.input.plan, &Host::probe())?;
     let shard = Shard::new(options.input.shard_index, options.input.shard_count)?;
     let bytes = read_catalog(&options.input.catalog)?;
-    let catalog = RuntimeCatalog::from_bytes(&bytes)?.select_services(plan.services())?;
+    let full_catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    let selected = if plan.services().is_empty() {
+        None
+    } else {
+        Some(RuntimeCatalog::from_bytes(&bytes)?.select_services(plan.services())?)
+    };
+    let catalog = match &selected {
+        Some(catalog) => catalog,
+        None => &full_catalog,
+    };
     let accounts = plan
         .selected(shard)
         .map(|target| target.account().to_owned())
@@ -67,7 +76,7 @@ async fn execute(
     let opened = tokio::select! {
         biased;
         () = cancel.cancelled() => anyhow::bail!("fleet cancelled during database initialization"),
-        result = open_store(&url, &catalog, &options) => result,
+        result = open_store(&url, &full_catalog, &options) => result,
     };
     timings.store_open_ms = elapsed_ms(started);
     let store = Arc::new(opened?);
@@ -82,7 +91,17 @@ async fn execute(
     };
     let handle = writer.as_ref().map(Writer::handle);
     let started = std::time::Instant::now();
-    let result = collect(&plan, &catalog, &store, shard, options, handle, cancel).await;
+    let result = collect(
+        &plan,
+        &full_catalog,
+        catalog,
+        &store,
+        shard,
+        options,
+        handle,
+        cancel,
+    )
+    .await;
     timings.collect_ms = elapsed_ms(started);
     let report = settle(result, writer, store, grace, timings).await?;
     Ok(Collected {
@@ -187,8 +206,8 @@ async fn open_store_inner(
     if let Some(rows) = options.copy_min_rows {
         config = config.with_copy_min_rows(rows);
     }
-    let store = if PgStore::is_ready(url, config).await? {
-        PgStore::open(url, config).await?
+    let store = if let Some(store) = PgStore::is_ready(url, config, catalog).await? {
+        store
     } else {
         ensure!(
             !matches!(options.resume, FleetResume::Required),
@@ -206,6 +225,7 @@ async fn open_store_inner(
 
 async fn collect(
     plan: &FleetPlan,
+    full_catalog: &RuntimeCatalog<'_>,
     catalog: &RuntimeCatalog<'_>,
     store: &PgStore,
     shard: Shard,
@@ -218,7 +238,7 @@ async fn collect(
         () = cancel.cancelled() => anyhow::bail!("fleet cancelled during catalog validation"),
         result = tokio::time::timeout(
             std::time::Duration::from_millis(options.database_startup_timeout_ms),
-            store.validate_runtime_catalog(catalog),
+            store.validate_runtime_catalog(full_catalog),
         ) => { result.context("database catalog validation exceeded startup deadline")??; },
     }
     let resume = match options.resume {

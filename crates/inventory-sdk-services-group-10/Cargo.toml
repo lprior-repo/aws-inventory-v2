@@ -10,11 +10,11 @@ inventory-core.workspace = true
 inventory-sdk-runtime = { path = "../sdk-runtime" }
 aws-smithy-types = "1"
 num-traits = "0.2"
-aws-sdk-chatbot = { version = "=1.113.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-chime = { version = "=1.125.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-chimesdkmediapipelines = { version = "=1.125.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-chimesdkvoice = { version = "=1.129.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-cleanrooms = { version = "=1.153.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-chatbot = { version = "=1.113.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-chime = { version = "=1.125.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-chimesdkmediapipelines = { version = "=1.125.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-chimesdkvoice = { version = "=1.129.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-cleanrooms = { version = "=1.153.0", default-features = false, features = ["rt-tokio"] }
 
 [lints]
 workspace = true

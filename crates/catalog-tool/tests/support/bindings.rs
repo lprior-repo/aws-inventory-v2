@@ -2,11 +2,7 @@ use catalog_tool::{
     classes::DenyList, endpoints, kind_map, names, overlay, runtime_catalog, smithy,
 };
 use serde_json::json;
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    fs,
-    path::Path,
-};
+use std::{collections::BTreeMap, fs, path::Path};
 
 pub type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -52,78 +48,6 @@ pub fn compiled_with_model(
     compile_source(source.path(), &operations, policy)
 }
 
-pub fn compile_service(fixture: &serde_json::Value, service_id: &str) -> TestResult<Vec<u8>> {
-    let shapes = fixture["shapes"].as_object().ok_or("fixture shapes")?;
-    let selected = reachable_shapes(shapes, service_id);
-    let registry = fixture_registry(&selected)?;
-    let service_name = service_id.rsplit('#').next().ok_or("service name")?;
-    let root = tempfile::tempdir()?;
-    let model_dir = root
-        .path()
-        .join("models")
-        .join(service_name.replace('.', "-"));
-    fs::create_dir_all(&model_dir)?;
-    let model = serde_json::json!({ "shapes": selected });
-    fs::write(model_dir.join("model.json"), serde_json::to_vec(&model)?)?;
-    smithy::build_catalog(root.path(), &registry, "response-fixture")
-        .map_err(|error| format!("compile {service_id}: {error}").into())
-}
-
-fn fixture_registry(
-    shapes: &serde_json::Map<String, serde_json::Value>,
-) -> TestResult<smithy::Registry> {
-    let names: BTreeSet<String> = shapes
-        .values()
-        .filter_map(|shape| shape.get("members").and_then(serde_json::Value::as_object))
-        .flat_map(|members| members.keys().cloned())
-        .collect();
-    let mut text = names.into_iter().collect::<Vec<_>>().join("\n");
-    if !text.is_empty() {
-        text.push('\n');
-    }
-    smithy::Registry::parse(&text)
-        .map_err(|error| format!("fixture field registry: {error}").into())
-}
-
-fn reachable_shapes(
-    shapes: &serde_json::Map<String, serde_json::Value>,
-    service_id: &str,
-) -> serde_json::Map<String, serde_json::Value> {
-    let mut selected = serde_json::Map::new();
-    let mut pending = vec![service_id.to_owned()];
-    while let Some(id) = pending.pop() {
-        if selected.contains_key(&id) {
-            continue;
-        }
-        if let Some(shape) = shapes.get(&id) {
-            collect_targets(shape, &mut pending);
-            selected.insert(id, shape.clone());
-        }
-    }
-    selected
-}
-
-fn collect_targets(root: &serde_json::Value, pending: &mut Vec<String>) {
-    let mut values = vec![root];
-    while let Some(value) = values.pop() {
-        match value {
-            serde_json::Value::Object(object) => object.iter().for_each(|(name, value)| {
-                if name == "target" {
-                    if let Some(target) = value.as_str() {
-                        pending.push(target.to_owned());
-                    }
-                } else {
-                    values.push(value);
-                }
-            }),
-            serde_json::Value::Array(array) => {
-                array.iter().for_each(|value| values.push(value));
-            }
-            _ => {}
-        }
-    }
-}
-
 fn model_shapes(operations: &[&str]) -> serde_json::Map<String, serde_json::Value> {
     let mut shapes = serde_json::Map::from_iter([
         (
@@ -136,7 +60,7 @@ fn model_shapes(operations: &[&str]) -> serde_json::Map<String, serde_json::Valu
         ),
         (
             "n#Output".to_owned(),
-            json!({"type":"structure","members":{"Items":{"target":"n#Items"},"NextToken":{"target":"smithy.api#String"},"ResponseId":{"target":"smithy.api#String"}}}),
+            json!({"type":"structure","members":{"Items":{"target":"n#Items"},"NextToken":{"target":"smithy.api#String"},"Id":{"target":"smithy.api#String"}}}),
         ),
         (
             "n#Regions".to_owned(),
@@ -199,9 +123,7 @@ fn compile_source(
     policy: overlay::ServiceOverlay,
 ) -> TestResult<Vec<u8>> {
     let checked = overlay::check_policies(source, &[policy], &DenyList::builtin())?;
-    let fields = smithy::Registry::parse(
-        "Count\nEntityId\nId\nItems\nNextToken\nOrganizationId\nRegions\nResponseId\n",
-    )?;
+    let fields = smithy::Registry::parse(include_str!("../../../../catalog/field-ids.txt"))?;
     let base = smithy::build_catalog(source, &fields, "typed-binding-fixture")?;
     let kinds = kinds(operations)?;
     let endpoints = BTreeMap::from([("bindings".to_owned(), endpoint()?)]);

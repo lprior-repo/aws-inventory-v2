@@ -37,14 +37,14 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateCidrCollection" | "create_cidr_collection" => op_create_cidr_collection::invoke(context, input).await,
-        "CreateHealthCheck" | "create_health_check" => op_create_health_check::invoke(context, input).await,
-        "CreateHostedZone" | "create_hosted_zone" => op_create_hosted_zone::invoke(context, input).await,
-        "CreateKeySigningKey" | "create_key_signing_key" => op_create_key_signing_key::invoke(context, input).await,
-        "CreateReusableDelegationSet" | "create_reusable_delegation_set" => op_create_reusable_delegation_set::invoke(context, input).await,
-        "CreateTrafficPolicy" | "create_traffic_policy" => op_create_traffic_policy::invoke(context, input).await,
-        "CreateTrafficPolicyInstance" | "create_traffic_policy_instance" => op_create_traffic_policy_instance::invoke(context, input).await,
-        "EnableHostedZoneDNSSEC" | "enable_hosted_zone_dnssec" => op_enable_hosted_zone_dnssec::invoke(context, input).await,
+        "CreateCidrCollection" | "create_cidr_collection" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_cidr_collection::invoke(context, input)); future.await }
+        "CreateHealthCheck" | "create_health_check" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_health_check::invoke(context, input)); future.await }
+        "CreateHostedZone" | "create_hosted_zone" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_hosted_zone::invoke(context, input)); future.await }
+        "CreateKeySigningKey" | "create_key_signing_key" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_key_signing_key::invoke(context, input)); future.await }
+        "CreateReusableDelegationSet" | "create_reusable_delegation_set" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_reusable_delegation_set::invoke(context, input)); future.await }
+        "CreateTrafficPolicy" | "create_traffic_policy" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_traffic_policy::invoke(context, input)); future.await }
+        "CreateTrafficPolicyInstance" | "create_traffic_policy_instance" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_traffic_policy_instance::invoke(context, input)); future.await }
+        "EnableHostedZoneDNSSEC" | "enable_hosted_zone_dnssec" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_enable_hosted_zone_dnssec::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "route-53"))),
     }
 }

@@ -237,7 +237,22 @@ async fn list_resources_decodes_resource_and_property_iso8601_timestamps() -> Re
         .first()
         .ok_or("resource property fixture was not decoded")?;
     assert_eq!(property.name(), Some("tags"));
-    assert!(property.data().is_some(), "tags property lost its Data");
+    let data = property
+        .data()
+        .and_then(|data| data.as_array())
+        .and_then(|entries| entries.first())
+        .and_then(|entry| entry.as_object());
+    if data
+        .and_then(|entry| entry.get("Key"))
+        .and_then(|value| value.as_string())
+        != Some("Fixture")
+        || data
+            .and_then(|entry| entry.get("Value"))
+            .and_then(|value| value.as_string())
+            != Some("offline-sdk-wire")
+    {
+        return Err("tags property Data did not preserve its fixture key/value".into());
+    }
     assert_eq!(millis(property.last_reported_at())?, UPDATED_MILLIS);
     assert_one_request(&replay)
 }

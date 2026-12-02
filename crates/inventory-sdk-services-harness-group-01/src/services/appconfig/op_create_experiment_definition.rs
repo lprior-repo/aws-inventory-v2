@@ -1,5 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
+use std::time::Instant;
 
 fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
 
@@ -29,7 +30,7 @@ fn convert_double_446f75626c65_6(value: &inventory_core::record::Value) -> Resul
 fn convert_numberlist_4e756d6265724c697374_10(value: &inventory_core::record::Value) -> Result<Vec<f64>, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::List(values) => values.iter().map(convert_double_446f75626c65_6).collect::<Result<Vec<f64>, inventory_sdk_runtime::SdkServiceError>>(), _ => Err(input_value_error("NumberList")) } }
 fn convert_stringlist_537472696e674c697374_10(value: &inventory_core::record::Value) -> Result<Vec<String>, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::List(values) => values.iter().map(convert_attributestring_417474726962757465537472696e67_15).collect::<Result<Vec<String>, inventory_sdk_runtime::SdkServiceError>>(), _ => Err(input_value_error("StringList")) } }
 fn convert_treatmentinputlist_54726561746d656e74496e7075744c697374_18(value: &inventory_core::record::Value) -> Result<Vec<aws_sdk_appconfig::types::TreatmentInput>, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::List(values) => values.iter().map(convert_treatmentinput_54726561746d656e74496e707574_14).collect::<Result<Vec<aws_sdk_appconfig::types::TreatmentInput>, inventory_sdk_runtime::SdkServiceError>>(), _ => Err(input_value_error("TreatmentInputList")) } }
-fn convert_weight_576569676874_6(value: &inventory_core::record::Value) -> Result<f32, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Float(value) => { let number = value.to_f64(); match number.to_string().parse::<f32>() { Ok(converted) if converted.is_finite() => Ok(converted), _ => Err(input_value_error("Weight")) } }, _ => Err(input_value_error("Weight")) } }
+fn convert_weight_576569676874_6(value: &inventory_core::record::Value) -> Result<f32, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Float(value) => inventory_sdk_runtime::narrow_f32(value.to_f64()).ok_or_else(|| input_value_error("Weight")), _ => Err(input_value_error("Weight")) } }
 pub(super) fn convert_create_experiment_definition(output: &aws_sdk_appconfig::operation::create_experiment_definition::CreateExperimentDefinitionOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
     let mut fields = std::collections::BTreeMap::new();
@@ -123,8 +124,12 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
     let output = context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
-    }).await?;
-    let response = capture.take()?;
-    let record = convert_create_experiment_definition(&output, &context.exclusions())?;
-    Ok(Page::new(record, response.headers, response.http_version))
+    }).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
+    let response = capture.take().map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
+    let conversion_started = Instant::now();
+    let record_result = convert_create_experiment_definition(&output, &context.exclusions());
+    let conversion_ns = u64::try_from(conversion_started.elapsed().as_nanos()).map_or(u64::MAX, |value| value);
+    let decode_ns = capture.decode_ns().map(|sdk_ns| sdk_ns.saturating_add(conversion_ns));
+    let record = record_result.map_err(|error| error.with_decode_ns(decode_ns))?;
+    Ok(Page::new(record, response.headers, response.http_version).with_decode_ns(decode_ns))
 }

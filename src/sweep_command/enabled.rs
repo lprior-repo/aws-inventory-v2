@@ -8,6 +8,10 @@ use inventory_engine::inventory::{PgStore, ProjectionStore};
 use inventory_sweep::SweepSummary;
 
 pub(super) async fn run(options: SweepArgs) -> Result<std::process::ExitCode> {
+    if let Err(error) = options.validate() {
+        eprintln!("invalid sweep arguments: {error}");
+        return Ok(std::process::ExitCode::from(2));
+    }
     backend::run(&options).await
 }
 

@@ -22,7 +22,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateWorkspaceInstance" | "create_workspace_instance" => op_create_workspace_instance::invoke(context, input).await,
+        "CreateWorkspaceInstance" | "create_workspace_instance" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_workspace_instance::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "workspaces-instances"))),
     }
 }

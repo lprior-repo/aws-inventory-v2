@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ExportEC2InstanceRecommendations" | "export_ec2_instance_recommendations" => op_export_ec2_instance_recommendations::invoke(context, input).await,
-        "UpdateEnrollmentStatus" | "update_enrollment_status" => op_update_enrollment_status::invoke(context, input).await,
+        "ExportEC2InstanceRecommendations" | "export_ec2_instance_recommendations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_export_ec2_instance_recommendations::invoke(context, input)); future.await }
+        "UpdateEnrollmentStatus" | "update_enrollment_status" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_update_enrollment_status::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "compute-optimizer"))),
     }
 }

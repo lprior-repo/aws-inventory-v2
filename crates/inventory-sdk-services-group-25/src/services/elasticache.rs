@@ -45,18 +45,18 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeCacheClusters" | "describe_cache_clusters" => op_describe_cache_clusters::invoke(context, input).await,
-        "DescribeCacheParameterGroups" | "describe_cache_parameter_groups" => op_describe_cache_parameter_groups::invoke(context, input).await,
-        "DescribeCacheSecurityGroups" | "describe_cache_security_groups" => op_describe_cache_security_groups::invoke(context, input).await,
-        "DescribeCacheSubnetGroups" | "describe_cache_subnet_groups" => op_describe_cache_subnet_groups::invoke(context, input).await,
-        "DescribeGlobalReplicationGroups" | "describe_global_replication_groups" => op_describe_global_replication_groups::invoke(context, input).await,
-        "DescribeReplicationGroups" | "describe_replication_groups" => op_describe_replication_groups::invoke(context, input).await,
-        "DescribeReservedCacheNodes" | "describe_reserved_cache_nodes" => op_describe_reserved_cache_nodes::invoke(context, input).await,
-        "DescribeServerlessCacheSnapshots" | "describe_serverless_cache_snapshots" => op_describe_serverless_cache_snapshots::invoke(context, input).await,
-        "DescribeServerlessCaches" | "describe_serverless_caches" => op_describe_serverless_caches::invoke(context, input).await,
-        "DescribeSnapshots" | "describe_snapshots" => op_describe_snapshots::invoke(context, input).await,
-        "DescribeUserGroups" | "describe_user_groups" => op_describe_user_groups::invoke(context, input).await,
-        "DescribeUsers" | "describe_users" => op_describe_users::invoke(context, input).await,
+        "DescribeCacheClusters" | "describe_cache_clusters" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_cache_clusters::invoke(context, input)); future.await }
+        "DescribeCacheParameterGroups" | "describe_cache_parameter_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_cache_parameter_groups::invoke(context, input)); future.await }
+        "DescribeCacheSecurityGroups" | "describe_cache_security_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_cache_security_groups::invoke(context, input)); future.await }
+        "DescribeCacheSubnetGroups" | "describe_cache_subnet_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_cache_subnet_groups::invoke(context, input)); future.await }
+        "DescribeGlobalReplicationGroups" | "describe_global_replication_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_global_replication_groups::invoke(context, input)); future.await }
+        "DescribeReplicationGroups" | "describe_replication_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_replication_groups::invoke(context, input)); future.await }
+        "DescribeReservedCacheNodes" | "describe_reserved_cache_nodes" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_reserved_cache_nodes::invoke(context, input)); future.await }
+        "DescribeServerlessCacheSnapshots" | "describe_serverless_cache_snapshots" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_serverless_cache_snapshots::invoke(context, input)); future.await }
+        "DescribeServerlessCaches" | "describe_serverless_caches" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_serverless_caches::invoke(context, input)); future.await }
+        "DescribeSnapshots" | "describe_snapshots" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_snapshots::invoke(context, input)); future.await }
+        "DescribeUserGroups" | "describe_user_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_user_groups::invoke(context, input)); future.await }
+        "DescribeUsers" | "describe_users" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_users::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "elasticache"))),
     }
 }

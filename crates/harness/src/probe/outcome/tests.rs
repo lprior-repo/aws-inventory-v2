@@ -1,4 +1,4 @@
-use super::{Detail, Outcome, child, sampled};
+use super::{child, sampled, Detail, Outcome};
 use inventory_core::catalog::runtime::{CallablePlan, RuntimeCatalog};
 use inventory_engine::limiter::ApiError;
 use inventory_sweep::{ChildProbeOutcome, SweepError};
@@ -28,8 +28,8 @@ fn given_multibyte_boundary_when_formatted_then_detail_stays_bounded_and_valid()
 }
 
 #[test]
-fn given_absent_feature_when_probed_then_empty_row_keeps_the_reason()
--> Result<(), Box<dyn std::error::Error>> {
+fn given_absent_feature_when_probed_then_empty_row_keeps_the_reason(
+) -> Result<(), Box<dyn std::error::Error>> {
     let bytes = include_bytes!("../../../../../catalog/aws-api.catalog");
     let catalog = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(bytes)?;
     let plan = catalog
@@ -47,8 +47,8 @@ fn given_absent_feature_when_probed_then_empty_row_keeps_the_reason()
 }
 
 #[test]
-fn given_mixed_sample_outcomes_when_settled_then_hard_failure_precedes_items_and_unsupported()
--> Result<(), Box<dyn std::error::Error>> {
+fn given_mixed_sample_outcomes_when_settled_then_hard_failure_precedes_items_and_unsupported(
+) -> Result<(), Box<dyn std::error::Error>> {
     let catalog = catalog()?;
     let plan = plan(&catalog)?;
     let hard = SweepError::Api(ApiError::Denied("policy".into()));
@@ -77,8 +77,33 @@ fn given_mixed_sample_outcomes_when_settled_then_hard_failure_precedes_items_and
     Ok(())
 }
 
-fn catalog()
--> Result<RuntimeCatalog<'static>, inventory_core::catalog::runtime::RuntimeCatalogError> {
+#[test]
+fn given_sdk_response_decode_error_when_classified_then_decode_shape_is_reported(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let catalog = catalog()?;
+    let plan = catalog
+        .lookup("cognito-identity-provider", "ListIdentityProviders")
+        .ok_or("Cognito ListIdentityProviders plan absent")?;
+    let error = SweepError::Api(ApiError::Permanent(
+        "response decode failure: invalid response".into(),
+    ));
+
+    let output_shape = super::output_shape(plan).ok_or("Cognito output shape absent")?;
+    let expected_detail = format!(
+        "shape={output_shape} API executor error: permanent API failure: response decode failure: invalid response"
+    );
+    match super::failed(plan, &error) {
+        Outcome::Failed { class, detail } => {
+            assert_eq!(class, "decode");
+            assert_eq!(detail, expected_detail);
+        }
+        _ => return Err("SDK response decode errors must remain decode failures".into()),
+    }
+    Ok(())
+}
+
+fn catalog(
+) -> Result<RuntimeCatalog<'static>, inventory_core::catalog::runtime::RuntimeCatalogError> {
     RuntimeCatalog::from_bytes(include_bytes!("../../../../../catalog/aws-api.catalog"))
 }
 
@@ -96,7 +121,7 @@ fn given_sdk_transport_and_credential_errors_when_classified_then_telemetry_is_r
     );
     assert_eq!(
         super::class(&SweepError::Api(ApiError::EndpointAbsent)),
-        "transport"
+        "endpoint_absent"
     );
     assert_eq!(super::class(&SweepError::Api(ApiError::Timeout)), "timeout");
     assert_eq!(

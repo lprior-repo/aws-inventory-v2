@@ -47,19 +47,19 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListCustomDomainAssociations" | "list_custom_domain_associations" => op_list_custom_domain_associations::invoke(context, input).await,
-        "ListEndpointAccess" | "list_endpoint_access" => op_list_endpoint_access::invoke(context, input).await,
-        "ListManagedWorkgroups" | "list_managed_workgroups" => op_list_managed_workgroups::invoke(context, input).await,
-        "ListNamespaces" | "list_namespaces" => op_list_namespaces::invoke(context, input).await,
-        "ListRecoveryPoints" | "list_recovery_points" => op_list_recovery_points::invoke(context, input).await,
-        "ListReservations" | "list_reservations" => op_list_reservations::invoke(context, input).await,
-        "ListScheduledActions" | "list_scheduled_actions" => op_list_scheduled_actions::invoke(context, input).await,
-        "ListSnapshotCopyConfigurations" | "list_snapshot_copy_configurations" => op_list_snapshot_copy_configurations::invoke(context, input).await,
-        "ListSnapshots" | "list_snapshots" => op_list_snapshots::invoke(context, input).await,
-        "ListTableRestoreStatus" | "list_table_restore_status" => op_list_table_restore_status::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
-        "ListUsageLimits" | "list_usage_limits" => op_list_usage_limits::invoke(context, input).await,
-        "ListWorkgroups" | "list_workgroups" => op_list_workgroups::invoke(context, input).await,
+        "ListCustomDomainAssociations" | "list_custom_domain_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_custom_domain_associations::invoke(context, input)); future.await }
+        "ListEndpointAccess" | "list_endpoint_access" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_endpoint_access::invoke(context, input)); future.await }
+        "ListManagedWorkgroups" | "list_managed_workgroups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_managed_workgroups::invoke(context, input)); future.await }
+        "ListNamespaces" | "list_namespaces" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_namespaces::invoke(context, input)); future.await }
+        "ListRecoveryPoints" | "list_recovery_points" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_recovery_points::invoke(context, input)); future.await }
+        "ListReservations" | "list_reservations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_reservations::invoke(context, input)); future.await }
+        "ListScheduledActions" | "list_scheduled_actions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_scheduled_actions::invoke(context, input)); future.await }
+        "ListSnapshotCopyConfigurations" | "list_snapshot_copy_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_snapshot_copy_configurations::invoke(context, input)); future.await }
+        "ListSnapshots" | "list_snapshots" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_snapshots::invoke(context, input)); future.await }
+        "ListTableRestoreStatus" | "list_table_restore_status" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_table_restore_status::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
+        "ListUsageLimits" | "list_usage_limits" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_usage_limits::invoke(context, input)); future.await }
+        "ListWorkgroups" | "list_workgroups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_workgroups::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "redshift-serverless"))),
     }
 }

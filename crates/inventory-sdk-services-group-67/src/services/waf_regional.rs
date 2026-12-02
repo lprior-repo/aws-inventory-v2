@@ -73,32 +73,32 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetByteMatchSet" | "get_byte_match_set" => op_get_byte_match_set::invoke(context, input).await,
-        "GetGeoMatchSet" | "get_geo_match_set" => op_get_geo_match_set::invoke(context, input).await,
-        "GetIPSet" | "get_ip_set" => op_get_ip_set::invoke(context, input).await,
-        "GetRateBasedRule" | "get_rate_based_rule" => op_get_rate_based_rule::invoke(context, input).await,
-        "GetRegexMatchSet" | "get_regex_match_set" => op_get_regex_match_set::invoke(context, input).await,
-        "GetRegexPatternSet" | "get_regex_pattern_set" => op_get_regex_pattern_set::invoke(context, input).await,
-        "GetRule" | "get_rule" => op_get_rule::invoke(context, input).await,
-        "GetRuleGroup" | "get_rule_group" => op_get_rule_group::invoke(context, input).await,
-        "GetSizeConstraintSet" | "get_size_constraint_set" => op_get_size_constraint_set::invoke(context, input).await,
-        "GetSqlInjectionMatchSet" | "get_sql_injection_match_set" => op_get_sql_injection_match_set::invoke(context, input).await,
-        "GetWebACL" | "get_web_acl" => op_get_web_acl::invoke(context, input).await,
-        "GetXssMatchSet" | "get_xss_match_set" => op_get_xss_match_set::invoke(context, input).await,
-        "ListByteMatchSets" | "list_byte_match_sets" => op_list_byte_match_sets::invoke(context, input).await,
-        "ListGeoMatchSets" | "list_geo_match_sets" => op_list_geo_match_sets::invoke(context, input).await,
-        "ListIPSets" | "list_ip_sets" => op_list_ip_sets::invoke(context, input).await,
-        "ListLoggingConfigurations" | "list_logging_configurations" => op_list_logging_configurations::invoke(context, input).await,
-        "ListRateBasedRules" | "list_rate_based_rules" => op_list_rate_based_rules::invoke(context, input).await,
-        "ListRegexMatchSets" | "list_regex_match_sets" => op_list_regex_match_sets::invoke(context, input).await,
-        "ListRegexPatternSets" | "list_regex_pattern_sets" => op_list_regex_pattern_sets::invoke(context, input).await,
-        "ListResourcesForWebACL" | "list_resources_for_web_acl" => op_list_resources_for_web_acl::invoke(context, input).await,
-        "ListRuleGroups" | "list_rule_groups" => op_list_rule_groups::invoke(context, input).await,
-        "ListRules" | "list_rules" => op_list_rules::invoke(context, input).await,
-        "ListSizeConstraintSets" | "list_size_constraint_sets" => op_list_size_constraint_sets::invoke(context, input).await,
-        "ListSqlInjectionMatchSets" | "list_sql_injection_match_sets" => op_list_sql_injection_match_sets::invoke(context, input).await,
-        "ListWebACLs" | "list_web_acls" => op_list_web_acls::invoke(context, input).await,
-        "ListXssMatchSets" | "list_xss_match_sets" => op_list_xss_match_sets::invoke(context, input).await,
+        "GetByteMatchSet" | "get_byte_match_set" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_byte_match_set::invoke(context, input)); future.await }
+        "GetGeoMatchSet" | "get_geo_match_set" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_geo_match_set::invoke(context, input)); future.await }
+        "GetIPSet" | "get_ip_set" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_ip_set::invoke(context, input)); future.await }
+        "GetRateBasedRule" | "get_rate_based_rule" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_rate_based_rule::invoke(context, input)); future.await }
+        "GetRegexMatchSet" | "get_regex_match_set" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_regex_match_set::invoke(context, input)); future.await }
+        "GetRegexPatternSet" | "get_regex_pattern_set" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_regex_pattern_set::invoke(context, input)); future.await }
+        "GetRule" | "get_rule" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_rule::invoke(context, input)); future.await }
+        "GetRuleGroup" | "get_rule_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_rule_group::invoke(context, input)); future.await }
+        "GetSizeConstraintSet" | "get_size_constraint_set" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_size_constraint_set::invoke(context, input)); future.await }
+        "GetSqlInjectionMatchSet" | "get_sql_injection_match_set" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_sql_injection_match_set::invoke(context, input)); future.await }
+        "GetWebACL" | "get_web_acl" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_web_acl::invoke(context, input)); future.await }
+        "GetXssMatchSet" | "get_xss_match_set" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_xss_match_set::invoke(context, input)); future.await }
+        "ListByteMatchSets" | "list_byte_match_sets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_byte_match_sets::invoke(context, input)); future.await }
+        "ListGeoMatchSets" | "list_geo_match_sets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_geo_match_sets::invoke(context, input)); future.await }
+        "ListIPSets" | "list_ip_sets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_ip_sets::invoke(context, input)); future.await }
+        "ListLoggingConfigurations" | "list_logging_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_logging_configurations::invoke(context, input)); future.await }
+        "ListRateBasedRules" | "list_rate_based_rules" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_rate_based_rules::invoke(context, input)); future.await }
+        "ListRegexMatchSets" | "list_regex_match_sets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_regex_match_sets::invoke(context, input)); future.await }
+        "ListRegexPatternSets" | "list_regex_pattern_sets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_regex_pattern_sets::invoke(context, input)); future.await }
+        "ListResourcesForWebACL" | "list_resources_for_web_acl" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_resources_for_web_acl::invoke(context, input)); future.await }
+        "ListRuleGroups" | "list_rule_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_rule_groups::invoke(context, input)); future.await }
+        "ListRules" | "list_rules" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_rules::invoke(context, input)); future.await }
+        "ListSizeConstraintSets" | "list_size_constraint_sets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_size_constraint_sets::invoke(context, input)); future.await }
+        "ListSqlInjectionMatchSets" | "list_sql_injection_match_sets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_sql_injection_match_sets::invoke(context, input)); future.await }
+        "ListWebACLs" | "list_web_acls" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_web_acls::invoke(context, input)); future.await }
+        "ListXssMatchSets" | "list_xss_match_sets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_xss_match_sets::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "waf-regional"))),
     }
 }

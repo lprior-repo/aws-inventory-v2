@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateComponentVersion" | "create_component_version" => op_create_component_version::invoke(context, input).await,
-        "CreateDeployment" | "create_deployment" => op_create_deployment::invoke(context, input).await,
+        "CreateComponentVersion" | "create_component_version" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_component_version::invoke(context, input)); future.await }
+        "CreateDeployment" | "create_deployment" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_deployment::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "greengrassv2"))),
     }
 }

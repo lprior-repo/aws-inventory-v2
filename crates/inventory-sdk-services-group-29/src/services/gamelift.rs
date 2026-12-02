@@ -51,21 +51,21 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeAlias" | "describe_alias" => op_describe_alias::invoke(context, input).await,
-        "DescribeBuild" | "describe_build" => op_describe_build::invoke(context, input).await,
-        "DescribeFleetAttributes" | "describe_fleet_attributes" => op_describe_fleet_attributes::invoke(context, input).await,
-        "DescribeGameServerInstances" | "describe_game_server_instances" => op_describe_game_server_instances::invoke(context, input).await,
-        "DescribeInstances" | "describe_instances" => op_describe_instances::invoke(context, input).await,
-        "DescribeMatchmakingRuleSets" | "describe_matchmaking_rule_sets" => op_describe_matchmaking_rule_sets::invoke(context, input).await,
-        "DescribeScalingPolicies" | "describe_scaling_policies" => op_describe_scaling_policies::invoke(context, input).await,
-        "ListAliases" | "list_aliases" => op_list_aliases::invoke(context, input).await,
-        "ListBuilds" | "list_builds" => op_list_builds::invoke(context, input).await,
-        "ListCompute" | "list_compute" => op_list_compute::invoke(context, input).await,
-        "ListContainerFleets" | "list_container_fleets" => op_list_container_fleets::invoke(context, input).await,
-        "ListGameServerGroups" | "list_game_server_groups" => op_list_game_server_groups::invoke(context, input).await,
-        "ListGameServers" | "list_game_servers" => op_list_game_servers::invoke(context, input).await,
-        "ListLocations" | "list_locations" => op_list_locations::invoke(context, input).await,
-        "ListScripts" | "list_scripts" => op_list_scripts::invoke(context, input).await,
+        "DescribeAlias" | "describe_alias" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_alias::invoke(context, input)); future.await }
+        "DescribeBuild" | "describe_build" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_build::invoke(context, input)); future.await }
+        "DescribeFleetAttributes" | "describe_fleet_attributes" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_fleet_attributes::invoke(context, input)); future.await }
+        "DescribeGameServerInstances" | "describe_game_server_instances" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_game_server_instances::invoke(context, input)); future.await }
+        "DescribeInstances" | "describe_instances" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_instances::invoke(context, input)); future.await }
+        "DescribeMatchmakingRuleSets" | "describe_matchmaking_rule_sets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_matchmaking_rule_sets::invoke(context, input)); future.await }
+        "DescribeScalingPolicies" | "describe_scaling_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_scaling_policies::invoke(context, input)); future.await }
+        "ListAliases" | "list_aliases" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_aliases::invoke(context, input)); future.await }
+        "ListBuilds" | "list_builds" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_builds::invoke(context, input)); future.await }
+        "ListCompute" | "list_compute" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_compute::invoke(context, input)); future.await }
+        "ListContainerFleets" | "list_container_fleets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_container_fleets::invoke(context, input)); future.await }
+        "ListGameServerGroups" | "list_game_server_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_game_server_groups::invoke(context, input)); future.await }
+        "ListGameServers" | "list_game_servers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_game_servers::invoke(context, input)); future.await }
+        "ListLocations" | "list_locations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_locations::invoke(context, input)); future.await }
+        "ListScripts" | "list_scripts" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_scripts::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "gamelift"))),
     }
 }

@@ -10,11 +10,11 @@ inventory-core.workspace = true
 inventory-sdk-runtime = { path = "../sdk-runtime" }
 aws-smithy-types = "1"
 num-traits = "0.2"
-aws-sdk-novaact = { version = "=1.33.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-oam = { version = "=1.126.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-observabilityadmin = { version = "=1.91.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-odb = { version = "=1.62.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-omics = { version = "=1.142.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-novaact = { version = "=1.33.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-oam = { version = "=1.126.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-observabilityadmin = { version = "=1.91.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-odb = { version = "=1.62.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-omics = { version = "=1.142.0", default-features = false, features = ["rt-tokio"] }
 
 [lints]
 workspace = true

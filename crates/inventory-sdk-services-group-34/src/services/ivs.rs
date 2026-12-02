@@ -35,13 +35,13 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListAdConfigurations" | "list_ad_configurations" => op_list_ad_configurations::invoke(context, input).await,
-        "ListChannels" | "list_channels" => op_list_channels::invoke(context, input).await,
-        "ListFailoverSlateConfigurations" | "list_failover_slate_configurations" => op_list_failover_slate_configurations::invoke(context, input).await,
-        "ListPlaybackKeyPairs" | "list_playback_key_pairs" => op_list_playback_key_pairs::invoke(context, input).await,
-        "ListPlaybackRestrictionPolicies" | "list_playback_restriction_policies" => op_list_playback_restriction_policies::invoke(context, input).await,
-        "ListRecordingConfigurations" | "list_recording_configurations" => op_list_recording_configurations::invoke(context, input).await,
-        "ListStreamKeys" | "list_stream_keys" => op_list_stream_keys::invoke(context, input).await,
+        "ListAdConfigurations" | "list_ad_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_ad_configurations::invoke(context, input)); future.await }
+        "ListChannels" | "list_channels" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_channels::invoke(context, input)); future.await }
+        "ListFailoverSlateConfigurations" | "list_failover_slate_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_failover_slate_configurations::invoke(context, input)); future.await }
+        "ListPlaybackKeyPairs" | "list_playback_key_pairs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_playback_key_pairs::invoke(context, input)); future.await }
+        "ListPlaybackRestrictionPolicies" | "list_playback_restriction_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_playback_restriction_policies::invoke(context, input)); future.await }
+        "ListRecordingConfigurations" | "list_recording_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_recording_configurations::invoke(context, input)); future.await }
+        "ListStreamKeys" | "list_stream_keys" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_stream_keys::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "ivs"))),
     }
 }

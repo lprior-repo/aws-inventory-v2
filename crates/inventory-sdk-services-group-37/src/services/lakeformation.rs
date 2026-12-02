@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeResource" | "describe_resource" => op_describe_resource::invoke(context, input).await,
-        "ListLFTagExpressions" | "list_lf_tag_expressions" => op_list_lf_tag_expressions::invoke(context, input).await,
-        "ListLFTags" | "list_lf_tags" => op_list_lf_tags::invoke(context, input).await,
-        "ListResources" | "list_resources" => op_list_resources::invoke(context, input).await,
+        "DescribeResource" | "describe_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_resource::invoke(context, input)); future.await }
+        "ListLFTagExpressions" | "list_lf_tag_expressions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_lf_tag_expressions::invoke(context, input)); future.await }
+        "ListLFTags" | "list_lf_tags" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_lf_tags::invoke(context, input)); future.await }
+        "ListResources" | "list_resources" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_resources::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "lakeformation"))),
     }
 }

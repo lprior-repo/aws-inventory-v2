@@ -120,7 +120,8 @@ async fn serve(
 
 async fn handle(socket: tokio::net::TcpStream, acceptor: &TlsAcceptor, mode: &Mode) -> TestResult {
     let mut socket = acceptor.accept(socket).await?;
-    let Some((status, body)) = response(&read_request(&mut socket).await?, mode).await? else {
+    let request = read_request(&mut socket).await?;
+    let Some((status, body)) = response(&request, mode).await? else {
         return Ok(());
     };
     write(&mut socket, status, body).await
@@ -129,23 +130,56 @@ async fn handle(socket: tokio::net::TcpStream, acceptor: &TlsAcceptor, mode: &Mo
 async fn read_request(socket: &mut (impl AsyncReadExt + Unpin)) -> TestResult<Vec<u8>> {
     let mut bytes = Vec::with_capacity(32_768);
     let mut buffer = [0; 2048];
+    let mut header_end = None;
     for _ in 0..16 {
         let count = socket.read(&mut buffer).await?;
         if count == 0 {
             return Err("request ended before headers".into());
         }
         bytes.extend_from_slice(buffer.get(..count).ok_or("read length exceeds buffer")?);
-        if bytes.windows(4).any(|part| part == b"\r\n\r\n") {
-            return Ok(bytes);
+        header_end = bytes.windows(4).position(|part| part == b"\r\n\r\n");
+        if header_end.is_some() {
+            break;
         }
     }
-    Err("control peer request exceeds fixed header budget".into())
+    let header_end = header_end.ok_or("control peer request exceeds fixed header budget")?;
+    let header = std::str::from_utf8(
+        bytes
+            .get(..header_end)
+            .ok_or("request header boundary exceeds buffer")?,
+    )?;
+    let content_length = header
+        .lines()
+        .find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.eq_ignore_ascii_case("content-length")
+                .then_some(value.trim())
+        })
+        .map_or(Ok(0), |value| value.parse::<usize>())?;
+    if content_length > 16_384 {
+        return Err("control peer request body exceeds fixed budget".into());
+    }
+    let request_length = header_end
+        .checked_add(4)
+        .and_then(|length| length.checked_add(content_length))
+        .ok_or("request length overflow")?;
+    for _ in 0..16 {
+        if bytes.len() >= request_length {
+            return Ok(bytes);
+        }
+        let count = socket.read(&mut buffer).await?;
+        if count == 0 {
+            return Err("request body ended before content length".into());
+        }
+        bytes.extend_from_slice(buffer.get(..count).ok_or("read length exceeds buffer")?);
+    }
+    Err("control peer request exceeds fixed body budget".into())
 }
 
 async fn response(bytes: &[u8], mode: &Mode) -> TestResult<Option<(&'static str, &'static str)>> {
     let request = std::str::from_utf8(bytes)?;
     let line = request.lines().next().ok_or("request line absent")?;
-    if !line.starts_with("GET ") || !line.ends_with(" HTTP/1.1") {
+    if !line.starts_with("POST ") || !line.ends_with(" HTTP/1.1") {
         return Err("unexpected request method/version".into());
     }
     if !request
@@ -154,22 +188,18 @@ async fn response(bytes: &[u8], mode: &Mode) -> TestResult<Option<(&'static str,
     {
         return Err("request was not signed".into());
     }
-    let target: http::Uri = line
-        .split_whitespace()
-        .nth(1)
-        .ok_or("target absent")?
-        .parse()?;
-    if record_and_pause_continuation(&target, mode).await {
+    let operation = operation_name(request)?;
+    if record_and_pause_continuation(request, operation, mode).await {
         return Ok(None);
     }
     if let Mode::Fanout(state) = mode
-        && let Some(body) = state.response(&target).await?
+        && let Some(body) = state.response(request, operation).await?
     {
         return Ok(Some(("200 OK", body)));
     }
     if let Mode::Reject(failures) = mode {
-        match target.path() {
-            "/regions"
+        match operation {
+            "DescribeRegions"
                 if failures
                     .retry_requests
                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
@@ -177,10 +207,10 @@ async fn response(bytes: &[u8], mode: &Mode) -> TestResult<Option<(&'static str,
             {
                 return Ok(Some((
                     "500 Internal Server Error",
-                    r#"{"__type":"InternalFailure","message":"retry this request"}"#,
+                    "<Response><Errors><Error><Code>InternalFailure</Code><Message>retry</Message></Error></Errors></Response>",
                 )));
             }
-            "/items" => {
+            "ListQueues" => {
                 failures.requested.notify_one();
                 failures.release.notified().await;
                 return Ok(Some((
@@ -191,33 +221,71 @@ async fn response(bytes: &[u8], mode: &Mode) -> TestResult<Option<(&'static str,
             _ => {}
         }
     }
-    match (target.path(), target.query()) {
-        ("/identity", None) => Ok(r#"{"Account":"123456789012"}"#),
-        ("/regions", None) => Ok(r#"{"Regions":[{"RegionName":"us-east-1"}]}"#),
-        ("/items", None) => Ok(
-            r#"{"Items":[{"Arn":"item/one","SubscriptionArn":"PendingConfirmation"}],"NextToken":"next"}"#,
-        ),
-        ("/items", Some("marker=next")) => {
-            Ok(r#"{"Items":[{"Arn":"item/two","SubscriptionArn":"Deleted"}]}"#)
+    let body = match operation {
+        "GetCallerIdentity" => {
+            "<GetCallerIdentityResponse><GetCallerIdentityResult><Account>123456789012</Account><Arn>arn:aws:sts::123456789012:assumed-role/test/session</Arn><UserId>test</UserId></GetCallerIdentityResult></GetCallerIdentityResponse>"
         }
-        _ => Err(format!("unexpected control request: {target}").into()),
-    }.map(|body| Some(("200 OK", body)))
+        "DescribeRegions" => {
+            "<DescribeRegionsResponse><regionInfo><item><regionName>us-east-1</regionName><endpoint>ec2.us-east-1.amazonaws.com</endpoint><optInStatus>opt-in-not-required</optInStatus></item></regionInfo></DescribeRegionsResponse>"
+        }
+        "ListQueues" if request_body(request).contains(r#""NextToken":"next""#) => {
+            r#"{"QueueUrls":["https://sqs.us-east-1.amazonaws.com/123456789012/queue-two"]}"#
+        }
+        "ListQueues" => {
+            r#"{"QueueUrls":["https://sqs.us-east-1.amazonaws.com/123456789012/queue-one"],"NextToken":"next"}"#
+        }
+        "GetQueueAttributes" if request_body(request).contains("queue-one") => {
+            r#"{"Attributes":{"QueueArn":"arn:aws:sqs:us-east-1:123456789012:queue-one","VisibilityTimeout":"30","ApproximateNumberOfMessages":"3","LastModifiedTimestamp":"42"}}"#
+        }
+        "GetQueueAttributes" => {
+            r#"{"Attributes":{"QueueArn":"arn:aws:sqs:us-east-1:123456789012:queue-two","VisibilityTimeout":"30","ApproximateNumberOfMessages":"3","LastModifiedTimestamp":"42"}}"#
+        }
+        _ => return Err(format!("unexpected SDK operation: {operation}").into()),
+    };
+    Ok(Some(("200 OK", body)))
 }
 
-async fn record_and_pause_continuation(target: &http::Uri, mode: &Mode) -> bool {
+fn operation_name(request: &str) -> TestResult<&str> {
+    if let Some(target) = request
+        .lines()
+        .find(|line| line.to_ascii_lowercase().starts_with("x-amz-target:"))
+    {
+        return target
+            .split_once(':')
+            .and_then(|(_, value)| value.trim().rsplit('.').next())
+            .ok_or_else(|| "SDK target operation absent".into());
+    }
+    request_body(request)
+        .split('&')
+        .find_map(|part| part.strip_prefix("Action="))
+        .ok_or_else(|| "query protocol action absent".into())
+}
+
+fn request_body(request: &str) -> &str {
+    request.split_once("\r\n\r\n").map_or("", |(_, body)| body)
+}
+
+async fn record_and_pause_continuation(request: &str, operation: &str, mode: &Mode) -> bool {
     let Mode::PauseFirstContinuation(pause) = mode else {
         return false;
     };
-    if target.path() != "/items" {
+    if operation != "ListQueues" {
         return false;
     }
-    let query = target.query();
+    let token = serde_json::from_str::<serde_json::Value>(request_body(request))
+        .ok()
+        .and_then(|value| {
+            value
+                .get("NextToken")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+        });
     pause
         .item_queries
         .lock()
         .await
-        .push(query.map(str::to_owned));
-    if query != Some("marker=next") || pause.release.is_cancelled() {
+        .push(token.as_ref().map(|value| format!("marker={value}")));
+    if token.as_deref() != Some("next") || pause.release.is_cancelled() {
         return false;
     }
     pause.requested.notify_one();
@@ -226,8 +294,13 @@ async fn record_and_pause_continuation(target: &http::Uri, mode: &Mode) -> bool 
 }
 
 async fn write(socket: &mut (impl AsyncWriteExt + Unpin), status: &str, body: &str) -> TestResult {
+    let content_type = if body.starts_with('{') {
+        "application/x-amz-json-1.0"
+    } else {
+        "text/xml"
+    };
     let header = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     );
     socket.write_all(header.as_bytes()).await?;

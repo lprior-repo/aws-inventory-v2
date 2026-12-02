@@ -47,19 +47,19 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetApi" | "get_api" => op_get_api::invoke(context, input).await,
-        "GetApis" | "get_apis" => op_get_apis::invoke(context, input).await,
-        "GetAuthorizers" | "get_authorizers" => op_get_authorizers::invoke(context, input).await,
-        "GetDomainName" | "get_domain_name" => op_get_domain_name::invoke(context, input).await,
-        "GetDomainNames" | "get_domain_names" => op_get_domain_names::invoke(context, input).await,
-        "GetRoutes" | "get_routes" => op_get_routes::invoke(context, input).await,
-        "GetVpcLink" | "get_vpc_link" => op_get_vpc_link::invoke(context, input).await,
-        "GetVpcLinks" | "get_vpc_links" => op_get_vpc_links::invoke(context, input).await,
-        "ListPortalProducts" | "list_portal_products" => op_list_portal_products::invoke(context, input).await,
-        "ListPortals" | "list_portals" => op_list_portals::invoke(context, input).await,
-        "ListProductPages" | "list_product_pages" => op_list_product_pages::invoke(context, input).await,
-        "ListProductRestEndpointPages" | "list_product_rest_endpoint_pages" => op_list_product_rest_endpoint_pages::invoke(context, input).await,
-        "ListRoutingRules" | "list_routing_rules" => op_list_routing_rules::invoke(context, input).await,
+        "GetApi" | "get_api" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_api::invoke(context, input)); future.await }
+        "GetApis" | "get_apis" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_apis::invoke(context, input)); future.await }
+        "GetAuthorizers" | "get_authorizers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_authorizers::invoke(context, input)); future.await }
+        "GetDomainName" | "get_domain_name" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_domain_name::invoke(context, input)); future.await }
+        "GetDomainNames" | "get_domain_names" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_domain_names::invoke(context, input)); future.await }
+        "GetRoutes" | "get_routes" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_routes::invoke(context, input)); future.await }
+        "GetVpcLink" | "get_vpc_link" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_vpc_link::invoke(context, input)); future.await }
+        "GetVpcLinks" | "get_vpc_links" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_vpc_links::invoke(context, input)); future.await }
+        "ListPortalProducts" | "list_portal_products" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_portal_products::invoke(context, input)); future.await }
+        "ListPortals" | "list_portals" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_portals::invoke(context, input)); future.await }
+        "ListProductPages" | "list_product_pages" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_product_pages::invoke(context, input)); future.await }
+        "ListProductRestEndpointPages" | "list_product_rest_endpoint_pages" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_product_rest_endpoint_pages::invoke(context, input)); future.await }
+        "ListRoutingRules" | "list_routing_rules" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_routing_rules::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "apigatewayv2"))),
     }
 }

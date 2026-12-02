@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateAutomationRule" | "create_automation_rule" => op_create_automation_rule::invoke(context, input).await,
-        "UpdateEnrollmentConfiguration" | "update_enrollment_configuration" => op_update_enrollment_configuration::invoke(context, input).await,
+        "CreateAutomationRule" | "create_automation_rule" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_automation_rule::invoke(context, input)); future.await }
+        "UpdateEnrollmentConfiguration" | "update_enrollment_configuration" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_update_enrollment_configuration::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "compute-optimizer-automation"))),
     }
 }

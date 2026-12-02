@@ -37,14 +37,14 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListClusters" | "list_clusters" => op_list_clusters::invoke(context, input).await,
-        "ListInstanceFleets" | "list_instance_fleets" => op_list_instance_fleets::invoke(context, input).await,
-        "ListInstanceGroups" | "list_instance_groups" => op_list_instance_groups::invoke(context, input).await,
-        "ListNotebookExecutions" | "list_notebook_executions" => op_list_notebook_executions::invoke(context, input).await,
-        "ListSecurityConfigurations" | "list_security_configurations" => op_list_security_configurations::invoke(context, input).await,
-        "ListSteps" | "list_steps" => op_list_steps::invoke(context, input).await,
-        "ListStudioSessionMappings" | "list_studio_session_mappings" => op_list_studio_session_mappings::invoke(context, input).await,
-        "ListStudios" | "list_studios" => op_list_studios::invoke(context, input).await,
+        "ListClusters" | "list_clusters" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_clusters::invoke(context, input)); future.await }
+        "ListInstanceFleets" | "list_instance_fleets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_instance_fleets::invoke(context, input)); future.await }
+        "ListInstanceGroups" | "list_instance_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_instance_groups::invoke(context, input)); future.await }
+        "ListNotebookExecutions" | "list_notebook_executions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_notebook_executions::invoke(context, input)); future.await }
+        "ListSecurityConfigurations" | "list_security_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_security_configurations::invoke(context, input)); future.await }
+        "ListSteps" | "list_steps" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_steps::invoke(context, input)); future.await }
+        "ListStudioSessionMappings" | "list_studio_session_mappings" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_studio_session_mappings::invoke(context, input)); future.await }
+        "ListStudios" | "list_studios" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_studios::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "emr"))),
     }
 }

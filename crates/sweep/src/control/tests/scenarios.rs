@@ -85,6 +85,8 @@ impl Environment {
             pool_idle_per_host: None,
             slice_timeout_secs: None,
             max_page_size: None,
+            catalog_loaded_ms: 0,
+            phase_origin: None,
         }
     }
 }
@@ -113,14 +115,14 @@ async fn scoped_account_workers_rejoin_one_parent_to_run_four_blocked_children()
     let observed = observer.await?;
     observed?;
     let summary = result?;
-    assert_eq!(summary.rows, 8);
+    assert_eq!(summary.rows, 4);
     assert_eq!(summary.outcomes.complete, 5);
     assert_eq!(summary.work_remaining, 0);
     assert_eq!(
         crate::test_store::projection_resources(&store, None, 16)
             .await?
             .len(),
-        8
+        4
     );
     assert!(store.discover_active_sweep().await?.is_none());
     store.close().await;
@@ -154,8 +156,8 @@ async fn scoped_account_cancellation_joins_workers_and_resumes_the_durable_curso
         .await?
         .ok_or("pending sweep absent")?;
     let pending = store.sweep_summary(&sweep).await?;
-    assert_eq!(pending.work_pending, 1);
-    assert_eq!(pending.resources_observed, 1);
+    assert_eq!(pending.work_pending, 2);
+    assert_eq!(pending.resources_observed, 0);
     assert_eq!(
         pause.take_item_queries().await,
         [None, Some("marker=next".to_owned())]
@@ -164,7 +166,7 @@ async fn scoped_account_cancellation_joins_workers_and_resumes_the_durable_curso
         .run_workers(&store, true, SweepControl::default(), 4)
         .await?;
     assert_eq!(resumed.rows, 2);
-    assert_eq!(resumed.outcomes.complete, 1);
+    assert_eq!(resumed.outcomes.complete, 3);
     assert_eq!(
         pause.take_item_queries().await,
         [Some("marker=next".to_owned())]
@@ -266,7 +268,7 @@ async fn scoped_worker_panic_cancels_siblings_and_releases_unfinished_leases() -
         .run_workers(&store, true, SweepControl::default(), 4)
         .await?;
     assert_eq!(resumed.rows, 2);
-    assert_eq!(resumed.outcomes.complete, 1);
+    assert_eq!(resumed.outcomes.complete, 3);
     store.close().await;
     database.finish().await?;
     environment.peer.stop().await
@@ -283,7 +285,7 @@ async fn control_started_precedes_claims_and_finished_follows_committed_scopes()
         .take(32)
         .collect::<Vec<_>>();
     assert_eq!(summary.rows, 2);
-    assert_eq!(summary.outcomes.complete, 1);
+    assert_eq!(summary.outcomes.complete, 3);
     assert_eq!(summary.metrics.progress_dropped, 0);
     started(events.first().ok_or("Started absent")?);
     ordered_tail(events.get(1..).ok_or("events absent")?, summary);
@@ -303,7 +305,19 @@ fn ordered_tail(events: &[ProgressEvent], summary: SweepSummary) {
         events,
         &[
             queue(),
+            queue(),
+            discovery_page(),
+            discovery_page(),
+            ProgressEvent::Scope {
+                outcome: ScopeOutcome::Complete
+            },
+            queue_children(),
+            queue_children(),
             page(),
+            ProgressEvent::Scope {
+                outcome: ScopeOutcome::Complete
+            },
+            queue(),
             page(),
             ProgressEvent::Scope {
                 outcome: ScopeOutcome::Complete
@@ -328,6 +342,19 @@ fn page() -> ProgressEvent {
         resource_writes: 1,
     }
 }
+fn queue_children() -> ProgressEvent {
+    ProgressEvent::Queue {
+        pending: 0,
+        in_flight: 2,
+    }
+}
+
+fn discovery_page() -> ProgressEvent {
+    ProgressEvent::Page {
+        rows: 0,
+        resource_writes: 0,
+    }
+}
 
 fn listener(sender: tokio::sync::mpsc::Sender<ProgressEvent>) -> SweepControl {
     SweepControl {
@@ -348,7 +375,7 @@ async fn control_unread_capacity_one_never_blocks_collection() -> TestResult {
     )
     .await??;
     assert_eq!(summary.rows, 2);
-    assert_eq!(summary.metrics.progress_dropped, 5);
+    assert_eq!(summary.metrics.progress_dropped, 13);
     started(&receiver.try_recv()?);
     store.close().await;
     database.finish().await?;
@@ -368,8 +395,8 @@ async fn control_cancellation_preserves_pending_cursor_and_resume_matches_uninte
         .await?
         .ok_or("cancelled sweep disappeared")?;
     let pending = store.sweep_summary(&sweep).await?;
-    assert_eq!(pending.work_pending, 1);
-    assert_eq!(pending.resources_observed, 1);
+    assert_eq!(pending.work_pending, 2);
+    assert_eq!(pending.resources_observed, 0);
     assert_eq!(pending.partial_scopes, 0);
     resume_matches_uninterrupted(&environment, &store, &pause).await?;
     store.close().await;
@@ -493,10 +520,10 @@ async fn metrics_report_real_decode_claim_commit_executor_and_transport_activity
         .run(&store, false, SweepControl::default())
         .await?;
     let metrics = summary.metrics;
-    assert_eq!((metrics.api_attempts, metrics.requests_sent), (4, Some(4)));
+    assert_eq!((metrics.api_attempts, metrics.requests_sent), (6, Some(6)));
     assert_eq!(
         (metrics.pages, metrics.store_commits, metrics.claims),
-        (2, 2, 1)
+        (4, 4, 3)
     );
     assert_eq!((metrics.api_retries, metrics.api_throttles), (0, 0));
     assert!(metrics.bytes_read.is_some_and(|bytes| bytes > 0));
@@ -519,16 +546,13 @@ async fn given_sweep_when_requests_are_sent_then_attempted_actions_are_in_genera
     assert_eq!(catalog.plans().len(), 4);
     let attempts = std::sync::Arc::new(crate::AttemptedOperations::new(&catalog));
     assert_eq!(attempts.iter().count(), 0);
-    let reference = "# Source: fixture\n# Retrieved: 2026-11-24\ncontrolinventory\tGetCallerIdentity\tread\ncontrolinventory\tListResources\tread\ncontrolinventory\tListUnused\tread\n";
-    let mappings =
-        "[operation]\n\"controlinventory/ListItems\" = \"controlinventory:ListResources\"\n";
-    let gaps = "controlinventory\tDescribeRegions\tcontrolinventory\tunconfirmed: absent from the service authorization reference at 2026-11-24\n";
+    let reference = "# Source: fixture\n# Retrieved: 2026-11-24\nec2\tDescribeRegions\tread\nsqs\tGetQueueAttributes\tread\nsqs\tGetQueueUrl\tread\nsqs\tListQueues\tread\nsts\tGetCallerIdentity\tread\n";
     let account: catalog_tool::iam_policy::AccountId = "123456789012".parse()?;
     let policy = catalog_tool::iam_policy::render_scoped(
         &catalog_tool::iam_policy::operations(&catalog)?,
-        mappings,
+        "",
         reference,
-        gaps,
+        "",
         catalog_tool::iam_policy::Partition::Aws,
         &account,
     )?;
@@ -543,22 +567,32 @@ async fn given_sweep_when_requests_are_sent_then_attempted_actions_are_in_genera
             },
         )
         .await?;
-    assert_eq!(summary.rows, 2);
-    assert_eq!(summary.metrics.api_attempts, 4);
     assert_eq!(
         attempts.iter().collect::<Vec<_>>(),
         vec![
-            ("controlinventory", "DescribeRegions"),
-            ("controlinventory", "GetCallerIdentity"),
-            ("controlinventory", "ListItems"),
+            ("ec2", "DescribeRegions"),
+            ("sqs", "GetQueueAttributes"),
+            ("sqs", "ListQueues"),
+            ("sts", "GetCallerIdentity"),
         ]
     );
+    assert_eq!(summary.rows, 2);
+    assert_eq!(summary.metrics.api_attempts, 6);
     assert!(
         !attempts
             .iter()
-            .any(|(_, operation)| operation == "ListUnused")
+            .any(|(_, operation)| operation == "GetQueueUrl")
     );
-    assert_attempt_coverage(&attempts, &policy)?;
+    assert_attempt_coverage(
+        &attempts,
+        &policy,
+        std::collections::BTreeSet::from([
+            "ec2:DescribeRegions".to_owned(),
+            "sqs:GetQueueAttributes".to_owned(),
+            "sqs:ListQueues".to_owned(),
+            "sts:GetCallerIdentity".to_owned(),
+        ]),
+    )?;
     store.close().await;
     database.finish().await?;
     environment.peer.stop().await
@@ -567,6 +601,7 @@ async fn given_sweep_when_requests_are_sent_then_attempted_actions_are_in_genera
 fn assert_attempt_coverage(
     attempts: &crate::AttemptedOperations,
     policy: &catalog_tool::iam_policy::Rendered,
+    expected: std::collections::BTreeSet<String>,
 ) -> TestResult {
     let required = attempts
         .iter()
@@ -578,19 +613,9 @@ fn assert_attempt_coverage(
                 .ok_or("attempted action absent")
         })
         .collect::<Result<std::collections::BTreeSet<_>, _>>()?;
-    assert_eq!(
-        required,
-        std::collections::BTreeSet::from([
-            "controlinventory:DescribeRegions".to_owned(),
-            "controlinventory:GetCallerIdentity".to_owned(),
-            "controlinventory:ListResources".to_owned(),
-        ])
-    );
+    assert_eq!(required, expected);
     assert!(required.is_subset(&policy.actions));
-    assert_eq!(
-        policy.unconfirmed,
-        std::collections::BTreeSet::from(["controlinventory/DescribeRegions".to_owned()])
-    );
+    assert!(policy.unconfirmed.is_empty());
     Ok(())
 }
 
@@ -637,9 +662,9 @@ async fn given_rejected_and_retried_calls_when_responses_are_blocked_then_attemp
     let account: catalog_tool::iam_policy::AccountId = "123456789012".parse()?;
     let policy = catalog_tool::iam_policy::render_scoped(
         &catalog_tool::iam_policy::operations(&catalog)?,
-        "[operation]\n\"controlinventory/ListItems\" = \"controlinventory:ListResources\"\n",
-        "# Retrieved: 2026-11-24\ncontrolinventory\tGetCallerIdentity\tread\ncontrolinventory\tListResources\tread\n",
-        "controlinventory\tDescribeRegions\tcontrolinventory\tunconfirmed: absent from the service authorization reference at 2026-11-24\n",
+        "",
+        "# Retrieved: 2026-11-24\nec2\tDescribeRegions\tread\nsqs\tGetQueueAttributes\tread\nsqs\tListQueues\tread\nsts\tGetCallerIdentity\tread\n",
+        "",
         catalog_tool::iam_policy::Partition::Aws,
         &account,
     )?;
@@ -676,13 +701,21 @@ async fn given_rejected_and_retried_calls_when_responses_are_blocked_then_attemp
         .load(std::sync::atomic::Ordering::Relaxed);
     assert_eq!(retried, 2);
     let expected = vec![
-        ("controlinventory", "DescribeRegions"),
-        ("controlinventory", "GetCallerIdentity"),
-        ("controlinventory", "ListItems"),
+        ("ec2", "DescribeRegions"),
+        ("sqs", "ListQueues"),
+        ("sts", "GetCallerIdentity"),
     ];
     assert_eq!(recorded_before_response, expected);
     assert_eq!(attempts.iter().collect::<Vec<_>>(), expected);
-    assert_attempt_coverage(&attempts, &policy)?;
+    assert_attempt_coverage(
+        &attempts,
+        &policy,
+        std::collections::BTreeSet::from([
+            "ec2:DescribeRegions".to_owned(),
+            "sqs:ListQueues".to_owned(),
+            "sts:GetCallerIdentity".to_owned(),
+        ]),
+    )?;
     database.finish().await?;
     Ok(())
 }

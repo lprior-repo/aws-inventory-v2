@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListCentralizationRulesForOrganization" | "list_centralization_rules_for_organization" => op_list_centralization_rules_for_organization::invoke(context, input).await,
-        "ListDatasetIntegrations" | "list_dataset_integrations" => op_list_dataset_integrations::invoke(context, input).await,
-        "ListS3TableIntegrations" | "list_s3_table_integrations" => op_list_s3_table_integrations::invoke(context, input).await,
-        "ListTelemetryPipelines" | "list_telemetry_pipelines" => op_list_telemetry_pipelines::invoke(context, input).await,
-        "ListTelemetryRules" | "list_telemetry_rules" => op_list_telemetry_rules::invoke(context, input).await,
-        "ListTelemetryRulesForOrganization" | "list_telemetry_rules_for_organization" => op_list_telemetry_rules_for_organization::invoke(context, input).await,
+        "ListCentralizationRulesForOrganization" | "list_centralization_rules_for_organization" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_centralization_rules_for_organization::invoke(context, input)); future.await }
+        "ListDatasetIntegrations" | "list_dataset_integrations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_dataset_integrations::invoke(context, input)); future.await }
+        "ListS3TableIntegrations" | "list_s3_table_integrations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_s3_table_integrations::invoke(context, input)); future.await }
+        "ListTelemetryPipelines" | "list_telemetry_pipelines" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_telemetry_pipelines::invoke(context, input)); future.await }
+        "ListTelemetryRules" | "list_telemetry_rules" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_telemetry_rules::invoke(context, input)); future.await }
+        "ListTelemetryRulesForOrganization" | "list_telemetry_rules_for_organization" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_telemetry_rules_for_organization::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "observabilityadmin"))),
     }
 }

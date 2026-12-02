@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateApp" | "create_app" => op_create_app::invoke(context, input).await,
-        "CreateAppVersionResource" | "create_app_version_resource" => op_create_app_version_resource::invoke(context, input).await,
-        "CreateResiliencyPolicy" | "create_resiliency_policy" => op_create_resiliency_policy::invoke(context, input).await,
-        "PublishAppVersion" | "publish_app_version" => op_publish_app_version::invoke(context, input).await,
-        "StartAppAssessment" | "start_app_assessment" => op_start_app_assessment::invoke(context, input).await,
-        "UpdateApp" | "update_app" => op_update_app::invoke(context, input).await,
+        "CreateApp" | "create_app" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_app::invoke(context, input)); future.await }
+        "CreateAppVersionResource" | "create_app_version_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_app_version_resource::invoke(context, input)); future.await }
+        "CreateResiliencyPolicy" | "create_resiliency_policy" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_resiliency_policy::invoke(context, input)); future.await }
+        "PublishAppVersion" | "publish_app_version" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_publish_app_version::invoke(context, input)); future.await }
+        "StartAppAssessment" | "start_app_assessment" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_start_app_assessment::invoke(context, input)); future.await }
+        "UpdateApp" | "update_app" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_update_app::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "resiliencehub"))),
     }
 }

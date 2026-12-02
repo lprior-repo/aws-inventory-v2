@@ -1,7 +1,12 @@
 use std::{
-    collections::{BTreeMap, BTreeSet},
-    sync::LazyLock,
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    sync::{
+        LazyLock,
+        atomic::{AtomicU64, Ordering},
+    },
 };
+
+use tokio::sync::Mutex;
 
 use inventory_core::{
     catalog::runtime::{CallablePlan, EndpointClass, PlanScope, RequestRouting},
@@ -16,6 +21,56 @@ static SERVICE_REGIONS: LazyLock<BTreeMap<&'static str, BTreeSet<&'static str>>>
         ))
         .unwrap_or_default()
     });
+
+pub(super) const ENDPOINT_ABSENT_DETAIL: &str =
+    "AWS service endpoint was proven absent earlier in this sweep";
+
+#[derive(Default)]
+pub(crate) struct KnownAbsentEndpoints {
+    entries: Mutex<HashMap<String, HashMap<String, HashSet<String>>>>,
+    skipped_scopes: AtomicU64,
+}
+
+impl KnownAbsentEndpoints {
+    pub(crate) async fn contains(&self, scope: &ScopeKey, endpoint: &str) -> bool {
+        self.entries
+            .lock()
+            .await
+            .get(scope.service().as_str())
+            .and_then(|regions| regions.get(scope.region().as_str()))
+            .is_some_and(|endpoints| endpoints.contains(endpoint))
+    }
+
+    pub(crate) async fn insert(&self, scope: &ScopeKey, endpoint: &str) {
+        let service = scope.service().as_str();
+        let region = scope.region().as_str();
+        let mut entries = self.entries.lock().await;
+        if let Some(endpoints) = entries
+            .get_mut(service)
+            .and_then(|regions| regions.get_mut(region))
+        {
+            endpoints.insert(endpoint.to_owned());
+            return;
+        }
+        entries
+            .entry(service.to_owned())
+            .or_default()
+            .entry(region.to_owned())
+            .or_default()
+            .insert(endpoint.to_owned());
+    }
+
+    pub(crate) fn skipped_scope(&self) {
+        self.skipped_scopes
+            .update(Ordering::Relaxed, Ordering::Relaxed, |count| {
+                count.saturating_add(1)
+            });
+    }
+
+    pub(crate) fn skipped_scopes(&self) -> u64 {
+        self.skipped_scopes.load(Ordering::Relaxed)
+    }
+}
 
 pub(super) fn mark(work: &mut WorkSpec, plan: &CallablePlan<'_>) {
     if excludes(plan, work.scope()) {

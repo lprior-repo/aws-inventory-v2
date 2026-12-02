@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListDashboards" | "list_dashboards" => op_list_dashboards::invoke(context, input).await,
-        "ListScheduledReports" | "list_scheduled_reports" => op_list_scheduled_reports::invoke(context, input).await,
+        "ListDashboards" | "list_dashboards" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_dashboards::invoke(context, input)); future.await }
+        "ListScheduledReports" | "list_scheduled_reports" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_scheduled_reports::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "bcm-dashboards"))),
     }
 }

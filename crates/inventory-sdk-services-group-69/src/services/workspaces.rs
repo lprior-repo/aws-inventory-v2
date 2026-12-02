@@ -61,26 +61,26 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeApplicationAssociations" | "describe_application_associations" => op_describe_application_associations::invoke(context, input).await,
-        "DescribeApplications" | "describe_applications" => op_describe_applications::invoke(context, input).await,
-        "DescribeBundleAssociations" | "describe_bundle_associations" => op_describe_bundle_associations::invoke(context, input).await,
-        "DescribeConnectClientAddIns" | "describe_connect_client_add_ins" => op_describe_connect_client_add_ins::invoke(context, input).await,
-        "DescribeConnectionAliases" | "describe_connection_aliases" => op_describe_connection_aliases::invoke(context, input).await,
-        "DescribeImageAssociations" | "describe_image_associations" => op_describe_image_associations::invoke(context, input).await,
-        "DescribeIpGroups" | "describe_ip_groups" => op_describe_ip_groups::invoke(context, input).await,
-        "DescribeWorkspaceAssociations" | "describe_workspace_associations" => op_describe_workspace_associations::invoke(context, input).await,
-        "DescribeWorkspaceBundles" | "describe_workspace_bundles" => op_describe_workspace_bundles::invoke(context, input).await,
-        "DescribeWorkspaceDirectories" | "describe_workspace_directories" => op_describe_workspace_directories::invoke(context, input).await,
-        "DescribeWorkspaceImages" | "describe_workspace_images" => op_describe_workspace_images::invoke(context, input).await,
-        "DescribeWorkspaces" | "describe_workspaces" => op_describe_workspaces::invoke(context, input).await,
-        "DescribeWorkspacesPoolSessions" | "describe_workspaces_pool_sessions" => op_describe_workspaces_pool_sessions::invoke(context, input).await,
-        "DescribeWorkspacesPools" | "describe_workspaces_pools" => op_describe_workspaces_pools::invoke(context, input).await,
-        "GetAccountLink" | "get_account_link" => op_get_account_link::invoke(context, input).await,
-        "ListAccountLinks" | "list_account_links" => op_list_account_links::invoke(context, input).await,
-        "ListAccountModels" | "list_account_models" => op_list_account_models::invoke(context, input).await,
-        "ListAgenticConnectors" | "list_agentic_connectors" => op_list_agentic_connectors::invoke(context, input).await,
-        "ListAgenticContexts" | "list_agentic_contexts" => op_list_agentic_contexts::invoke(context, input).await,
-        "ListAgenticPersonaConfigurations" | "list_agentic_persona_configurations" => op_list_agentic_persona_configurations::invoke(context, input).await,
+        "DescribeApplicationAssociations" | "describe_application_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_application_associations::invoke(context, input)); future.await }
+        "DescribeApplications" | "describe_applications" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_applications::invoke(context, input)); future.await }
+        "DescribeBundleAssociations" | "describe_bundle_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_bundle_associations::invoke(context, input)); future.await }
+        "DescribeConnectClientAddIns" | "describe_connect_client_add_ins" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_connect_client_add_ins::invoke(context, input)); future.await }
+        "DescribeConnectionAliases" | "describe_connection_aliases" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_connection_aliases::invoke(context, input)); future.await }
+        "DescribeImageAssociations" | "describe_image_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_image_associations::invoke(context, input)); future.await }
+        "DescribeIpGroups" | "describe_ip_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_ip_groups::invoke(context, input)); future.await }
+        "DescribeWorkspaceAssociations" | "describe_workspace_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_workspace_associations::invoke(context, input)); future.await }
+        "DescribeWorkspaceBundles" | "describe_workspace_bundles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_workspace_bundles::invoke(context, input)); future.await }
+        "DescribeWorkspaceDirectories" | "describe_workspace_directories" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_workspace_directories::invoke(context, input)); future.await }
+        "DescribeWorkspaceImages" | "describe_workspace_images" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_workspace_images::invoke(context, input)); future.await }
+        "DescribeWorkspaces" | "describe_workspaces" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_workspaces::invoke(context, input)); future.await }
+        "DescribeWorkspacesPoolSessions" | "describe_workspaces_pool_sessions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_workspaces_pool_sessions::invoke(context, input)); future.await }
+        "DescribeWorkspacesPools" | "describe_workspaces_pools" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_workspaces_pools::invoke(context, input)); future.await }
+        "GetAccountLink" | "get_account_link" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_account_link::invoke(context, input)); future.await }
+        "ListAccountLinks" | "list_account_links" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_account_links::invoke(context, input)); future.await }
+        "ListAccountModels" | "list_account_models" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_account_models::invoke(context, input)); future.await }
+        "ListAgenticConnectors" | "list_agentic_connectors" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_agentic_connectors::invoke(context, input)); future.await }
+        "ListAgenticContexts" | "list_agentic_contexts" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_agentic_contexts::invoke(context, input)); future.await }
+        "ListAgenticPersonaConfigurations" | "list_agentic_persona_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_agentic_persona_configurations::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "workspaces"))),
     }
 }

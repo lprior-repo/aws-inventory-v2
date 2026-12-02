@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListGraphs" | "list_graphs" => op_list_graphs::invoke(context, input).await,
-        "ListInvitations" | "list_invitations" => op_list_invitations::invoke(context, input).await,
-        "ListMembers" | "list_members" => op_list_members::invoke(context, input).await,
-        "ListOrganizationAdminAccounts" | "list_organization_admin_accounts" => op_list_organization_admin_accounts::invoke(context, input).await,
+        "ListGraphs" | "list_graphs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_graphs::invoke(context, input)); future.await }
+        "ListInvitations" | "list_invitations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_invitations::invoke(context, input)); future.await }
+        "ListMembers" | "list_members" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_members::invoke(context, input)); future.await }
+        "ListOrganizationAdminAccounts" | "list_organization_admin_accounts" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_organization_admin_accounts::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "detective"))),
     }
 }

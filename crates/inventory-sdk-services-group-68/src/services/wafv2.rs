@@ -47,19 +47,19 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetIPSet" | "get_ip_set" => op_get_ip_set::invoke(context, input).await,
-        "GetLoggingConfiguration" | "get_logging_configuration" => op_get_logging_configuration::invoke(context, input).await,
-        "GetManagedRuleSet" | "get_managed_rule_set" => op_get_managed_rule_set::invoke(context, input).await,
-        "GetRegexPatternSet" | "get_regex_pattern_set" => op_get_regex_pattern_set::invoke(context, input).await,
-        "GetRuleGroup" | "get_rule_group" => op_get_rule_group::invoke(context, input).await,
-        "GetWebACL" | "get_web_acl" => op_get_web_acl::invoke(context, input).await,
-        "ListIPSets" | "list_ip_sets" => op_list_ip_sets::invoke(context, input).await,
-        "ListLoggingConfigurations" | "list_logging_configurations" => op_list_logging_configurations::invoke(context, input).await,
-        "ListManagedRuleSets" | "list_managed_rule_sets" => op_list_managed_rule_sets::invoke(context, input).await,
-        "ListRegexPatternSets" | "list_regex_pattern_sets" => op_list_regex_pattern_sets::invoke(context, input).await,
-        "ListRuleGroups" | "list_rule_groups" => op_list_rule_groups::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
-        "ListWebACLs" | "list_web_acls" => op_list_web_acls::invoke(context, input).await,
+        "GetIPSet" | "get_ip_set" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_ip_set::invoke(context, input)); future.await }
+        "GetLoggingConfiguration" | "get_logging_configuration" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_logging_configuration::invoke(context, input)); future.await }
+        "GetManagedRuleSet" | "get_managed_rule_set" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_managed_rule_set::invoke(context, input)); future.await }
+        "GetRegexPatternSet" | "get_regex_pattern_set" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_regex_pattern_set::invoke(context, input)); future.await }
+        "GetRuleGroup" | "get_rule_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_rule_group::invoke(context, input)); future.await }
+        "GetWebACL" | "get_web_acl" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_web_acl::invoke(context, input)); future.await }
+        "ListIPSets" | "list_ip_sets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_ip_sets::invoke(context, input)); future.await }
+        "ListLoggingConfigurations" | "list_logging_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_logging_configurations::invoke(context, input)); future.await }
+        "ListManagedRuleSets" | "list_managed_rule_sets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_managed_rule_sets::invoke(context, input)); future.await }
+        "ListRegexPatternSets" | "list_regex_pattern_sets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_regex_pattern_sets::invoke(context, input)); future.await }
+        "ListRuleGroups" | "list_rule_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_rule_groups::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
+        "ListWebACLs" | "list_web_acls" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_web_acls::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "wafv2"))),
     }
 }

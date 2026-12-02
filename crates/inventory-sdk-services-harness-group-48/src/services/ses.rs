@@ -28,10 +28,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateConfigurationSet" | "create_configuration_set" => op_create_configuration_set::invoke(context, input).await,
-        "CreateReceiptFilter" | "create_receipt_filter" => op_create_receipt_filter::invoke(context, input).await,
-        "CreateReceiptRuleSet" | "create_receipt_rule_set" => op_create_receipt_rule_set::invoke(context, input).await,
-        "CreateTemplate" | "create_template" => op_create_template::invoke(context, input).await,
+        "CreateConfigurationSet" | "create_configuration_set" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_configuration_set::invoke(context, input)); future.await }
+        "CreateReceiptFilter" | "create_receipt_filter" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_receipt_filter::invoke(context, input)); future.await }
+        "CreateReceiptRuleSet" | "create_receipt_rule_set" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_receipt_rule_set::invoke(context, input)); future.await }
+        "CreateTemplate" | "create_template" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_template::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "ses"))),
     }
 }

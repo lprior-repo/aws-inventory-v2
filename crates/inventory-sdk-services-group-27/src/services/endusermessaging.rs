@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListBrandProfileAttributes" | "list_brand_profile_attributes" => op_list_brand_profile_attributes::invoke(context, input).await,
-        "ListBrandProfiles" | "list_brand_profiles" => op_list_brand_profiles::invoke(context, input).await,
-        "ListJobs" | "list_jobs" => op_list_jobs::invoke(context, input).await,
-        "ListRegistrationsFromBrandProfile" | "list_registrations_from_brand_profile" => op_list_registrations_from_brand_profile::invoke(context, input).await,
+        "ListBrandProfileAttributes" | "list_brand_profile_attributes" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_brand_profile_attributes::invoke(context, input)); future.await }
+        "ListBrandProfiles" | "list_brand_profiles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_brand_profiles::invoke(context, input)); future.await }
+        "ListJobs" | "list_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_jobs::invoke(context, input)); future.await }
+        "ListRegistrationsFromBrandProfile" | "list_registrations_from_brand_profile" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_registrations_from_brand_profile::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "endusermessaging"))),
     }
 }

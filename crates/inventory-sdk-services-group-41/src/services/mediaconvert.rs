@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetQueue" | "get_queue" => op_get_queue::invoke(context, input).await,
-        "ListQueues" | "list_queues" => op_list_queues::invoke(context, input).await,
+        "GetQueue" | "get_queue" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_queue::invoke(context, input)); future.await }
+        "ListQueues" | "list_queues" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_queues::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "mediaconvert"))),
     }
 }

@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListNamespaces" | "list_namespaces" => op_list_namespaces::invoke(context, input).await,
-        "ListTableBuckets" | "list_table_buckets" => op_list_table_buckets::invoke(context, input).await,
-        "ListTableMigrations" | "list_table_migrations" => op_list_table_migrations::invoke(context, input).await,
-        "ListTables" | "list_tables" => op_list_tables::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
+        "ListNamespaces" | "list_namespaces" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_namespaces::invoke(context, input)); future.await }
+        "ListTableBuckets" | "list_table_buckets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_table_buckets::invoke(context, input)); future.await }
+        "ListTableMigrations" | "list_table_migrations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_table_migrations::invoke(context, input)); future.await }
+        "ListTables" | "list_tables" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tables::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "s3tables"))),
     }
 }

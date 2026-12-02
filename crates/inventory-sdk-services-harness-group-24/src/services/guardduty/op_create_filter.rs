@@ -1,5 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
+use std::time::Instant;
 
 fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
 
@@ -11,6 +12,7 @@ fn convert_filtername_46696c7465724e616d65_10(value: &inventory_core::record::Va
 fn convert_filterrank_46696c74657252616e6b_10(value: &inventory_core::record::Value) -> Result<i32, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Int(value) => <i32>::try_from(*value).map_err(|_| input_value_error("FilterRank")), _ => Err(input_value_error("FilterRank")) } }
 fn convert_findingcriteria_46696e64696e674372697465726961_15(value: &inventory_core::record::Value) -> Result<aws_sdk_guardduty::types::FindingCriteria, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Map(members) => { let allowed_ids: &[u32] = &[6035]; if members.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("structure contains an unknown member")); } let builder = aws_sdk_guardduty::types::FindingCriteria::builder(); let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(6035).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_criterion(Some(convert_criterion_437269746572696f6e_9(field_value)?)), None => builder, }; Ok(builder.build()) }, _ => Err(input_value_error("FindingCriteria")) } }
 fn convert_criterion_437269746572696f6e_9(value: &inventory_core::record::Value) -> Result<std::collections::HashMap<String, aws_sdk_guardduty::types::Condition>, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Map(values) => values.iter().map(|(key, value)| { let key_value = match key { inventory_core::record::Key::Name(name) => inventory_core::record::Value::Text(name.clone()), inventory_core::record::Key::Field(_) => return Err(input_value_error("Criterion")), }; Ok((convert_string_537472696e67_6(&key_value)?, convert_condition_436f6e646974696f6e_9(value)?)) }).collect::<Result<std::collections::HashMap<String, aws_sdk_guardduty::types::Condition>, inventory_sdk_runtime::SdkServiceError>>(), _ => Err(input_value_error("Criterion")) } }
+#[expect(deprecated, reason = "AWS marks this API deprecated; inventory still exercises it")]
 fn convert_condition_436f6e646974696f6e_9(value: &inventory_core::record::Value) -> Result<aws_sdk_guardduty::types::Condition, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Map(members) => { let allowed_ids: &[u32] = &[9364, 9365, 11569, 11570, 11679, 11680, 14920, 14921, 15475, 15478, 15854, 17216, 17625, 17630]; if members.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("structure contains an unknown member")); } let builder = aws_sdk_guardduty::types::Condition::builder(); let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(9364).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_eq(Some(convert_eq_4571_2(field_value)?)), None => builder, };
 let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(9365).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_equals(Some(convert_equals_457175616c73_6(field_value)?)), None => builder, };
 let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(11569).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_greater_than(Some(convert_long_4c6f6e67_4(field_value)?)), None => builder, };
@@ -68,8 +70,12 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
     let output = context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
-    }).await?;
-    let response = capture.take()?;
-    let record = convert_create_filter(&output, &context.exclusions())?;
-    Ok(Page::new(record, response.headers, response.http_version))
+    }).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
+    let response = capture.take().map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
+    let conversion_started = Instant::now();
+    let record_result = convert_create_filter(&output, &context.exclusions());
+    let conversion_ns = u64::try_from(conversion_started.elapsed().as_nanos()).map_or(u64::MAX, |value| value);
+    let decode_ns = capture.decode_ns().map(|sdk_ns| sdk_ns.saturating_add(conversion_ns));
+    let record = record_result.map_err(|error| error.with_decode_ns(decode_ns))?;
+    Ok(Page::new(record, response.headers, response.http_version).with_decode_ns(decode_ns))
 }

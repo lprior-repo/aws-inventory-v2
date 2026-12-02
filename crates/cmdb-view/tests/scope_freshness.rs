@@ -258,8 +258,15 @@ async fn postgres_given_reopened_writer_when_reading_then_the_freshness_report_i
     assert_report(&before, &want_rows, now);
     drop(reader);
     store.close().await;
+    let bytes = modeled_catalog(&Model {
+        kind: KIND,
+        region: "us-east-1",
+        table: "scope_freshness_records",
+        commit: "scope-freshness",
+    })?;
+    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let url = DatabaseUrl::parse(database.url())?;
-    let writer = PgStore::open(&url, PgWriteConfig::default()).await?;
+    let writer = PgStore::open(&url, PgWriteConfig::default(), &catalog).await?;
     let reader = Database::open(database.url()).await?;
     let after = reader.scope_freshness(now, 1000).await?;
     assert_report(&after, &want_rows, now);

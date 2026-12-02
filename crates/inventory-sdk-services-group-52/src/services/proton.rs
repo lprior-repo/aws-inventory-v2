@@ -41,16 +41,16 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListComponents" | "list_components" => op_list_components::invoke(context, input).await,
-        "ListEnvironmentAccountConnections" | "list_environment_account_connections" => op_list_environment_account_connections::invoke(context, input).await,
-        "ListEnvironmentTemplateVersions" | "list_environment_template_versions" => op_list_environment_template_versions::invoke(context, input).await,
-        "ListEnvironmentTemplates" | "list_environment_templates" => op_list_environment_templates::invoke(context, input).await,
-        "ListEnvironments" | "list_environments" => op_list_environments::invoke(context, input).await,
-        "ListRepositories" | "list_repositories" => op_list_repositories::invoke(context, input).await,
-        "ListServiceInstances" | "list_service_instances" => op_list_service_instances::invoke(context, input).await,
-        "ListServiceTemplateVersions" | "list_service_template_versions" => op_list_service_template_versions::invoke(context, input).await,
-        "ListServiceTemplates" | "list_service_templates" => op_list_service_templates::invoke(context, input).await,
-        "ListServices" | "list_services" => op_list_services::invoke(context, input).await,
+        "ListComponents" | "list_components" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_components::invoke(context, input)); future.await }
+        "ListEnvironmentAccountConnections" | "list_environment_account_connections" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_environment_account_connections::invoke(context, input)); future.await }
+        "ListEnvironmentTemplateVersions" | "list_environment_template_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_environment_template_versions::invoke(context, input)); future.await }
+        "ListEnvironmentTemplates" | "list_environment_templates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_environment_templates::invoke(context, input)); future.await }
+        "ListEnvironments" | "list_environments" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_environments::invoke(context, input)); future.await }
+        "ListRepositories" | "list_repositories" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_repositories::invoke(context, input)); future.await }
+        "ListServiceInstances" | "list_service_instances" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_service_instances::invoke(context, input)); future.await }
+        "ListServiceTemplateVersions" | "list_service_template_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_service_template_versions::invoke(context, input)); future.await }
+        "ListServiceTemplates" | "list_service_templates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_service_templates::invoke(context, input)); future.await }
+        "ListServices" | "list_services" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_services::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "proton"))),
     }
 }

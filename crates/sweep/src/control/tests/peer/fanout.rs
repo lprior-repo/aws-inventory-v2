@@ -19,26 +19,44 @@ impl Fanout {
         Err("fanout exceeded child request notification budget".into())
     }
 
-    pub(super) async fn response(&self, target: &http::Uri) -> TestResult<Option<&'static str>> {
-        if target.path() == "/items" && target.query().is_none() {
+    pub(super) async fn response(
+        &self,
+        request: &str,
+        operation: &str,
+    ) -> TestResult<Option<&'static str>> {
+        if operation == "ListQueues" {
             return Ok(Some(
-                r#"{"Items":[{"Arn":"p1"},{"Arn":"p2"},{"Arn":"p3"},{"Arn":"p4"}]}"#,
+                r#"{"QueueUrls":["https://sqs.us-east-1.amazonaws.com/123456789012/p1","https://sqs.us-east-1.amazonaws.com/123456789012/p2","https://sqs.us-east-1.amazonaws.com/123456789012/p3","https://sqs.us-east-1.amazonaws.com/123456789012/p4"]}"#,
             ));
         }
-        if target.path() != "/unused" {
+        if operation != "GetQueueAttributes" {
             return Ok(None);
         }
-        let body = match target.query() {
-            Some("arn=p1") => r#"{"Items":[{"Arn":"c1"}]}"#,
-            Some("arn=p2") => r#"{"Items":[{"Arn":"c2"}]}"#,
-            Some("arn=p3") => r#"{"Items":[{"Arn":"c3"}]}"#,
-            Some("arn=p4") => r#"{"Items":[{"Arn":"c4"}]}"#,
-            _ => return Err("unexpected child binding".into()),
-        };
+        let body = request.split_once("\r\n\r\n").map_or("", |(_, body)| body);
+        let value = serde_json::from_str::<serde_json::Value>(body)?;
+        let queue = value
+            .get("QueueUrl")
+            .and_then(serde_json::Value::as_str)
+            .and_then(|url| url.rsplit('/').next())
+            .ok_or("child request queue URL absent")?;
         self.children.fetch_add(1, Ordering::Release);
         self.arrived.notify_one();
         self.release.cancelled().await;
-        Ok(Some(body))
+        match queue {
+            "p1" => Ok(Some(
+                r#"{"Attributes":{"QueueArn":"arn:aws:sqs:us-east-1:123456789012:p1","VisibilityTimeout":"30"}}"#,
+            )),
+            "p2" => Ok(Some(
+                r#"{"Attributes":{"QueueArn":"arn:aws:sqs:us-east-1:123456789012:p2","VisibilityTimeout":"30"}}"#,
+            )),
+            "p3" => Ok(Some(
+                r#"{"Attributes":{"QueueArn":"arn:aws:sqs:us-east-1:123456789012:p3","VisibilityTimeout":"30"}}"#,
+            )),
+            "p4" => Ok(Some(
+                r#"{"Attributes":{"QueueArn":"arn:aws:sqs:us-east-1:123456789012:p4","VisibilityTimeout":"30"}}"#,
+            )),
+            _ => Err("unexpected child queue".into()),
+        }
     }
 }
 

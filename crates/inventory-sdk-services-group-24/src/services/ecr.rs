@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeImages" | "describe_images" => op_describe_images::invoke(context, input).await,
-        "DescribePullThroughCacheRules" | "describe_pull_through_cache_rules" => op_describe_pull_through_cache_rules::invoke(context, input).await,
-        "DescribeReplicationBackfillResults" | "describe_replication_backfill_results" => op_describe_replication_backfill_results::invoke(context, input).await,
-        "DescribeRepositories" | "describe_repositories" => op_describe_repositories::invoke(context, input).await,
-        "DescribeRepositoryCreationTemplates" | "describe_repository_creation_templates" => op_describe_repository_creation_templates::invoke(context, input).await,
-        "ListReplicationBackfills" | "list_replication_backfills" => op_list_replication_backfills::invoke(context, input).await,
+        "DescribeImages" | "describe_images" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_images::invoke(context, input)); future.await }
+        "DescribePullThroughCacheRules" | "describe_pull_through_cache_rules" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_pull_through_cache_rules::invoke(context, input)); future.await }
+        "DescribeReplicationBackfillResults" | "describe_replication_backfill_results" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_replication_backfill_results::invoke(context, input)); future.await }
+        "DescribeRepositories" | "describe_repositories" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_repositories::invoke(context, input)); future.await }
+        "DescribeRepositoryCreationTemplates" | "describe_repository_creation_templates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_repository_creation_templates::invoke(context, input)); future.await }
+        "ListReplicationBackfills" | "list_replication_backfills" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_replication_backfills::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "ecr"))),
     }
 }

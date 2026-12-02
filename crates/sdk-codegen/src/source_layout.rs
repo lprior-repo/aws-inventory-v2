@@ -8,8 +8,11 @@ use std::path::{Path, PathBuf};
 use syn::{Item, Type};
 use thiserror::Error;
 
+#[path = "source_layout/deprecation.rs"]
+mod deprecation;
 #[path = "source_type_resolution.rs"]
 mod source_type_resolution;
+use deprecation::{builder_methods, declaration_is_deprecated, has_deprecated_attribute};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FieldStorageLayout {
@@ -20,6 +23,8 @@ pub struct FieldStorageLayout {
     pub sdk_name: Option<String>,
     pub union_variant: Option<String>,
     pub union_payload_type: Option<String>,
+    pub deprecated: bool,
+    pub setter_deprecated: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,6 +32,7 @@ pub struct UnionVariantLayout {
     pub smithy_name: String,
     pub rust_name: String,
     pub payload_type: Option<String>,
+    pub deprecated: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,6 +44,7 @@ pub struct ShapeStorageLayout {
     pub variants: Vec<UnionVariantLayout>,
     pub enum_values: Vec<String>,
     pub build_fallible: bool,
+    pub deprecated: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,6 +53,7 @@ pub struct OperationStorageLayout {
     pub module: String,
     pub input: Vec<FieldStorageLayout>,
     pub output: Vec<FieldStorageLayout>,
+    pub output_deprecated: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,7 +97,9 @@ struct Declaration {
     item: StorageItem,
     aliases: BTreeMap<String, Type>,
     builder_methods: BTreeSet<String>,
+    deprecated_builder_methods: BTreeSet<String>,
     build_fallible: bool,
+    deprecated: bool,
 }
 
 impl Declaration {
@@ -165,6 +175,7 @@ fn inspect_operations(
             method: operation.method.clone(),
             module: operation.module.clone(),
             input: source_fields(&input, operation_members(shapes, &root.input_shape)?)?,
+            output_deprecated: output.deprecated,
             output: source_fields(&output, operation_members(shapes, &root.output_shape)?)?,
         };
         if layouts.insert(operation.module.clone(), layout).is_some() {
@@ -243,6 +254,7 @@ fn inspect_shapes(
                 members,
                 variants,
                 enum_values: source_enum_values(&declaration, &shape.enum_values)?,
+                deprecated: declaration.deprecated,
                 build_fallible: declaration.build_fallible,
             };
             if layouts.insert(shape.name.clone(), layout).is_some() {
@@ -277,6 +289,8 @@ fn shape_members(
                     sdk_name: None,
                     union_variant: Some(variant.rust_name.clone()),
                     union_payload_type: variant.payload_type.clone(),
+                    setter_deprecated: false,
+                    deprecated: variant.deprecated,
                 }
             })
             .collect()),
@@ -335,12 +349,12 @@ impl<'a> SourceParser<'a> {
                         None => ident.clone(),
                     };
                     let location = (module, ident);
-                    if let Some(previous) = index.insert(public_name.clone(), location.clone()) {
-                        if previous != location {
-                            return Err(SourceLayoutError::Ambiguous(format!(
-                                "SDK type export {public_name}"
-                            )));
-                        }
+                    if let Some(previous) = index.insert(public_name.clone(), location.clone())
+                        && previous != location
+                    {
+                        return Err(SourceLayoutError::Ambiguous(format!(
+                            "SDK type export {public_name}"
+                        )));
                     }
                 }
             }
@@ -355,14 +369,17 @@ impl<'a> SourceParser<'a> {
     ) -> Result<Declaration, SourceLayoutError> {
         let file = self.parse(path)?;
         let (item, aliases) = storage_item(file, type_name, path)?;
-        let builder_methods = builder_methods(file, type_name);
+        let deprecated = declaration_is_deprecated(file, type_name);
+        let (builder_methods, deprecated_builder_methods) = builder_methods(file, type_name);
         let build_fallible = builder_build_fallible(file, type_name)?;
         Ok(Declaration {
             path: path.to_owned(),
             item,
             aliases,
             builder_methods,
+            deprecated_builder_methods,
             build_fallible,
+            deprecated,
         })
     }
 
@@ -436,7 +453,10 @@ fn is_string_newtype(item: &syn::ItemStruct) -> bool {
     let syn::Fields::Unnamed(fields) = &item.fields else {
         return false;
     };
-    fields.unnamed.len() == 1 && fields.unnamed[0].ty.to_token_stream().to_string() == "String"
+    fields
+        .unnamed
+        .first()
+        .is_some_and(|field| field.ty.to_token_stream().to_string() == "String")
 }
 
 /// The literal strings returned by the inherent `values()` method of `type_name`, if it has one.
@@ -478,24 +498,6 @@ fn string_enum_values(file: &syn::File, type_name: &str) -> Option<Vec<String>> 
     })
 }
 
-fn builder_methods(file: &syn::File, type_name: &str) -> BTreeSet<String> {
-    file.items
-        .iter()
-        .filter_map(|item| match item {
-            Item::Impl(item)
-                if last_path_ident(&item.self_ty.to_token_stream().to_string())
-                    .is_some_and(|name| name == format!("{type_name}Builder")) =>
-            {
-                Some(item.items.iter().filter_map(|member| match member {
-                    syn::ImplItem::Fn(method) => Some(method.sig.ident.to_string()),
-                    _ => None,
-                }))
-            }
-            _ => None,
-        })
-        .flatten()
-        .collect()
-}
 fn builder_build_fallible(file: &syn::File, type_name: &str) -> Result<bool, SourceLayoutError> {
     let methods = file
         .items
@@ -599,6 +601,12 @@ fn source_field(
             )
         })
         .transpose()?;
+    let deprecated = has_deprecated_attribute(&field.attrs);
+    let setter_deprecated = sdk_name.as_ref().is_some_and(|name| {
+        declaration
+            .deprecated_builder_methods
+            .contains(&format!("set_{name}"))
+    });
     Ok(FieldStorageLayout {
         smithy_name,
         field_name: rust_name,
@@ -606,7 +614,9 @@ fn source_field(
         storage_type: field.ty.to_token_stream().to_string(),
         sdk_name,
         union_variant: None,
+        setter_deprecated,
         union_payload_type: None,
+        deprecated,
     })
 }
 
@@ -663,6 +673,7 @@ fn source_variants(
                 smithy_name,
                 rust_name,
                 payload_type,
+                deprecated: has_deprecated_attribute(&variant.attrs),
             })
         })
         .collect::<Result<Vec<_>, SourceLayoutError>>()?;

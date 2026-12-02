@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateEventRule" | "create_event_rule" => op_create_event_rule::invoke(context, input).await,
-        "CreateNotificationConfiguration" | "create_notification_configuration" => op_create_notification_configuration::invoke(context, input).await,
+        "CreateEventRule" | "create_event_rule" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_event_rule::invoke(context, input)); future.await }
+        "CreateNotificationConfiguration" | "create_notification_configuration" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_notification_configuration::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "notifications"))),
     }
 }

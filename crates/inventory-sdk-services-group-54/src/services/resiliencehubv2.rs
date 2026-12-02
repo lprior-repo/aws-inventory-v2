@@ -35,13 +35,13 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListDependencies" | "list_dependencies" => op_list_dependencies::invoke(context, input).await,
-        "ListInputSources" | "list_input_sources" => op_list_input_sources::invoke(context, input).await,
-        "ListPolicies" | "list_policies" => op_list_policies::invoke(context, input).await,
-        "ListServices" | "list_services" => op_list_services::invoke(context, input).await,
-        "ListSystems" | "list_systems" => op_list_systems::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
-        "ListTests" | "list_tests" => op_list_tests::invoke(context, input).await,
+        "ListDependencies" | "list_dependencies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_dependencies::invoke(context, input)); future.await }
+        "ListInputSources" | "list_input_sources" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_input_sources::invoke(context, input)); future.await }
+        "ListPolicies" | "list_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_policies::invoke(context, input)); future.await }
+        "ListServices" | "list_services" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_services::invoke(context, input)); future.await }
+        "ListSystems" | "list_systems" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_systems::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
+        "ListTests" | "list_tests" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tests::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "resiliencehubv2"))),
     }
 }

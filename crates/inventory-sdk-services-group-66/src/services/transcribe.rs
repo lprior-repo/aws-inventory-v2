@@ -43,17 +43,17 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeLanguageModel" | "describe_language_model" => op_describe_language_model::invoke(context, input).await,
-        "GetCallAnalyticsCategory" | "get_call_analytics_category" => op_get_call_analytics_category::invoke(context, input).await,
-        "ListCallAnalyticsCategories" | "list_call_analytics_categories" => op_list_call_analytics_categories::invoke(context, input).await,
-        "ListCallAnalyticsJobs" | "list_call_analytics_jobs" => op_list_call_analytics_jobs::invoke(context, input).await,
-        "ListLanguageModels" | "list_language_models" => op_list_language_models::invoke(context, input).await,
-        "ListMedicalScribeJobs" | "list_medical_scribe_jobs" => op_list_medical_scribe_jobs::invoke(context, input).await,
-        "ListMedicalTranscriptionJobs" | "list_medical_transcription_jobs" => op_list_medical_transcription_jobs::invoke(context, input).await,
-        "ListMedicalVocabularies" | "list_medical_vocabularies" => op_list_medical_vocabularies::invoke(context, input).await,
-        "ListTranscriptionJobs" | "list_transcription_jobs" => op_list_transcription_jobs::invoke(context, input).await,
-        "ListVocabularies" | "list_vocabularies" => op_list_vocabularies::invoke(context, input).await,
-        "ListVocabularyFilters" | "list_vocabulary_filters" => op_list_vocabulary_filters::invoke(context, input).await,
+        "DescribeLanguageModel" | "describe_language_model" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_language_model::invoke(context, input)); future.await }
+        "GetCallAnalyticsCategory" | "get_call_analytics_category" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_call_analytics_category::invoke(context, input)); future.await }
+        "ListCallAnalyticsCategories" | "list_call_analytics_categories" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_call_analytics_categories::invoke(context, input)); future.await }
+        "ListCallAnalyticsJobs" | "list_call_analytics_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_call_analytics_jobs::invoke(context, input)); future.await }
+        "ListLanguageModels" | "list_language_models" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_language_models::invoke(context, input)); future.await }
+        "ListMedicalScribeJobs" | "list_medical_scribe_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_medical_scribe_jobs::invoke(context, input)); future.await }
+        "ListMedicalTranscriptionJobs" | "list_medical_transcription_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_medical_transcription_jobs::invoke(context, input)); future.await }
+        "ListMedicalVocabularies" | "list_medical_vocabularies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_medical_vocabularies::invoke(context, input)); future.await }
+        "ListTranscriptionJobs" | "list_transcription_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_transcription_jobs::invoke(context, input)); future.await }
+        "ListVocabularies" | "list_vocabularies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_vocabularies::invoke(context, input)); future.await }
+        "ListVocabularyFilters" | "list_vocabulary_filters" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_vocabulary_filters::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "transcribe"))),
     }
 }

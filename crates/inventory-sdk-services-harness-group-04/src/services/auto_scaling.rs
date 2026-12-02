@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateAutoScalingGroup" | "create_auto_scaling_group" => op_create_auto_scaling_group::invoke(context, input).await,
-        "PutScalingPolicy" | "put_scaling_policy" => op_put_scaling_policy::invoke(context, input).await,
+        "CreateAutoScalingGroup" | "create_auto_scaling_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_auto_scaling_group::invoke(context, input)); future.await }
+        "PutScalingPolicy" | "put_scaling_policy" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_put_scaling_policy::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "auto-scaling"))),
     }
 }

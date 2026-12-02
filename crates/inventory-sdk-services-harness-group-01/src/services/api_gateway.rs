@@ -41,16 +41,16 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateApiKey" | "create_api_key" => op_create_api_key::invoke(context, input).await,
-        "CreateAuthorizer" | "create_authorizer" => op_create_authorizer::invoke(context, input).await,
-        "CreateDomainName" | "create_domain_name" => op_create_domain_name::invoke(context, input).await,
-        "CreateDomainNameAccessAssociation" | "create_domain_name_access_association" => op_create_domain_name_access_association::invoke(context, input).await,
-        "CreateRequestValidator" | "create_request_validator" => op_create_request_validator::invoke(context, input).await,
-        "CreateResource" | "create_resource" => op_create_resource::invoke(context, input).await,
-        "CreateRestApi" | "create_rest_api" => op_create_rest_api::invoke(context, input).await,
-        "CreateUsagePlan" | "create_usage_plan" => op_create_usage_plan::invoke(context, input).await,
-        "CreateVpcLink" | "create_vpc_link" => op_create_vpc_link::invoke(context, input).await,
-        "GenerateClientCertificate" | "generate_client_certificate" => op_generate_client_certificate::invoke(context, input).await,
+        "CreateApiKey" | "create_api_key" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_api_key::invoke(context, input)); future.await }
+        "CreateAuthorizer" | "create_authorizer" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_authorizer::invoke(context, input)); future.await }
+        "CreateDomainName" | "create_domain_name" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_domain_name::invoke(context, input)); future.await }
+        "CreateDomainNameAccessAssociation" | "create_domain_name_access_association" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_domain_name_access_association::invoke(context, input)); future.await }
+        "CreateRequestValidator" | "create_request_validator" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_request_validator::invoke(context, input)); future.await }
+        "CreateResource" | "create_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_resource::invoke(context, input)); future.await }
+        "CreateRestApi" | "create_rest_api" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_rest_api::invoke(context, input)); future.await }
+        "CreateUsagePlan" | "create_usage_plan" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_usage_plan::invoke(context, input)); future.await }
+        "CreateVpcLink" | "create_vpc_link" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_vpc_link::invoke(context, input)); future.await }
+        "GenerateClientCertificate" | "generate_client_certificate" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_generate_client_certificate::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "api-gateway"))),
     }
 }

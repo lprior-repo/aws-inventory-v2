@@ -23,7 +23,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateWorkflowDefinition" | "create_workflow_definition" => op_create_workflow_definition::invoke(context, input).await,
+        "CreateWorkflowDefinition" | "create_workflow_definition" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_workflow_definition::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "nova-act"))),
     }
 }

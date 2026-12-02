@@ -12,6 +12,8 @@ struct Pager<'a> {
     calls: Cell<u16>,
     keeps: RefCell<Vec<bool>>,
     wakes: RefCell<Vec<bool>>,
+    committing: Cell<bool>,
+    overlap: Cell<bool>,
 }
 
 impl<'a> Pager<'a> {
@@ -23,11 +25,13 @@ impl<'a> Pager<'a> {
             calls: Cell::new(0),
             keeps: RefCell::new(Vec::new()),
             wakes: RefCell::new(Vec::new()),
+            committing: Cell::new(false),
+            overlap: Cell::new(false),
         }
     }
 
-    fn commit(&self, lease: WorkLease, call: u16) -> PageCommit {
-        let byte = u8::try_from(call).unwrap_or(u8::MAX);
+    fn page_commit(&self, lease: WorkLease, call: u16) -> PageCommit {
+        let byte = u8::try_from(call).map_or(u8::MAX, |value| value);
         let next = (call < self.pages).then(|| vec![byte]);
         PageCommit {
             lease,
@@ -43,27 +47,58 @@ impl<'a> Pager<'a> {
         }
     }
 
-    async fn fetch(&self, lease: WorkLease, keep: bool) -> Result<page::Paged, SweepError> {
+    fn stage(&self, lease: WorkLease, keep: bool) -> page::PageStage {
         let call = self.calls.get().saturating_add(1);
         self.calls.set(call);
+        if call > 1 && self.committing.get() {
+            self.overlap.set(true);
+        }
         self.keeps.borrow_mut().push(keep);
         if self.fail_at == Some(call) {
-            return Err(SweepError::Operation("page fault"));
+            return page::PageStage::Failure {
+                error: SweepError::Operation("page fault"),
+                output_shape: None,
+            };
         }
-        let commit = self.commit(lease, call);
+        page::PageStage::Commit {
+            commit: Box::new(self.page_commit(lease, call)),
+            keep,
+            rows: 1,
+            skipped: 0,
+        }
+    }
+
+    async fn commit(
+        &self,
+        stage: page::PageStage,
+        lease: WorkLease,
+    ) -> Result<page::Paged, SweepError> {
+        let (mut commit, keep, rows) = match stage {
+            page::PageStage::Commit {
+                commit, keep, rows, ..
+            } => (commit, keep, rows),
+            page::PageStage::Failure { error, .. } => return Err(error),
+            page::PageStage::Finalize { .. } => {
+                return Err(SweepError::Operation("unexpected finalize stage"));
+            }
+        };
+        commit.lease = lease;
         let done = commit.done;
         let store = &self.fixture.store;
-        let next = if keep {
-            let (_, next) = store
-                .commit_page_keeping(commit, self.fixture.lease_ms)
-                .await?;
-            next
+        self.committing.set(true);
+        tokio::task::yield_now().await;
+        let result = if keep {
+            store
+                .commit_page_keeping(*commit, self.fixture.lease_ms)
+                .await
+                .map(|(_, next)| next)
         } else {
-            store.commit_page(commit).await?;
-            None
+            store.commit_page(*commit).await.map(|_| None)
         };
+        self.committing.set(false);
+        let next = result?;
         let summary = SweepSummary {
-            resource_writes: 1,
+            resource_writes: rows,
             ..SweepSummary::default()
         };
         let paged = page::Paged::committed(summary, next, done, false);
@@ -76,15 +111,26 @@ async fn settle(
     owned: &Owned,
     pager: &Pager<'_>,
     may_keep: bool,
+    page_slots: Option<std::sync::Arc<tokio::sync::Semaphore>>,
 ) -> TestResult<Result<SweepSummary, SweepError>> {
     let lease = pager.fixture.seed().await?;
     let id = owned.admit(&lease);
+    let permit = page_slots
+        .as_ref()
+        .and_then(|slots| std::sync::Arc::clone(slots).try_acquire_owned().ok());
     Ok(owned
         .settle(
-            id,
-            lease,
+            draining::admission::SettleRequest {
+                id,
+                lease,
+                heartbeat: std::time::Duration::from_secs(60),
+                permit,
+                page_slots,
+            },
             || may_keep,
-            |lease, keep| pager.fetch(lease, keep),
+            |lease, keep| async move { pager.stage(lease, keep) },
+            |stage, lease| pager.commit(stage, lease),
+            |_| std::future::ready(Ok(())),
         )
         .await)
 }
@@ -104,7 +150,7 @@ async fn given_three_pages_when_one_claim_is_settled_then_all_three_are_fetched_
     let fixture = Fixture::new("page-loop-three").await?;
     let pager = Pager::new(&fixture, 3, None);
     let owned = Owned::default();
-    let total = settle(&owned, &pager, true).await??;
+    let total = settle(&owned, &pager, true, None).await??;
     assert_eq!(pager.calls.get(), 3);
     assert_eq!(total.resource_writes, 3);
     assert_eq!(pager.wakes.take(), vec![false, false, false]);
@@ -120,7 +166,7 @@ async fn given_an_endless_scope_when_one_claim_is_settled_then_it_stops_at_the_p
     let fixture = Fixture::new("page-loop-bound").await?;
     let pager = Pager::new(&fixture, u16::MAX, None);
     let owned = Owned::default();
-    let total = settle(&owned, &pager, true).await??;
+    let total = settle(&owned, &pager, true, None).await??;
     assert_eq!(pager.calls.get(), MAX_PAGES_PER_CLAIM);
     assert_eq!(total.resource_writes, u64::from(MAX_PAGES_PER_CLAIM));
     let keeps = pager.keeps.take();
@@ -142,7 +188,7 @@ async fn given_the_drain_may_not_claim_when_a_page_has_a_successor_then_the_leas
     let fixture = Fixture::new("page-loop-refused").await?;
     let pager = Pager::new(&fixture, 3, None);
     let owned = Owned::default();
-    settle(&owned, &pager, false).await??;
+    settle(&owned, &pager, false, None).await??;
     assert_eq!(*pager.keeps.borrow(), vec![false]);
     assert_eq!(pager.wakes.take(), vec![true]);
     assert!(owned.take().is_empty());
@@ -158,7 +204,7 @@ async fn given_a_kept_lease_when_the_next_page_fails_then_the_kept_lease_is_the_
     let fixture = Fixture::new("page-loop-fault").await?;
     let pager = Pager::new(&fixture, 3, Some(2));
     let owned = Owned::default();
-    let result = settle(&owned, &pager, true).await?;
+    let result = settle(&owned, &pager, true, None).await?;
     assert!(matches!(result, Err(SweepError::Operation("page fault"))));
     let mut left = owned.take();
     assert_eq!(left.len(), 1);
@@ -167,5 +213,36 @@ async fn given_a_kept_lease_when_the_next_page_fails_then_the_kept_lease_is_the_
     fixture.store.release_lease(kept).await?;
     let resumed = reclaim(&fixture).await?;
     assert_eq!(resumed.token(), Some([1_u8].as_slice()));
+    fixture.finish().await
+}
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_one_page_slot_when_a_successor_is_staged_then_staging_waits_for_commit() -> TestResult
+{
+    let fixture = Fixture::new("page-loop-one-slot").await?;
+    let pager = Pager::new(&fixture, 2, None);
+    let owned = Owned::default();
+    let slots = std::sync::Arc::new(tokio::sync::Semaphore::new(1));
+
+    settle(&owned, &pager, true, Some(std::sync::Arc::clone(&slots))).await??;
+
+    assert!(!pager.overlap.get());
+    assert_eq!(slots.available_permits(), 1);
+    fixture.finish().await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_two_page_slots_when_a_successor_is_staged_then_staging_overlaps_commit() -> TestResult
+{
+    let fixture = Fixture::new("page-loop-two-slots").await?;
+    let pager = Pager::new(&fixture, 2, None);
+    let owned = Owned::default();
+    let slots = std::sync::Arc::new(tokio::sync::Semaphore::new(2));
+
+    settle(&owned, &pager, true, Some(std::sync::Arc::clone(&slots))).await??;
+
+    assert!(pager.overlap.get());
+    assert_eq!(slots.available_permits(), 2);
     fixture.finish().await
 }

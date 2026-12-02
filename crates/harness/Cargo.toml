@@ -6,25 +6,15 @@ license.workspace = true
 rust-version.workspace = true
 description = "Development harness: fixture provenance, oracle snapshots and release packaging."
 publish = false
+autotests = false
 
 [features]
 native-graph-integration = []
 native-emulator-tests = []
 
 [[test]]
-name = "seed_inventory"
-path = "tests/seed_inventory.rs"
-required-features = ["native-emulator-tests"]
-
-[[test]]
-name = "native_graph_inventory"
-path = "tests/native_graph_inventory.rs"
-required-features = ["native-emulator-tests", "native-graph-integration"]
-
-[[test]]
-name = "probe_native"
-path = "tests/probe_native.rs"
-required-features = ["native-emulator-tests"]
+name = "integration"
+path = "tests/integration/main.rs"
 
 [[bin]]
 name = "inventory-harness"

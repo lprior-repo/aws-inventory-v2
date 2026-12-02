@@ -1,13 +1,16 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
+use std::time::Instant;
 
 fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
 
 fn convert_certificatemanagedby_43657274696669636174654d616e616765644279_20(value: &inventory_core::record::Value) -> Result<aws_sdk_acm::types::CertificateManagedBy, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_acm::types::CertificateManagedBy::from(value.as_str())), _ => Err(input_value_error("CertificateManagedBy")) } }
+#[expect(deprecated, reason = "AWS marks this API deprecated; inventory still exercises it")]
 fn convert_certificateoptions_43657274696669636174654f7074696f6e73_18(value: &inventory_core::record::Value) -> Result<aws_sdk_acm::types::CertificateOptions, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Map(members) => { let allowed_ids: &[u32] = &[3929, 9992, 29599]; if members.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("structure contains an unknown member")); } let builder = aws_sdk_acm::types::CertificateOptions::builder(); let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(3929).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_certificate_transparency_logging_preference(Some(convert_certificatetransparencyloggingpreference_43657274696669636174655472616e73706172656e63794c6f6767696e67507265666572656e6365_40(field_value)?)), None => builder, };
 let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(9992).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_export(Some(convert_certificateexport_43657274696669636174654578706f7274_17(field_value)?)), None => builder, };
 let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(29599).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_validation_method(Some(convert_validationmethod_56616c69646174696f6e4d6574686f64_16(field_value)?)), None => builder, }; Ok(builder.build()) }, _ => Err(input_value_error("CertificateOptions")) } }
 fn convert_certificateexport_43657274696669636174654578706f7274_17(value: &inventory_core::record::Value) -> Result<aws_sdk_acm::types::CertificateExport, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_acm::types::CertificateExport::from(value.as_str())), _ => Err(input_value_error("CertificateExport")) } }
+#[expect(deprecated, reason = "AWS marks this API deprecated; inventory still exercises it")]
 fn convert_certificatetransparencyloggingpreference_43657274696669636174655472616e73706172656e63794c6f6767696e67507265666572656e6365_40(value: &inventory_core::record::Value) -> Result<aws_sdk_acm::types::CertificateTransparencyLoggingPreference, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_acm::types::CertificateTransparencyLoggingPreference::from(value.as_str())), _ => Err(input_value_error("CertificateTransparencyLoggingPreference")) } }
 fn convert_certificateusage_43657274696669636174655573616765_16(value: &inventory_core::record::Value) -> Result<aws_sdk_acm::types::CertificateUsage, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_acm::types::CertificateUsage::from(value.as_str())), _ => Err(input_value_error("CertificateUsage")) } }
 fn convert_domainlist_446f6d61696e4c697374_10(value: &inventory_core::record::Value) -> Result<Vec<String>, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::List(values) => values.iter().map(convert_domainnamestring_446f6d61696e4e616d65537472696e67_16).collect::<Result<Vec<String>, inventory_sdk_runtime::SdkServiceError>>(), _ => Err(input_value_error("DomainList")) } }
@@ -58,8 +61,12 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
     let output = context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
-    }).await?;
-    let response = capture.take()?;
-    let record = convert_request_certificate(&output, &context.exclusions())?;
-    Ok(Page::new(record, response.headers, response.http_version))
+    }).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
+    let response = capture.take().map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
+    let conversion_started = Instant::now();
+    let record_result = convert_request_certificate(&output, &context.exclusions());
+    let conversion_ns = u64::try_from(conversion_started.elapsed().as_nanos()).map_or(u64::MAX, |value| value);
+    let decode_ns = capture.decode_ns().map(|sdk_ns| sdk_ns.saturating_add(conversion_ns));
+    let record = record_result.map_err(|error| error.with_decode_ns(decode_ns))?;
+    Ok(Page::new(record, response.headers, response.http_version).with_decode_ns(decode_ns))
 }

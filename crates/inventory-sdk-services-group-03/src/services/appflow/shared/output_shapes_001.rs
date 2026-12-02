@@ -322,11 +322,10 @@ pub(crate) fn convert_shape_0047(value: &aws_sdk_appflow::types::GoogleAnalytics
     Ok(inventory_core::record::Value::Text(value.as_str().to_owned()))
 }
 
-pub(crate) fn convert_shape_0048(value: &aws_sdk_appflow::types::GoogleAnalyticsConnectorProfileProperties, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
+pub(crate) fn convert_shape_0048(_value: &aws_sdk_appflow::types::GoogleAnalyticsConnectorProfileProperties, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
     }
-    drop(value);
     let fields = std::collections::BTreeMap::new();
     Ok(inventory_core::record::Value::Map(fields))
 }
@@ -344,11 +343,10 @@ pub(crate) fn convert_shape_0049(value: &aws_sdk_appflow::types::GoogleAnalytics
     Ok(inventory_core::record::Value::Map(fields))
 }
 
-pub(crate) fn convert_shape_0050(value: &aws_sdk_appflow::types::HoneycodeConnectorProfileProperties, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
+pub(crate) fn convert_shape_0050(_value: &aws_sdk_appflow::types::HoneycodeConnectorProfileProperties, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
     }
-    drop(value);
     let fields = std::collections::BTreeMap::new();
     Ok(inventory_core::record::Value::Map(fields))
 }
@@ -438,11 +436,10 @@ pub(crate) fn convert_shape_0058(value: &i64, depth: usize) -> Result<inventory_
     Ok(inventory_core::record::Value::Int(*value))
 }
 
-pub(crate) fn convert_shape_0059(value: &aws_sdk_appflow::types::LookoutMetricsDestinationProperties, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
+pub(crate) fn convert_shape_0059(_value: &aws_sdk_appflow::types::LookoutMetricsDestinationProperties, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
     }
-    drop(value);
     let fields = std::collections::BTreeMap::new();
     Ok(inventory_core::record::Value::Map(fields))
 }

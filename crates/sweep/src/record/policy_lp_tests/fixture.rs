@@ -94,14 +94,23 @@ pub(crate) fn rows(
     plan: &CallablePlan<'_>,
     response: serde_json::Value,
 ) -> TestResult<Vec<Record>> {
+    rows_with_request(plan, serde_json::json!({}), response)
+}
+
+pub(crate) fn rows_with_request(
+    plan: &CallablePlan<'_>,
+    request: serde_json::Value,
+    response: serde_json::Value,
+) -> TestResult<Vec<Record>> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
-        .block_on(invoke_rows(plan, response))
+        .block_on(invoke_rows(plan, request, response))
 }
 
 pub(crate) async fn invoke_rows(
     plan: &CallablePlan<'_>,
+    request: serde_json::Value,
     response: serde_json::Value,
 ) -> TestResult<Vec<Record>> {
     use crate::sdk_test_support::{ReplayResponse, SdkReplay, invoke, record_from_json};
@@ -117,7 +126,7 @@ pub(crate) async fn invoke_rows(
         http::header::CONTENT_TYPE,
         http::HeaderValue::from_static(content_type),
     );
-    let replay = SdkReplay::new([ReplayResponse::new(
+    let mut replay = SdkReplay::new([ReplayResponse::new(
         http::StatusCode::OK,
         headers,
         serde_json::to_vec(&response)?,
@@ -128,7 +137,7 @@ pub(crate) async fn invoke_rows(
         .await?
         .with_exclusions(plan.excluded_members());
     let fields = crate::sdk_test_support::production_fields()?;
-    let input = record_from_json(&fields, &response)?;
+    let input = record_from_json(&fields, &request)?;
     let page = invoke(
         &context,
         plan.service_name(),
@@ -136,6 +145,24 @@ pub(crate) async fn invoke_rows(
         crate::sdk_test_support::value_from_record(&input)?,
     )
     .await?;
+    let captured = replay
+        .finish()
+        .await?
+        .into_iter()
+        .next()
+        .ok_or("SDK fixture request absent")?;
+    if captured.body.is_empty() {
+        if !request.as_object().is_some_and(serde_json::Map::is_empty)
+            && captured.method != http::Method::GET
+        {
+            return Err("SDK omitted a non-empty request body".into());
+        }
+    } else {
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&captured.body)?,
+            request
+        );
+    }
     Ok(item_records(&page.record, plan.items())?)
 }
 
@@ -246,10 +273,11 @@ pub(super) async fn assert_snapshot(
     database: &TestDatabase,
     plan: &CallablePlan<'_>,
     input: &Record,
+    request: serde_json::Value,
     snapshot: (&str, i64, serde_json::Value, Option<&str>),
 ) -> TestResult {
     let (sweep, at, response, expected) = snapshot;
-    let row = invoke_rows(plan, response)
+    let row = invoke_rows(plan, request, response)
         .await?
         .into_iter()
         .next()

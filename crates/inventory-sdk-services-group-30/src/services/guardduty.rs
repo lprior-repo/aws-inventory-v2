@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListCustomDetectionRuleAssociations" | "list_custom_detection_rule_associations" => op_list_custom_detection_rule_associations::invoke(context, input).await,
-        "ListCustomDetectionRules" | "list_custom_detection_rules" => op_list_custom_detection_rules::invoke(context, input).await,
-        "ListDetectors" | "list_detectors" => op_list_detectors::invoke(context, input).await,
-        "ListFilters" | "list_filters" => op_list_filters::invoke(context, input).await,
-        "ListMalwareProtectionPlans" | "list_malware_protection_plans" => op_list_malware_protection_plans::invoke(context, input).await,
-        "ListPublishingDestinations" | "list_publishing_destinations" => op_list_publishing_destinations::invoke(context, input).await,
+        "ListCustomDetectionRuleAssociations" | "list_custom_detection_rule_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_custom_detection_rule_associations::invoke(context, input)); future.await }
+        "ListCustomDetectionRules" | "list_custom_detection_rules" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_custom_detection_rules::invoke(context, input)); future.await }
+        "ListDetectors" | "list_detectors" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_detectors::invoke(context, input)); future.await }
+        "ListFilters" | "list_filters" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_filters::invoke(context, input)); future.await }
+        "ListMalwareProtectionPlans" | "list_malware_protection_plans" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_malware_protection_plans::invoke(context, input)); future.await }
+        "ListPublishingDestinations" | "list_publishing_destinations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_publishing_destinations::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "guardduty"))),
     }
 }

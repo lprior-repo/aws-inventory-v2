@@ -3,6 +3,7 @@ use crate::ProgressEvent;
 use crate::control::Progress;
 use crate::metrics::{Accumulators, complete, elapsed_ms};
 use std::time::Instant;
+const REQUEST_DEADLINE: Duration = Duration::from_secs(30);
 
 mod fleet;
 pub(super) use fleet::collect_shared;
@@ -84,17 +85,21 @@ impl Resources {
             .map_err(|_| SweepError::InvalidConfig("profile region is invalid"))?;
         let endpoint_url = config.endpoint_override()?.map(str::to_owned);
         let statistics_baseline = statistics.snapshot();
-        let context = Context::new(ContextOptions {
-            region: aws_types::region::Region::new(credentials.region().to_owned()),
-            endpoint_url,
-            credentials_provider: credentials.credentials_provider(),
-            credential_scope: uuid::Uuid::new_v4().to_string(),
-            timeout: Duration::from_secs(30),
-            max_body_bytes,
-            cancellation,
-            statistics: Some(statistics.clone()),
-            http_client: Some(http_client),
-        })
+        let context = Context::new(
+            ContextOptions {
+                region: aws_types::region::Region::new(credentials.region().to_owned()),
+                endpoint_url,
+                credentials_provider: credentials.credentials_provider(),
+                credential_scope: uuid::Uuid::new_v4().to_string(),
+                timeout: REQUEST_DEADLINE,
+
+                max_body_bytes,
+                cancellation,
+                statistics: Some(statistics.clone()),
+                http_client: Some(http_client),
+            },
+            credentials.sdk_config(),
+        )
         .await
         .map_err(SweepError::Api)?;
         Ok(Self {
@@ -134,9 +139,39 @@ impl Resources {
                 bytes_read: current
                     .bytes_read
                     .saturating_sub(self.statistics_baseline.bytes_read),
+                bytes_written: current
+                    .bytes_written
+                    .saturating_sub(self.statistics_baseline.bytes_written),
                 request_errors: current
                     .request_errors
                     .saturating_sub(self.statistics_baseline.request_errors),
+                connections_opened: current
+                    .connections_opened
+                    .saturating_sub(self.statistics_baseline.connections_opened),
+                connections_closed: current
+                    .connections_closed
+                    .saturating_sub(self.statistics_baseline.connections_closed),
+                requests_reused: current
+                    .requests_reused
+                    .saturating_sub(self.statistics_baseline.requests_reused),
+                handshake_ns: current
+                    .handshake_ns
+                    .saturating_sub(self.statistics_baseline.handshake_ns),
+                timeouts: current
+                    .timeouts
+                    .saturating_sub(self.statistics_baseline.timeouts),
+                idle_pool_evictions: current
+                    .idle_pool_evictions
+                    .saturating_sub(self.statistics_baseline.idle_pool_evictions),
+                connection_admission_wait_ns: current
+                    .connection_admission_wait_ns
+                    .saturating_sub(self.statistics_baseline.connection_admission_wait_ns),
+                handshake_p99_ns: current.handshake_p99_ns,
+                handshake_max_ns: current.handshake_max_ns,
+                http2_requests: current
+                    .http2_requests
+                    .saturating_sub(self.statistics_baseline.http2_requests),
+                hosts: current.hosts.saturating_sub(self.statistics_baseline.hosts),
             }
         });
         complete(metrics, &self.metrics, self.executor.stats(), transport);
@@ -170,6 +205,9 @@ pub(super) async fn collect(
     resources: &Resources,
     progress: &Progress,
 ) -> Result<SweepSummary, SweepError> {
+    resources
+        .metrics
+        .begin_collection(config.catalog_loaded_ms, config.phase_origin);
     resources.context.register_successful_api_latency_services(
         catalog.plans().iter().map(|plan| plan.service_name()),
     );
@@ -192,7 +230,9 @@ pub(super) async fn collect(
     .await?;
     // The outbox is global, not account-local. A fleet takes one snapshot after
     // its accounts settle instead of rescanning a growing outbox N times.
+    metrics.endpoint_absent_scopes = resources.metrics.known_absent_endpoints.skipped_scopes();
     summary.graph_pending = store.projection_state().await?.pending;
+    resources.metrics.finished();
     resources.complete(&mut metrics);
     summary.metrics = metrics;
     Ok(summary)

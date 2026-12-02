@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetWorkspace" | "get_workspace" => op_get_workspace::invoke(context, input).await,
-        "ListEntities" | "list_entities" => op_list_entities::invoke(context, input).await,
-        "ListScenes" | "list_scenes" => op_list_scenes::invoke(context, input).await,
-        "ListSyncJobs" | "list_sync_jobs" => op_list_sync_jobs::invoke(context, input).await,
-        "ListWorkspaces" | "list_workspaces" => op_list_workspaces::invoke(context, input).await,
+        "GetWorkspace" | "get_workspace" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_workspace::invoke(context, input)); future.await }
+        "ListEntities" | "list_entities" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_entities::invoke(context, input)); future.await }
+        "ListScenes" | "list_scenes" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_scenes::invoke(context, input)); future.await }
+        "ListSyncJobs" | "list_sync_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_sync_jobs::invoke(context, input)); future.await }
+        "ListWorkspaces" | "list_workspaces" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_workspaces::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "iottwinmaker"))),
     }
 }

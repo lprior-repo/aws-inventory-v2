@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListAppliances" | "list_appliances" => op_list_appliances::invoke(context, input).await,
-        "ListNodes" | "list_nodes" => op_list_nodes::invoke(context, input).await,
-        "ListResourceProviders" | "list_resource_providers" => op_list_resource_providers::invoke(context, input).await,
-        "ListResourceTargets" | "list_resource_targets" => op_list_resource_targets::invoke(context, input).await,
+        "ListAppliances" | "list_appliances" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_appliances::invoke(context, input)); future.await }
+        "ListNodes" | "list_nodes" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_nodes::invoke(context, input)); future.await }
+        "ListResourceProviders" | "list_resource_providers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_resource_providers::invoke(context, input)); future.await }
+        "ListResourceTargets" | "list_resource_targets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_resource_targets::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "backup-external"))),
     }
 }

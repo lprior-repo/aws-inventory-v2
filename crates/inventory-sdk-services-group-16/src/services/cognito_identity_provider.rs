@@ -39,15 +39,15 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListCIMDPolicies" | "list_cimd_policies" => op_list_cimd_policies::invoke(context, input).await,
-        "ListClientMetadataURLs" | "list_client_metadata_urls" => op_list_client_metadata_urls::invoke(context, input).await,
-        "ListGroups" | "list_groups" => op_list_groups::invoke(context, input).await,
-        "ListIdentityProviders" | "list_identity_providers" => op_list_identity_providers::invoke(context, input).await,
-        "ListPointInTimeRecoveries" | "list_point_in_time_recoveries" => op_list_point_in_time_recoveries::invoke(context, input).await,
-        "ListResourceServers" | "list_resource_servers" => op_list_resource_servers::invoke(context, input).await,
-        "ListTerms" | "list_terms" => op_list_terms::invoke(context, input).await,
-        "ListUserPoolClients" | "list_user_pool_clients" => op_list_user_pool_clients::invoke(context, input).await,
-        "ListUserPools" | "list_user_pools" => op_list_user_pools::invoke(context, input).await,
+        "ListCIMDPolicies" | "list_cimd_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_cimd_policies::invoke(context, input)); future.await }
+        "ListClientMetadataURLs" | "list_client_metadata_urls" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_client_metadata_urls::invoke(context, input)); future.await }
+        "ListGroups" | "list_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_groups::invoke(context, input)); future.await }
+        "ListIdentityProviders" | "list_identity_providers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_identity_providers::invoke(context, input)); future.await }
+        "ListPointInTimeRecoveries" | "list_point_in_time_recoveries" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_point_in_time_recoveries::invoke(context, input)); future.await }
+        "ListResourceServers" | "list_resource_servers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_resource_servers::invoke(context, input)); future.await }
+        "ListTerms" | "list_terms" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_terms::invoke(context, input)); future.await }
+        "ListUserPoolClients" | "list_user_pool_clients" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_user_pool_clients::invoke(context, input)); future.await }
+        "ListUserPools" | "list_user_pools" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_user_pools::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "cognito-identity-provider"))),
     }
 }

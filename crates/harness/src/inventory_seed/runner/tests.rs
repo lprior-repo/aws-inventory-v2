@@ -37,10 +37,41 @@ async fn given_unreviewed_mutation_when_scenario_runs_then_preflight_rejects_bef
     std::fs::write(&ca, certificate.cert.pem())?;
     let config = SeedConfig::new("https://127.0.0.1:1", &ca, "us-east-1")?;
     let credentials = Credentials::new("TEST", "TEST", None, None, "preflight-test");
-    let error = run_scenario(&catalog, config, &credentials, scenario)
+    let error = run_scenario(&catalog, &config, &credentials, scenario)
         .await
         .err()
         .ok_or("unreviewed mutation passed seed preflight")?;
+    assert_eq!(
+        error.to_string(),
+        "invalid emulator seed configuration: seed operation is not supported by the checked SDK dispatch"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn given_unsupported_report_step_when_report_runs_then_preflight_rejects_before_transport()
+-> TestResult {
+    let bytes = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../../aws-inventory-v2/.local/runs/live-full.yusGyrKR/aws-api.catalog"),
+    )?;
+    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    let scenario = SeedScenario::new(vec![SeedStep::auxiliary(
+        StepId::new(0),
+        "ec2".into(),
+        "RunInstances".into(),
+        Vec::new(),
+    )])?;
+    let work = tempfile::tempdir()?;
+    let ca = work.path().join("ca.pem");
+    let certificate = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()])?;
+    std::fs::write(&ca, certificate.cert.pem())?;
+    let config = SeedConfig::new("https://127.0.0.1:1", &ca, "us-east-1")?;
+    let credentials = Credentials::new("TEST", "TEST", None, None, "preflight-test");
+    let error = run_report(&catalog, &config, &credentials, &scenario)
+        .await
+        .err()
+        .ok_or("unsupported operation passed report preflight")?;
     assert_eq!(
         error.to_string(),
         "invalid emulator seed configuration: seed operation is not supported by the checked SDK dispatch"

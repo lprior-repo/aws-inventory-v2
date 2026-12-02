@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateConnection" | "create_connection" => op_create_connection::invoke(context, input).await,
-        "CreateDirectConnectGateway" | "create_direct_connect_gateway" => op_create_direct_connect_gateway::invoke(context, input).await,
-        "CreatePrivateVirtualInterface" | "create_private_virtual_interface" => op_create_private_virtual_interface::invoke(context, input).await,
-        "DescribeLocations" | "describe_locations" => op_describe_locations::invoke(context, input).await,
+        "CreateConnection" | "create_connection" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_connection::invoke(context, input)); future.await }
+        "CreateDirectConnectGateway" | "create_direct_connect_gateway" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_direct_connect_gateway::invoke(context, input)); future.await }
+        "CreatePrivateVirtualInterface" | "create_private_virtual_interface" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_private_virtual_interface::invoke(context, input)); future.await }
+        "DescribeLocations" | "describe_locations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_locations::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "direct-connect"))),
     }
 }

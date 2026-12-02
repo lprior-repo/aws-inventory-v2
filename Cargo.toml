@@ -56,8 +56,12 @@ await_holding_lock = "deny"
 name = "aws-inventory"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
 rust-version.workspace = true
+autotests = false
+
+[[test]]
+name = "integration"
+path = "tests/integration/main.rs"
 
 [features]
 default = []

@@ -10,11 +10,11 @@ inventory-core.workspace = true
 inventory-sdk-runtime = { path = "../sdk-runtime" }
 aws-smithy-types = "1"
 num-traits = "0.2"
-aws-sdk-comprehendmedical = { version = "=1.124.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-computeoptimizer = { version = "=1.132.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-computeoptimizerautomation = { version = "=1.36.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-config = { version = "=1.136.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-connect = { version = "=1.231.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-comprehendmedical = { version = "=1.124.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-computeoptimizer = { version = "=1.132.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-computeoptimizerautomation = { version = "=1.36.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-config = { version = "=1.136.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-connect = { version = "=1.231.0", default-features = false, features = ["rt-tokio"] }
 
 [lints]
 workspace = true

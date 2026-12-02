@@ -171,35 +171,35 @@ fn reachable_shapes<'a>(
             if failure.is_some() {
                 return (pending, visited, reachable, failure);
             }
-            if let Some(name) = pending.pop_first() {
-                if visited.insert(name.clone()) {
-                    match shapes.iter().find(|shape| shape.name == name) {
-                        Some(shape) => {
-                            shape
-                                .members
-                                .iter()
-                                .filter(|field| match shape.kind.as_str() {
-                                    "structure" => field_uses_converter(field),
-                                    "union" => field.sdk_variant_payload_type.is_some(),
-                                    _ => false,
-                                })
-                                .map(|member| member.shape.name.clone())
-                                .chain(
-                                    shape
-                                        .member
-                                        .iter()
-                                        .chain(shape.key.iter())
-                                        .chain(shape.value.iter())
-                                        .map(|member| member.name.clone()),
-                                )
-                                .filter(|child| !visited.contains(child))
-                                .for_each(|child| {
-                                    pending.insert(child);
-                                });
-                            reachable.push(shape);
-                        }
-                        None => failure = Some(unsupported(&name, "missing shape definition")),
+            if let Some(name) = pending.pop_first()
+                && visited.insert(name.clone())
+            {
+                match shapes.iter().find(|shape| shape.name == name) {
+                    Some(shape) => {
+                        shape
+                            .members
+                            .iter()
+                            .filter(|field| match shape.kind.as_str() {
+                                "structure" => field_uses_converter(field),
+                                "union" => field.sdk_variant_payload_type.is_some(),
+                                _ => false,
+                            })
+                            .map(|member| member.shape.name.clone())
+                            .chain(
+                                shape
+                                    .member
+                                    .iter()
+                                    .chain(shape.key.iter())
+                                    .chain(shape.value.iter())
+                                    .map(|member| member.name.clone()),
+                            )
+                            .filter(|child| !visited.contains(child))
+                            .for_each(|child| {
+                                pending.insert(child);
+                            });
+                        reachable.push(shape);
                     }
+                    None => failure = Some(unsupported(&name, "missing shape definition")),
                 }
             }
             (pending, visited, reachable, failure)
@@ -280,6 +280,16 @@ fn has_datetime_storage(storage: &str) -> bool {
 }
 
 fn emit_converter(shape: &ShapeModel) -> Result<String, CodegenError> {
+    let deprecated = shape.deprecated
+        || shape
+            .members
+            .iter()
+            .any(|field| field.setter_deprecated && field.sdk_name.is_some());
+    let deprecation = if deprecated {
+        "#[expect(deprecated, reason = \"AWS marks this API deprecated; inventory still exercises it\")]\n"
+    } else {
+        ""
+    };
     let body = match shape.kind.as_str() {
         "string" => match_body(shape, "Text", "String::from(value.as_str())"),
         "enum" => match_body(
@@ -314,7 +324,7 @@ fn emit_converter(shape: &ShapeModel) -> Result<String, CodegenError> {
         kind => return Err(unsupported(&shape.name, kind)),
     };
     Ok(format!(
-        "fn convert_{}(value: &inventory_core::record::Value) -> Result<{}, inventory_sdk_runtime::SdkServiceError> {{ {body} }}",
+        "{deprecation}fn convert_{}(value: &inventory_core::record::Value) -> Result<{}, inventory_sdk_runtime::SdkServiceError> {{ {body} }}",
         converter_name(&shape.name),
         shape.sdk_type
     ))
@@ -344,7 +354,7 @@ fn float_body(shape: &ShapeModel) -> Result<String, CodegenError> {
             name = shape.name
         ),
         "f32" => format!(
-            "{{ let number = value.to_f64(); match number.to_string().parse::<f32>() {{ Ok(converted) if converted.is_finite() => Ok(converted), _ => Err(input_value_error({name:?})) }} }}",
+            "inventory_sdk_runtime::narrow_f32(value.to_f64()).ok_or_else(|| input_value_error({name:?}))",
             name = shape.name
         ),
         kind => return Err(unsupported(&shape.name, kind)),

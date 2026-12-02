@@ -10,11 +10,11 @@ inventory-core.workspace = true
 inventory-sdk-runtime = { path = "../sdk-runtime" }
 aws-smithy-types = "1"
 num-traits = "0.2"
-aws-sdk-lambdaweb = { version = "=1.11.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-launchwizard = { version = "=1.126.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-lexmodelbuilding = { version = "=1.125.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-lexmodelsv2 = { version = "=1.136.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-licensemanager = { version = "=1.128.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-lambdaweb = { version = "=1.11.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-launchwizard = { version = "=1.126.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-lexmodelbuilding = { version = "=1.125.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-lexmodelsv2 = { version = "=1.136.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-licensemanager = { version = "=1.128.0", default-features = false, features = ["rt-tokio"] }
 
 [lints]
 workspace = true

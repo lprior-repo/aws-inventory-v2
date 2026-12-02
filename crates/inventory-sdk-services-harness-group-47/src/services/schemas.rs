@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateDiscoverer" | "create_discoverer" => op_create_discoverer::invoke(context, input).await,
-        "CreateRegistry" | "create_registry" => op_create_registry::invoke(context, input).await,
-        "CreateSchema" | "create_schema" => op_create_schema::invoke(context, input).await,
+        "CreateDiscoverer" | "create_discoverer" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_discoverer::invoke(context, input)); future.await }
+        "CreateRegistry" | "create_registry" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_registry::invoke(context, input)); future.await }
+        "CreateSchema" | "create_schema" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_schema::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "schemas"))),
     }
 }

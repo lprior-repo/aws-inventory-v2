@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetAnalyzer" | "get_analyzer" => op_get_analyzer::invoke(context, input).await,
-        "GetArchiveRule" | "get_archive_rule" => op_get_archive_rule::invoke(context, input).await,
-        "ListAnalyzers" | "list_analyzers" => op_list_analyzers::invoke(context, input).await,
-        "ListArchiveRules" | "list_archive_rules" => op_list_archive_rules::invoke(context, input).await,
+        "GetAnalyzer" | "get_analyzer" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_analyzer::invoke(context, input)); future.await }
+        "GetArchiveRule" | "get_archive_rule" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_archive_rule::invoke(context, input)); future.await }
+        "ListAnalyzers" | "list_analyzers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_analyzers::invoke(context, input)); future.await }
+        "ListArchiveRules" | "list_archive_rules" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_archive_rules::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "accessanalyzer"))),
     }
 }

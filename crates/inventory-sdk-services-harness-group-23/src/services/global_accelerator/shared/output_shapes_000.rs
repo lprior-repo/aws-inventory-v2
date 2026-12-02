@@ -271,6 +271,7 @@ pub(crate) fn convert_shape_0019(value: &[String], depth: usize) -> Result<inven
     Ok(inventory_core::record::Value::List(value.iter().map(|item| super::output_shapes_000::convert_shape_0014(item, next_depth)).collect::<Result<Vec<_>, _>>()?))
 }
 
+#[expect(deprecated, reason = "AWS marks this API deprecated; inventory still exercises it")]
 pub(crate) fn convert_shape_0020(value: &aws_sdk_globalaccelerator::types::IpSet, depth: usize, exclusions: &inventory_core::record::MemberExclusions, excluded_fields: &[u32]) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));

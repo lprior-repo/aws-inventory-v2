@@ -19,17 +19,20 @@ mod op_list_tables;
 #[path = "timestream_write/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
 
+fn client_without_discovery(context: &Context) -> Result<aws_sdk_timestreamwrite::Client, SdkServiceError> {
+    context.sdk_client::<aws_sdk_timestreamwrite::Client>("aws_sdk_timestreamwrite", context.max_body_bytes(), || {
+        let config = aws_sdk_timestreamwrite::config::Builder::from(context.sdk_config())
+            .region(context.region().clone());
+        let config = match context.endpoint_url() {
+            Some(endpoint) => config.endpoint_url(endpoint.to_owned()),
+        None => config,
+        };
+        aws_sdk_timestreamwrite::Client::from_conf(config.build())
+    })
+}
 async fn client(context: &Context) -> Result<aws_sdk_timestreamwrite::Client, SdkServiceError> {
     if context.endpoint_url().is_some() {
-        return context.sdk_client::<aws_sdk_timestreamwrite::Client>("aws_sdk_timestreamwrite", context.max_body_bytes(), || {
-            let config = aws_sdk_timestreamwrite::config::Builder::from(context.sdk_config())
-                .region(context.region().clone());
-            let config = match context.endpoint_url() {
-                Some(endpoint) => config.endpoint_url(endpoint.to_owned()),
-        None => config,
-            };
-            aws_sdk_timestreamwrite::Client::from_conf(config.build())
-        });
+        return client_without_discovery(context);
     }
     context.sdk_client_with_reloader("aws_sdk_timestreamwrite", context.max_body_bytes(), || async {
         let config = aws_sdk_timestreamwrite::config::Builder::from(context.sdk_config())
@@ -47,14 +50,14 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeBatchLoadTask" | "describe_batch_load_task" => op_describe_batch_load_task::invoke(context, input).await,
-        "DescribeDatabase" | "describe_database" => op_describe_database::invoke(context, input).await,
-        "DescribeEndpoints" | "describe_endpoints" => op_describe_endpoints::invoke(context, input).await,
-        "DescribeTable" | "describe_table" => op_describe_table::invoke(context, input).await,
-        "ListBatchLoadTasks" | "list_batch_load_tasks" => op_list_batch_load_tasks::invoke(context, input).await,
-        "ListDatabases" | "list_databases" => op_list_databases::invoke(context, input).await,
-        "ListTables" | "list_tables" => op_list_tables::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
+        "DescribeBatchLoadTask" | "describe_batch_load_task" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_batch_load_task::invoke(context, input)); future.await }
+        "DescribeDatabase" | "describe_database" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_database::invoke(context, input)); future.await }
+        "DescribeEndpoints" | "describe_endpoints" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_endpoints::invoke(context, input)); future.await }
+        "DescribeTable" | "describe_table" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_table::invoke(context, input)); future.await }
+        "ListBatchLoadTasks" | "list_batch_load_tasks" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_batch_load_tasks::invoke(context, input)); future.await }
+        "ListDatabases" | "list_databases" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_databases::invoke(context, input)); future.await }
+        "ListTables" | "list_tables" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tables::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "timestream-write"))),
     }
 }

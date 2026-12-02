@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateCacheSubnetGroup" | "create_cache_subnet_group" => op_create_cache_subnet_group::invoke(context, input).await,
-        "CreateReplicationGroup" | "create_replication_group" => op_create_replication_group::invoke(context, input).await,
-        "CreateServerlessCache" | "create_serverless_cache" => op_create_serverless_cache::invoke(context, input).await,
-        "CreateUserGroup" | "create_user_group" => op_create_user_group::invoke(context, input).await,
-        "DescribeReservedCacheNodesOfferings" | "describe_reserved_cache_nodes_offerings" => op_describe_reserved_cache_nodes_offerings::invoke(context, input).await,
-        "PurchaseReservedCacheNodesOffering" | "purchase_reserved_cache_nodes_offering" => op_purchase_reserved_cache_nodes_offering::invoke(context, input).await,
+        "CreateCacheSubnetGroup" | "create_cache_subnet_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_cache_subnet_group::invoke(context, input)); future.await }
+        "CreateReplicationGroup" | "create_replication_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_replication_group::invoke(context, input)); future.await }
+        "CreateServerlessCache" | "create_serverless_cache" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_serverless_cache::invoke(context, input)); future.await }
+        "CreateUserGroup" | "create_user_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_user_group::invoke(context, input)); future.await }
+        "DescribeReservedCacheNodesOfferings" | "describe_reserved_cache_nodes_offerings" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_reserved_cache_nodes_offerings::invoke(context, input)); future.await }
+        "PurchaseReservedCacheNodesOffering" | "purchase_reserved_cache_nodes_offering" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_purchase_reserved_cache_nodes_offering::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "elasticache"))),
     }
 }

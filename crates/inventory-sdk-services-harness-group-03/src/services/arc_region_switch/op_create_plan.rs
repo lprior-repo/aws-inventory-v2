@@ -1,5 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
+use std::time::Instant;
 
 fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
 
@@ -137,7 +138,7 @@ fn convert_eksresourcescalingungraceful_456b735265736f757263655363616c696e67556e
 fn convert_executionapprovalconfiguration_457865637574696f6e417070726f76616c436f6e66696775726174696f6e_30(value: &inventory_core::record::Value) -> Result<aws_sdk_arcregionswitch::types::ExecutionApprovalConfiguration, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Map(members) => { let allowed_ids: &[u32] = &[31781, 47540]; if members.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("structure contains an unknown member")); } let builder = aws_sdk_arcregionswitch::types::ExecutionApprovalConfiguration::builder(); let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31781).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_approval_role(Some(convert_rolearn_526f6c6541726e_7(field_value)?)), None => return Err(input_value_error("missing required field approvalRole")), };
 let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(47540).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_timeout_minutes(Some(convert_integer_496e7465676572_7(field_value)?)), None => builder, }; builder.build().map_err(|error| input_value_error(error.to_string())) }, _ => Err(input_value_error("ExecutionApprovalConfiguration")) } }
 fn convert_executionblocktype_457865637574696f6e426c6f636b54797065_18(value: &inventory_core::record::Value) -> Result<aws_sdk_arcregionswitch::types::ExecutionBlockType, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_arcregionswitch::types::ExecutionBlockType::from(value.as_str())), _ => Err(input_value_error("ExecutionBlockType")) } }
-fn convert_float_466c6f6174_5(value: &inventory_core::record::Value) -> Result<f32, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Float(value) => { let number = value.to_f64(); match number.to_string().parse::<f32>() { Ok(converted) if converted.is_finite() => Ok(converted), _ => Err(input_value_error("Float")) } }, _ => Err(input_value_error("Float")) } }
+fn convert_float_466c6f6174_5(value: &inventory_core::record::Value) -> Result<f32, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Float(value) => inventory_sdk_runtime::narrow_f32(value.to_f64()).ok_or_else(|| input_value_error("Float")), _ => Err(input_value_error("Float")) } }
 fn convert_globalauroraconfiguration_476c6f62616c4175726f7261436f6e66696775726174696f6e_25(value: &inventory_core::record::Value) -> Result<aws_sdk_arcregionswitch::types::GlobalAuroraConfiguration, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Map(members) => { let allowed_ids: &[u32] = &[32685, 34641, 35023, 36992, 37705, 47540, 48078]; if members.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("structure contains an unknown member")); } let builder = aws_sdk_arcregionswitch::types::GlobalAuroraConfiguration::builder(); let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32685).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_behavior(Some(convert_globalauroradefaultbehavior_476c6f62616c4175726f726144656661756c744265686176696f72_27(field_value)?)), None => return Err(input_value_error("missing required field behavior")), };
 let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(34641).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_cross_account_role(Some(convert_iamrolearn_49616d526f6c6541726e_10(field_value)?)), None => builder, };
 let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35023).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_database_cluster_arns(Some(convert_auroraclusterarns_4175726f7261436c757374657241726e73_17(field_value)?)), None => return Err(input_value_error("missing required field databaseClusterArns")), };
@@ -309,8 +310,12 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
     let output = context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
-    }).await?;
-    let response = capture.take()?;
-    let record = convert_create_plan(&output, &context.exclusions())?;
-    Ok(Page::new(record, response.headers, response.http_version))
+    }).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
+    let response = capture.take().map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
+    let conversion_started = Instant::now();
+    let record_result = convert_create_plan(&output, &context.exclusions());
+    let conversion_ns = u64::try_from(conversion_started.elapsed().as_nanos()).map_or(u64::MAX, |value| value);
+    let decode_ns = capture.decode_ns().map(|sdk_ns| sdk_ns.saturating_add(conversion_ns));
+    let record = record_result.map_err(|error| error.with_decode_ns(decode_ns))?;
+    Ok(Page::new(record, response.headers, response.http_version).with_decode_ns(decode_ns))
 }

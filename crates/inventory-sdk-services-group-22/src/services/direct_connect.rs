@@ -39,15 +39,15 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeConnections" | "describe_connections" => op_describe_connections::invoke(context, input).await,
-        "DescribeDirectConnectGatewayAssociationProposals" | "describe_direct_connect_gateway_association_proposals" => op_describe_direct_connect_gateway_association_proposals::invoke(context, input).await,
-        "DescribeDirectConnectGatewayAssociations" | "describe_direct_connect_gateway_associations" => op_describe_direct_connect_gateway_associations::invoke(context, input).await,
-        "DescribeDirectConnectGatewayAttachments" | "describe_direct_connect_gateway_attachments" => op_describe_direct_connect_gateway_attachments::invoke(context, input).await,
-        "DescribeDirectConnectGateways" | "describe_direct_connect_gateways" => op_describe_direct_connect_gateways::invoke(context, input).await,
-        "DescribeInterconnects" | "describe_interconnects" => op_describe_interconnects::invoke(context, input).await,
-        "DescribeLags" | "describe_lags" => op_describe_lags::invoke(context, input).await,
-        "DescribeVirtualInterfaces" | "describe_virtual_interfaces" => op_describe_virtual_interfaces::invoke(context, input).await,
-        "ListResiliencyGroups" | "list_resiliency_groups" => op_list_resiliency_groups::invoke(context, input).await,
+        "DescribeConnections" | "describe_connections" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_connections::invoke(context, input)); future.await }
+        "DescribeDirectConnectGatewayAssociationProposals" | "describe_direct_connect_gateway_association_proposals" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_direct_connect_gateway_association_proposals::invoke(context, input)); future.await }
+        "DescribeDirectConnectGatewayAssociations" | "describe_direct_connect_gateway_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_direct_connect_gateway_associations::invoke(context, input)); future.await }
+        "DescribeDirectConnectGatewayAttachments" | "describe_direct_connect_gateway_attachments" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_direct_connect_gateway_attachments::invoke(context, input)); future.await }
+        "DescribeDirectConnectGateways" | "describe_direct_connect_gateways" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_direct_connect_gateways::invoke(context, input)); future.await }
+        "DescribeInterconnects" | "describe_interconnects" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_interconnects::invoke(context, input)); future.await }
+        "DescribeLags" | "describe_lags" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_lags::invoke(context, input)); future.await }
+        "DescribeVirtualInterfaces" | "describe_virtual_interfaces" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_virtual_interfaces::invoke(context, input)); future.await }
+        "ListResiliencyGroups" | "list_resiliency_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_resiliency_groups::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "direct-connect"))),
     }
 }

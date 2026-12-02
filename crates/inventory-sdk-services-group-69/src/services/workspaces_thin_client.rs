@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetDevice" | "get_device" => op_get_device::invoke(context, input).await,
-        "GetEnvironment" | "get_environment" => op_get_environment::invoke(context, input).await,
-        "ListDevices" | "list_devices" => op_list_devices::invoke(context, input).await,
-        "ListEnvironments" | "list_environments" => op_list_environments::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
+        "GetDevice" | "get_device" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_device::invoke(context, input)); future.await }
+        "GetEnvironment" | "get_environment" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_environment::invoke(context, input)); future.await }
+        "ListDevices" | "list_devices" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_devices::invoke(context, input)); future.await }
+        "ListEnvironments" | "list_environments" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_environments::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "workspaces-thin-client"))),
     }
 }

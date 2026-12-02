@@ -1,5 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
+use std::time::Instant;
 
 fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
 
@@ -75,9 +76,8 @@ fn convert_warmupconfiguration_5761726d5570436f6e66696775726174696f6e_19(value: 
 let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(30227).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_warm_up_period_duration_in_minutes(Some(convert_warmupperioddurationinminutes_5761726d5570506572696f644475726174696f6e496e4d696e75746573_29(field_value)?)), None => return Err(input_value_error("missing required field WarmUpPeriodDurationInMinutes")), }; Ok(builder.build()) }, _ => Err(input_value_error("WarmUpConfiguration")) } }
 fn convert_onlystartevaluatingafterwarmupperiodends_4f6e6c7953746172744576616c756174696e6741667465725761726d5570506572696f64456e6473_40(value: &inventory_core::record::Value) -> Result<bool, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Bool(value) => Ok(*value), _ => Err(input_value_error("OnlyStartEvaluatingAfterWarmUpPeriodEnds")) } }
 fn convert_warmupperioddurationinminutes_5761726d5570506572696f644475726174696f6e496e4d696e75746573_29(value: &inventory_core::record::Value) -> Result<i32, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Int(value) => <i32>::try_from(*value).map_err(|_| input_value_error("WarmUpPeriodDurationInMinutes")), _ => Err(input_value_error("WarmUpPeriodDurationInMinutes")) } }
-pub(super) fn convert_put_metric_alarm(output: &aws_sdk_cloudwatch::operation::put_metric_alarm::PutMetricAlarmOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
-    let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
+pub(super) fn convert_put_metric_alarm() -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
+    let fields = std::collections::BTreeMap::new();
     inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
@@ -119,8 +119,12 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
     let output = context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
-    }).await?;
-    let response = capture.take()?;
-    let record = convert_put_metric_alarm(&output, &context.exclusions())?;
-    Ok(Page::new(record, response.headers, response.http_version))
+    }).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
+    let response = capture.take().map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
+    let conversion_started = Instant::now();
+    let record_result = convert_put_metric_alarm();
+    let conversion_ns = u64::try_from(conversion_started.elapsed().as_nanos()).map_or(u64::MAX, |value| value);
+    let decode_ns = capture.decode_ns().map(|sdk_ns| sdk_ns.saturating_add(conversion_ns));
+    let record = record_result.map_err(|error| error.with_decode_ns(decode_ns))?;
+    Ok(Page::new(record, response.headers, response.http_version).with_decode_ns(decode_ns))
 }

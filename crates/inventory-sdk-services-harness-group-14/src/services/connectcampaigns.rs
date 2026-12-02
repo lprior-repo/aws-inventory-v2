@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateCampaign" | "create_campaign" => op_create_campaign::invoke(context, input).await,
-        "StartInstanceOnboardingJob" | "start_instance_onboarding_job" => op_start_instance_onboarding_job::invoke(context, input).await,
+        "CreateCampaign" | "create_campaign" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_campaign::invoke(context, input)); future.await }
+        "StartInstanceOnboardingJob" | "start_instance_onboarding_job" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_start_instance_onboarding_job::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "connectcampaigns"))),
     }
 }

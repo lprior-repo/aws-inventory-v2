@@ -24,8 +24,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateResponsePlan" | "create_response_plan" => op_create_response_plan::invoke(context, input).await,
-        "StartIncident" | "start_incident" => op_start_incident::invoke(context, input).await,
+        "CreateResponsePlan" | "create_response_plan" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_response_plan::invoke(context, input)); future.await }
+        "StartIncident" | "start_incident" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_start_incident::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "ssm-incidents"))),
     }
 }

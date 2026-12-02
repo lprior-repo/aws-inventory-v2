@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateDictionary" | "create_dictionary" => op_create_dictionary::invoke(context, input).await,
-        "CreateFeed" | "create_feed" => op_create_feed::invoke(context, input).await,
+        "CreateDictionary" | "create_dictionary" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_dictionary::invoke(context, input)); future.await }
+        "CreateFeed" | "create_feed" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_feed::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "elementalinference"))),
     }
 }

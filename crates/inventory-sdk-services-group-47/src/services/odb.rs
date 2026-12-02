@@ -37,14 +37,14 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListAutonomousDatabases" | "list_autonomous_databases" => op_list_autonomous_databases::invoke(context, input).await,
-        "ListCloudAutonomousVmClusters" | "list_cloud_autonomous_vm_clusters" => op_list_cloud_autonomous_vm_clusters::invoke(context, input).await,
-        "ListCloudExadataInfrastructures" | "list_cloud_exadata_infrastructures" => op_list_cloud_exadata_infrastructures::invoke(context, input).await,
-        "ListCloudVmClusters" | "list_cloud_vm_clusters" => op_list_cloud_vm_clusters::invoke(context, input).await,
-        "ListExadbVmClusters" | "list_exadb_vm_clusters" => op_list_exadb_vm_clusters::invoke(context, input).await,
-        "ListExascaleDbStorageVaults" | "list_exascale_db_storage_vaults" => op_list_exascale_db_storage_vaults::invoke(context, input).await,
-        "ListOdbNetworks" | "list_odb_networks" => op_list_odb_networks::invoke(context, input).await,
-        "ListOdbPeeringConnections" | "list_odb_peering_connections" => op_list_odb_peering_connections::invoke(context, input).await,
+        "ListAutonomousDatabases" | "list_autonomous_databases" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_autonomous_databases::invoke(context, input)); future.await }
+        "ListCloudAutonomousVmClusters" | "list_cloud_autonomous_vm_clusters" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_cloud_autonomous_vm_clusters::invoke(context, input)); future.await }
+        "ListCloudExadataInfrastructures" | "list_cloud_exadata_infrastructures" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_cloud_exadata_infrastructures::invoke(context, input)); future.await }
+        "ListCloudVmClusters" | "list_cloud_vm_clusters" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_cloud_vm_clusters::invoke(context, input)); future.await }
+        "ListExadbVmClusters" | "list_exadb_vm_clusters" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_exadb_vm_clusters::invoke(context, input)); future.await }
+        "ListExascaleDbStorageVaults" | "list_exascale_db_storage_vaults" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_exascale_db_storage_vaults::invoke(context, input)); future.await }
+        "ListOdbNetworks" | "list_odb_networks" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_odb_networks::invoke(context, input)); future.await }
+        "ListOdbPeeringConnections" | "list_odb_peering_connections" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_odb_peering_connections::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "odb"))),
     }
 }

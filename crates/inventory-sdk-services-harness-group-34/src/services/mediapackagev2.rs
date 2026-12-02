@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateChannel" | "create_channel" => op_create_channel::invoke(context, input).await,
-        "CreateChannelGroup" | "create_channel_group" => op_create_channel_group::invoke(context, input).await,
-        "CreateOriginEndpoint" | "create_origin_endpoint" => op_create_origin_endpoint::invoke(context, input).await,
+        "CreateChannel" | "create_channel" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_channel::invoke(context, input)); future.await }
+        "CreateChannelGroup" | "create_channel_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_channel_group::invoke(context, input)); future.await }
+        "CreateOriginEndpoint" | "create_origin_endpoint" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_origin_endpoint::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "mediapackagev2"))),
     }
 }

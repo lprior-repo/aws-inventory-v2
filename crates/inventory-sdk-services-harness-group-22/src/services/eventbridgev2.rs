@@ -23,7 +23,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateEventBus" | "create_event_bus" => op_create_event_bus::invoke(context, input).await,
+        "CreateEventBus" | "create_event_bus" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_event_bus::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "eventbridgev2"))),
     }
 }

@@ -22,7 +22,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "StartImportFileTask" | "start_import_file_task" => op_start_import_file_task::invoke(context, input).await,
+        "StartImportFileTask" | "start_import_file_task" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_start_import_file_task::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "migrationhubstrategy"))),
     }
 }

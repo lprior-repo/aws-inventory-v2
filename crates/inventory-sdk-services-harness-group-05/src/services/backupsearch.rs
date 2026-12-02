@@ -23,7 +23,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "StartSearchJob" | "start_search_job" => op_start_search_job::invoke(context, input).await,
+        "StartSearchJob" | "start_search_job" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_start_search_job::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "backupsearch"))),
     }
 }

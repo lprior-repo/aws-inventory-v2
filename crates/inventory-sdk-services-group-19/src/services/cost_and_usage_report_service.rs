@@ -23,7 +23,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeReportDefinitions" | "describe_report_definitions" => op_describe_report_definitions::invoke(context, input).await,
+        "DescribeReportDefinitions" | "describe_report_definitions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_report_definitions::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "cost-and-usage-report-service"))),
     }
 }

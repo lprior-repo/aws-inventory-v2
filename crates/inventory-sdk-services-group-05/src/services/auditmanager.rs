@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListAssessmentFrameworks" | "list_assessment_frameworks" => op_list_assessment_frameworks::invoke(context, input).await,
-        "ListAssessmentReports" | "list_assessment_reports" => op_list_assessment_reports::invoke(context, input).await,
-        "ListAssessments" | "list_assessments" => op_list_assessments::invoke(context, input).await,
-        "ListControls" | "list_controls" => op_list_controls::invoke(context, input).await,
+        "ListAssessmentFrameworks" | "list_assessment_frameworks" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_assessment_frameworks::invoke(context, input)); future.await }
+        "ListAssessmentReports" | "list_assessment_reports" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_assessment_reports::invoke(context, input)); future.await }
+        "ListAssessments" | "list_assessments" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_assessments::invoke(context, input)); future.await }
+        "ListControls" | "list_controls" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_controls::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "auditmanager"))),
     }
 }

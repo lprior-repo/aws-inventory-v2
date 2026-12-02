@@ -45,18 +45,18 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListComponentBuildVersions" | "list_component_build_versions" => op_list_component_build_versions::invoke(context, input).await,
-        "ListComponents" | "list_components" => op_list_components::invoke(context, input).await,
-        "ListContainerRecipes" | "list_container_recipes" => op_list_container_recipes::invoke(context, input).await,
-        "ListDistributionConfigurations" | "list_distribution_configurations" => op_list_distribution_configurations::invoke(context, input).await,
-        "ListImagePackages" | "list_image_packages" => op_list_image_packages::invoke(context, input).await,
-        "ListImagePipelines" | "list_image_pipelines" => op_list_image_pipelines::invoke(context, input).await,
-        "ListImageRecipes" | "list_image_recipes" => op_list_image_recipes::invoke(context, input).await,
-        "ListImages" | "list_images" => op_list_images::invoke(context, input).await,
-        "ListInfrastructureConfigurations" | "list_infrastructure_configurations" => op_list_infrastructure_configurations::invoke(context, input).await,
-        "ListLifecyclePolicies" | "list_lifecycle_policies" => op_list_lifecycle_policies::invoke(context, input).await,
-        "ListWorkflowBuildVersions" | "list_workflow_build_versions" => op_list_workflow_build_versions::invoke(context, input).await,
-        "ListWorkflows" | "list_workflows" => op_list_workflows::invoke(context, input).await,
+        "ListComponentBuildVersions" | "list_component_build_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_component_build_versions::invoke(context, input)); future.await }
+        "ListComponents" | "list_components" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_components::invoke(context, input)); future.await }
+        "ListContainerRecipes" | "list_container_recipes" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_container_recipes::invoke(context, input)); future.await }
+        "ListDistributionConfigurations" | "list_distribution_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_distribution_configurations::invoke(context, input)); future.await }
+        "ListImagePackages" | "list_image_packages" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_image_packages::invoke(context, input)); future.await }
+        "ListImagePipelines" | "list_image_pipelines" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_image_pipelines::invoke(context, input)); future.await }
+        "ListImageRecipes" | "list_image_recipes" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_image_recipes::invoke(context, input)); future.await }
+        "ListImages" | "list_images" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_images::invoke(context, input)); future.await }
+        "ListInfrastructureConfigurations" | "list_infrastructure_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_infrastructure_configurations::invoke(context, input)); future.await }
+        "ListLifecyclePolicies" | "list_lifecycle_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_lifecycle_policies::invoke(context, input)); future.await }
+        "ListWorkflowBuildVersions" | "list_workflow_build_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_workflow_build_versions::invoke(context, input)); future.await }
+        "ListWorkflows" | "list_workflows" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_workflows::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "imagebuilder"))),
     }
 }

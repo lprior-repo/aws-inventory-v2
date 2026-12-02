@@ -53,22 +53,22 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeDeliveries" | "describe_deliveries" => op_describe_deliveries::invoke(context, input).await,
-        "DescribeDeliveryDestinations" | "describe_delivery_destinations" => op_describe_delivery_destinations::invoke(context, input).await,
-        "DescribeDeliverySources" | "describe_delivery_sources" => op_describe_delivery_sources::invoke(context, input).await,
-        "DescribeDestinations" | "describe_destinations" => op_describe_destinations::invoke(context, input).await,
-        "DescribeExportTasks" | "describe_export_tasks" => op_describe_export_tasks::invoke(context, input).await,
-        "DescribeImportTasks" | "describe_import_tasks" => op_describe_import_tasks::invoke(context, input).await,
-        "DescribeLogGroups" | "describe_log_groups" => op_describe_log_groups::invoke(context, input).await,
-        "DescribeLogStreams" | "describe_log_streams" => op_describe_log_streams::invoke(context, input).await,
-        "DescribeLookupTables" | "describe_lookup_tables" => op_describe_lookup_tables::invoke(context, input).await,
-        "DescribeMetricFilters" | "describe_metric_filters" => op_describe_metric_filters::invoke(context, input).await,
-        "DescribeResourcePolicies" | "describe_resource_policies" => op_describe_resource_policies::invoke(context, input).await,
-        "DescribeSubscriptionFilters" | "describe_subscription_filters" => op_describe_subscription_filters::invoke(context, input).await,
-        "ListIntegrations" | "list_integrations" => op_list_integrations::invoke(context, input).await,
-        "ListLogAnomalyDetectors" | "list_log_anomaly_detectors" => op_list_log_anomaly_detectors::invoke(context, input).await,
-        "ListLogGroups" | "list_log_groups" => op_list_log_groups::invoke(context, input).await,
-        "ListScheduledQueries" | "list_scheduled_queries" => op_list_scheduled_queries::invoke(context, input).await,
+        "DescribeDeliveries" | "describe_deliveries" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_deliveries::invoke(context, input)); future.await }
+        "DescribeDeliveryDestinations" | "describe_delivery_destinations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_delivery_destinations::invoke(context, input)); future.await }
+        "DescribeDeliverySources" | "describe_delivery_sources" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_delivery_sources::invoke(context, input)); future.await }
+        "DescribeDestinations" | "describe_destinations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_destinations::invoke(context, input)); future.await }
+        "DescribeExportTasks" | "describe_export_tasks" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_export_tasks::invoke(context, input)); future.await }
+        "DescribeImportTasks" | "describe_import_tasks" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_import_tasks::invoke(context, input)); future.await }
+        "DescribeLogGroups" | "describe_log_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_log_groups::invoke(context, input)); future.await }
+        "DescribeLogStreams" | "describe_log_streams" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_log_streams::invoke(context, input)); future.await }
+        "DescribeLookupTables" | "describe_lookup_tables" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_lookup_tables::invoke(context, input)); future.await }
+        "DescribeMetricFilters" | "describe_metric_filters" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_metric_filters::invoke(context, input)); future.await }
+        "DescribeResourcePolicies" | "describe_resource_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_resource_policies::invoke(context, input)); future.await }
+        "DescribeSubscriptionFilters" | "describe_subscription_filters" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_subscription_filters::invoke(context, input)); future.await }
+        "ListIntegrations" | "list_integrations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_integrations::invoke(context, input)); future.await }
+        "ListLogAnomalyDetectors" | "list_log_anomaly_detectors" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_log_anomaly_detectors::invoke(context, input)); future.await }
+        "ListLogGroups" | "list_log_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_log_groups::invoke(context, input)); future.await }
+        "ListScheduledQueries" | "list_scheduled_queries" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_scheduled_queries::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "cloudwatch-logs"))),
     }
 }

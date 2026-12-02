@@ -115,7 +115,7 @@ async fn send_and_capture(
 }
 
 #[tokio::test]
-async fn loopback_http1_response_headers_are_captured_without_inventing_version() -> TestResult {
+async fn loopback_http1_response_headers_and_version_are_captured() -> TestResult {
     let addr = spawn_server(1).await?;
     let (metadata, status) = send_and_capture(addr, "/single").await?;
     ensure_eq(status, Some(200), "HTTP status")?;
@@ -127,9 +127,11 @@ async fn loopback_http1_response_headers_are_captured_without_inventing_version(
         Some(b"req-single".as_slice()),
         "request ID",
     )?;
-    // The official connector drops the hyper response version before the
-    // smithy response is built, so the observed version must stay unknown.
-    ensure_eq(metadata.http_version, None, "HTTP version")?;
+    ensure_eq(
+        metadata.http_version,
+        Some(http::Version::HTTP_11),
+        "HTTP version",
+    )?;
     Ok(())
 }
 

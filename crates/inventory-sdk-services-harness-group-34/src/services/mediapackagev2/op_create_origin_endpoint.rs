@@ -1,5 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
+use std::time::Instant;
 
 fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
 
@@ -159,7 +160,7 @@ fn convert_presetspeke20video_5072657365745370656b653230566964656f_18(value: &in
 fn convert_spekeversion_5370656b6556657273696f6e_12(value: &inventory_core::record::Value) -> Result<aws_sdk_mediapackagev2::types::SpekeVersion, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_mediapackagev2::types::SpekeVersion::from(value.as_str())), _ => Err(input_value_error("SpekeVersion")) } }
 fn convert_starttag_5374617274546167_8(value: &inventory_core::record::Value) -> Result<aws_sdk_mediapackagev2::types::StartTag, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Map(members) => { let allowed_ids: &[u32] = &[19754, 27849]; if members.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("structure contains an unknown member")); } let builder = aws_sdk_mediapackagev2::types::StartTag::builder(); let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(19754).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_precise(Some(convert_boolean_426f6f6c65616e_7(field_value)?)), None => builder, };
 let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(27849).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_time_offset(Some(convert_float_466c6f6174_5(field_value)?)), None => return Err(input_value_error("missing required field TimeOffset")), }; builder.build().map_err(|error| input_value_error(error.to_string())) }, _ => Err(input_value_error("StartTag")) } }
-fn convert_float_466c6f6174_5(value: &inventory_core::record::Value) -> Result<f32, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Float(value) => { let number = value.to_f64(); match number.to_string().parse::<f32>() { Ok(converted) if converted.is_finite() => Ok(converted), _ => Err(input_value_error("Float")) } }, _ => Err(input_value_error("Float")) } }
+fn convert_float_466c6f6174_5(value: &inventory_core::record::Value) -> Result<f32, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Float(value) => inventory_sdk_runtime::narrow_f32(value.to_f64()).ok_or_else(|| input_value_error("Float")), _ => Err(input_value_error("Float")) } }
 fn convert_streamnameoutputmode_53747265616d4e616d654f75747075744d6f6465_20(value: &inventory_core::record::Value) -> Result<aws_sdk_mediapackagev2::types::StreamNameOutputMode, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_mediapackagev2::types::StreamNameOutputMode::from(value.as_str())), _ => Err(input_value_error("StreamNameOutputMode")) } }
 fn convert_string_537472696e67_6(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("String")) } }
 fn convert_tagmap_5461674d6170_6(value: &inventory_core::record::Value) -> Result<std::collections::HashMap<String, String>, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Map(values) => values.iter().map(|(key, value)| { let key_value = match key { inventory_core::record::Key::Name(name) => inventory_core::record::Value::Text(name.clone()), inventory_core::record::Key::Field(_) => return Err(input_value_error("TagMap")), }; Ok((convert_tagkey_5461674b6579_6(&key_value)?, convert_tagvalue_54616756616c7565_8(value)?)) }).collect::<Result<std::collections::HashMap<String, String>, inventory_sdk_runtime::SdkServiceError>>(), _ => Err(input_value_error("TagMap")) } }
@@ -285,8 +286,12 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
     let output = context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
-    }).await?;
-    let response = capture.take()?;
-    let record = convert_create_origin_endpoint(&output, &context.exclusions())?;
-    Ok(Page::new(record, response.headers, response.http_version))
+    }).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
+    let response = capture.take().map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
+    let conversion_started = Instant::now();
+    let record_result = convert_create_origin_endpoint(&output, &context.exclusions());
+    let conversion_ns = u64::try_from(conversion_started.elapsed().as_nanos()).map_or(u64::MAX, |value| value);
+    let decode_ns = capture.decode_ns().map(|sdk_ns| sdk_ns.saturating_add(conversion_ns));
+    let record = record_result.map_err(|error| error.with_decode_ns(decode_ns))?;
+    Ok(Page::new(record, response.headers, response.http_version).with_decode_ns(decode_ns))
 }

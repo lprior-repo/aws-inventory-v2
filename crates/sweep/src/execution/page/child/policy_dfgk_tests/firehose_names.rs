@@ -100,9 +100,12 @@ async fn native_request(
 ) -> TestResult<Record> {
     let (record, wire) = scenario.prepared_request(plan, lease).await?;
     assert_eq!(wire.method(), http::Method::POST);
+    assert_eq!(wire.uri().path(), "/");
+    let region = RegionId::parse("us-east-1")?;
+    let endpoint = routing::resolve(plan, &region)?;
     assert_eq!(
-        wire.uri().to_string(),
-        "https://firehose.us-east-1.amazonaws.com/"
+        http::Uri::try_from(endpoint.url.as_str())?.host(),
+        Some("firehose.us-east-1.amazonaws.com")
     );
     assert_eq!(
         wire.headers()

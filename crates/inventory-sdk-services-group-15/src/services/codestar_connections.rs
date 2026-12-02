@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetConnection" | "get_connection" => op_get_connection::invoke(context, input).await,
-        "GetRepositoryLink" | "get_repository_link" => op_get_repository_link::invoke(context, input).await,
-        "ListConnections" | "list_connections" => op_list_connections::invoke(context, input).await,
-        "ListHosts" | "list_hosts" => op_list_hosts::invoke(context, input).await,
-        "ListRepositoryLinks" | "list_repository_links" => op_list_repository_links::invoke(context, input).await,
+        "GetConnection" | "get_connection" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_connection::invoke(context, input)); future.await }
+        "GetRepositoryLink" | "get_repository_link" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_repository_link::invoke(context, input)); future.await }
+        "ListConnections" | "list_connections" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_connections::invoke(context, input)); future.await }
+        "ListHosts" | "list_hosts" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_hosts::invoke(context, input)); future.await }
+        "ListRepositoryLinks" | "list_repository_links" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_repository_links::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "codestar-connections"))),
     }
 }

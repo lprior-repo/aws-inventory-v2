@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeConnectorProfiles" | "describe_connector_profiles" => op_describe_connector_profiles::invoke(context, input).await,
-        "DescribeFlow" | "describe_flow" => op_describe_flow::invoke(context, input).await,
-        "ListConnectors" | "list_connectors" => op_list_connectors::invoke(context, input).await,
-        "ListFlows" | "list_flows" => op_list_flows::invoke(context, input).await,
+        "DescribeConnectorProfiles" | "describe_connector_profiles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_connector_profiles::invoke(context, input)); future.await }
+        "DescribeFlow" | "describe_flow" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_flow::invoke(context, input)); future.await }
+        "ListConnectors" | "list_connectors" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_connectors::invoke(context, input)); future.await }
+        "ListFlows" | "list_flows" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_flows::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "appflow"))),
     }
 }

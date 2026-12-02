@@ -39,15 +39,15 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetLicense" | "get_license" => op_get_license::invoke(context, input).await,
-        "GetLicenseAssetGroup" | "get_license_asset_group" => op_get_license_asset_group::invoke(context, input).await,
-        "GetLicenseConfiguration" | "get_license_configuration" => op_get_license_configuration::invoke(context, input).await,
-        "GetLicenseManagerReportGenerator" | "get_license_manager_report_generator" => op_get_license_manager_report_generator::invoke(context, input).await,
-        "ListLicenseAssetGroups" | "list_license_asset_groups" => op_list_license_asset_groups::invoke(context, input).await,
-        "ListLicenseConfigurations" | "list_license_configurations" => op_list_license_configurations::invoke(context, input).await,
-        "ListLicenseManagerReportGenerators" | "list_license_manager_report_generators" => op_list_license_manager_report_generators::invoke(context, input).await,
-        "ListLicenses" | "list_licenses" => op_list_licenses::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
+        "GetLicense" | "get_license" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_license::invoke(context, input)); future.await }
+        "GetLicenseAssetGroup" | "get_license_asset_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_license_asset_group::invoke(context, input)); future.await }
+        "GetLicenseConfiguration" | "get_license_configuration" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_license_configuration::invoke(context, input)); future.await }
+        "GetLicenseManagerReportGenerator" | "get_license_manager_report_generator" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_license_manager_report_generator::invoke(context, input)); future.await }
+        "ListLicenseAssetGroups" | "list_license_asset_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_license_asset_groups::invoke(context, input)); future.await }
+        "ListLicenseConfigurations" | "list_license_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_license_configurations::invoke(context, input)); future.await }
+        "ListLicenseManagerReportGenerators" | "list_license_manager_report_generators" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_license_manager_report_generators::invoke(context, input)); future.await }
+        "ListLicenses" | "list_licenses" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_licenses::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "license-manager"))),
     }
 }

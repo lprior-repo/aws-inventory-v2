@@ -1,5 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
+use std::time::Instant;
 
 fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
 
@@ -173,7 +174,7 @@ fn convert_tagvalue_54616756616c7565_8(value: &inventory_core::record::Value) ->
 fn convert_url_55726c_3(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("Url")) } }
 fn convert_variantinstanceprovisiontimeoutinseconds_56617269616e74496e7374616e636550726f766973696f6e54696d656f7574496e5365636f6e6473_40(value: &inventory_core::record::Value) -> Result<i32, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Int(value) => <i32>::try_from(*value).map_err(|_| input_value_error("VariantInstanceProvisionTimeoutInSeconds")), _ => Err(input_value_error("VariantInstanceProvisionTimeoutInSeconds")) } }
 fn convert_variantname_56617269616e744e616d65_11(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("VariantName")) } }
-fn convert_variantweight_56617269616e74576569676874_13(value: &inventory_core::record::Value) -> Result<f32, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Float(value) => { let number = value.to_f64(); match number.to_string().parse::<f32>() { Ok(converted) if converted.is_finite() => Ok(converted), _ => Err(input_value_error("VariantWeight")) } }, _ => Err(input_value_error("VariantWeight")) } }
+fn convert_variantweight_56617269616e74576569676874_13(value: &inventory_core::record::Value) -> Result<f32, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Float(value) => inventory_sdk_runtime::narrow_f32(value.to_f64()).ok_or_else(|| input_value_error("VariantWeight")), _ => Err(input_value_error("VariantWeight")) } }
 fn convert_vpcconfig_567063436f6e666967_9(value: &inventory_core::record::Value) -> Result<aws_sdk_sagemaker::types::VpcConfig, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Map(members) => { let allowed_ids: &[u32] = &[24131, 26628]; if members.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("structure contains an unknown member")); } let builder = aws_sdk_sagemaker::types::VpcConfig::builder(); let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(24131).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_security_group_ids(Some(convert_vpcsecuritygroupids_567063536563757269747947726f7570496473_19(field_value)?)), None => return Err(input_value_error("missing required field SecurityGroupIds")), };
 let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(26628).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_subnets(Some(convert_subnets_5375626e657473_7(field_value)?)), None => return Err(input_value_error("missing required field Subnets")), }; Ok(builder.build()) }, _ => Err(input_value_error("VpcConfig")) } }
 fn convert_subnets_5375626e657473_7(value: &inventory_core::record::Value) -> Result<Vec<String>, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::List(values) => values.iter().map(convert_subnetid_5375626e65744964_8).collect::<Result<Vec<String>, inventory_sdk_runtime::SdkServiceError>>(), _ => Err(input_value_error("Subnets")) } }
@@ -214,8 +215,12 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
     let output = context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
-    }).await?;
-    let response = capture.take()?;
-    let record = convert_create_endpoint_config(&output, &context.exclusions())?;
-    Ok(Page::new(record, response.headers, response.http_version))
+    }).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
+    let response = capture.take().map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
+    let conversion_started = Instant::now();
+    let record_result = convert_create_endpoint_config(&output, &context.exclusions());
+    let conversion_ns = u64::try_from(conversion_started.elapsed().as_nanos()).map_or(u64::MAX, |value| value);
+    let decode_ns = capture.decode_ns().map(|sdk_ns| sdk_ns.saturating_add(conversion_ns));
+    let record = record_result.map_err(|error| error.with_decode_ns(decode_ns))?;
+    Ok(Page::new(record, response.headers, response.http_version).with_decode_ns(decode_ns))
 }

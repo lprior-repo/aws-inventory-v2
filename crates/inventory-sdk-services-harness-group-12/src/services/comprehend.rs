@@ -24,8 +24,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateDocumentClassifier" | "create_document_classifier" => op_create_document_classifier::invoke(context, input).await,
-        "CreateEndpoint" | "create_endpoint" => op_create_endpoint::invoke(context, input).await,
+        "CreateDocumentClassifier" | "create_document_classifier" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_document_classifier::invoke(context, input)); future.await }
+        "CreateEndpoint" | "create_endpoint" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_endpoint::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "comprehend"))),
     }
 }

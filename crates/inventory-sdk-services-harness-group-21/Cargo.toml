@@ -10,11 +10,11 @@ inventory-core.workspace = true
 inventory-sdk-runtime = { path = "../sdk-runtime" }
 aws-smithy-types = "1"
 num-traits = "0.2"
-aws-sdk-emrcontainers = { version = "=1.134.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-emrserverless = { version = "=1.137.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-endusermessaging = { version = "=1.9.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-entityresolution = { version = "=1.136.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-eventbridge = { version = "=1.131.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-emrcontainers = { version = "=1.134.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-emrserverless = { version = "=1.137.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-endusermessaging = { version = "=1.9.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-entityresolution = { version = "=1.136.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-eventbridge = { version = "=1.131.0", default-features = false, features = ["rt-tokio"] }
 
 [lints]
 workspace = true

@@ -124,7 +124,7 @@ async fn given_a_real_bound_vlan_page_when_identity_is_missing_noninteger_or_out
         (json!({}), Some("modeled identity path is absent")),
         (
             json!({"vlanId":null}),
-            Some("modeled identity path is absent"),
+            Some("modeled identity operand must be integer"),
         ),
         (json!({"vlanId":"1"}), None),
         (json!({"vlanId":1.5}), None),
@@ -171,9 +171,18 @@ async fn given_a_real_bound_vlan_page_when_identity_is_missing_noninteger_or_out
                     assert_eq!(*actual, expected);
                 } else {
                     let error = scenario
-                        .sdk_response_error(plan, &lease, &request, body)
+                        .sdk_response_error(plan, &lease, &request, body.clone())
                         .await?;
                     assert_eq!(error.kind, inventory_sdk_runtime::SdkErrorKind::Permanent);
+                    assert_eq!(error.message, "HTTP 200 OK");
+                    let apply_error = match scenario
+                        .apply(&catalog, plan, lease, &request, body)
+                        .await
+                    {
+                        Ok(()) => return Err("invalid native VLAN identity was committed".into()),
+                        Err(error) => error,
+                    };
+                    assert!(apply_error.is::<SweepError>());
                 }
                 rejected = true;
                 break;

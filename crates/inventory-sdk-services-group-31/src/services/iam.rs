@@ -71,31 +71,31 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetInstanceProfile" | "get_instance_profile" => op_get_instance_profile::invoke(context, input).await,
-        "GetLoginProfile" | "get_login_profile" => op_get_login_profile::invoke(context, input).await,
-        "GetPolicy" | "get_policy" => op_get_policy::invoke(context, input).await,
-        "GetRole" | "get_role" => op_get_role::invoke(context, input).await,
-        "GetUser" | "get_user" => op_get_user::invoke(context, input).await,
-        "ListAccessKeys" | "list_access_keys" => op_list_access_keys::invoke(context, input).await,
-        "ListAccountAliases" | "list_account_aliases" => op_list_account_aliases::invoke(context, input).await,
-        "ListGroupPolicies" | "list_group_policies" => op_list_group_policies::invoke(context, input).await,
-        "ListGroups" | "list_groups" => op_list_groups::invoke(context, input).await,
-        "ListInstanceProfiles" | "list_instance_profiles" => op_list_instance_profiles::invoke(context, input).await,
-        "ListInstanceProfilesForRole" | "list_instance_profiles_for_role" => op_list_instance_profiles_for_role::invoke(context, input).await,
-        "ListMFADevices" | "list_mfa_devices" => op_list_mfa_devices::invoke(context, input).await,
-        "ListOpenIDConnectProviders" | "list_open_id_connect_providers" => op_list_open_id_connect_providers::invoke(context, input).await,
-        "ListPolicies" | "list_policies" => op_list_policies::invoke(context, input).await,
-        "ListPolicyVersions" | "list_policy_versions" => op_list_policy_versions::invoke(context, input).await,
-        "ListRolePolicies" | "list_role_policies" => op_list_role_policies::invoke(context, input).await,
-        "ListRoleTags" | "list_role_tags" => op_list_role_tags::invoke(context, input).await,
-        "ListRoles" | "list_roles" => op_list_roles::invoke(context, input).await,
-        "ListSAMLProviders" | "list_saml_providers" => op_list_saml_providers::invoke(context, input).await,
-        "ListSSHPublicKeys" | "list_ssh_public_keys" => op_list_ssh_public_keys::invoke(context, input).await,
-        "ListServerCertificates" | "list_server_certificates" => op_list_server_certificates::invoke(context, input).await,
-        "ListServiceSpecificCredentials" | "list_service_specific_credentials" => op_list_service_specific_credentials::invoke(context, input).await,
-        "ListUserPolicies" | "list_user_policies" => op_list_user_policies::invoke(context, input).await,
-        "ListUsers" | "list_users" => op_list_users::invoke(context, input).await,
-        "ListVirtualMFADevices" | "list_virtual_mfa_devices" => op_list_virtual_mfa_devices::invoke(context, input).await,
+        "GetInstanceProfile" | "get_instance_profile" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_instance_profile::invoke(context, input)); future.await }
+        "GetLoginProfile" | "get_login_profile" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_login_profile::invoke(context, input)); future.await }
+        "GetPolicy" | "get_policy" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_policy::invoke(context, input)); future.await }
+        "GetRole" | "get_role" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_role::invoke(context, input)); future.await }
+        "GetUser" | "get_user" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_user::invoke(context, input)); future.await }
+        "ListAccessKeys" | "list_access_keys" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_access_keys::invoke(context, input)); future.await }
+        "ListAccountAliases" | "list_account_aliases" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_account_aliases::invoke(context, input)); future.await }
+        "ListGroupPolicies" | "list_group_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_group_policies::invoke(context, input)); future.await }
+        "ListGroups" | "list_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_groups::invoke(context, input)); future.await }
+        "ListInstanceProfiles" | "list_instance_profiles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_instance_profiles::invoke(context, input)); future.await }
+        "ListInstanceProfilesForRole" | "list_instance_profiles_for_role" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_instance_profiles_for_role::invoke(context, input)); future.await }
+        "ListMFADevices" | "list_mfa_devices" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_mfa_devices::invoke(context, input)); future.await }
+        "ListOpenIDConnectProviders" | "list_open_id_connect_providers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_open_id_connect_providers::invoke(context, input)); future.await }
+        "ListPolicies" | "list_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_policies::invoke(context, input)); future.await }
+        "ListPolicyVersions" | "list_policy_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_policy_versions::invoke(context, input)); future.await }
+        "ListRolePolicies" | "list_role_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_role_policies::invoke(context, input)); future.await }
+        "ListRoleTags" | "list_role_tags" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_role_tags::invoke(context, input)); future.await }
+        "ListRoles" | "list_roles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_roles::invoke(context, input)); future.await }
+        "ListSAMLProviders" | "list_saml_providers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_saml_providers::invoke(context, input)); future.await }
+        "ListSSHPublicKeys" | "list_ssh_public_keys" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_ssh_public_keys::invoke(context, input)); future.await }
+        "ListServerCertificates" | "list_server_certificates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_server_certificates::invoke(context, input)); future.await }
+        "ListServiceSpecificCredentials" | "list_service_specific_credentials" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_service_specific_credentials::invoke(context, input)); future.await }
+        "ListUserPolicies" | "list_user_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_user_policies::invoke(context, input)); future.await }
+        "ListUsers" | "list_users" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_users::invoke(context, input)); future.await }
+        "ListVirtualMFADevices" | "list_virtual_mfa_devices" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_virtual_mfa_devices::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "iam"))),
     }
 }

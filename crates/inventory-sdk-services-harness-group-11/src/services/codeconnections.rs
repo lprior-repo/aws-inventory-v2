@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateConnection" | "create_connection" => op_create_connection::invoke(context, input).await,
-        "CreateHost" | "create_host" => op_create_host::invoke(context, input).await,
-        "CreateRepositoryLink" | "create_repository_link" => op_create_repository_link::invoke(context, input).await,
+        "CreateConnection" | "create_connection" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_connection::invoke(context, input)); future.await }
+        "CreateHost" | "create_host" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_host::invoke(context, input)); future.await }
+        "CreateRepositoryLink" | "create_repository_link" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_repository_link::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "codeconnections"))),
     }
 }

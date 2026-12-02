@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetPartnership" | "get_partnership" => op_get_partnership::invoke(context, input).await,
-        "GetProfile" | "get_profile" => op_get_profile::invoke(context, input).await,
-        "ListCapabilities" | "list_capabilities" => op_list_capabilities::invoke(context, input).await,
-        "ListPartnerships" | "list_partnerships" => op_list_partnerships::invoke(context, input).await,
-        "ListProfiles" | "list_profiles" => op_list_profiles::invoke(context, input).await,
+        "GetPartnership" | "get_partnership" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_partnership::invoke(context, input)); future.await }
+        "GetProfile" | "get_profile" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_profile::invoke(context, input)); future.await }
+        "ListCapabilities" | "list_capabilities" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_capabilities::invoke(context, input)); future.await }
+        "ListPartnerships" | "list_partnerships" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_partnerships::invoke(context, input)); future.await }
+        "ListProfiles" | "list_profiles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_profiles::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "b2bi"))),
     }
 }

@@ -71,31 +71,31 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListActionConnectors" | "list_action_connectors" => op_list_action_connectors::invoke(context, input).await,
-        "ListAgents" | "list_agents" => op_list_agents::invoke(context, input).await,
-        "ListAnalyses" | "list_analyses" => op_list_analyses::invoke(context, input).await,
-        "ListApprovalPolicies" | "list_approval_policies" => op_list_approval_policies::invoke(context, input).await,
-        "ListApps" | "list_apps" => op_list_apps::invoke(context, input).await,
-        "ListBrands" | "list_brands" => op_list_brands::invoke(context, input).await,
-        "ListCustomPermissions" | "list_custom_permissions" => op_list_custom_permissions::invoke(context, input).await,
-        "ListDashboards" | "list_dashboards" => op_list_dashboards::invoke(context, input).await,
-        "ListDataSets" | "list_data_sets" => op_list_data_sets::invoke(context, input).await,
-        "ListDataSources" | "list_data_sources" => op_list_data_sources::invoke(context, input).await,
-        "ListDlpSettings" | "list_dlp_settings" => op_list_dlp_settings::invoke(context, input).await,
-        "ListFlows" | "list_flows" => op_list_flows::invoke(context, input).await,
-        "ListFolders" | "list_folders" => op_list_folders::invoke(context, input).await,
-        "ListGroups" | "list_groups" => op_list_groups::invoke(context, input).await,
-        "ListLimitsProfiles" | "list_limits_profiles" => op_list_limits_profiles::invoke(context, input).await,
-        "ListNamespaces" | "list_namespaces" => op_list_namespaces::invoke(context, input).await,
-        "ListOAuthClientApplications" | "list_o_auth_client_applications" => op_list_o_auth_client_applications::invoke(context, input).await,
-        "ListRefreshSchedules" | "list_refresh_schedules" => op_list_refresh_schedules::invoke(context, input).await,
-        "ListSpaces" | "list_spaces" => op_list_spaces::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
-        "ListTemplates" | "list_templates" => op_list_templates::invoke(context, input).await,
-        "ListThemes" | "list_themes" => op_list_themes::invoke(context, input).await,
-        "ListTopics" | "list_topics" => op_list_topics::invoke(context, input).await,
-        "ListTopicsV2" | "list_topics_v2" => op_list_topics_v2::invoke(context, input).await,
-        "ListVPCConnections" | "list_vpc_connections" => op_list_vpc_connections::invoke(context, input).await,
+        "ListActionConnectors" | "list_action_connectors" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_action_connectors::invoke(context, input)); future.await }
+        "ListAgents" | "list_agents" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_agents::invoke(context, input)); future.await }
+        "ListAnalyses" | "list_analyses" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_analyses::invoke(context, input)); future.await }
+        "ListApprovalPolicies" | "list_approval_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_approval_policies::invoke(context, input)); future.await }
+        "ListApps" | "list_apps" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_apps::invoke(context, input)); future.await }
+        "ListBrands" | "list_brands" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_brands::invoke(context, input)); future.await }
+        "ListCustomPermissions" | "list_custom_permissions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_custom_permissions::invoke(context, input)); future.await }
+        "ListDashboards" | "list_dashboards" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_dashboards::invoke(context, input)); future.await }
+        "ListDataSets" | "list_data_sets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_data_sets::invoke(context, input)); future.await }
+        "ListDataSources" | "list_data_sources" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_data_sources::invoke(context, input)); future.await }
+        "ListDlpSettings" | "list_dlp_settings" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_dlp_settings::invoke(context, input)); future.await }
+        "ListFlows" | "list_flows" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_flows::invoke(context, input)); future.await }
+        "ListFolders" | "list_folders" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_folders::invoke(context, input)); future.await }
+        "ListGroups" | "list_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_groups::invoke(context, input)); future.await }
+        "ListLimitsProfiles" | "list_limits_profiles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_limits_profiles::invoke(context, input)); future.await }
+        "ListNamespaces" | "list_namespaces" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_namespaces::invoke(context, input)); future.await }
+        "ListOAuthClientApplications" | "list_o_auth_client_applications" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_o_auth_client_applications::invoke(context, input)); future.await }
+        "ListRefreshSchedules" | "list_refresh_schedules" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_refresh_schedules::invoke(context, input)); future.await }
+        "ListSpaces" | "list_spaces" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_spaces::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
+        "ListTemplates" | "list_templates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_templates::invoke(context, input)); future.await }
+        "ListThemes" | "list_themes" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_themes::invoke(context, input)); future.await }
+        "ListTopics" | "list_topics" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_topics::invoke(context, input)); future.await }
+        "ListTopicsV2" | "list_topics_v2" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_topics_v2::invoke(context, input)); future.await }
+        "ListVPCConnections" | "list_vpc_connections" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_vpc_connections::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "quicksight"))),
     }
 }

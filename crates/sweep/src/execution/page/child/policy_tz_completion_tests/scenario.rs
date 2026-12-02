@@ -76,20 +76,40 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             });
         }
         let request = input::merge_input(&base, &fields)?;
+        let captured = Self::capture_request(plan, region.as_str(), &request).await?;
+        let mut wire = http::Request::new(captured.body);
+        *wire.method_mut() = captured.method;
+        *wire.uri_mut() = captured.uri;
+        *wire.headers_mut() = captured.headers;
+        Ok((request, wire))
+    }
+
+    async fn capture_request(
+        plan: &CallablePlan<'_>,
+        region: &str,
+        request: &Record,
+    ) -> TestResult<crate::sdk_test_support::CapturedRequest> {
+        let content_type = replay_content_type(plan)?;
+        let mut headers = http::HeaderMap::new();
+        headers.insert(
+            http::header::CONTENT_TYPE,
+            http::HeaderValue::from_static(content_type),
+        );
         let replay = SdkReplay::new([ReplayResponse::new(
             http::StatusCode::OK,
-            http::HeaderMap::new(),
-            bytes::Bytes::new(),
+            headers,
+            Self::replay_body(plan)?,
         )])
         .await?;
         let context = replay
-            .context(region.as_str(), plan.service_name(), plan.operation_name())
-            .await?;
+            .context(region, plan.service_name(), plan.operation_name())
+            .await?
+            .with_exclusions(plan.excluded_members());
         crate::sdk_test_support::invoke(
             &context,
             plan.service_name(),
             plan.operation_name(),
-            value_from_record(&request)?,
+            value_from_record(request)?,
         )
         .await?;
         let mut requests = replay.captured_requests()?.into_iter();
@@ -97,11 +117,23 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         if requests.next().is_some() {
             return Err("SDK retried the native page request".into());
         }
-        let mut wire = http::Request::new(captured.body);
-        *wire.method_mut() = captured.method;
-        *wire.uri_mut() = captured.uri;
-        *wire.headers_mut() = captured.headers;
-        Ok((request, wire))
+        Ok(captured)
+    }
+
+    fn replay_body(plan: &CallablePlan<'_>) -> TestResult<bytes::Bytes> {
+        use inventory_core::catalog::runtime::RuntimeProtocol;
+        if plan.service_name() == "s3" && plan.operation_name() == "ListBuckets" {
+            return Ok(bytes::Bytes::from_static(b"<ListAllMyBucketsResult/>"));
+        }
+        match plan.protocol() {
+            RuntimeProtocol::AwsJson10
+            | RuntimeProtocol::AwsJson11
+            | RuntimeProtocol::RestJson1 => Ok(bytes::Bytes::from_static(b"{}")),
+            RuntimeProtocol::RpcV2Cbor => Ok(bytes::Bytes::from_static(b"\xA0")),
+            RuntimeProtocol::AwsQuery | RuntimeProtocol::Ec2Query | RuntimeProtocol::RestXml => Ok(
+                bytes::Bytes::from(format!("<{}Response/>", plan.operation_name())),
+            ),
+        }
     }
 
     pub(super) async fn apply(
@@ -185,5 +217,20 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             })
             .await?;
         Ok(())
+    }
+}
+fn replay_content_type(plan: &CallablePlan<'_>) -> TestResult<&'static str> {
+    match plan.protocol() {
+        inventory_core::catalog::runtime::RuntimeProtocol::AwsJson10 => {
+            Ok("application/x-amz-json-1.0")
+        }
+        inventory_core::catalog::runtime::RuntimeProtocol::AwsJson11 => {
+            Ok("application/x-amz-json-1.1")
+        }
+        inventory_core::catalog::runtime::RuntimeProtocol::RestJson1 => Ok("application/json"),
+        inventory_core::catalog::runtime::RuntimeProtocol::RestXml => Ok("application/xml"),
+        inventory_core::catalog::runtime::RuntimeProtocol::AwsQuery => Ok("text/xml"),
+        inventory_core::catalog::runtime::RuntimeProtocol::RpcV2Cbor => Ok("application/cbor"),
+        _ => Err("unsupported SDK replay protocol".into()),
     }
 }

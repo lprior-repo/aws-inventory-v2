@@ -53,22 +53,22 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeDaemon" | "describe_daemon" => op_describe_daemon::invoke(context, input).await,
-        "DescribeGateway" | "describe_gateway" => op_describe_gateway::invoke(context, input).await,
-        "DescribeGatewayRoute" | "describe_gateway_route" => op_describe_gateway_route::invoke(context, input).await,
-        "ListAccountSettings" | "list_account_settings" => op_list_account_settings::invoke(context, input).await,
-        "ListAttributes" | "list_attributes" => op_list_attributes::invoke(context, input).await,
-        "ListClusters" | "list_clusters" => op_list_clusters::invoke(context, input).await,
-        "ListContainerInstances" | "list_container_instances" => op_list_container_instances::invoke(context, input).await,
-        "ListDaemonDeployments" | "list_daemon_deployments" => op_list_daemon_deployments::invoke(context, input).await,
-        "ListDaemonTaskDefinitions" | "list_daemon_task_definitions" => op_list_daemon_task_definitions::invoke(context, input).await,
-        "ListDaemons" | "list_daemons" => op_list_daemons::invoke(context, input).await,
-        "ListGatewayClusterAssociations" | "list_gateway_cluster_associations" => op_list_gateway_cluster_associations::invoke(context, input).await,
-        "ListGatewayRoutes" | "list_gateway_routes" => op_list_gateway_routes::invoke(context, input).await,
-        "ListGateways" | "list_gateways" => op_list_gateways::invoke(context, input).await,
-        "ListServices" | "list_services" => op_list_services::invoke(context, input).await,
-        "ListTaskDefinitionFamilies" | "list_task_definition_families" => op_list_task_definition_families::invoke(context, input).await,
-        "ListTaskDefinitions" | "list_task_definitions" => op_list_task_definitions::invoke(context, input).await,
+        "DescribeDaemon" | "describe_daemon" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_daemon::invoke(context, input)); future.await }
+        "DescribeGateway" | "describe_gateway" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_gateway::invoke(context, input)); future.await }
+        "DescribeGatewayRoute" | "describe_gateway_route" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_gateway_route::invoke(context, input)); future.await }
+        "ListAccountSettings" | "list_account_settings" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_account_settings::invoke(context, input)); future.await }
+        "ListAttributes" | "list_attributes" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_attributes::invoke(context, input)); future.await }
+        "ListClusters" | "list_clusters" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_clusters::invoke(context, input)); future.await }
+        "ListContainerInstances" | "list_container_instances" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_container_instances::invoke(context, input)); future.await }
+        "ListDaemonDeployments" | "list_daemon_deployments" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_daemon_deployments::invoke(context, input)); future.await }
+        "ListDaemonTaskDefinitions" | "list_daemon_task_definitions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_daemon_task_definitions::invoke(context, input)); future.await }
+        "ListDaemons" | "list_daemons" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_daemons::invoke(context, input)); future.await }
+        "ListGatewayClusterAssociations" | "list_gateway_cluster_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_gateway_cluster_associations::invoke(context, input)); future.await }
+        "ListGatewayRoutes" | "list_gateway_routes" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_gateway_routes::invoke(context, input)); future.await }
+        "ListGateways" | "list_gateways" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_gateways::invoke(context, input)); future.await }
+        "ListServices" | "list_services" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_services::invoke(context, input)); future.await }
+        "ListTaskDefinitionFamilies" | "list_task_definition_families" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_task_definition_families::invoke(context, input)); future.await }
+        "ListTaskDefinitions" | "list_task_definitions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_task_definitions::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "ecs"))),
     }
 }

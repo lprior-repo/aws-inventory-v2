@@ -101,6 +101,9 @@ async fn given_two_apis_with_empty_first_and_terminal_pages_when_position_cursor
             format!("/restapis/{api}/resources")
         };
         assert_eq!(wire.uri.path(), expected_path);
+        if plan.operation_name() == "GetRestApis" {
+            assert!(wire.uri.query().is_none());
+        }
         let position = record::path_value(
             actual.root(),
             &[compiled
@@ -116,7 +119,7 @@ async fn given_two_apis_with_empty_first_and_terminal_pages_when_position_cursor
             None => assert!(wire.uri.query().is_none()),
             _ => return Err("position must be a string".into()),
         }
-        let response = decode(plan, &body)?;
+        let response = &wire.record;
         let context = child::Context::new(plan, &sweep, &account, &home, &consumers);
         let ancestry = DiscoveryContext::decode(lease.context())?;
         let (observations, children) = child::policy_dfgk_tests::project_children(

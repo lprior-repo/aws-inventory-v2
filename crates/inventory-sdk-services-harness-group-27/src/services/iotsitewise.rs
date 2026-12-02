@@ -51,21 +51,21 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "BatchPutAssetPropertyValue" | "batch_put_asset_property_value" => op_batch_put_asset_property_value::invoke(context, input).await,
-        "CreateAccessPolicy" | "create_access_policy" => op_create_access_policy::invoke(context, input).await,
-        "CreateApplication" | "create_application" => op_create_application::invoke(context, input).await,
-        "CreateAsset" | "create_asset" => op_create_asset::invoke(context, input).await,
-        "CreateAssetModel" | "create_asset_model" => op_create_asset_model::invoke(context, input).await,
-        "CreateComputationModel" | "create_computation_model" => op_create_computation_model::invoke(context, input).await,
-        "CreateDashboard" | "create_dashboard" => op_create_dashboard::invoke(context, input).await,
-        "CreateDataset" | "create_dataset" => op_create_dataset::invoke(context, input).await,
-        "CreateGateway" | "create_gateway" => op_create_gateway::invoke(context, input).await,
-        "CreatePipeline" | "create_pipeline" => op_create_pipeline::invoke(context, input).await,
-        "CreatePortal" | "create_portal" => op_create_portal::invoke(context, input).await,
-        "CreateProject" | "create_project" => op_create_project::invoke(context, input).await,
-        "CreateTask" | "create_task" => op_create_task::invoke(context, input).await,
-        "CreateWorkspace" | "create_workspace" => op_create_workspace::invoke(context, input).await,
-        "DescribeTimeSeries" | "describe_time_series" => op_describe_time_series::invoke(context, input).await,
+        "BatchPutAssetPropertyValue" | "batch_put_asset_property_value" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_batch_put_asset_property_value::invoke(context, input)); future.await }
+        "CreateAccessPolicy" | "create_access_policy" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_access_policy::invoke(context, input)); future.await }
+        "CreateApplication" | "create_application" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_application::invoke(context, input)); future.await }
+        "CreateAsset" | "create_asset" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_asset::invoke(context, input)); future.await }
+        "CreateAssetModel" | "create_asset_model" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_asset_model::invoke(context, input)); future.await }
+        "CreateComputationModel" | "create_computation_model" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_computation_model::invoke(context, input)); future.await }
+        "CreateDashboard" | "create_dashboard" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_dashboard::invoke(context, input)); future.await }
+        "CreateDataset" | "create_dataset" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_dataset::invoke(context, input)); future.await }
+        "CreateGateway" | "create_gateway" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_gateway::invoke(context, input)); future.await }
+        "CreatePipeline" | "create_pipeline" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_pipeline::invoke(context, input)); future.await }
+        "CreatePortal" | "create_portal" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_portal::invoke(context, input)); future.await }
+        "CreateProject" | "create_project" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_project::invoke(context, input)); future.await }
+        "CreateTask" | "create_task" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_task::invoke(context, input)); future.await }
+        "CreateWorkspace" | "create_workspace" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_workspace::invoke(context, input)); future.await }
+        "DescribeTimeSeries" | "describe_time_series" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_time_series::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "iotsitewise"))),
     }
 }

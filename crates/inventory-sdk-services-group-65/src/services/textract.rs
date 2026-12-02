@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetAdapter" | "get_adapter" => op_get_adapter::invoke(context, input).await,
-        "GetAdapterVersion" | "get_adapter_version" => op_get_adapter_version::invoke(context, input).await,
-        "ListAdapterVersions" | "list_adapter_versions" => op_list_adapter_versions::invoke(context, input).await,
-        "ListAdapters" | "list_adapters" => op_list_adapters::invoke(context, input).await,
-        "ListProjects" | "list_projects" => op_list_projects::invoke(context, input).await,
+        "GetAdapter" | "get_adapter" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_adapter::invoke(context, input)); future.await }
+        "GetAdapterVersion" | "get_adapter_version" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_adapter_version::invoke(context, input)); future.await }
+        "ListAdapterVersions" | "list_adapter_versions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_adapter_versions::invoke(context, input)); future.await }
+        "ListAdapters" | "list_adapters" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_adapters::invoke(context, input)); future.await }
+        "ListProjects" | "list_projects" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_projects::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "textract"))),
     }
 }

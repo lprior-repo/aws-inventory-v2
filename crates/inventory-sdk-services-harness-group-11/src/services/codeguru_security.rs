@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateScan" | "create_scan" => op_create_scan::invoke(context, input).await,
-        "CreateUploadUrl" | "create_upload_url" => op_create_upload_url::invoke(context, input).await,
+        "CreateScan" | "create_scan" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_scan::invoke(context, input)); future.await }
+        "CreateUploadUrl" | "create_upload_url" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_upload_url::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "codeguru-security"))),
     }
 }

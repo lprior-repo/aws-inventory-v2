@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateCluster" | "create_cluster" => op_create_cluster::invoke(context, input).await,
-        "CreatePodIdentityAssociation" | "create_pod_identity_association" => op_create_pod_identity_association::invoke(context, input).await,
+        "CreateCluster" | "create_cluster" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_cluster::invoke(context, input)); future.await }
+        "CreatePodIdentityAssociation" | "create_pod_identity_association" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_pod_identity_association::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "eks"))),
     }
 }

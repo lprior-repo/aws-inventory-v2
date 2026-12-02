@@ -59,25 +59,25 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeAccessEntry" | "describe_access_entry" => op_describe_access_entry::invoke(context, input).await,
-        "DescribeAddon" | "describe_addon" => op_describe_addon::invoke(context, input).await,
-        "DescribeCluster" | "describe_cluster" => op_describe_cluster::invoke(context, input).await,
-        "DescribeEksAnywhereSubscription" | "describe_eks_anywhere_subscription" => op_describe_eks_anywhere_subscription::invoke(context, input).await,
-        "DescribeFargateProfile" | "describe_fargate_profile" => op_describe_fargate_profile::invoke(context, input).await,
-        "DescribeIdentityProviderConfig" | "describe_identity_provider_config" => op_describe_identity_provider_config::invoke(context, input).await,
-        "DescribeNodegroup" | "describe_nodegroup" => op_describe_nodegroup::invoke(context, input).await,
-        "DescribePodIdentityAssociation" | "describe_pod_identity_association" => op_describe_pod_identity_association::invoke(context, input).await,
-        "ListAccessEntries" | "list_access_entries" => op_list_access_entries::invoke(context, input).await,
-        "ListAddons" | "list_addons" => op_list_addons::invoke(context, input).await,
-        "ListAssociatedAccessPolicies" | "list_associated_access_policies" => op_list_associated_access_policies::invoke(context, input).await,
-        "ListCapabilities" | "list_capabilities" => op_list_capabilities::invoke(context, input).await,
-        "ListCertificateAuthorities" | "list_certificate_authorities" => op_list_certificate_authorities::invoke(context, input).await,
-        "ListClusters" | "list_clusters" => op_list_clusters::invoke(context, input).await,
-        "ListEksAnywhereSubscriptions" | "list_eks_anywhere_subscriptions" => op_list_eks_anywhere_subscriptions::invoke(context, input).await,
-        "ListFargateProfiles" | "list_fargate_profiles" => op_list_fargate_profiles::invoke(context, input).await,
-        "ListIdentityProviderConfigs" | "list_identity_provider_configs" => op_list_identity_provider_configs::invoke(context, input).await,
-        "ListNodegroups" | "list_nodegroups" => op_list_nodegroups::invoke(context, input).await,
-        "ListPodIdentityAssociations" | "list_pod_identity_associations" => op_list_pod_identity_associations::invoke(context, input).await,
+        "DescribeAccessEntry" | "describe_access_entry" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_access_entry::invoke(context, input)); future.await }
+        "DescribeAddon" | "describe_addon" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_addon::invoke(context, input)); future.await }
+        "DescribeCluster" | "describe_cluster" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_cluster::invoke(context, input)); future.await }
+        "DescribeEksAnywhereSubscription" | "describe_eks_anywhere_subscription" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_eks_anywhere_subscription::invoke(context, input)); future.await }
+        "DescribeFargateProfile" | "describe_fargate_profile" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_fargate_profile::invoke(context, input)); future.await }
+        "DescribeIdentityProviderConfig" | "describe_identity_provider_config" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_identity_provider_config::invoke(context, input)); future.await }
+        "DescribeNodegroup" | "describe_nodegroup" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_nodegroup::invoke(context, input)); future.await }
+        "DescribePodIdentityAssociation" | "describe_pod_identity_association" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_pod_identity_association::invoke(context, input)); future.await }
+        "ListAccessEntries" | "list_access_entries" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_access_entries::invoke(context, input)); future.await }
+        "ListAddons" | "list_addons" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_addons::invoke(context, input)); future.await }
+        "ListAssociatedAccessPolicies" | "list_associated_access_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_associated_access_policies::invoke(context, input)); future.await }
+        "ListCapabilities" | "list_capabilities" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_capabilities::invoke(context, input)); future.await }
+        "ListCertificateAuthorities" | "list_certificate_authorities" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_certificate_authorities::invoke(context, input)); future.await }
+        "ListClusters" | "list_clusters" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_clusters::invoke(context, input)); future.await }
+        "ListEksAnywhereSubscriptions" | "list_eks_anywhere_subscriptions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_eks_anywhere_subscriptions::invoke(context, input)); future.await }
+        "ListFargateProfiles" | "list_fargate_profiles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_fargate_profiles::invoke(context, input)); future.await }
+        "ListIdentityProviderConfigs" | "list_identity_provider_configs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_identity_provider_configs::invoke(context, input)); future.await }
+        "ListNodegroups" | "list_nodegroups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_nodegroups::invoke(context, input)); future.await }
+        "ListPodIdentityAssociations" | "list_pod_identity_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_pod_identity_associations::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "eks"))),
     }
 }

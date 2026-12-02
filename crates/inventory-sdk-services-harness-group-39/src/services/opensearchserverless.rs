@@ -35,13 +35,13 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateAccessPolicy" | "create_access_policy" => op_create_access_policy::invoke(context, input).await,
-        "CreateCollection" | "create_collection" => op_create_collection::invoke(context, input).await,
-        "CreateCollectionGroup" | "create_collection_group" => op_create_collection_group::invoke(context, input).await,
-        "CreateLifecyclePolicy" | "create_lifecycle_policy" => op_create_lifecycle_policy::invoke(context, input).await,
-        "CreateSecurityConfig" | "create_security_config" => op_create_security_config::invoke(context, input).await,
-        "CreateSecurityPolicy" | "create_security_policy" => op_create_security_policy::invoke(context, input).await,
-        "CreateVpcEndpoint" | "create_vpc_endpoint" => op_create_vpc_endpoint::invoke(context, input).await,
+        "CreateAccessPolicy" | "create_access_policy" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_access_policy::invoke(context, input)); future.await }
+        "CreateCollection" | "create_collection" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_collection::invoke(context, input)); future.await }
+        "CreateCollectionGroup" | "create_collection_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_collection_group::invoke(context, input)); future.await }
+        "CreateLifecyclePolicy" | "create_lifecycle_policy" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_lifecycle_policy::invoke(context, input)); future.await }
+        "CreateSecurityConfig" | "create_security_config" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_security_config::invoke(context, input)); future.await }
+        "CreateSecurityPolicy" | "create_security_policy" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_security_policy::invoke(context, input)); future.await }
+        "CreateVpcEndpoint" | "create_vpc_endpoint" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_vpc_endpoint::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "opensearchserverless"))),
     }
 }

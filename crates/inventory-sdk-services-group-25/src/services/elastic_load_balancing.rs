@@ -23,7 +23,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeLoadBalancers" | "describe_load_balancers" => op_describe_load_balancers::invoke(context, input).await,
+        "DescribeLoadBalancers" | "describe_load_balancers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_load_balancers::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "elastic-load-balancing"))),
     }
 }

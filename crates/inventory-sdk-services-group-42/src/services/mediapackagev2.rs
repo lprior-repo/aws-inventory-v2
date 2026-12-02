@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetChannelGroup" | "get_channel_group" => op_get_channel_group::invoke(context, input).await,
-        "ListChannelGroups" | "list_channel_groups" => op_list_channel_groups::invoke(context, input).await,
-        "ListChannels" | "list_channels" => op_list_channels::invoke(context, input).await,
-        "ListOriginEndpoints" | "list_origin_endpoints" => op_list_origin_endpoints::invoke(context, input).await,
+        "GetChannelGroup" | "get_channel_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_channel_group::invoke(context, input)); future.await }
+        "ListChannelGroups" | "list_channel_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_channel_groups::invoke(context, input)); future.await }
+        "ListChannels" | "list_channels" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_channels::invoke(context, input)); future.await }
+        "ListOriginEndpoints" | "list_origin_endpoints" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_origin_endpoints::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "mediapackagev2"))),
     }
 }

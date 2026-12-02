@@ -22,7 +22,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateNotificationRule" | "create_notification_rule" => op_create_notification_rule::invoke(context, input).await,
+        "CreateNotificationRule" | "create_notification_rule" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_notification_rule::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "codestar-notifications"))),
     }
 }

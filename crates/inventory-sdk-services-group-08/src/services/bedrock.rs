@@ -65,28 +65,28 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetCustomModel" | "get_custom_model" => op_get_custom_model::invoke(context, input).await,
-        "GetImportedModel" | "get_imported_model" => op_get_imported_model::invoke(context, input).await,
-        "GetProject" | "get_project" => op_get_project::invoke(context, input).await,
-        "GetProvisionedModelThroughput" | "get_provisioned_model_throughput" => op_get_provisioned_model_throughput::invoke(context, input).await,
-        "GetTrustedAccessProgram" | "get_trusted_access_program" => op_get_trusted_access_program::invoke(context, input).await,
-        "ListAdvancedPromptOptimizationJobs" | "list_advanced_prompt_optimization_jobs" => op_list_advanced_prompt_optimization_jobs::invoke(context, input).await,
-        "ListAutomatedReasoningPolicies" | "list_automated_reasoning_policies" => op_list_automated_reasoning_policies::invoke(context, input).await,
-        "ListCustomModelDeployments" | "list_custom_model_deployments" => op_list_custom_model_deployments::invoke(context, input).await,
-        "ListCustomModels" | "list_custom_models" => op_list_custom_models::invoke(context, input).await,
-        "ListEvaluationJobs" | "list_evaluation_jobs" => op_list_evaluation_jobs::invoke(context, input).await,
-        "ListGuardrails" | "list_guardrails" => op_list_guardrails::invoke(context, input).await,
-        "ListImportedModels" | "list_imported_models" => op_list_imported_models::invoke(context, input).await,
-        "ListInferenceProfiles" | "list_inference_profiles" => op_list_inference_profiles::invoke(context, input).await,
-        "ListMarketplaceModelEndpoints" | "list_marketplace_model_endpoints" => op_list_marketplace_model_endpoints::invoke(context, input).await,
-        "ListModelCopyJobs" | "list_model_copy_jobs" => op_list_model_copy_jobs::invoke(context, input).await,
-        "ListModelCustomizationJobs" | "list_model_customization_jobs" => op_list_model_customization_jobs::invoke(context, input).await,
-        "ListModelImportJobs" | "list_model_import_jobs" => op_list_model_import_jobs::invoke(context, input).await,
-        "ListModelInvocationJobs" | "list_model_invocation_jobs" => op_list_model_invocation_jobs::invoke(context, input).await,
-        "ListProjects" | "list_projects" => op_list_projects::invoke(context, input).await,
-        "ListPromptRouters" | "list_prompt_routers" => op_list_prompt_routers::invoke(context, input).await,
-        "ListProvisionedModelThroughputs" | "list_provisioned_model_throughputs" => op_list_provisioned_model_throughputs::invoke(context, input).await,
-        "ListTrustedAccessPrograms" | "list_trusted_access_programs" => op_list_trusted_access_programs::invoke(context, input).await,
+        "GetCustomModel" | "get_custom_model" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_custom_model::invoke(context, input)); future.await }
+        "GetImportedModel" | "get_imported_model" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_imported_model::invoke(context, input)); future.await }
+        "GetProject" | "get_project" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_project::invoke(context, input)); future.await }
+        "GetProvisionedModelThroughput" | "get_provisioned_model_throughput" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_provisioned_model_throughput::invoke(context, input)); future.await }
+        "GetTrustedAccessProgram" | "get_trusted_access_program" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_trusted_access_program::invoke(context, input)); future.await }
+        "ListAdvancedPromptOptimizationJobs" | "list_advanced_prompt_optimization_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_advanced_prompt_optimization_jobs::invoke(context, input)); future.await }
+        "ListAutomatedReasoningPolicies" | "list_automated_reasoning_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_automated_reasoning_policies::invoke(context, input)); future.await }
+        "ListCustomModelDeployments" | "list_custom_model_deployments" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_custom_model_deployments::invoke(context, input)); future.await }
+        "ListCustomModels" | "list_custom_models" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_custom_models::invoke(context, input)); future.await }
+        "ListEvaluationJobs" | "list_evaluation_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_evaluation_jobs::invoke(context, input)); future.await }
+        "ListGuardrails" | "list_guardrails" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_guardrails::invoke(context, input)); future.await }
+        "ListImportedModels" | "list_imported_models" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_imported_models::invoke(context, input)); future.await }
+        "ListInferenceProfiles" | "list_inference_profiles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_inference_profiles::invoke(context, input)); future.await }
+        "ListMarketplaceModelEndpoints" | "list_marketplace_model_endpoints" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_marketplace_model_endpoints::invoke(context, input)); future.await }
+        "ListModelCopyJobs" | "list_model_copy_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_model_copy_jobs::invoke(context, input)); future.await }
+        "ListModelCustomizationJobs" | "list_model_customization_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_model_customization_jobs::invoke(context, input)); future.await }
+        "ListModelImportJobs" | "list_model_import_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_model_import_jobs::invoke(context, input)); future.await }
+        "ListModelInvocationJobs" | "list_model_invocation_jobs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_model_invocation_jobs::invoke(context, input)); future.await }
+        "ListProjects" | "list_projects" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_projects::invoke(context, input)); future.await }
+        "ListPromptRouters" | "list_prompt_routers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_prompt_routers::invoke(context, input)); future.await }
+        "ListProvisionedModelThroughputs" | "list_provisioned_model_throughputs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_provisioned_model_throughputs::invoke(context, input)); future.await }
+        "ListTrustedAccessPrograms" | "list_trusted_access_programs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_trusted_access_programs::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "bedrock"))),
     }
 }

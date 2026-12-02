@@ -35,13 +35,13 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetRetriever" | "get_retriever" => op_get_retriever::invoke(context, input).await,
-        "ListApplications" | "list_applications" => op_list_applications::invoke(context, input).await,
-        "ListDataSources" | "list_data_sources" => op_list_data_sources::invoke(context, input).await,
-        "ListIndices" | "list_indices" => op_list_indices::invoke(context, input).await,
-        "ListPlugins" | "list_plugins" => op_list_plugins::invoke(context, input).await,
-        "ListRetrievers" | "list_retrievers" => op_list_retrievers::invoke(context, input).await,
-        "ListWebExperiences" | "list_web_experiences" => op_list_web_experiences::invoke(context, input).await,
+        "GetRetriever" | "get_retriever" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_retriever::invoke(context, input)); future.await }
+        "ListApplications" | "list_applications" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_applications::invoke(context, input)); future.await }
+        "ListDataSources" | "list_data_sources" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_data_sources::invoke(context, input)); future.await }
+        "ListIndices" | "list_indices" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_indices::invoke(context, input)); future.await }
+        "ListPlugins" | "list_plugins" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_plugins::invoke(context, input)); future.await }
+        "ListRetrievers" | "list_retrievers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_retrievers::invoke(context, input)); future.await }
+        "ListWebExperiences" | "list_web_experiences" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_web_experiences::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "qbusiness"))),
     }
 }

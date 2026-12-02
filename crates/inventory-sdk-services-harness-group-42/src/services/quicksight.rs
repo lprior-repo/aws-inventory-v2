@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateDataSet" | "create_data_set" => op_create_data_set::invoke(context, input).await,
-        "CreateDataSource" | "create_data_source" => op_create_data_source::invoke(context, input).await,
-        "CreateGroup" | "create_group" => op_create_group::invoke(context, input).await,
-        "CreateRefreshSchedule" | "create_refresh_schedule" => op_create_refresh_schedule::invoke(context, input).await,
+        "CreateDataSet" | "create_data_set" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_data_set::invoke(context, input)); future.await }
+        "CreateDataSource" | "create_data_source" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_data_source::invoke(context, input)); future.await }
+        "CreateGroup" | "create_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_group::invoke(context, input)); future.await }
+        "CreateRefreshSchedule" | "create_refresh_schedule" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_refresh_schedule::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "quicksight"))),
     }
 }

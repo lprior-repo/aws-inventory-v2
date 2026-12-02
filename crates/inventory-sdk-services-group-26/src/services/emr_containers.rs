@@ -25,8 +25,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListSecurityConfigurations" | "list_security_configurations" => op_list_security_configurations::invoke(context, input).await,
-        "ListVirtualClusters" | "list_virtual_clusters" => op_list_virtual_clusters::invoke(context, input).await,
+        "ListSecurityConfigurations" | "list_security_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_security_configurations::invoke(context, input)); future.await }
+        "ListVirtualClusters" | "list_virtual_clusters" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_virtual_clusters::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "emr-containers"))),
     }
 }

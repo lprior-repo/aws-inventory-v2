@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListAssets" | "list_assets" => op_list_assets::invoke(context, input).await,
-        "ListPackagingConfigurations" | "list_packaging_configurations" => op_list_packaging_configurations::invoke(context, input).await,
-        "ListPackagingGroups" | "list_packaging_groups" => op_list_packaging_groups::invoke(context, input).await,
+        "ListAssets" | "list_assets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_assets::invoke(context, input)); future.await }
+        "ListPackagingConfigurations" | "list_packaging_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_packaging_configurations::invoke(context, input)); future.await }
+        "ListPackagingGroups" | "list_packaging_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_packaging_groups::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "mediapackage-vod"))),
     }
 }

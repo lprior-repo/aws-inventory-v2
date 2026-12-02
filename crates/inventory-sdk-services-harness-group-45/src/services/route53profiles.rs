@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "AssociateProfile" | "associate_profile" => op_associate_profile::invoke(context, input).await,
-        "AssociateResourceToProfile" | "associate_resource_to_profile" => op_associate_resource_to_profile::invoke(context, input).await,
-        "CreateProfile" | "create_profile" => op_create_profile::invoke(context, input).await,
+        "AssociateProfile" | "associate_profile" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_associate_profile::invoke(context, input)); future.await }
+        "AssociateResourceToProfile" | "associate_resource_to_profile" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_associate_resource_to_profile::invoke(context, input)); future.await }
+        "CreateProfile" | "create_profile" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_profile::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "route53profiles"))),
     }
 }

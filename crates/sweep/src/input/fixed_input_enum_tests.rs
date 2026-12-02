@@ -177,18 +177,25 @@ fn invoke_input(bytes: &[u8]) -> Result<Value, Failure> {
     Ok(merge_input_value(&base, &[])?)
 }
 
-fn field_of(value: &Value, id: u32) -> Result<&Value, Failure> {
+fn fixture_field_id(name: &str) -> Result<u32, Failure> {
+    smithy::Registry::parse(REGISTRY)?
+        .id(name)
+        .map(|id| id.value())
+        .ok_or_else(|| -> Failure { format!("fixture field {name} absent").into() })
+}
+
+fn field_of<'a>(value: &'a Value, name: &str) -> Result<&'a Value, Failure> {
     match value {
         Value::Map(fields) => fields
-            .get(&Key::Field(FieldId::new(id)?))
+            .get(&Key::Field(FieldId::new(fixture_field_id(name)?)?))
             .ok_or_else(|| "field absent".into()),
         _ => Err("map absent".into()),
     }
 }
 
 /// Field `field` of the first `Filters` entry in the invoke input.
-fn filter_input(input: &Value, field: u32) -> Result<&Value, Failure> {
-    let Value::List(filters) = field_of(input, 3)? else {
+fn filter_input<'a>(input: &'a Value, field: &str) -> Result<&'a Value, Failure> {
+    let Value::List(filters) = field_of(input, "Filters")? else {
         return Err("Filters list absent".into());
     };
     field_of(filters.first().ok_or("first filter absent")?, field)
@@ -228,13 +235,14 @@ fn reseal(root: &mut Value) -> TestResult {
 }
 
 /// The fixture's `Filters` binding inside the catalog's extension tree.
-fn literal_mut(root: &mut Value, input: u32) -> ValueResult<'_> {
+fn literal_mut<'a>(root: &'a mut Value, input_name: &str) -> ValueResult<'a> {
     let plans = field_mut(field_mut(root, 60_000)?, 2)?;
     let bindings = field_mut(first_mut(plans)?, 7)?;
     let Value::List(bindings) = bindings else {
         return Err("bindings missing".into());
     };
     let path_key = Key::Field(FieldId::new(1)?);
+    let input = fixture_field_id(input_name)?;
     let binding = bindings
         .iter_mut()
         .find(|binding| match binding {
@@ -247,11 +255,14 @@ fn literal_mut(root: &mut Value, input: u32) -> ValueResult<'_> {
     field_mut(binding, 3)
 }
 
-fn filter_field(root: &mut Value, field: u32) -> ValueResult<'_> {
-    let Value::List(filters) = literal_mut(root, 3)? else {
+fn filter_field<'a>(root: &'a mut Value, field: &str) -> ValueResult<'a> {
+    let Value::List(filters) = literal_mut(root, "Filters")? else {
         return Err("Filters list absent".into());
     };
-    field_mut(filters.first_mut().ok_or("first filter absent")?, field)
+    field_mut(
+        filters.first_mut().ok_or("first filter absent")?,
+        fixture_field_id(field)?,
+    )
 }
 
 fn reject_resealed(bytes: &[u8], change: impl FnOnce(&mut Value) -> TestResult) -> TestResult {
@@ -346,35 +357,35 @@ fn given_valid_enums_when_scalar_and_aggregate_literals_are_resealed_then_forged
     for (name, field, source, expected, forged) in [
         (
             "Engine",
-            2,
+            "Engine",
             FixedValue::String("neptune".into()),
             Value::Text("neptune".into()),
             Value::Text("unknown".into()),
         ),
         (
             "Mode",
-            8,
+            "Mode",
             FixedValue::Integer(1),
             Value::Int(1),
             Value::Int(6),
         ),
         (
             "Legacy",
-            7,
+            "Legacy",
             FixedValue::String("owned".into()),
             Value::Text("owned".into()),
             Value::Text("other".into()),
         ),
         (
             "Items",
-            5,
+            "Items",
             FixedValue::list([FixedValue::Integer(1), FixedValue::Integer(7)]),
             Value::List(vec![Value::Int(1), Value::Int(7)]),
             Value::List(vec![Value::Int(6)]),
         ),
         (
             "Attributes",
-            1,
+            "Attributes",
             FixedValue::map([("owner", FixedValue::Integer(1))])?,
             Value::Map(BTreeMap::from([(Key::Name("owner".into()), Value::Int(1))])),
             Value::Map(BTreeMap::from([(Key::Name("owner".into()), Value::Int(6))])),
@@ -397,11 +408,11 @@ fn given_string_enum_list_when_valid_input_is_signed_then_resealed_unknown_eleme
     let bytes = compiled(filters("neptune")?)?;
     let input = invoke_input(&bytes)?;
     assert_eq!(
-        filter_input(&input, 16)?,
+        filter_input(&input, "Values")?,
         &Value::List(vec![Value::Text("neptune".into())])
     );
     reject_resealed(&bytes, |root| {
-        *filter_field(root, 16)? = Value::List(vec![Value::Text("not-a-wire-enum".into())]);
+        *filter_field(root, "Values")? = Value::List(vec![Value::Text("not-a-wire-enum".into())]);
         Ok(())
     })
 }
@@ -412,14 +423,14 @@ fn given_enum_map_keys_when_valid_input_is_signed_then_resealed_unknown_keys_are
     let bytes = compiled(filters("neptune")?)?;
     let input = invoke_input(&bytes)?;
     assert_eq!(
-        field_of(&input, 1)?,
+        field_of(&input, "Attributes")?,
         &Value::Map(BTreeMap::from([(
             Key::Name("owner".into()),
             Value::Text("inventory".into()),
         )]))
     );
     reject_resealed(&bytes, |root| {
-        *literal_mut(root, 1)? = Value::Map(BTreeMap::from([(
+        *literal_mut(root, "Attributes")? = Value::Map(BTreeMap::from([(
             Key::Name("not-an-owner".into()),
             Value::Text("inventory".into()),
         )]));
@@ -430,7 +441,7 @@ fn given_enum_map_keys_when_valid_input_is_signed_then_resealed_unknown_keys_are
         FixedValue::map([("owner", FixedValue::Integer(1))])?,
     )?)?;
     reject_resealed(&bytes, |root| {
-        *filter_field(root, 1)? = Value::Map(BTreeMap::from([(
+        *filter_field(root, "Attributes")? = Value::Map(BTreeMap::from([(
             Key::Name("not-an-owner".into()),
             Value::Int(1),
         )]));
@@ -450,7 +461,7 @@ fn given_legacy_enum_domain_deletion_when_both_receipts_are_resealed_then_only_u
         RuntimeCatalog::from_bytes(&Record::encode(&root)?.into_bytes()),
         Err(RuntimeCatalogError::Capability)
     ));
-    *filter_field(&mut root, 7)? = Value::Text("not-a-legacy-wire-enum".into());
+    *filter_field(&mut root, "Legacy")? = Value::Text("not-a-legacy-wire-enum".into());
     reseal(&mut root)?;
     assert!(matches!(
         RuntimeCatalog::from_bytes(&Record::encode(&root)?.into_bytes()),
@@ -651,7 +662,7 @@ mod metadata {
     -> TestResult {
         let bytes = compiled(with_field("Label", FixedValue::String("ok-7".into()))?)?;
         let input = invoke_input(&bytes)?;
-        assert_eq!(filter_input(&input, 6)?, &Value::Text("ok-7".into()));
+        assert_eq!(filter_input(&input, "Label")?, &Value::Text("ok-7".into()));
         let root = change_shape_and_reseal_models(bytes, "Label", |shape| {
             assert_eq!(
                 field_mut(shape, CatalogKey::EnumValues.field()?.value())?,
@@ -662,7 +673,11 @@ mod metadata {
                 .ok_or("marker absent")?;
             Ok(())
         })?;
-        rejected(&Record::encode(&root)?.into_bytes());
+        let bytes = Record::encode(&root)?.into_bytes();
+        assert!(matches!(
+            RuntimeCatalog::from_bytes(&bytes),
+            Err(RuntimeCatalogError::Capability)
+        ));
         Ok(())
     }
 }

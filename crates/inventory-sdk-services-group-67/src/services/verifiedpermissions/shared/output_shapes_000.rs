@@ -267,6 +267,7 @@ pub(crate) fn convert_shape_0018(value: &aws_sdk_verifiedpermissions::types::Ent
     Ok(inventory_core::record::Value::Map(fields))
 }
 
+#[expect(deprecated, reason = "AWS marks this API deprecated; inventory still exercises it")]
 pub(crate) fn convert_shape_0019(value: &aws_sdk_verifiedpermissions::types::IdentitySourceDetails, depth: usize, exclusions: &inventory_core::record::MemberExclusions, excluded_fields: &[u32]) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
@@ -292,6 +293,7 @@ pub(crate) fn convert_shape_0019(value: &aws_sdk_verifiedpermissions::types::Ide
     Ok(inventory_core::record::Value::Map(fields))
 }
 
+#[expect(deprecated, reason = "AWS marks this API deprecated; inventory still exercises it")]
 pub(crate) fn convert_shape_0020(value: &aws_sdk_verifiedpermissions::types::IdentitySourceItem, depth: usize, exclusions: &inventory_core::record::MemberExclusions, excluded_fields: &[u32]) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
@@ -334,6 +336,7 @@ pub(crate) fn convert_shape_0020(value: &aws_sdk_verifiedpermissions::types::Ide
     Ok(inventory_core::record::Value::Map(fields))
 }
 
+#[expect(deprecated, reason = "AWS marks this API deprecated; inventory still exercises it")]
 pub(crate) fn convert_shape_0021(value: &aws_sdk_verifiedpermissions::types::IdentitySourceItemDetails, depth: usize, exclusions: &inventory_core::record::MemberExclusions, excluded_fields: &[u32]) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));

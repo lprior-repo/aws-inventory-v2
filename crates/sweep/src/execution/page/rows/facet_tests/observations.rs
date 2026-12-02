@@ -1,4 +1,3 @@
-use crate::sdk_test_support::production_fields;
 use inventory_core::record::{Key, Record};
 
 use super::*;
@@ -193,25 +192,25 @@ fn given_named_kind_when_owned_row_is_assembled_then_nonempty_name_matches_legac
 }
 
 fn named_portal_rows(plan: &CallablePlan<'_>) -> TestResult<Vec<Record>> {
-    let fields = production_fields()?;
+    let fields = catalog_tool::smithy::Registry::parse(fixture::FIELDS)?;
     let portal = Value::Map(BTreeMap::from([
         (
-            production_key(&fields, "portalArn")?,
+            fixture_key(&fields, "portalArn")?,
             Value::Text(PORTAL.to_owned()),
         ),
         (
-            production_key(&fields, "displayName")?,
+            fixture_key(&fields, "displayName")?,
             Value::Text("owned portal".to_owned()),
         ),
     ]));
     let response = Record::encode(&Value::Map(BTreeMap::from([(
-        production_key(&fields, "portals")?,
+        fixture_key(&fields, "portals")?,
         Value::List(vec![portal]),
     )])))?;
     Ok(record::item_records(&response, plan.items())?)
 }
 
-fn production_key(fields: &catalog_tool::smithy::Registry, name: &str) -> TestResult<Key> {
+fn fixture_key(fields: &catalog_tool::smithy::Registry, name: &str) -> TestResult<Key> {
     fields
         .id(name)
         .map(Key::Field)

@@ -35,13 +35,13 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetApplication" | "get_application" => op_get_application::invoke(context, input).await,
-        "GetDeploymentConfig" | "get_deployment_config" => op_get_deployment_config::invoke(context, input).await,
-        "ListApplications" | "list_applications" => op_list_applications::invoke(context, input).await,
-        "ListDeploymentConfigs" | "list_deployment_configs" => op_list_deployment_configs::invoke(context, input).await,
-        "ListDeploymentGroups" | "list_deployment_groups" => op_list_deployment_groups::invoke(context, input).await,
-        "ListDeployments" | "list_deployments" => op_list_deployments::invoke(context, input).await,
-        "ListOnPremisesInstances" | "list_on_premises_instances" => op_list_on_premises_instances::invoke(context, input).await,
+        "GetApplication" | "get_application" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_application::invoke(context, input)); future.await }
+        "GetDeploymentConfig" | "get_deployment_config" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_deployment_config::invoke(context, input)); future.await }
+        "ListApplications" | "list_applications" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_applications::invoke(context, input)); future.await }
+        "ListDeploymentConfigs" | "list_deployment_configs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_deployment_configs::invoke(context, input)); future.await }
+        "ListDeploymentGroups" | "list_deployment_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_deployment_groups::invoke(context, input)); future.await }
+        "ListDeployments" | "list_deployments" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_deployments::invoke(context, input)); future.await }
+        "ListOnPremisesInstances" | "list_on_premises_instances" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_on_premises_instances::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "codedeploy"))),
     }
 }

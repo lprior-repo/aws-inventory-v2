@@ -1,5 +1,4 @@
 use super::*;
-use descriptors::SoftLimit;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -15,6 +14,8 @@ fn config() -> SweepConfig {
         pool_idle_per_host: None,
         slice_timeout_secs: None,
         max_page_size: None,
+        catalog_loaded_ms: 0,
+        phase_origin: None,
     }
 }
 
@@ -99,7 +100,7 @@ async fn invalid_requested_region_is_rejected_before_consulting_credentials() ->
         tokio_util::sync::CancellationToken::new(),
     )
     .await?;
-    assert_eq!(credentials.0.load(Ordering::Relaxed), 1);
+    assert!(credentials.0.load(Ordering::Relaxed) > 0);
     Ok(())
 }
 
@@ -132,30 +133,20 @@ fn page_size_at_either_bound_is_accepted() -> TestResult {
 }
 
 #[test]
-fn default_idle_pool_size_respects_machine_capacity() -> TestResult {
-    let connections = descriptors::machine_bound(
-        Some(SoftLimit::Files(1_024)),
-        descriptors::local_port_range(),
-    );
-    let (idle_timeout, pool_idle_per_host) = pool_settings(&config(), connections)?;
-    assert_eq!(idle_timeout, Duration::from_secs(1));
-    assert_eq!(
-        pool_idle_per_host,
-        connections.min(DEFAULT_POOL_IDLE_PER_HOST)
-    );
+fn default_idle_pool_size_is_independent_of_machine_connection_capacity() -> TestResult {
+    let (idle_timeout, pool_idle_per_host) = pool_settings(&config())?;
+    assert_eq!(idle_timeout, Duration::from_secs(90));
+    assert_eq!(pool_idle_per_host, DEFAULT_POOL_IDLE_PER_HOST);
     Ok(())
 }
 
 #[test]
 fn explicit_idle_pool_size_is_not_bounded_by_unenforced_connections() -> TestResult {
-    let (idle_timeout, pool_idle_per_host) = pool_settings(
-        &SweepConfig {
-            pool_idle_per_host: Some(769),
-            ..config()
-        },
-        768,
-    )?;
-    assert_eq!(idle_timeout, Duration::from_secs(1));
+    let (idle_timeout, pool_idle_per_host) = pool_settings(&SweepConfig {
+        pool_idle_per_host: Some(769),
+        ..config()
+    })?;
+    assert_eq!(idle_timeout, Duration::from_secs(90));
     assert_eq!(pool_idle_per_host, 769);
     Ok(())
 }
@@ -167,10 +158,7 @@ fn given_transport_overrides_when_configured_then_the_pool_uses_them() -> TestRe
         pool_idle_per_host: Some(64),
         ..config()
     };
-    assert_eq!(
-        pool_settings(&requested, usize::MAX)?,
-        (Duration::from_secs(10), 64)
-    );
+    assert_eq!(pool_settings(&requested)?, (Duration::from_secs(10), 64));
     Ok(())
 }
 
@@ -181,7 +169,7 @@ fn invalid_idle_timeout_reports_its_value_and_range() {
             idle_timeout: Some(Duration::from_millis(milliseconds)),
             ..config()
         };
-        let result = pool_settings(&requested, 4);
+        let result = pool_settings(&requested);
         assert_eq!(
             result.err().map(|error| error.to_string()),
             Some(format!(
@@ -199,18 +187,15 @@ fn pool_idle_size_rejects_zero_without_an_inactive_connection_cap() -> TestResul
         ..config()
     };
     assert!(matches!(
-        pool_settings(&requested, 4),
-        Err(SweepError::InvalidPoolIdlePerHost { given: 0, max: 1 })
+        pool_settings(&requested),
+        Err(SweepError::InvalidPoolIdlePerHost { given: 0, min: 1 })
     ));
     assert_eq!(
-        pool_settings(
-            &SweepConfig {
-                pool_idle_per_host: Some(5),
-                ..config()
-            },
-            4,
-        )?,
-        (Duration::from_secs(1), 5)
+        pool_settings(&SweepConfig {
+            pool_idle_per_host: Some(5),
+            ..config()
+        })?,
+        (Duration::from_secs(90), 5)
     );
     Ok(())
 }

@@ -41,16 +41,16 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeMesh" | "describe_mesh" => op_describe_mesh::invoke(context, input).await,
-        "DescribeVirtualRouter" | "describe_virtual_router" => op_describe_virtual_router::invoke(context, input).await,
-        "DescribeVirtualService" | "describe_virtual_service" => op_describe_virtual_service::invoke(context, input).await,
-        "ListGatewayRoutes" | "list_gateway_routes" => op_list_gateway_routes::invoke(context, input).await,
-        "ListMeshes" | "list_meshes" => op_list_meshes::invoke(context, input).await,
-        "ListRoutes" | "list_routes" => op_list_routes::invoke(context, input).await,
-        "ListVirtualGateways" | "list_virtual_gateways" => op_list_virtual_gateways::invoke(context, input).await,
-        "ListVirtualNodes" | "list_virtual_nodes" => op_list_virtual_nodes::invoke(context, input).await,
-        "ListVirtualRouters" | "list_virtual_routers" => op_list_virtual_routers::invoke(context, input).await,
-        "ListVirtualServices" | "list_virtual_services" => op_list_virtual_services::invoke(context, input).await,
+        "DescribeMesh" | "describe_mesh" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_mesh::invoke(context, input)); future.await }
+        "DescribeVirtualRouter" | "describe_virtual_router" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_virtual_router::invoke(context, input)); future.await }
+        "DescribeVirtualService" | "describe_virtual_service" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_virtual_service::invoke(context, input)); future.await }
+        "ListGatewayRoutes" | "list_gateway_routes" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_gateway_routes::invoke(context, input)); future.await }
+        "ListMeshes" | "list_meshes" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_meshes::invoke(context, input)); future.await }
+        "ListRoutes" | "list_routes" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_routes::invoke(context, input)); future.await }
+        "ListVirtualGateways" | "list_virtual_gateways" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_virtual_gateways::invoke(context, input)); future.await }
+        "ListVirtualNodes" | "list_virtual_nodes" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_virtual_nodes::invoke(context, input)); future.await }
+        "ListVirtualRouters" | "list_virtual_routers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_virtual_routers::invoke(context, input)); future.await }
+        "ListVirtualServices" | "list_virtual_services" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_virtual_services::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "app-mesh"))),
     }
 }

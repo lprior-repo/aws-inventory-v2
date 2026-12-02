@@ -4,7 +4,7 @@ mod scenarios;
 use checks::verify_catalog;
 use consumption::consume;
 
-use super::{TestResult, compile, cursor::Cursor, decode};
+use super::{TestResult, compile, cursor::Cursor, fixture_record};
 use crate::{execution::page::child, input, record};
 use inventory_core::{
     catalog::runtime::{CallablePlan, RuntimeCatalog},

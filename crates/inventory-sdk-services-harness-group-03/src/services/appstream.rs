@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateAppBlock" | "create_app_block" => op_create_app_block::invoke(context, input).await,
-        "CreateAppBlockBuilder" | "create_app_block_builder" => op_create_app_block_builder::invoke(context, input).await,
-        "CreateApplication" | "create_application" => op_create_application::invoke(context, input).await,
-        "CreateFleet" | "create_fleet" => op_create_fleet::invoke(context, input).await,
-        "CreateStack" | "create_stack" => op_create_stack::invoke(context, input).await,
-        "CreateUsageReportSubscription" | "create_usage_report_subscription" => op_create_usage_report_subscription::invoke(context, input).await,
+        "CreateAppBlock" | "create_app_block" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_app_block::invoke(context, input)); future.await }
+        "CreateAppBlockBuilder" | "create_app_block_builder" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_app_block_builder::invoke(context, input)); future.await }
+        "CreateApplication" | "create_application" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_application::invoke(context, input)); future.await }
+        "CreateFleet" | "create_fleet" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_fleet::invoke(context, input)); future.await }
+        "CreateStack" | "create_stack" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_stack::invoke(context, input)); future.await }
+        "CreateUsageReportSubscription" | "create_usage_report_subscription" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_usage_report_subscription::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "appstream"))),
     }
 }

@@ -43,17 +43,17 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeAccelerator" | "describe_accelerator" => op_describe_accelerator::invoke(context, input).await,
-        "ListAccelerators" | "list_accelerators" => op_list_accelerators::invoke(context, input).await,
-        "ListByoipCidrs" | "list_byoip_cidrs" => op_list_byoip_cidrs::invoke(context, input).await,
-        "ListCrossAccountAttachments" | "list_cross_account_attachments" => op_list_cross_account_attachments::invoke(context, input).await,
-        "ListCustomRoutingAccelerators" | "list_custom_routing_accelerators" => op_list_custom_routing_accelerators::invoke(context, input).await,
-        "ListCustomRoutingEndpointGroups" | "list_custom_routing_endpoint_groups" => op_list_custom_routing_endpoint_groups::invoke(context, input).await,
-        "ListCustomRoutingListeners" | "list_custom_routing_listeners" => op_list_custom_routing_listeners::invoke(context, input).await,
-        "ListCustomRoutingPortMappings" | "list_custom_routing_port_mappings" => op_list_custom_routing_port_mappings::invoke(context, input).await,
-        "ListEndpointGroups" | "list_endpoint_groups" => op_list_endpoint_groups::invoke(context, input).await,
-        "ListListeners" | "list_listeners" => op_list_listeners::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
+        "DescribeAccelerator" | "describe_accelerator" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_accelerator::invoke(context, input)); future.await }
+        "ListAccelerators" | "list_accelerators" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_accelerators::invoke(context, input)); future.await }
+        "ListByoipCidrs" | "list_byoip_cidrs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_byoip_cidrs::invoke(context, input)); future.await }
+        "ListCrossAccountAttachments" | "list_cross_account_attachments" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_cross_account_attachments::invoke(context, input)); future.await }
+        "ListCustomRoutingAccelerators" | "list_custom_routing_accelerators" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_custom_routing_accelerators::invoke(context, input)); future.await }
+        "ListCustomRoutingEndpointGroups" | "list_custom_routing_endpoint_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_custom_routing_endpoint_groups::invoke(context, input)); future.await }
+        "ListCustomRoutingListeners" | "list_custom_routing_listeners" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_custom_routing_listeners::invoke(context, input)); future.await }
+        "ListCustomRoutingPortMappings" | "list_custom_routing_port_mappings" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_custom_routing_port_mappings::invoke(context, input)); future.await }
+        "ListEndpointGroups" | "list_endpoint_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_endpoint_groups::invoke(context, input)); future.await }
+        "ListListeners" | "list_listeners" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_listeners::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "global-accelerator"))),
     }
 }

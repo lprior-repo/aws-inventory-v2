@@ -10,11 +10,11 @@ inventory-core.workspace = true
 inventory-sdk-runtime = { path = "../sdk-runtime" }
 aws-smithy-types = "1"
 num-traits = "0.2"
-aws-sdk-b2bi = { version = "=1.130.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-backup = { version = "=1.139.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-backupgateway = { version = "=1.126.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-backupsearch = { version = "=1.72.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-batch = { version = "=1.142.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-b2bi = { version = "=1.130.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-backup = { version = "=1.139.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-backupgateway = { version = "=1.126.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-backupsearch = { version = "=1.72.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-batch = { version = "=1.142.0", default-features = false, features = ["rt-tokio"] }
 
 [lints]
 workspace = true

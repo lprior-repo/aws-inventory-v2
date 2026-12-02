@@ -9,6 +9,7 @@ pub(crate) struct SdkOperation {
     pub(crate) module: String,
     pub(crate) input_type: String,
     pub(crate) output_type: String,
+    pub(crate) deprecated: bool,
 }
 
 pub(crate) fn sdk_operations(
@@ -49,6 +50,7 @@ fn read_client_operation(
     let Some((name, method, module)) = parse_client_operation(&source) else {
         return Ok(None);
     };
+    let deprecated = client_method_is_deprecated(&source, &method);
     let operation_path = sdk_root.join("src/operation").join(format!("{module}.rs"));
     let operation_source =
         fs::read_to_string(&operation_path).map_err(|source| io_error(&operation_path, source))?;
@@ -60,6 +62,7 @@ fn read_client_operation(
             module,
             input_type,
             output_type,
+            deprecated,
         },
     )))
 }
@@ -83,6 +86,35 @@ fn parse_client_operation(source: &str) -> Option<(String, String, String)> {
         .split_once('(')?
         .0;
     Some((name.to_owned(), method.to_owned(), module.to_owned()))
+}
+
+fn client_method_is_deprecated(source: &str, method: &str) -> bool {
+    syn::parse_file(source).ok().is_some_and(|file| {
+        file.items.iter().any(|item| {
+            let syn::Item::Impl(item) = item else {
+                return false;
+            };
+            let is_client = match item.self_ty.as_ref() {
+                syn::Type::Path(path) => path
+                    .path
+                    .segments
+                    .last()
+                    .is_some_and(|segment| segment.ident == "Client"),
+                _ => false,
+            };
+            is_client
+                && item.items.iter().any(|item| match item {
+                    syn::ImplItem::Fn(method_item) => {
+                        method_item.sig.ident == method
+                            && method_item
+                                .attrs
+                                .iter()
+                                .any(|attribute| attribute.path().is_ident("deprecated"))
+                    }
+                    _ => false,
+                })
+        })
+    })
 }
 
 /// The input and output types an operation module declares in its `orchestrate` signature
@@ -184,5 +216,30 @@ mod tests {
             assert_eq!((bound.0.as_str(), bound.1.as_str()), (input, output));
         }
         Ok(())
+    }
+    #[test]
+    fn client_deprecation_is_read_from_the_operation_method_attribute() {
+        assert!(client_method_is_deprecated(
+            "impl Client { #[deprecated(note = \"old API\")] pub fn old_api(&self) {} pub fn current(&self) {} }",
+            "old_api"
+        ));
+        assert!(!client_method_is_deprecated(
+            "impl Client { #[deprecated] pub fn old_api(&self) {} pub fn current(&self) {} }",
+            "current"
+        ));
+    }
+
+    #[test]
+    fn client_deprecation_detection_handles_generic_client_methods() {
+        let source = "impl Client {
+            #[deprecated(note = \"old API\")]
+            pub fn old_api<'a>(&'a self) {}
+        }
+        impl Other {
+            #[deprecated]
+            pub fn current(&self) {}
+        }";
+        assert!(client_method_is_deprecated(source, "old_api"));
+        assert!(!client_method_is_deprecated(source, "current"));
     }
 }

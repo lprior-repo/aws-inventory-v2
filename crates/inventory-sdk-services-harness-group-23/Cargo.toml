@@ -10,11 +10,11 @@ inventory-core.workspace = true
 inventory-sdk-runtime = { path = "../sdk-runtime" }
 aws-smithy-types = "1"
 num-traits = "0.2"
-aws-sdk-fsx = { version = "=1.139.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-gamelift = { version = "=1.141.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-gameliftstreams = { version = "=1.73.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-glacier = { version = "=1.125.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-globalaccelerator = { version = "=1.126.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-fsx = { version = "=1.139.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-gamelift = { version = "=1.141.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-gameliftstreams = { version = "=1.73.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-glacier = { version = "=1.125.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-globalaccelerator = { version = "=1.126.0", default-features = false, features = ["rt-tokio"] }
 
 [lints]
 workspace = true

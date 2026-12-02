@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateCluster" | "create_cluster" => op_create_cluster::invoke(context, input).await,
-        "CreateControlPanel" | "create_control_panel" => op_create_control_panel::invoke(context, input).await,
-        "CreateRoutingControl" | "create_routing_control" => op_create_routing_control::invoke(context, input).await,
-        "CreateSafetyRule" | "create_safety_rule" => op_create_safety_rule::invoke(context, input).await,
+        "CreateCluster" | "create_cluster" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_cluster::invoke(context, input)); future.await }
+        "CreateControlPanel" | "create_control_panel" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_control_panel::invoke(context, input)); future.await }
+        "CreateRoutingControl" | "create_routing_control" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_routing_control::invoke(context, input)); future.await }
+        "CreateSafetyRule" | "create_safety_rule" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_safety_rule::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "route53-recovery-control-config"))),
     }
 }

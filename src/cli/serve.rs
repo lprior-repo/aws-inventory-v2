@@ -52,13 +52,13 @@ pub struct ServeArgs {
     #[arg(
         long,
         env = "INVENTORY_SWEEP_IDLE_TIMEOUT_MS",
-        help = "Idle lifetime for pooled connections in milliseconds (default: 1000)"
+        help = "Idle lifetime for pooled connections in milliseconds (default: 90000)"
     )]
     pub idle_timeout_ms: Option<u64>,
     #[arg(
         long,
         env = "INVENTORY_SWEEP_POOL_IDLE_PER_HOST",
-        help = "Idle connections per endpoint (default: the connection limit, up to 8)"
+        help = "Idle connections per endpoint (default: the connection limit, up to 16)"
     )]
     pub pool_idle_per_host: Option<usize>,
 }

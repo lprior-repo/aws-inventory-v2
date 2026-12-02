@@ -73,32 +73,32 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetAnycastIpList" | "get_anycast_ip_list" => op_get_anycast_ip_list::invoke(context, input).await,
-        "GetConnectionGroup" | "get_connection_group" => op_get_connection_group::invoke(context, input).await,
-        "GetDistribution" | "get_distribution" => op_get_distribution::invoke(context, input).await,
-        "GetStreamingDistribution" | "get_streaming_distribution" => op_get_streaming_distribution::invoke(context, input).await,
-        "GetTrustStore" | "get_trust_store" => op_get_trust_store::invoke(context, input).await,
-        "GetVpcOrigin" | "get_vpc_origin" => op_get_vpc_origin::invoke(context, input).await,
-        "ListAnycastIpLists" | "list_anycast_ip_lists" => op_list_anycast_ip_lists::invoke(context, input).await,
-        "ListCachePolicies" | "list_cache_policies" => op_list_cache_policies::invoke(context, input).await,
-        "ListCloudFrontOriginAccessIdentities" | "list_cloud_front_origin_access_identities" => op_list_cloud_front_origin_access_identities::invoke(context, input).await,
-        "ListConnectionFunctions" | "list_connection_functions" => op_list_connection_functions::invoke(context, input).await,
-        "ListConnectionGroups" | "list_connection_groups" => op_list_connection_groups::invoke(context, input).await,
-        "ListContinuousDeploymentPolicies" | "list_continuous_deployment_policies" => op_list_continuous_deployment_policies::invoke(context, input).await,
-        "ListDistributionTenants" | "list_distribution_tenants" => op_list_distribution_tenants::invoke(context, input).await,
-        "ListDistributions" | "list_distributions" => op_list_distributions::invoke(context, input).await,
-        "ListFieldLevelEncryptionConfigs" | "list_field_level_encryption_configs" => op_list_field_level_encryption_configs::invoke(context, input).await,
-        "ListFieldLevelEncryptionProfiles" | "list_field_level_encryption_profiles" => op_list_field_level_encryption_profiles::invoke(context, input).await,
-        "ListFunctions" | "list_functions" => op_list_functions::invoke(context, input).await,
-        "ListKeyGroups" | "list_key_groups" => op_list_key_groups::invoke(context, input).await,
-        "ListKeyValueStores" | "list_key_value_stores" => op_list_key_value_stores::invoke(context, input).await,
-        "ListOriginAccessControls" | "list_origin_access_controls" => op_list_origin_access_controls::invoke(context, input).await,
-        "ListOriginRequestPolicies" | "list_origin_request_policies" => op_list_origin_request_policies::invoke(context, input).await,
-        "ListRealtimeLogConfigs" | "list_realtime_log_configs" => op_list_realtime_log_configs::invoke(context, input).await,
-        "ListResponseHeadersPolicies" | "list_response_headers_policies" => op_list_response_headers_policies::invoke(context, input).await,
-        "ListStreamingDistributions" | "list_streaming_distributions" => op_list_streaming_distributions::invoke(context, input).await,
-        "ListTrustStores" | "list_trust_stores" => op_list_trust_stores::invoke(context, input).await,
-        "ListVpcOrigins" | "list_vpc_origins" => op_list_vpc_origins::invoke(context, input).await,
+        "GetAnycastIpList" | "get_anycast_ip_list" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_anycast_ip_list::invoke(context, input)); future.await }
+        "GetConnectionGroup" | "get_connection_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_connection_group::invoke(context, input)); future.await }
+        "GetDistribution" | "get_distribution" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_distribution::invoke(context, input)); future.await }
+        "GetStreamingDistribution" | "get_streaming_distribution" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_streaming_distribution::invoke(context, input)); future.await }
+        "GetTrustStore" | "get_trust_store" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_trust_store::invoke(context, input)); future.await }
+        "GetVpcOrigin" | "get_vpc_origin" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_vpc_origin::invoke(context, input)); future.await }
+        "ListAnycastIpLists" | "list_anycast_ip_lists" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_anycast_ip_lists::invoke(context, input)); future.await }
+        "ListCachePolicies" | "list_cache_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_cache_policies::invoke(context, input)); future.await }
+        "ListCloudFrontOriginAccessIdentities" | "list_cloud_front_origin_access_identities" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_cloud_front_origin_access_identities::invoke(context, input)); future.await }
+        "ListConnectionFunctions" | "list_connection_functions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_connection_functions::invoke(context, input)); future.await }
+        "ListConnectionGroups" | "list_connection_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_connection_groups::invoke(context, input)); future.await }
+        "ListContinuousDeploymentPolicies" | "list_continuous_deployment_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_continuous_deployment_policies::invoke(context, input)); future.await }
+        "ListDistributionTenants" | "list_distribution_tenants" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_distribution_tenants::invoke(context, input)); future.await }
+        "ListDistributions" | "list_distributions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_distributions::invoke(context, input)); future.await }
+        "ListFieldLevelEncryptionConfigs" | "list_field_level_encryption_configs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_field_level_encryption_configs::invoke(context, input)); future.await }
+        "ListFieldLevelEncryptionProfiles" | "list_field_level_encryption_profiles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_field_level_encryption_profiles::invoke(context, input)); future.await }
+        "ListFunctions" | "list_functions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_functions::invoke(context, input)); future.await }
+        "ListKeyGroups" | "list_key_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_key_groups::invoke(context, input)); future.await }
+        "ListKeyValueStores" | "list_key_value_stores" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_key_value_stores::invoke(context, input)); future.await }
+        "ListOriginAccessControls" | "list_origin_access_controls" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_origin_access_controls::invoke(context, input)); future.await }
+        "ListOriginRequestPolicies" | "list_origin_request_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_origin_request_policies::invoke(context, input)); future.await }
+        "ListRealtimeLogConfigs" | "list_realtime_log_configs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_realtime_log_configs::invoke(context, input)); future.await }
+        "ListResponseHeadersPolicies" | "list_response_headers_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_response_headers_policies::invoke(context, input)); future.await }
+        "ListStreamingDistributions" | "list_streaming_distributions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_streaming_distributions::invoke(context, input)); future.await }
+        "ListTrustStores" | "list_trust_stores" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_trust_stores::invoke(context, input)); future.await }
+        "ListVpcOrigins" | "list_vpc_origins" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_vpc_origins::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "cloudfront"))),
     }
 }

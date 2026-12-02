@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateDomain" | "create_domain" => op_create_domain::invoke(context, input).await,
-        "CreateSpace" | "create_space" => op_create_space::invoke(context, input).await,
-        "CreateView" | "create_view" => op_create_view::invoke(context, input).await,
+        "CreateDomain" | "create_domain" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_domain::invoke(context, input)); future.await }
+        "CreateSpace" | "create_space" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_space::invoke(context, input)); future.await }
+        "CreateView" | "create_view" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_view::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "cloudwatchomni"))),
     }
 }

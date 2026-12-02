@@ -73,7 +73,7 @@ async fn pages(
             "{}|{}|{}|{}",
             plan.operation_name(),
             wire.uri().path(),
-            wire.uri().query().ok_or("missing query")?,
+            wire.uri().query().map_or("", |query| query),
             std::str::from_utf8(wire.body())?
         );
         assert!(

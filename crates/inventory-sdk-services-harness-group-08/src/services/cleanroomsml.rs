@@ -26,9 +26,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateAudienceModel" | "create_audience_model" => op_create_audience_model::invoke(context, input).await,
-        "CreateConfiguredModelAlgorithm" | "create_configured_model_algorithm" => op_create_configured_model_algorithm::invoke(context, input).await,
-        "CreateTrainingDataset" | "create_training_dataset" => op_create_training_dataset::invoke(context, input).await,
+        "CreateAudienceModel" | "create_audience_model" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_audience_model::invoke(context, input)); future.await }
+        "CreateConfiguredModelAlgorithm" | "create_configured_model_algorithm" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_configured_model_algorithm::invoke(context, input)); future.await }
+        "CreateTrainingDataset" | "create_training_dataset" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_training_dataset::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "cleanroomsml"))),
     }
 }

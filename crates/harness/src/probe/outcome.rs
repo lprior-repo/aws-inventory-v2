@@ -72,9 +72,18 @@ pub(super) fn schedule_detail(error: &SweepError) -> Result<String, fmt::Error> 
     Ok(detail.0)
 }
 
+fn is_response_decode_failure(error: &SweepError) -> bool {
+    matches!(
+        error,
+        SweepError::Api(ApiError::Permanent(message))
+            if message.starts_with("response decode failure:")
+    )
+}
+
 fn detail(plan: &CallablePlan<'_>, error: &SweepError) -> Result<String, fmt::Error> {
     let mut detail = Detail(String::new());
-    if matches!(error, SweepError::Record(_) | SweepError::Build(_))
+    if (matches!(error, SweepError::Record(_) | SweepError::Build(_))
+        || is_response_decode_failure(error))
         && let Some(shape) = output_shape(plan)
     {
         write!(detail, "shape={shape} ")?;
@@ -82,6 +91,7 @@ fn detail(plan: &CallablePlan<'_>, error: &SweepError) -> Result<String, fmt::Er
     write!(detail, "{error}")?;
     Ok(detail.0)
 }
+
 
 fn output_shape<'a>(plan: &'a CallablePlan<'_>) -> Option<&'a str> {
     match plan.operation().output().ok()? {
@@ -94,8 +104,13 @@ fn output_shape<'a>(plan: &'a CallablePlan<'_>) -> Option<&'a str> {
 fn class(error: &SweepError) -> &'static str {
     match error {
         SweepError::Record(_) | SweepError::Build(_) => "decode",
+        SweepError::Api(ApiError::Permanent(message))
+            if message.starts_with("response decode failure:") =>
+        {
+            "decode"
+        }
+        SweepError::Api(ApiError::EndpointAbsent) => "endpoint_absent",
         SweepError::Api(ApiError::Transient(_))
-        | SweepError::Api(ApiError::EndpointAbsent)
         | SweepError::Api(ApiError::RetryAfter {
             kind: RetryKind::Transient,
             ..

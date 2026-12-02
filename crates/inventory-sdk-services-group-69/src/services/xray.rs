@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetGroup" | "get_group" => op_get_group::invoke(context, input).await,
-        "GetGroups" | "get_groups" => op_get_groups::invoke(context, input).await,
-        "GetIndexingRules" | "get_indexing_rules" => op_get_indexing_rules::invoke(context, input).await,
-        "GetSamplingRules" | "get_sampling_rules" => op_get_sampling_rules::invoke(context, input).await,
-        "ListResourcePolicies" | "list_resource_policies" => op_list_resource_policies::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
+        "GetGroup" | "get_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_group::invoke(context, input)); future.await }
+        "GetGroups" | "get_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_groups::invoke(context, input)); future.await }
+        "GetIndexingRules" | "get_indexing_rules" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_indexing_rules::invoke(context, input)); future.await }
+        "GetSamplingRules" | "get_sampling_rules" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_sampling_rules::invoke(context, input)); future.await }
+        "ListResourcePolicies" | "list_resource_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_resource_policies::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "xray"))),
     }
 }

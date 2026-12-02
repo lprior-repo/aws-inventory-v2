@@ -24,8 +24,8 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateLocationAzureBlob" | "create_location_azure_blob" => op_create_location_azure_blob::invoke(context, input).await,
-        "CreateLocationS3" | "create_location_s3" => op_create_location_s3::invoke(context, input).await,
+        "CreateLocationAzureBlob" | "create_location_azure_blob" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_location_azure_blob::invoke(context, input)); future.await }
+        "CreateLocationS3" | "create_location_s3" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_location_s3::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "datasync"))),
     }
 }

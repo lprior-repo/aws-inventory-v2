@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "GetQueueAttributes" | "get_queue_attributes" => op_get_queue_attributes::invoke(context, input).await,
-        "ListQueueTags" | "list_queue_tags" => op_list_queue_tags::invoke(context, input).await,
-        "ListQueues" | "list_queues" => op_list_queues::invoke(context, input).await,
+        "GetQueueAttributes" | "get_queue_attributes" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_queue_attributes::invoke(context, input)); future.await }
+        "ListQueueTags" | "list_queue_tags" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_queue_tags::invoke(context, input)); future.await }
+        "ListQueues" | "list_queues" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_queues::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "sqs"))),
     }
 }

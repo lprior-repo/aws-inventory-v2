@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateAccelerator" | "create_accelerator" => op_create_accelerator::invoke(context, input).await,
-        "CreateEndpointGroup" | "create_endpoint_group" => op_create_endpoint_group::invoke(context, input).await,
-        "CreateListener" | "create_listener" => op_create_listener::invoke(context, input).await,
+        "CreateAccelerator" | "create_accelerator" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_accelerator::invoke(context, input)); future.await }
+        "CreateEndpointGroup" | "create_endpoint_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_endpoint_group::invoke(context, input)); future.await }
+        "CreateListener" | "create_listener" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_listener::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "global-accelerator"))),
     }
 }

@@ -35,13 +35,13 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListContainerAssociations" | "list_container_associations" => op_list_container_associations::invoke(context, input).await,
-        "ListFirewallPolicies" | "list_firewall_policies" => op_list_firewall_policies::invoke(context, input).await,
-        "ListFirewallPoliciesV2" | "list_firewall_policies_v2" => op_list_firewall_policies_v2::invoke(context, input).await,
-        "ListFirewalls" | "list_firewalls" => op_list_firewalls::invoke(context, input).await,
-        "ListRuleGroups" | "list_rule_groups" => op_list_rule_groups::invoke(context, input).await,
-        "ListTLSInspectionConfigurations" | "list_tls_inspection_configurations" => op_list_tls_inspection_configurations::invoke(context, input).await,
-        "ListVpcEndpointAssociations" | "list_vpc_endpoint_associations" => op_list_vpc_endpoint_associations::invoke(context, input).await,
+        "ListContainerAssociations" | "list_container_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_container_associations::invoke(context, input)); future.await }
+        "ListFirewallPolicies" | "list_firewall_policies" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_firewall_policies::invoke(context, input)); future.await }
+        "ListFirewallPoliciesV2" | "list_firewall_policies_v2" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_firewall_policies_v2::invoke(context, input)); future.await }
+        "ListFirewalls" | "list_firewalls" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_firewalls::invoke(context, input)); future.await }
+        "ListRuleGroups" | "list_rule_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_rule_groups::invoke(context, input)); future.await }
+        "ListTLSInspectionConfigurations" | "list_tls_inspection_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tls_inspection_configurations::invoke(context, input)); future.await }
+        "ListVpcEndpointAssociations" | "list_vpc_endpoint_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_vpc_endpoint_associations::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "network-firewall"))),
     }
 }

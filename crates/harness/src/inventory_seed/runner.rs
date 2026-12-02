@@ -39,17 +39,16 @@ pub async fn run_seed(
     config: SeedConfig,
     credentials: &Credentials,
 ) -> Result<TypedSeedOracle, SeedError> {
-    run_scenario(catalog, config, credentials, default_scenario()?).await
+    run_scenario(catalog, &config, credentials, default_scenario()?).await
 }
 
 pub async fn run_scenario(
     catalog: &RuntimeCatalog<'_>,
-    config: SeedConfig,
+    config: &SeedConfig,
     credentials: &Credentials,
     scenario: SeedScenario,
 ) -> Result<TypedSeedOracle, SeedError> {
-    let models = SeedModels::load(catalog, &scenario)?;
-    validate_dispatch(&models)?;
+    let models = preflight(catalog, &scenario)?;
     validate_oracle_plan(&models)?;
     let context = seed_context(&config, credentials).await?;
     execute_scenario(&models, &config, &context)
@@ -59,19 +58,33 @@ pub async fn run_scenario(
 
 pub async fn run_data_scenario(
     catalog: &RuntimeCatalog<'_>,
-    config: SeedConfig,
+    config: &SeedConfig,
     credentials: &Credentials,
     scenario: SeedScenario,
 ) -> Result<ScenarioSeedOracle, SeedError> {
-    let models = SeedModels::load(catalog, &scenario)?;
-    validate_dispatch(&models)?;
+    let models = preflight(catalog, &scenario)?;
     let context = seed_context(&config, credentials).await?;
     execute_scenario(&models, &config, &context)
         .await?
         .generic_oracle(&models.relationships)
 }
 
-const READ_ONLY_FLAG: u8 = 1;
+pub(super) fn preflight<'a>(
+    catalog: &RuntimeCatalog<'a>,
+    scenario: &SeedScenario,
+) -> Result<SeedModels<'a>, SeedError> {
+    if catalog.catalog().field_registry_digest() != inventory_sdk_services::FIELD_REGISTRY_DIGEST
+        || catalog.catalog().field_registry_digest()
+            != inventory_sdk_services_harness::FIELD_REGISTRY_DIGEST
+    {
+        return Err(SeedError::Invalid(
+            "runtime catalog and generated AWS SDK field registries do not match",
+        ));
+    }
+    let models = SeedModels::load(catalog, scenario)?;
+    validate_dispatch(&models)?;
+    Ok(models)
+}
 
 #[derive(Clone, Copy)]
 enum SeedDispatch {
@@ -92,8 +105,8 @@ fn dispatch_target(operation: SeedOperation<'_>) -> Result<SeedDispatch, SeedErr
     if inventory_sdk_services_harness::supports(service, name) {
         return Ok(SeedDispatch::Mutation);
     }
-    let read_only = operation.operation.flags()? & READ_ONLY_FLAG != 0;
-    if read_only && inventory_sdk_services::supports(service, name) {
+    // The generated read-only registry is the capability allowlist; Smithy flags are incomplete.
+    if inventory_sdk_services::supports(service, name) {
         return Ok(SeedDispatch::ReadOnly);
     }
     Err(SeedError::Invalid(
@@ -109,17 +122,26 @@ async fn seed_context(
         extra_ca_pem: Some(config.ca_bundle.clone()),
         ..HttpClientOptions::default()
     })?;
-    Ok(Context::new(ContextOptions {
-        region: aws_types::region::Region::new(config.region.as_str().to_owned()),
-        endpoint_url: Some(config.endpoint.clone()),
-        credentials_provider: SharedCredentialsProvider::new(credentials.clone()),
-        credential_scope: "harness-seed".into(),
-        timeout: Duration::from_secs(30),
-        max_body_bytes: DEFAULT_MAX_BODY_BYTES,
-        cancellation: CancellationToken::new(),
-        statistics: None,
-        http_client: Some(http_client),
-    })
+    let region = aws_types::region::Region::new(config.region.as_str().to_owned());
+    let credentials_provider = SharedCredentialsProvider::new(credentials.clone());
+    let sdk_config = aws_types::SdkConfig::builder()
+        .region(region.clone())
+        .credentials_provider(credentials_provider.clone())
+        .build();
+    Ok(Context::new(
+        ContextOptions {
+            region,
+            endpoint_url: Some(config.endpoint.clone()),
+            credentials_provider,
+            credential_scope: "harness-seed".into(),
+            timeout: Duration::from_secs(30),
+            max_body_bytes: DEFAULT_MAX_BODY_BYTES,
+            cancellation: CancellationToken::new(),
+            statistics: None,
+            http_client: Some(http_client),
+        },
+        sdk_config,
+    )
     .await?)
 }
 

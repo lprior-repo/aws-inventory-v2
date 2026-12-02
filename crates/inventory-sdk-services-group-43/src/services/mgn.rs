@@ -35,13 +35,13 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeLaunchConfigurationTemplates" | "describe_launch_configuration_templates" => op_describe_launch_configuration_templates::invoke(context, input).await,
-        "DescribeReplicationConfigurationTemplates" | "describe_replication_configuration_templates" => op_describe_replication_configuration_templates::invoke(context, input).await,
-        "DescribeSourceServers" | "describe_source_servers" => op_describe_source_servers::invoke(context, input).await,
-        "DescribeVcenterClients" | "describe_vcenter_clients" => op_describe_vcenter_clients::invoke(context, input).await,
-        "ListApplications" | "list_applications" => op_list_applications::invoke(context, input).await,
-        "ListConnectors" | "list_connectors" => op_list_connectors::invoke(context, input).await,
-        "ListWaves" | "list_waves" => op_list_waves::invoke(context, input).await,
+        "DescribeLaunchConfigurationTemplates" | "describe_launch_configuration_templates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_launch_configuration_templates::invoke(context, input)); future.await }
+        "DescribeReplicationConfigurationTemplates" | "describe_replication_configuration_templates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_replication_configuration_templates::invoke(context, input)); future.await }
+        "DescribeSourceServers" | "describe_source_servers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_source_servers::invoke(context, input)); future.await }
+        "DescribeVcenterClients" | "describe_vcenter_clients" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_vcenter_clients::invoke(context, input)); future.await }
+        "ListApplications" | "list_applications" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_applications::invoke(context, input)); future.await }
+        "ListConnectors" | "list_connectors" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_connectors::invoke(context, input)); future.await }
+        "ListWaves" | "list_waves" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_waves::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "mgn"))),
     }
 }

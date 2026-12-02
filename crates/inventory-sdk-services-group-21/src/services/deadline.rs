@@ -45,18 +45,18 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListBudgets" | "list_budgets" => op_list_budgets::invoke(context, input).await,
-        "ListFarms" | "list_farms" => op_list_farms::invoke(context, input).await,
-        "ListFleets" | "list_fleets" => op_list_fleets::invoke(context, input).await,
-        "ListLicenseEndpoints" | "list_license_endpoints" => op_list_license_endpoints::invoke(context, input).await,
-        "ListLimits" | "list_limits" => op_list_limits::invoke(context, input).await,
-        "ListMonitors" | "list_monitors" => op_list_monitors::invoke(context, input).await,
-        "ListQueueEnvironments" | "list_queue_environments" => op_list_queue_environments::invoke(context, input).await,
-        "ListQueueFleetAssociations" | "list_queue_fleet_associations" => op_list_queue_fleet_associations::invoke(context, input).await,
-        "ListQueueLimitAssociations" | "list_queue_limit_associations" => op_list_queue_limit_associations::invoke(context, input).await,
-        "ListQueues" | "list_queues" => op_list_queues::invoke(context, input).await,
-        "ListStorageProfiles" | "list_storage_profiles" => op_list_storage_profiles::invoke(context, input).await,
-        "ListVolumes" | "list_volumes" => op_list_volumes::invoke(context, input).await,
+        "ListBudgets" | "list_budgets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_budgets::invoke(context, input)); future.await }
+        "ListFarms" | "list_farms" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_farms::invoke(context, input)); future.await }
+        "ListFleets" | "list_fleets" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_fleets::invoke(context, input)); future.await }
+        "ListLicenseEndpoints" | "list_license_endpoints" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_license_endpoints::invoke(context, input)); future.await }
+        "ListLimits" | "list_limits" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_limits::invoke(context, input)); future.await }
+        "ListMonitors" | "list_monitors" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_monitors::invoke(context, input)); future.await }
+        "ListQueueEnvironments" | "list_queue_environments" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_queue_environments::invoke(context, input)); future.await }
+        "ListQueueFleetAssociations" | "list_queue_fleet_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_queue_fleet_associations::invoke(context, input)); future.await }
+        "ListQueueLimitAssociations" | "list_queue_limit_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_queue_limit_associations::invoke(context, input)); future.await }
+        "ListQueues" | "list_queues" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_queues::invoke(context, input)); future.await }
+        "ListStorageProfiles" | "list_storage_profiles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_storage_profiles::invoke(context, input)); future.await }
+        "ListVolumes" | "list_volumes" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_volumes::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "deadline"))),
     }
 }

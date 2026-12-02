@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateComponent" | "create_component" => op_create_component::invoke(context, input).await,
-        "CreateImageRecipe" | "create_image_recipe" => op_create_image_recipe::invoke(context, input).await,
-        "CreateInfrastructureConfiguration" | "create_infrastructure_configuration" => op_create_infrastructure_configuration::invoke(context, input).await,
+        "CreateComponent" | "create_component" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_component::invoke(context, input)); future.await }
+        "CreateImageRecipe" | "create_image_recipe" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_image_recipe::invoke(context, input)); future.await }
+        "CreateInfrastructureConfiguration" | "create_infrastructure_configuration" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_infrastructure_configuration::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "imagebuilder"))),
     }
 }

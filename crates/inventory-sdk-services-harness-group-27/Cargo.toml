@@ -10,11 +10,11 @@ inventory-core.workspace = true
 inventory-sdk-runtime = { path = "../sdk-runtime" }
 aws-smithy-types = "1"
 num-traits = "0.2"
-aws-sdk-iotdeviceadvisor = { version = "=1.124.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-iotsecuretunneling = { version = "=1.125.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-iotsitewise = { version = "=1.134.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-iotthingsgraph = { version = "=1.123.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-iotwireless = { version = "=1.134.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-iotdeviceadvisor = { version = "=1.124.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-iotsecuretunneling = { version = "=1.125.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-iotsitewise = { version = "=1.134.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-iotthingsgraph = { version = "=1.123.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-iotwireless = { version = "=1.134.0", default-features = false, features = ["rt-tokio"] }
 
 [lints]
 workspace = true

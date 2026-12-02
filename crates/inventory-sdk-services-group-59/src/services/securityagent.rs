@@ -33,12 +33,12 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListAgentSpaces" | "list_agent_spaces" => op_list_agent_spaces::invoke(context, input).await,
-        "ListApplications" | "list_applications" => op_list_applications::invoke(context, input).await,
-        "ListIntegrations" | "list_integrations" => op_list_integrations::invoke(context, input).await,
-        "ListPrivateConnections" | "list_private_connections" => op_list_private_connections::invoke(context, input).await,
-        "ListSecurityRequirementPacks" | "list_security_requirement_packs" => op_list_security_requirement_packs::invoke(context, input).await,
-        "ListTargetDomains" | "list_target_domains" => op_list_target_domains::invoke(context, input).await,
+        "ListAgentSpaces" | "list_agent_spaces" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_agent_spaces::invoke(context, input)); future.await }
+        "ListApplications" | "list_applications" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_applications::invoke(context, input)); future.await }
+        "ListIntegrations" | "list_integrations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_integrations::invoke(context, input)); future.await }
+        "ListPrivateConnections" | "list_private_connections" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_private_connections::invoke(context, input)); future.await }
+        "ListSecurityRequirementPacks" | "list_security_requirement_packs" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_security_requirement_packs::invoke(context, input)); future.await }
+        "ListTargetDomains" | "list_target_domains" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_target_domains::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "securityagent"))),
     }
 }

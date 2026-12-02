@@ -27,9 +27,9 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateNamespace" | "create_namespace" => op_create_namespace::invoke(context, input).await,
-        "CreateTable" | "create_table" => op_create_table::invoke(context, input).await,
-        "CreateTableBucket" | "create_table_bucket" => op_create_table_bucket::invoke(context, input).await,
+        "CreateNamespace" | "create_namespace" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_namespace::invoke(context, input)); future.await }
+        "CreateTable" | "create_table" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_table::invoke(context, input)); future.await }
+        "CreateTableBucket" | "create_table_bucket" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_table_bucket::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "s3tables"))),
     }
 }

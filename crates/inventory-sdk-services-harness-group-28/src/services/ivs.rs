@@ -31,11 +31,11 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "CreateAdConfiguration" | "create_ad_configuration" => op_create_ad_configuration::invoke(context, input).await,
-        "CreateChannel" | "create_channel" => op_create_channel::invoke(context, input).await,
-        "CreateRecordingConfiguration" | "create_recording_configuration" => op_create_recording_configuration::invoke(context, input).await,
-        "GetStreamKey" | "get_stream_key" => op_get_stream_key::invoke(context, input).await,
-        "ImportPlaybackKeyPair" | "import_playback_key_pair" => op_import_playback_key_pair::invoke(context, input).await,
+        "CreateAdConfiguration" | "create_ad_configuration" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_ad_configuration::invoke(context, input)); future.await }
+        "CreateChannel" | "create_channel" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_channel::invoke(context, input)); future.await }
+        "CreateRecordingConfiguration" | "create_recording_configuration" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_recording_configuration::invoke(context, input)); future.await }
+        "GetStreamKey" | "get_stream_key" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_get_stream_key::invoke(context, input)); future.await }
+        "ImportPlaybackKeyPair" | "import_playback_key_pair" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_import_playback_key_pair::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "ivs"))),
     }
 }

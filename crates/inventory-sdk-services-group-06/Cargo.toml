@@ -10,11 +10,11 @@ inventory-core.workspace = true
 inventory-sdk-runtime = { path = "../sdk-runtime" }
 aws-smithy-types = "1"
 num-traits = "0.2"
-aws-sdk-autoscaling = { version = "=1.146.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-autoscalingplans = { version = "=1.124.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-b2bi = { version = "=1.130.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-backup = { version = "=1.139.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-backupexternal = { version = "=1.0.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-autoscaling = { version = "=1.146.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-autoscalingplans = { version = "=1.124.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-b2bi = { version = "=1.130.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-backup = { version = "=1.139.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-backupexternal = { version = "=1.0.0", default-features = false, features = ["rt-tokio"] }
 
 [lints]
 workspace = true

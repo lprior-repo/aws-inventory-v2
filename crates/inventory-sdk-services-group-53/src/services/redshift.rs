@@ -65,28 +65,28 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "DescribeClusterDbRevisions" | "describe_cluster_db_revisions" => op_describe_cluster_db_revisions::invoke(context, input).await,
-        "DescribeClusterParameterGroups" | "describe_cluster_parameter_groups" => op_describe_cluster_parameter_groups::invoke(context, input).await,
-        "DescribeClusterSecurityGroups" | "describe_cluster_security_groups" => op_describe_cluster_security_groups::invoke(context, input).await,
-        "DescribeClusterSnapshots" | "describe_cluster_snapshots" => op_describe_cluster_snapshots::invoke(context, input).await,
-        "DescribeClusterSubnetGroups" | "describe_cluster_subnet_groups" => op_describe_cluster_subnet_groups::invoke(context, input).await,
-        "DescribeDataSharesForProducer" | "describe_data_shares_for_producer" => op_describe_data_shares_for_producer::invoke(context, input).await,
-        "DescribeEndpointAccess" | "describe_endpoint_access" => op_describe_endpoint_access::invoke(context, input).await,
-        "DescribeEndpointAuthorization" | "describe_endpoint_authorization" => op_describe_endpoint_authorization::invoke(context, input).await,
-        "DescribeEventSubscriptions" | "describe_event_subscriptions" => op_describe_event_subscriptions::invoke(context, input).await,
-        "DescribeHsmClientCertificates" | "describe_hsm_client_certificates" => op_describe_hsm_client_certificates::invoke(context, input).await,
-        "DescribeHsmConfigurations" | "describe_hsm_configurations" => op_describe_hsm_configurations::invoke(context, input).await,
-        "DescribeInboundIntegrations" | "describe_inbound_integrations" => op_describe_inbound_integrations::invoke(context, input).await,
-        "DescribeIntegrations" | "describe_integrations" => op_describe_integrations::invoke(context, input).await,
-        "DescribeQev2IdcApplications" | "describe_qev2_idc_applications" => op_describe_qev2_idc_applications::invoke(context, input).await,
-        "DescribeRedshiftIdcApplications" | "describe_redshift_idc_applications" => op_describe_redshift_idc_applications::invoke(context, input).await,
-        "DescribeReservedNodeExchangeStatus" | "describe_reserved_node_exchange_status" => op_describe_reserved_node_exchange_status::invoke(context, input).await,
-        "DescribeReservedNodes" | "describe_reserved_nodes" => op_describe_reserved_nodes::invoke(context, input).await,
-        "DescribeScheduledActions" | "describe_scheduled_actions" => op_describe_scheduled_actions::invoke(context, input).await,
-        "DescribeSnapshotCopyGrants" | "describe_snapshot_copy_grants" => op_describe_snapshot_copy_grants::invoke(context, input).await,
-        "DescribeSnapshotSchedules" | "describe_snapshot_schedules" => op_describe_snapshot_schedules::invoke(context, input).await,
-        "DescribeUsageLimits" | "describe_usage_limits" => op_describe_usage_limits::invoke(context, input).await,
-        "ListRecommendations" | "list_recommendations" => op_list_recommendations::invoke(context, input).await,
+        "DescribeClusterDbRevisions" | "describe_cluster_db_revisions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_cluster_db_revisions::invoke(context, input)); future.await }
+        "DescribeClusterParameterGroups" | "describe_cluster_parameter_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_cluster_parameter_groups::invoke(context, input)); future.await }
+        "DescribeClusterSecurityGroups" | "describe_cluster_security_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_cluster_security_groups::invoke(context, input)); future.await }
+        "DescribeClusterSnapshots" | "describe_cluster_snapshots" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_cluster_snapshots::invoke(context, input)); future.await }
+        "DescribeClusterSubnetGroups" | "describe_cluster_subnet_groups" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_cluster_subnet_groups::invoke(context, input)); future.await }
+        "DescribeDataSharesForProducer" | "describe_data_shares_for_producer" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_data_shares_for_producer::invoke(context, input)); future.await }
+        "DescribeEndpointAccess" | "describe_endpoint_access" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_endpoint_access::invoke(context, input)); future.await }
+        "DescribeEndpointAuthorization" | "describe_endpoint_authorization" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_endpoint_authorization::invoke(context, input)); future.await }
+        "DescribeEventSubscriptions" | "describe_event_subscriptions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_event_subscriptions::invoke(context, input)); future.await }
+        "DescribeHsmClientCertificates" | "describe_hsm_client_certificates" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_hsm_client_certificates::invoke(context, input)); future.await }
+        "DescribeHsmConfigurations" | "describe_hsm_configurations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_hsm_configurations::invoke(context, input)); future.await }
+        "DescribeInboundIntegrations" | "describe_inbound_integrations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_inbound_integrations::invoke(context, input)); future.await }
+        "DescribeIntegrations" | "describe_integrations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_integrations::invoke(context, input)); future.await }
+        "DescribeQev2IdcApplications" | "describe_qev2_idc_applications" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_qev2_idc_applications::invoke(context, input)); future.await }
+        "DescribeRedshiftIdcApplications" | "describe_redshift_idc_applications" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_redshift_idc_applications::invoke(context, input)); future.await }
+        "DescribeReservedNodeExchangeStatus" | "describe_reserved_node_exchange_status" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_reserved_node_exchange_status::invoke(context, input)); future.await }
+        "DescribeReservedNodes" | "describe_reserved_nodes" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_reserved_nodes::invoke(context, input)); future.await }
+        "DescribeScheduledActions" | "describe_scheduled_actions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_scheduled_actions::invoke(context, input)); future.await }
+        "DescribeSnapshotCopyGrants" | "describe_snapshot_copy_grants" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_snapshot_copy_grants::invoke(context, input)); future.await }
+        "DescribeSnapshotSchedules" | "describe_snapshot_schedules" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_snapshot_schedules::invoke(context, input)); future.await }
+        "DescribeUsageLimits" | "describe_usage_limits" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_usage_limits::invoke(context, input)); future.await }
+        "ListRecommendations" | "list_recommendations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_recommendations::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "redshift"))),
     }
 }

@@ -29,10 +29,10 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListProfileAssociations" | "list_profile_associations" => op_list_profile_associations::invoke(context, input).await,
-        "ListProfileResourceAssociations" | "list_profile_resource_associations" => op_list_profile_resource_associations::invoke(context, input).await,
-        "ListProfiles" | "list_profiles" => op_list_profiles::invoke(context, input).await,
-        "ListTagsForResource" | "list_tags_for_resource" => op_list_tags_for_resource::invoke(context, input).await,
+        "ListProfileAssociations" | "list_profile_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_profile_associations::invoke(context, input)); future.await }
+        "ListProfileResourceAssociations" | "list_profile_resource_associations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_profile_resource_associations::invoke(context, input)); future.await }
+        "ListProfiles" | "list_profiles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_profiles::invoke(context, input)); future.await }
+        "ListTagsForResource" | "list_tags_for_resource" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_tags_for_resource::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "route53profiles"))),
     }
 }

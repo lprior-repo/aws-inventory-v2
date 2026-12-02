@@ -1,11 +1,13 @@
 use crate::model::{
-    build_model, invalid, io_error, read, read_json, CodegenError, OperationSelection, ServiceModel,
+    CodegenError, OperationSelection, ServiceModel, build_model, invalid, io_error, read, read_json,
 };
 use crate::sdk_source::sdk_operations;
-use inventory_core::catalog::runtime::{CallablePlan, RuntimeCatalog};
 use inventory_core::catalog::Service;
+use inventory_core::catalog::runtime::{CallablePlan, PlanPurpose, RuntimeCatalog, RuntimeProtocol, TagPlan};
 use std::fs;
 use std::path::{Path, PathBuf};
+type DiscoveryResult = Result<([u8; 32], Vec<ServiceModel>, Vec<ServiceModel>), CodegenError>;
+
 #[derive(Clone, Debug)]
 pub(crate) struct SdkInstall {
     pub(crate) package: String,
@@ -36,7 +38,7 @@ pub fn discover_all(
     catalog_path: &Path,
     models_dir: &Path,
     registry_dir: &Path,
-) -> Result<([u8; 32], Vec<ServiceModel>, Vec<ServiceModel>), CodegenError> {
+) -> DiscoveryResult {
     discover_models(catalog_path, models_dir, registry_dir, true, true)
 }
 
@@ -56,7 +58,7 @@ fn discover_models(
     registry_dir: &Path,
     include_inventory: bool,
     include_harness: bool,
-) -> Result<([u8; 32], Vec<ServiceModel>, Vec<ServiceModel>), CodegenError> {
+) -> DiscoveryResult {
     let catalog_bytes = read(catalog_path)?;
     let runtime = RuntimeCatalog::from_bytes(&catalog_bytes)?;
     let digest = runtime.catalog().field_registry_digest();
@@ -142,11 +144,8 @@ fn discover_catalog(
             let inventory_selections = if include_inventory {
                 plans
                     .iter()
-                    .map(|plan| OperationSelection {
-                        operation: plan.operation(),
-                        excluded_members: Some(plan.excluded_members()),
-                    })
-                    .collect::<Vec<_>>()
+                    .map(|plan| selection_for_plan(plan, Some(plan.excluded_members())))
+                    .collect::<Result<Vec<_>, _>>()?
             } else {
                 Vec::new()
             };
@@ -164,15 +163,15 @@ fn discover_catalog(
                 published,
                 installs,
             )?;
-            if let Some(model) = production {
-                if inventory.insert(name.clone(), model).is_some() {
-                    return Err(invalid(&name, "duplicate catalog service model"));
-                }
+            if let Some(model) = production
+                && inventory.insert(name.clone(), model).is_some()
+            {
+                return Err(invalid(&name, "duplicate catalog service model"));
             }
-            if let Some(model) = seed {
-                if harness.insert(name.clone(), model).is_some() {
-                    return Err(invalid(&name, "duplicate seed service model"));
-                }
+            if let Some(model) = seed
+                && harness.insert(name.clone(), model).is_some()
+            {
+                return Err(invalid(&name, "duplicate seed service model"));
             }
             Ok((inventory, harness))
         },
@@ -202,6 +201,9 @@ fn select_seed_operations<'a>(
                 selections.push(OperationSelection {
                     operation,
                     excluded_members: None,
+                    snapshot_source_ids: Vec::new(),
+                    completion_flag_id: None,
+                    wire_protocol: None,
                 });
             }
             Ok(selections)
@@ -340,14 +342,60 @@ fn discover_runtime(
                 .ok_or_else(|| invalid("catalog", "empty callable plan group"))?;
             let selections = plans
                 .iter()
-                .map(|plan| OperationSelection {
-                    operation: plan.operation(),
-                    excluded_members: Some(plan.excluded_members()),
-                })
-                .collect::<Vec<_>>();
+                .map(|plan| selection_for_plan(plan, Some(plan.excluded_members())))
+                .collect::<Result<Vec<_>, _>>()?;
             build_service(plan.service(), &selections, models_dir, published, installs)
         })
         .collect()
+}
+fn selection_for_plan<'a>(
+    plan: &CallablePlan<'a>,
+    excluded_members: Option<inventory_core::record::MemberExclusions>,
+) -> Result<OperationSelection<'a>, CodegenError> {
+    let mut snapshot_ids = plan
+        .resource_emissions()
+        .iter()
+        .filter_map(|emission| emission.tags().and_then(tag_root_id))
+        .chain(match plan.purpose() {
+            PlanPurpose::TagEndpoint(endpoint) => tag_root_id(&endpoint.tags),
+            _ => None,
+        })
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
+    let mut completion_flag_id = plan
+        .pagination()
+        .truncated_path
+        .as_ref()
+        .and_then(|path| path.first().map(|id| id.value()));
+    let wire_protocol = match plan.protocol() {
+        RuntimeProtocol::AwsJson10 | RuntimeProtocol::AwsJson11 | RuntimeProtocol::RestJson1 => {
+            Some("Json")
+        }
+        RuntimeProtocol::AwsQuery | RuntimeProtocol::Ec2Query => Some("QueryXml"),
+        RuntimeProtocol::RestXml => Some("Xml"),
+        RuntimeProtocol::RpcV2Cbor => None,
+    };
+    if wire_protocol.is_none() {
+        snapshot_ids.clear();
+        completion_flag_id = None;
+    }
+    Ok(OperationSelection {
+        operation: plan.operation(),
+        excluded_members,
+        snapshot_source_ids: snapshot_ids,
+        completion_flag_id,
+        wire_protocol,
+    })
+}
+
+fn tag_root_id(tags: &TagPlan) -> Option<u32> {
+    match tags {
+        TagPlan::List { path, .. } | TagPlan::Map { path } => {
+            path.first().map(|id| id.value())
+        }
+        _ => None,
+    }
 }
 
 fn published_sdks() -> Result<std::collections::BTreeMap<String, PublishedSdk>, CodegenError> {

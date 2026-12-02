@@ -202,11 +202,10 @@ pub(crate) fn convert_shape_0086(value: &i64, depth: usize) -> Result<inventory_
     Ok(inventory_core::record::Value::Int(*value))
 }
 
-pub(crate) fn convert_shape_0087(value: &aws_sdk_cloudwatch::types::SlidingWindow, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
+pub(crate) fn convert_shape_0087(_value: &aws_sdk_cloudwatch::types::SlidingWindow, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
     }
-    drop(value);
     let fields = std::collections::BTreeMap::new();
     Ok(inventory_core::record::Value::Map(fields))
 }

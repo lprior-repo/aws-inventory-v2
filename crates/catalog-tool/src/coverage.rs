@@ -16,6 +16,7 @@ const MODELS: &str = "catalog/aws-models.report";
 const PLANS: &str = "catalog/aws-plans.report";
 const CLASSES: &str = "catalog/aws-classes.report";
 const OVERLAY: &str = "catalog/aws-overlay.report";
+const OWNER_TABLE: &str = "catalog/cloudcontrol-resources.toml";
 
 #[derive(Debug, Error)]
 pub enum Error {
@@ -142,13 +143,10 @@ pub fn build(root: &Path) -> Result<Report, Error> {
     let plans = Input::load(root, PLANS)?;
     let classes = Input::load(root, CLASSES)?;
     let overlay = Input::load(root, OVERLAY)?;
+    let owner_table = Input::load(root, OWNER_TABLE)?;
 
-    let inputs = [&models, &plans, &classes, &overlay];
-    let manifest: String = inputs
-        .iter()
-        .map(|input| format!("{} {}\n", input.path, input.sha256))
-        .collect();
-    let digest = hex(&Sha256::digest(manifest.as_bytes())).map_err(ReportError::Formatting)?;
+    let inputs = [&models, &plans, &classes, &overlay, &owner_table];
+    let digest = digest_inputs(&inputs)?;
 
     let funnels = vec![
         operation_funnel(&models, &classes, &plans, &overlay)?,
@@ -171,6 +169,16 @@ pub fn build(root: &Path) -> Result<Report, Error> {
             .collect(),
         funnels,
     })
+}
+
+fn digest_inputs(inputs: &[&Input]) -> Result<String, Error> {
+    let manifest: String = inputs
+        .iter()
+        .map(|input| format!("{} {}\n", input.path, input.sha256))
+        .collect();
+    hex(&Sha256::digest(manifest.as_bytes()))
+        .map_err(ReportError::Formatting)
+        .map_err(Error::from)
 }
 
 struct Input {
@@ -502,4 +510,25 @@ fn resource_kind_funnel(models: &Input, plans: &Input) -> Result<Funnel, Error> 
         ],
         basis: Vec::new(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn owner_table_bytes_are_part_of_catalog_digest() -> Result<(), Error> {
+        let base = Input {
+            path: OWNER_TABLE,
+            text: String::new(),
+            sha256: "first".to_owned(),
+        };
+        let changed = Input {
+            path: OWNER_TABLE,
+            text: String::new(),
+            sha256: "second".to_owned(),
+        };
+        assert_ne!(digest_inputs(&[&base])?, digest_inputs(&[&changed])?);
+        Ok(())
+    }
 }

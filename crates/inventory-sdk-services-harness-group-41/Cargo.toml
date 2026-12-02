@@ -10,11 +10,11 @@ inventory-core.workspace = true
 inventory-sdk-runtime = { path = "../sdk-runtime" }
 aws-smithy-types = "1"
 num-traits = "0.2"
-aws-sdk-personalize = { version = "=1.128.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-pinpoint = { version = "=1.125.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-pinpointemail = { version = "=1.123.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-pinpointsmsvoicev2 = { version = "=1.138.0", default-features = false, features = ["rt-tokio", "rustls"] }
-aws-sdk-pipes = { version = "=1.126.0", default-features = false, features = ["rt-tokio", "rustls"] }
+aws-sdk-personalize = { version = "=1.128.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-pinpoint = { version = "=1.125.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-pinpointemail = { version = "=1.123.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-pinpointsmsvoicev2 = { version = "=1.138.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-pipes = { version = "=1.126.0", default-features = false, features = ["rt-tokio"] }
 
 [lints]
 workspace = true

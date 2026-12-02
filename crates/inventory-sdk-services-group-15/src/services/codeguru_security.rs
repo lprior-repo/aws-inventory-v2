@@ -23,7 +23,7 @@ pub(crate) fn supports(operation: &str) -> bool {
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
-        "ListScans" | "list_scans" => op_list_scans::invoke(context, input).await,
+        "ListScans" | "list_scans" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_scans::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "codeguru-security"))),
     }
 }
