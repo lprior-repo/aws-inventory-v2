@@ -35,17 +35,26 @@ pub(crate) async fn context(endpoint: &str, replay: StaticReplayClient) -> TestR
         None,
         "sdk-parity-fixture",
     );
-    Ok(Context::new(ContextOptions {
-        region: Region::new("us-east-1"),
-        endpoint_url: Some(String::from(endpoint)),
-        credentials_provider: SharedCredentialsProvider::new(credentials),
-        credential_scope: String::from("sdk-parity-fixture"),
-        timeout: Duration::from_secs(2),
-        max_body_bytes: 1_048_576,
-        cancellation: CancellationToken::new(),
-        statistics: None,
-        http_client: Some(SharedHttpClient::new(replay)),
-    })
+    let region = Region::new("us-east-1");
+    let credentials_provider = SharedCredentialsProvider::new(credentials);
+    let sdk_config = aws_types::SdkConfig::builder()
+        .region(region.clone())
+        .credentials_provider(credentials_provider.clone())
+        .build();
+    Ok(Context::new(
+        ContextOptions {
+            region,
+            endpoint_url: Some(String::from(endpoint)),
+            credentials_provider,
+            credential_scope: String::from("sdk-parity-fixture"),
+            timeout: Duration::from_secs(2),
+            max_body_bytes: 1_048_576,
+            cancellation: CancellationToken::new(),
+            statistics: None,
+            http_client: Some(SharedHttpClient::new(replay)),
+        },
+        sdk_config,
+    )
     .await?)
 }
 

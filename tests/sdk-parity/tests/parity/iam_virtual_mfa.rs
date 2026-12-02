@@ -9,7 +9,7 @@ use inventory_core::record::{FieldId, Key, Record, Value, ValueRef};
 
 use super::common::{
     TestResult, assert_request_count, context, find_operation, read_sdk_parity_catalog,
-    run_with_stack, shape_member, shape_member_definition,
+    shape_member, shape_member_definition,
 };
 
 const ENDPOINT: &str = "https://iam.fixture.invalid";

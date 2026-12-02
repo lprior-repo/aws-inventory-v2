@@ -12,7 +12,7 @@ use inventory_sdk_runtime::SdkErrorKind;
 
 use super::common::{
     TestResult, assert_request_count, context, find_operation, read_sdk_parity_catalog,
-    run_with_stack, shape_member, shape_member_definition,
+    shape_member, shape_member_definition,
 };
 
 const ENDPOINT: &str = "https://s3.fixture.invalid";
