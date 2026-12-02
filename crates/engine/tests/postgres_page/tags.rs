@@ -1,7 +1,7 @@
 use super::{TestResult, pages};
 use inventory_core::inventory::{Tag, TagCoverage, TagObservation};
 use inventory_core::record::Exclusions;
-use inventory_engine::inventory::{PgStore};
+use inventory_engine::inventory::PgStore;
 use sqlx::PgPool;
 
 #[tokio::test]

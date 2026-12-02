@@ -1,4 +1,4 @@
-use super::{directory, RuntimeCatalog, SeedError};
+use super::{RuntimeCatalog, SeedError, directory};
 use crate::inventory_seed::runner::preflight;
 use std::{collections::BTreeMap, path::Path, process::ExitCode};
 

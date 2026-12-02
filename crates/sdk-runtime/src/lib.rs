@@ -18,7 +18,7 @@ pub use error::{
     SdkErrorKind, SdkServiceError, exact_f32, exact_f64, header_body_codes_disagree, map_sdk_error,
     narrow_f32,
 };
-pub use latency::{ApiLatencySummary, LatencySummary, ServiceLatencySummary};
+pub use latency::{ApiLatencySummary, LatencySummary, ServiceLatencySummary, duration_ns};
 pub use page::{InvokeFuture, Page};
 pub use response_metadata::{
     ResponseBodyEof, ResponseCapture, ResponseCaptureInterceptor, ResponseMetadata,

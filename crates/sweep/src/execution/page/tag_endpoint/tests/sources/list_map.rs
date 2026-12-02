@@ -226,7 +226,14 @@ async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_par
                     TagCoverage::Complete
                 );
                 assert!(pair(&explicit_empty.tags)?.tags().is_empty());
-                assert!(decode(&compiled.fields, &json!({"tags":{"known":null}}), source.map).is_err());
+                assert!(
+                    decode(
+                        &compiled.fields,
+                        &json!({"tags":{"known":null}}),
+                        source.map
+                    )
+                    .is_err()
+                );
             }
             commit(&store, lease, parts, 3).await?;
             assert_eq!(

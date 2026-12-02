@@ -120,8 +120,10 @@ fn given_collection_when_response_and_commit_happen_then_phase_timestamps_are_re
         phases.as_ref().map(|timing| timing.catalog_loaded_ms),
         Some(42)
     );
-    assert!(phases
-        .as_ref()
-        .is_some_and(|p| p.last_aws_response_ms.is_some()));
+    assert!(
+        phases
+            .as_ref()
+            .is_some_and(|p| p.last_aws_response_ms.is_some())
+    );
     assert!(phases.as_ref().is_some_and(|p| p.final_commit_ms.is_some()));
 }

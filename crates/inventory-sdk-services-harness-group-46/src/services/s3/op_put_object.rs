@@ -22,7 +22,7 @@ fn convert_checksumxxhash64_436865636b73756d5858484153483634_16(value: &inventor
 fn convert_contentdisposition_436f6e74656e74446973706f736974696f6e_18(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("ContentDisposition")) } }
 fn convert_contentencoding_436f6e74656e74456e636f64696e67_15(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("ContentEncoding")) } }
 fn convert_contentlanguage_436f6e74656e744c616e6775616765_15(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("ContentLanguage")) } }
-fn convert_contentlength_436f6e74656e744c656e677468_13(value: &inventory_core::record::Value) -> Result<i64, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Int(value) => <i64>::try_from(*value).map_err(|_| input_value_error("ContentLength")), _ => Err(input_value_error("ContentLength")) } }
+fn convert_contentlength_436f6e74656e744c656e677468_13(value: &inventory_core::record::Value) -> Result<i64, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Int(value) => Ok(*value), _ => Err(input_value_error("ContentLength")) } }
 fn convert_contentmd5_436f6e74656e744d4435_10(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("ContentMD5")) } }
 fn convert_contenttype_436f6e74656e7454797065_11(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("ContentType")) } }
 fn convert_grantfullcontrol_4772616e7446756c6c436f6e74726f6c_16(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("GrantFullControl")) } }
@@ -53,7 +53,7 @@ fn convert_storageclass_53746f72616765436c617373_12(value: &inventory_core::reco
 fn convert_streamingblob_53747265616d696e67426c6f62_13(value: &inventory_core::record::Value) -> Result<aws_smithy_types::byte_stream::ByteStream, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Bytes(value) => Ok(aws_smithy_types::byte_stream::ByteStream::from(value.clone())), _ => Err(input_value_error("StreamingBlob")) } }
 fn convert_taggingheader_54616767696e67486561646572_13(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("TaggingHeader")) } }
 fn convert_websiteredirectlocation_5765627369746552656469726563744c6f636174696f6e_23(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("WebsiteRedirectLocation")) } }
-fn convert_writeoffsetbytes_57726974654f66667365744279746573_16(value: &inventory_core::record::Value) -> Result<i64, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Int(value) => <i64>::try_from(*value).map_err(|_| input_value_error("WriteOffsetBytes")), _ => Err(input_value_error("WriteOffsetBytes")) } }
+fn convert_writeoffsetbytes_57726974654f66667365744279746573_16(value: &inventory_core::record::Value) -> Result<i64, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Int(value) => Ok(*value), _ => Err(input_value_error("WriteOffsetBytes")) } }
 pub(super) fn convert_put_object(output: &aws_sdk_s3::operation::put_object::PutObjectOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
     let mut fields = std::collections::BTreeMap::new();
@@ -212,7 +212,7 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
     let response = capture.take().map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
     let conversion_started = Instant::now();
     let record_result = convert_put_object(&output, &context.exclusions());
-    let conversion_ns = u64::try_from(conversion_started.elapsed().as_nanos()).map_or(u64::MAX, |value| value);
+    let conversion_ns = inventory_sdk_runtime::duration_ns(conversion_started.elapsed());
     let decode_ns = capture.decode_ns().map(|sdk_ns| sdk_ns.saturating_add(conversion_ns));
     let record = record_result.map_err(|error| error.with_decode_ns(decode_ns))?;
     Ok(Page::new(record, response.headers, response.http_version).with_decode_ns(decode_ns))

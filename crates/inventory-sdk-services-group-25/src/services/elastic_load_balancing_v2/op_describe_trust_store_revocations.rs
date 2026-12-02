@@ -7,7 +7,7 @@ fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkSe
 fn convert_marker_4d61726b6572_6(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("Marker")) } }
 fn convert_pagesize_5061676553697a65_8(value: &inventory_core::record::Value) -> Result<i32, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Int(value) => <i32>::try_from(*value).map_err(|_| input_value_error("PageSize")), _ => Err(input_value_error("PageSize")) } }
 fn convert_revocationids_5265766f636174696f6e496473_13(value: &inventory_core::record::Value) -> Result<Vec<i64>, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::List(values) => values.iter().map(convert_revocationid_5265766f636174696f6e4964_12).collect::<Result<Vec<i64>, inventory_sdk_runtime::SdkServiceError>>(), _ => Err(input_value_error("RevocationIds")) } }
-fn convert_revocationid_5265766f636174696f6e4964_12(value: &inventory_core::record::Value) -> Result<i64, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Int(value) => <i64>::try_from(*value).map_err(|_| input_value_error("RevocationId")), _ => Err(input_value_error("RevocationId")) } }
+fn convert_revocationid_5265766f636174696f6e4964_12(value: &inventory_core::record::Value) -> Result<i64, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Int(value) => Ok(*value), _ => Err(input_value_error("RevocationId")) } }
 fn convert_truststorearn_547275737453746f726541726e_13(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("TrustStoreArn")) } }
 pub(super) fn convert_describe_trust_store_revocations(output: &aws_sdk_elasticloadbalancingv2::operation::describe_trust_store_revocations::DescribeTrustStoreRevocationsOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
@@ -42,7 +42,7 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
     let response = capture.take().map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
     let conversion_started = Instant::now();
     let record_result = convert_describe_trust_store_revocations(&output, &context.exclusions());
-    let conversion_ns = u64::try_from(conversion_started.elapsed().as_nanos()).map_or(u64::MAX, |value| value);
+    let conversion_ns = inventory_sdk_runtime::duration_ns(conversion_started.elapsed());
     let decode_ns = capture.decode_ns().map(|sdk_ns| sdk_ns.saturating_add(conversion_ns));
     let record = record_result.map_err(|error| error.with_decode_ns(decode_ns))?;
     Ok(Page::new(record, response.headers, response.http_version).with_decode_ns(decode_ns))

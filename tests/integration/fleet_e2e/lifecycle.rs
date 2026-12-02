@@ -149,8 +149,10 @@ async fn changed_and_denied(
         "denied continuation advanced absence or deleted a prior resource"
     );
     ensure!(
-        crate::fleet_e2e::fixture::outcome(denied.report.get("fleet").context("fleet report")?, SECOND)?
-            == "complete",
+        crate::fleet_e2e::fixture::outcome(
+            denied.report.get("fleet").context("fleet report")?,
+            SECOND
+        )? == "complete",
         "denied account blocked its sibling"
     );
     evidence.push(json!({"phase":"denied_missing","terminal_partial_state_verified_us":denied.started.elapsed().as_micros(),"missing_complete":1,"complete":false}));

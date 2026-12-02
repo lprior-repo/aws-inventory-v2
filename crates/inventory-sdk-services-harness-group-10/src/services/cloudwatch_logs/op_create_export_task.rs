@@ -9,7 +9,7 @@ fn convert_exportdestinationprefix_4578706f727444657374696e6174696f6e50726566697
 fn convert_exporttaskname_4578706f72745461736b4e616d65_14(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("ExportTaskName")) } }
 fn convert_loggroupname_4c6f6747726f75704e616d65_12(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("LogGroupName")) } }
 fn convert_logstreamname_4c6f6753747265616d4e616d65_13(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("LogStreamName")) } }
-fn convert_timestamp_54696d657374616d70_9(value: &inventory_core::record::Value) -> Result<i64, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Int(value) => <i64>::try_from(*value).map_err(|_| input_value_error("Timestamp")), _ => Err(input_value_error("Timestamp")) } }
+fn convert_timestamp_54696d657374616d70_9(value: &inventory_core::record::Value) -> Result<i64, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Int(value) => Ok(*value), _ => Err(input_value_error("Timestamp")) } }
 pub(super) fn convert_create_export_task(output: &aws_sdk_cloudwatchlogs::operation::create_export_task::CreateExportTaskOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
     let mut fields = std::collections::BTreeMap::new();
@@ -42,7 +42,7 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
     let response = capture.take().map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
     let conversion_started = Instant::now();
     let record_result = convert_create_export_task(&output, &context.exclusions());
-    let conversion_ns = u64::try_from(conversion_started.elapsed().as_nanos()).map_or(u64::MAX, |value| value);
+    let conversion_ns = inventory_sdk_runtime::duration_ns(conversion_started.elapsed());
     let decode_ns = capture.decode_ns().map(|sdk_ns| sdk_ns.saturating_add(conversion_ns));
     let record = record_result.map_err(|error| error.with_decode_ns(decode_ns))?;
     Ok(Page::new(record, response.headers, response.http_version).with_decode_ns(decode_ns))

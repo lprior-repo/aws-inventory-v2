@@ -23,7 +23,7 @@ let builder = match members.get(&inventory_core::record::Key::Field(inventory_co
 let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(18674).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_owner_id(Some(convert_permissionid_5065726d697373696f6e4964_12(field_value)?)), None => builder, }; Ok(builder.build()) }, _ => Err(input_value_error("NFSFileShareDefaults")) } }
 fn convert_notificationpolicy_4e6f74696669636174696f6e506f6c696379_18(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("NotificationPolicy")) } }
 fn convert_objectacl_4f626a65637441434c_9(value: &inventory_core::record::Value) -> Result<aws_sdk_storagegateway::types::ObjectAcl, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_storagegateway::types::ObjectAcl::from(value.as_str())), _ => Err(input_value_error("ObjectACL")) } }
-fn convert_permissionid_5065726d697373696f6e4964_12(value: &inventory_core::record::Value) -> Result<i64, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Int(value) => <i64>::try_from(*value).map_err(|_| input_value_error("PermissionId")), _ => Err(input_value_error("PermissionId")) } }
+fn convert_permissionid_5065726d697373696f6e4964_12(value: &inventory_core::record::Value) -> Result<i64, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Int(value) => Ok(*value), _ => Err(input_value_error("PermissionId")) } }
 fn convert_permissionmode_5065726d697373696f6e4d6f6465_14(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("PermissionMode")) } }
 fn convert_regionid_526567696f6e4964_8(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("RegionId")) } }
 fn convert_role_526f6c65_4(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("Role")) } }
@@ -82,7 +82,7 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
     let response = capture.take().map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
     let conversion_started = Instant::now();
     let record_result = convert_create_nfs_file_share(&output, &context.exclusions());
-    let conversion_ns = u64::try_from(conversion_started.elapsed().as_nanos()).map_or(u64::MAX, |value| value);
+    let conversion_ns = inventory_sdk_runtime::duration_ns(conversion_started.elapsed());
     let decode_ns = capture.decode_ns().map(|sdk_ns| sdk_ns.saturating_add(conversion_ns));
     let record = record_result.map_err(|error| error.with_decode_ns(decode_ns))?;
     Ok(Page::new(record, response.headers, response.http_version).with_decode_ns(decode_ns))

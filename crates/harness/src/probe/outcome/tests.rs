@@ -1,4 +1,4 @@
-use super::{child, sampled, Detail, Outcome};
+use super::{Detail, Outcome, child, sampled};
 use inventory_core::catalog::runtime::{CallablePlan, RuntimeCatalog};
 use inventory_engine::limiter::ApiError;
 use inventory_sweep::{ChildProbeOutcome, SweepError};
@@ -28,8 +28,8 @@ fn given_multibyte_boundary_when_formatted_then_detail_stays_bounded_and_valid()
 }
 
 #[test]
-fn given_absent_feature_when_probed_then_empty_row_keeps_the_reason(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn given_absent_feature_when_probed_then_empty_row_keeps_the_reason()
+-> Result<(), Box<dyn std::error::Error>> {
     let bytes = include_bytes!("../../../../../catalog/aws-api.catalog");
     let catalog = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(bytes)?;
     let plan = catalog
@@ -47,8 +47,8 @@ fn given_absent_feature_when_probed_then_empty_row_keeps_the_reason(
 }
 
 #[test]
-fn given_mixed_sample_outcomes_when_settled_then_hard_failure_precedes_items_and_unsupported(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn given_mixed_sample_outcomes_when_settled_then_hard_failure_precedes_items_and_unsupported()
+-> Result<(), Box<dyn std::error::Error>> {
     let catalog = catalog()?;
     let plan = plan(&catalog)?;
     let hard = SweepError::Api(ApiError::Denied("policy".into()));
@@ -78,8 +78,8 @@ fn given_mixed_sample_outcomes_when_settled_then_hard_failure_precedes_items_and
 }
 
 #[test]
-fn given_sdk_response_decode_error_when_classified_then_decode_shape_is_reported(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn given_sdk_response_decode_error_when_classified_then_decode_shape_is_reported()
+-> Result<(), Box<dyn std::error::Error>> {
     let catalog = catalog()?;
     let plan = catalog
         .lookup("cognito-identity-provider", "ListIdentityProviders")
@@ -102,8 +102,8 @@ fn given_sdk_response_decode_error_when_classified_then_decode_shape_is_reported
     Ok(())
 }
 
-fn catalog(
-) -> Result<RuntimeCatalog<'static>, inventory_core::catalog::runtime::RuntimeCatalogError> {
+fn catalog()
+-> Result<RuntimeCatalog<'static>, inventory_core::catalog::runtime::RuntimeCatalogError> {
     RuntimeCatalog::from_bytes(include_bytes!("../../../../../catalog/aws-api.catalog"))
 }
 

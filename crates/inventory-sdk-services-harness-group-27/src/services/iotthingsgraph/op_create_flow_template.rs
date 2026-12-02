@@ -8,7 +8,7 @@ fn convert_definitiondocument_446566696e6974696f6e446f63756d656e74_18(value: &in
 let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(47344).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_text(Some(convert_definitiontext_446566696e6974696f6e54657874_14(field_value)?)), None => return Err(input_value_error("missing required field text")), }; builder.build().map_err(|error| input_value_error(error.to_string())) }, _ => Err(input_value_error("DefinitionDocument")) } }
 fn convert_definitionlanguage_446566696e6974696f6e4c616e6775616765_18(value: &inventory_core::record::Value) -> Result<aws_sdk_iotthingsgraph::types::DefinitionLanguage, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_iotthingsgraph::types::DefinitionLanguage::from(value.as_str())), _ => Err(input_value_error("DefinitionLanguage")) } }
 fn convert_definitiontext_446566696e6974696f6e54657874_14(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("DefinitionText")) } }
-fn convert_version_56657273696f6e_7(value: &inventory_core::record::Value) -> Result<i64, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Int(value) => <i64>::try_from(*value).map_err(|_| input_value_error("Version")), _ => Err(input_value_error("Version")) } }
+fn convert_version_56657273696f6e_7(value: &inventory_core::record::Value) -> Result<i64, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Int(value) => Ok(*value), _ => Err(input_value_error("Version")) } }
 pub(super) fn convert_create_flow_template(output: &aws_sdk_iotthingsgraph::operation::create_flow_template::CreateFlowTemplateOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
     let mut fields = std::collections::BTreeMap::new();
@@ -37,7 +37,7 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
     let response = capture.take().map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
     let conversion_started = Instant::now();
     let record_result = convert_create_flow_template(&output, &context.exclusions());
-    let conversion_ns = u64::try_from(conversion_started.elapsed().as_nanos()).map_or(u64::MAX, |value| value);
+    let conversion_ns = inventory_sdk_runtime::duration_ns(conversion_started.elapsed());
     let decode_ns = capture.decode_ns().map(|sdk_ns| sdk_ns.saturating_add(conversion_ns));
     let record = record_result.map_err(|error| error.with_decode_ns(decode_ns))?;
     Ok(Page::new(record, response.headers, response.http_version).with_decode_ns(decode_ns))

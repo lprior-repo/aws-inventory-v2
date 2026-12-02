@@ -92,7 +92,6 @@ fn detail(plan: &CallablePlan<'_>, error: &SweepError) -> Result<String, fmt::Er
     Ok(detail.0)
 }
 
-
 fn output_shape<'a>(plan: &'a CallablePlan<'_>) -> Option<&'a str> {
     match plan.operation().output().ok()? {
         Target::Shape(index) => plan.service().shape(index).ok()??.name().ok(),

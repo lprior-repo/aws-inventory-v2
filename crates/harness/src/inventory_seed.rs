@@ -20,9 +20,9 @@ pub use runner::{
 
 pub use config::{SeedConfig, SeedError};
 pub use scenario::{
-    default_scenario, FieldPath, SeedIdentity, SeedIdentityEvidence, SeedInput, SeedInputValue,
-    SeedNestedBinding, SeedOutputCheck, SeedRelationship, SeedScenario, SeedScope, SeedStep,
-    SeedTemplate, SeedValuePart, StepId,
+    FieldPath, SeedIdentity, SeedIdentityEvidence, SeedInput, SeedInputValue, SeedNestedBinding,
+    SeedOutputCheck, SeedRelationship, SeedScenario, SeedScope, SeedStep, SeedTemplate,
+    SeedValuePart, StepId, default_scenario,
 };
 
 use inventory_core::inventory::{AccountId, Edge, Kind, Region, Relation, ResourceId, ResourceKey};

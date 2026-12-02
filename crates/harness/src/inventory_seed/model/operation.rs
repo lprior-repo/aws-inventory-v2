@@ -15,7 +15,7 @@ pub(super) fn prepare<'a>(
     catalog: Catalog<'a>,
     scenario: &SeedScenario,
 ) -> Result<Vec<SeedOperation<'a>>, SeedError> {
-    use std::collections::{btree_map::Entry, BTreeMap};
+    use std::collections::{BTreeMap, btree_map::Entry};
     let mut cache = BTreeMap::new();
     scenario
         .steps()

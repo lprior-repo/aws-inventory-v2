@@ -1,7 +1,7 @@
 use super::{
-    catalog,
     context::Context,
     server::{Server, TestResult},
+    service_catalogs as catalog,
 };
 use inventory_core::{catalog::runtime::RuntimeCatalog, inventory::AccountId};
 

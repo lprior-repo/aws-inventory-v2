@@ -7,16 +7,16 @@ mod report;
 pub use command::command;
 pub use error::ProbeError;
 
-use inventory_sdk_runtime::Context;
 use futures_util::{StreamExt, stream};
 use inventory_core::{
     catalog::runtime::{CallablePlan, PlanPurpose, RuntimeCatalog},
     inventory::{AccountId, RegionId},
 };
 use inventory_engine::limiter::ApiExecutor;
+use inventory_sdk_runtime::Context;
 use inventory_sweep::{
-    ChildProbeSamples, ProbeAnswer, ProbeChildren, ProbeScope, SweepError,
-    call_once, probe_children,
+    ChildProbeSamples, ProbeAnswer, ProbeChildren, ProbeScope, SweepError, call_once,
+    probe_children,
 };
 use report::{Outcome, Row};
 use std::time::{Duration, Instant};

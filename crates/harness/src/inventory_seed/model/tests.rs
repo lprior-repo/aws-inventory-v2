@@ -21,18 +21,20 @@ fn given_real_sqs_map_output_when_path_compiled_then_queue_arn_is_a_named_map_ke
     assert!(matches!(path.first(), Some(Selector::Field(_))));
     assert_eq!(path.get(1), Some(&Selector::Name(String::from("QueueArn"))));
     assert_eq!(path.len(), 2);
-    assert!(output::text_path(
-        operation.service,
-        operation.operation.output()?,
-        &FieldPath::new(&["Attributes"])?
-    )
-    .is_err());
+    assert!(
+        output::text_path(
+            operation.service,
+            operation.operation.output()?,
+            &FieldPath::new(&["Attributes"])?
+        )
+        .is_err()
+    );
     Ok(())
 }
 
 #[test]
-fn given_real_ec2_list_output_when_path_compiled_then_index_is_checked_and_fields_are_modeled(
-) -> TestResult {
+fn given_real_ec2_list_output_when_path_compiled_then_index_is_checked_and_fields_are_modeled()
+-> TestResult {
     let bytes = bytes()?;
     let catalog = Catalog::borrow(&bytes)?;
     let operation = locate(catalog, "ec2", "DescribeAvailabilityZones")?;
@@ -43,24 +45,28 @@ fn given_real_ec2_list_output_when_path_compiled_then_index_is_checked_and_field
     )?;
     assert_eq!(path.get(1), Some(&Selector::Index(0)));
     assert!(matches!(path.get(2), Some(Selector::Field(_))));
-    assert!(output_path(
-        operation.service,
-        operation.operation.output()?,
-        &FieldPath::new(&["AvailabilityZones", "256", "ZoneName"])?
-    )
-    .is_err());
-    assert!(output_path(
-        operation.service,
-        operation.operation.output()?,
-        &FieldPath::new(&["AvailabilityZones", "0", "UnknownField"])?
-    )
-    .is_err());
+    assert!(
+        output_path(
+            operation.service,
+            operation.operation.output()?,
+            &FieldPath::new(&["AvailabilityZones", "256", "ZoneName"])?
+        )
+        .is_err()
+    );
+    assert!(
+        output_path(
+            operation.service,
+            operation.operation.output()?,
+            &FieldPath::new(&["AvailabilityZones", "0", "UnknownField"])?
+        )
+        .is_err()
+    );
     Ok(())
 }
 
 #[test]
-fn given_real_unit_create_operation_when_request_identity_prepared_then_output_path_is_unnecessary(
-) -> TestResult {
+fn given_real_unit_create_operation_when_request_identity_prepared_then_output_path_is_unnecessary()
+-> TestResult {
     let bytes = bytes()?;
     let catalog = Catalog::borrow(&bytes)?;
     let operation = locate(catalog, "kms", "CreateAlias")?;
@@ -83,8 +89,8 @@ fn given_real_unit_create_operation_when_request_identity_prepared_then_output_p
 }
 
 #[test]
-fn given_nontext_modeled_request_identity_when_prepared_then_mutation_is_rejected_before_execution(
-) -> TestResult {
+fn given_nontext_modeled_request_identity_when_prepared_then_mutation_is_rejected_before_execution()
+-> TestResult {
     let bytes = bytes()?;
     let catalog = Catalog::borrow(&bytes)?;
     let operation = locate(catalog, "sqs", "CreateQueue")?;
@@ -97,8 +103,8 @@ fn given_nontext_modeled_request_identity_when_prepared_then_mutation_is_rejecte
 }
 
 #[test]
-fn given_unpaginated_list_models_when_prepared_then_only_token_free_output_is_accepted(
-) -> TestResult {
+fn given_unpaginated_list_models_when_prepared_then_only_token_free_output_is_accepted()
+-> TestResult {
     let bytes = bytes()?;
     let catalog = Catalog::borrow(&bytes)?;
     let suspected = locate(catalog, "connect", "ListAnalyticsDataAssociations")?;

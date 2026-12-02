@@ -395,9 +395,8 @@ async fn given_reviewed_skip_when_probing_then_child_is_called_with_the_listed_i
         "the reviewed skip must keep DescribeIdentityPool off the wire"
     );
     assert!(
-        report
-            .lines()
-            .any(|line| line == "cognito-identity DescribeIdentityPool awsJson1_1 skipped child no parent items"),
+        report.lines().any(|line| line
+            == "cognito-identity DescribeIdentityPool awsJson1_1 skipped child no parent items"),
         "{report}"
     );
     assert!(
@@ -406,7 +405,10 @@ async fn given_reviewed_skip_when_probing_then_child_is_called_with_the_listed_i
             .any(|line| line == "cognito-identity ListIdentityPools awsJson1_1 items 1"),
         "{report}"
     );
-    assert!(report.lines().any(|line| line == "total skipped-child 1"), "{report}");
+    assert!(
+        report.lines().any(|line| line == "total skipped-child 1"),
+        "{report}"
+    );
     Ok(())
 }
 

@@ -11,21 +11,29 @@ use server::{Server, TestResult};
 #[path = "../../../tests/integration/probe/context.rs"]
 mod context;
 use context::Context;
+#[path = "../../../tests/integration/probe/catalog.rs"]
+mod catalog;
+
+const PAIR: &str = "apprunner/ListVpcConnectors/DescribeVpcConnector";
+/// Synthetic pair for model-only refusals that end before any SDK dispatch.
+const SYNTHETIC_PAIR: &str = "bindings/ListParents0/ListChildren";
 
 fn response(request: &str) -> TestResult<(u16, &'static str)> {
     match server::target(request)? {
-        "ListParents0" => Ok((200, r#"{"Items":[{"Id":"one"},{"Id":"two"}]}"#)),
-        "ListChildren" => Ok((200, r#"{"Items":[{"Id":"child"}]}"#)),
+        "ListUserPools" => Ok((200, r#"{"UserPools":[{"Id":"one"},{"Id":"two"}]}"#)),
+        "ListUserPoolClients" => Ok((
+            200,
+            r#"{"UserPoolClients":[{"ClientId":"child","UserPoolId":"one"}]}"#,
+        )),
         _ => Err("unexpected probe operation".into()),
     }
 }
 
 async fn compare(list: &str, describe: &str) -> TestResult<(String, String)> {
-    let bytes = fixture::compiled(1, |_| {})?;
+    let bytes = catalog::apprunner_compare_catalog()?;
     let (report, overlay, requests) = compare_catalog(&bytes, &[list, describe]).await?;
     let request = requests.get(1).ok_or("describe request missing")?;
-    assert!(request.contains("\"EntityId\":\"one\""));
-    assert!(request.contains("\"OrganizationId\":\"org-0\""));
+    assert!(request.contains("\"VpcConnectorArn\":\"one\""));
     Ok((report, overlay))
 }
 
@@ -33,7 +41,7 @@ async fn compare_catalog(
     bytes: &[u8],
     bodies: &[&str],
 ) -> TestResult<(String, String, Vec<String>)> {
-    compare_catalog_pair(bytes, "bindings/ListParents0/ListChildren", bodies).await
+    compare_catalog_pair(bytes, PAIR, bodies).await
 }
 
 async fn compare_catalog_pair(
@@ -42,7 +50,6 @@ async fn compare_catalog_pair(
     bodies: &[&str],
 ) -> TestResult<(String, String, Vec<String>)> {
     let catalog = RuntimeCatalog::from_bytes(bytes)?;
-    inventory_sweep::validate_sdk_catalog(&catalog)?;
     let server = Server::new().await?;
     let test_context = Context::new(&server)?;
     let sdk_context = test_context.sdk_context().await?;
@@ -104,15 +111,18 @@ pub(super) fn extra_member_catalog() -> TestResult<Vec<u8>> {
 
 #[tokio::test]
 async fn given_equal_raw_items_when_probed_then_overlay_contains_resource_evidence() -> TestResult {
-    let body = r#"{"Items":[{"Id":"one","Count":7}]}"#;
-    let (report, overlay) = compare(body, body).await?;
-    assert_eq!(report, "bindings/ListParents0/ListChildren\tequal\t1\n");
-    assert!(overlay.contains("skip = [\"ListChildren\"]"));
-    assert!(overlay.contains("resources = 1"));
-    assert!(
-        overlay
-            .contains("[service.\"bindings\".operation.ListParents0.skip_evidence.ListChildren]")
+    let list = r#"{"VpcConnectors":[{"VpcConnectorArn":"one","VpcConnectorRevision":7}]}"#;
+    let describe = r#"{"VpcConnector":{"VpcConnectorArn":"one","VpcConnectorRevision":7}}"#;
+    let (report, overlay) = compare(list, describe).await?;
+    assert_eq!(
+        report,
+        "apprunner/ListVpcConnectors/DescribeVpcConnector\tequal\t1\n"
     );
+    assert!(overlay.contains("skip = [\"DescribeVpcConnector\"]"));
+    assert!(overlay.contains("resources = 1"));
+    assert!(overlay.contains(
+        "[service.\"apprunner\".operation.ListVpcConnectors.skip_evidence.DescribeVpcConnector]"
+    ));
     Ok(())
 }
 
@@ -120,13 +130,13 @@ async fn given_equal_raw_items_when_probed_then_overlay_contains_resource_eviden
 async fn given_raw_null_when_describe_fills_it_then_probe_names_member_and_prints_no_skip()
 -> TestResult {
     let (report, overlay) = compare(
-        r#"{"Items":[{"Id":"one","Count":null}]}"#,
-        r#"{"Items":[{"Id":"one","Count":7}]}"#,
+        r#"{"VpcConnectors":[{"VpcConnectorArn":"one","VpcConnectorRevision":null}]}"#,
+        r#"{"VpcConnector":{"VpcConnectorArn":"one","VpcConnectorRevision":7}}"#,
     )
     .await?;
     assert_eq!(
         report,
-        "bindings/ListParents0/ListChildren\tdifferent\t$.Count\n"
+        "apprunner/ListVpcConnectors/DescribeVpcConnector\tdifferent\t$.VpcConnectorRevision\n"
     );
     assert_eq!(overlay, "");
     Ok(())
@@ -135,69 +145,79 @@ async fn given_raw_null_when_describe_fills_it_then_probe_names_member_and_print
 #[tokio::test]
 async fn given_extra_describe_value_when_probed_then_missing_member_prevents_skip() -> TestResult {
     let (report, overlay) = compare(
-        r#"{"Items":[{"Id":"one"}]}"#,
-        r#"{"Items":[{"Id":"one","Count":7}]}"#,
+        r#"{"VpcConnectors":[{"VpcConnectorArn":"one"}]}"#,
+        r#"{"VpcConnector":{"VpcConnectorArn":"one","VpcConnectorRevision":7}}"#,
     )
     .await?;
     assert_eq!(
         report,
-        "bindings/ListParents0/ListChildren\tdifferent\t$.Count\n"
+        "apprunner/ListVpcConnectors/DescribeVpcConnector\tdifferent\t$.VpcConnectorRevision\n"
     );
     assert_eq!(overlay, "");
     Ok(())
 }
 
+/// The generated converters for both operations track no wire presence, so the SDK decodes
+/// JSON `null` and an absent member to the same `None`; the stored list and describe records
+/// are then identical, and only a filled value on one side may refuse the skip.
 #[tokio::test]
-async fn given_missing_null_and_value_on_either_side_when_compared_then_no_skip_is_printed()
+async fn given_missing_null_and_value_on_either_side_when_compared_then_only_values_refuse_skip()
 -> TestResult {
-    let absent = r#"{"Items":[{"Id":"one"}]}"#;
-    let null = r#"{"Items":[{"Id":"one","Count":null}]}"#;
-    let filled = r#"{"Items":[{"Id":"one","Count":7}]}"#;
-    for (list, describe) in [
-        (absent, null),
-        (null, absent),
-        (filled, absent),
-        (filled, null),
+    let absent_list = r#"{"VpcConnectors":[{"VpcConnectorArn":"one"}]}"#;
+    let null_list = r#"{"VpcConnectors":[{"VpcConnectorArn":"one","VpcConnectorRevision":null}]}"#;
+    let filled_list = r#"{"VpcConnectors":[{"VpcConnectorArn":"one","VpcConnectorRevision":7}]}"#;
+    let absent_describe = r#"{"VpcConnector":{"VpcConnectorArn":"one"}}"#;
+    let null_describe = r#"{"VpcConnector":{"VpcConnectorArn":"one","VpcConnectorRevision":null}}"#;
+    let different =
+        "apprunner/ListVpcConnectors/DescribeVpcConnector\tdifferent\t$.VpcConnectorRevision\n";
+    let equal = "apprunner/ListVpcConnectors/DescribeVpcConnector\tequal\t1\n";
+    for (case, list, describe, expected) in [
+        (
+            "absent list, null describe",
+            absent_list,
+            null_describe,
+            equal,
+        ),
+        (
+            "null list, absent describe",
+            null_list,
+            absent_describe,
+            equal,
+        ),
+        (
+            "filled list, absent describe",
+            filled_list,
+            absent_describe,
+            different,
+        ),
+        (
+            "filled list, null describe",
+            filled_list,
+            null_describe,
+            different,
+        ),
     ] {
         let (report, overlay) = compare(list, describe).await?;
-        assert_eq!(
-            report,
-            "bindings/ListParents0/ListChildren\tdifferent\t$.Count\n"
-        );
-        assert_eq!(overlay, "");
+        assert_eq!(report, expected, "case: {case}");
+        assert_eq!(overlay.is_empty(), expected == different, "case: {case}");
     }
-    Ok(())
-}
-
-#[tokio::test]
-async fn given_extra_describe_model_member_omitted_on_both_sides_when_compared_then_skip_is_refused()
--> TestResult {
-    let bytes = extra_member_catalog()?;
-    let body = r#"{"Items":[{"Id":"one"}]}"#;
-    let (report, overlay, requests) = compare_catalog(&bytes, &[body, body]).await?;
-    assert_eq!(
-        report,
-        "bindings/ListParents0/ListChildren\tdifferent\t$.Count\n"
-    );
-    assert_eq!(overlay, "");
-    assert_eq!(requests.len(), 0);
     Ok(())
 }
 
 #[tokio::test]
 async fn given_difference_on_second_list_page_when_compared_then_all_pages_prevent_skip()
 -> TestResult {
-    let bytes = fixture::compiled(1, |_| {})?;
+    let bytes = catalog::apprunner_compare_catalog()?;
     let bodies = [
-        r#"{"Items":[{"Id":"one","Count":7}],"NextToken":"second"}"#,
-        r#"{"Items":[{"Id":"one","Count":7}]}"#,
-        r#"{"Items":[{"Id":"two","Count":null}]}"#,
-        r#"{"Items":[{"Id":"two","Count":8}]}"#,
+        r#"{"VpcConnectors":[{"VpcConnectorArn":"one","VpcConnectorRevision":7}],"NextToken":"second"}"#,
+        r#"{"VpcConnector":{"VpcConnectorArn":"one","VpcConnectorRevision":7}}"#,
+        r#"{"VpcConnectors":[{"VpcConnectorArn":"two","VpcConnectorRevision":null}]}"#,
+        r#"{"VpcConnector":{"VpcConnectorArn":"two","VpcConnectorRevision":8}}"#,
     ];
     let (report, overlay, requests) = compare_catalog(&bytes, &bodies).await?;
     assert_eq!(
         report,
-        "bindings/ListParents0/ListChildren\tdifferent\t$.Count\n"
+        "apprunner/ListVpcConnectors/DescribeVpcConnector\tdifferent\t$.VpcConnectorRevision\n"
     );
     assert_eq!(overlay, "");
     assert_eq!(requests.len(), 4);
@@ -211,7 +231,7 @@ async fn given_difference_on_second_list_page_when_compared_then_all_pages_preve
         requests
             .get(3)
             .ok_or("second describe request missing")?
-            .contains("\"EntityId\":\"two\"")
+            .contains("\"VpcConnectorArn\":\"two\"")
     );
     Ok(())
 }
@@ -219,45 +239,80 @@ async fn given_difference_on_second_list_page_when_compared_then_all_pages_preve
 #[tokio::test]
 async fn given_no_seeded_resources_when_compared_then_pair_is_unverified_without_overlay()
 -> TestResult {
-    let bytes = fixture::compiled(1, |_| {})?;
-    let (report, overlay, requests) = compare_catalog(&bytes, &[r#"{"Items":[]}"#]).await?;
+    let bytes = catalog::apprunner_compare_catalog()?;
+    let (report, overlay, requests) = compare_catalog(&bytes, &[r#"{"VpcConnectors":[]}"#]).await?;
     assert_eq!(
         report,
-        "bindings/ListParents0/ListChildren\tunverified\tno seeded resources\n"
+        "apprunner/ListVpcConnectors/DescribeVpcConnector\tunverified\tno seeded resources\n"
     );
     assert_eq!(overlay, "");
     assert_eq!(requests.len(), 1);
     Ok(())
 }
 
+/// App Runner list/describe pair plus `ListServices`, a second producer whose ARN can feed
+/// `DescribeVpcConnector` without coming from the compared parent.
+fn apprunner_foreign_catalog(
+    mut customize: impl FnMut(&mut catalog_tool::overlay::OperationOverlay) -> TestResult<()>,
+) -> TestResult<Vec<u8>> {
+    catalog::compile_services(
+        &[
+            ("sts", "sts", "2011-06-15", &["GetCallerIdentity"]),
+            (
+                "apprunner",
+                "apprunner",
+                "2020-05-15",
+                &["ListVpcConnectors", "DescribeVpcConnector", "ListServices"],
+            ),
+        ],
+        |_, operation, plan| {
+            if operation == "DescribeVpcConnector" {
+                customize(plan)?;
+            }
+            Ok(())
+        },
+    )
+}
+
+fn foreign_binding() -> TestResult<catalog_tool::overlay::Binding> {
+    use catalog_tool::overlay::{Binding, MemberPath, OperationName};
+    Ok(Binding::From {
+        operation: OperationName::new("ListServices")?,
+        path: MemberPath::new("ServiceArn")?,
+    })
+}
+
 #[tokio::test]
 async fn given_one_seeded_and_one_empty_bound_branch_when_compared_then_count_is_unverified()
 -> TestResult {
-    use catalog_tool::overlay::{ExecutionBranch, FixedValue, MemberPath, Scope};
-    let organization = MemberPath::new("OrganizationId")?;
-    let branches = ["seeded", "empty"].map(|name| ExecutionBranch {
-        discriminator: name.into(),
-        fixed: BTreeMap::from([(organization.clone(), FixedValue::String(name.into()))]),
-        bind: BTreeMap::new(),
-        emission: None,
-        row_policy: None,
-        scope: Scope::Region,
-        request_region: None,
-    });
-    let bytes = fixture::compiled_with_parents(
-        1,
-        |parent| {
-            parent.branches = branches.to_vec();
-        },
-        |_| {},
-    )?;
-    let row = r#"{"Items":[{"Id":"one","Count":7}]}"#;
+    use catalog_tool::overlay::{Binding, ExecutionBranch, MemberPath, OperationName, Scope};
+    let arn = MemberPath::new("VpcConnectorArn")?;
+    let local = Binding::From {
+        operation: OperationName::new("ListVpcConnectors")?,
+        path: MemberPath::new("VpcConnectorArn")?,
+    };
+    let bytes = apprunner_foreign_catalog(|plan| {
+        plan.branches = ["seeded", "empty"]
+            .map(|discriminator| ExecutionBranch {
+                discriminator: discriminator.into(),
+                fixed: BTreeMap::new(),
+                bind: BTreeMap::from([(arn.clone(), local.clone())]),
+                emission: None,
+                row_policy: None,
+                scope: Scope::Region,
+                request_region: None,
+            })
+            .to_vec();
+        Ok(())
+    })?;
+    let row = r#"{"VpcConnectors":[{"VpcConnectorArn":"one","VpcConnectorRevision":7}]}"#;
+    let describe = r#"{"VpcConnector":{"VpcConnectorArn":"one","VpcConnectorRevision":7}}"#;
     let (report, overlay, requests) =
-        compare_catalog(&bytes, &[row, row, r#"{"Items":[]}"#]).await?;
+        compare_catalog(&bytes, &[row, describe, r#"{"VpcConnectors":[]}"#]).await?;
     assert_eq!(requests.len(), 3);
     assert_eq!(
         report,
-        "bindings/ListParents0/ListChildren\tunverified\tcompared 1 before an empty branch variant\n"
+        "apprunner/ListVpcConnectors/DescribeVpcConnector\tunverified\tcompared 1 before an empty branch variant\n"
     );
     assert!(overlay.is_empty());
     Ok(())
@@ -266,21 +321,61 @@ async fn given_one_seeded_and_one_empty_bound_branch_when_compared_then_count_is
 #[tokio::test]
 async fn given_unbound_child_when_compared_then_pair_is_unverified_without_requests() -> TestResult
 {
-    let organization = catalog_tool::overlay::MemberPath::new("OrganizationId")?;
-    let bytes = fixture::compiled(1, |child| {
-        child.bind.retain(|path, _| path.to_string() == "Regions");
-        child.fixed.insert(
-            organization,
-            catalog_tool::overlay::FixedValue::String("org".into()),
-        );
+    use catalog_tool::overlay::MemberPath;
+    let bytes = apprunner_foreign_catalog(|plan| {
+        plan.bind.clear();
+        plan.bind
+            .insert(MemberPath::new("VpcConnectorArn")?, foreign_binding()?);
+        Ok(())
     })?;
     let (report, overlay, requests) = compare_catalog(&bytes, &[]).await?;
     assert_eq!(
         report,
-        "bindings/ListParents0/ListChildren\tunverified\tchild binding is not exclusive to the parent branch\n"
+        "apprunner/ListVpcConnectors/DescribeVpcConnector\tunverified\tchild binding is not exclusive to the parent branch\n"
     );
     assert_eq!(overlay, "");
     assert!(requests.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn given_difference_only_in_second_row_when_compared_then_every_resource_prevents_skip()
+-> TestResult {
+    let bytes = catalog::apprunner_compare_catalog()?;
+    let bodies = [
+        r#"{"VpcConnectors":[{"VpcConnectorArn":"one","VpcConnectorRevision":7},{"VpcConnectorArn":"two","VpcConnectorRevision":8}]}"#,
+        r#"{"VpcConnector":{"VpcConnectorArn":"one","VpcConnectorRevision":7}}"#,
+        r#"{"VpcConnector":{"VpcConnectorArn":"two","VpcConnectorRevision":9}}"#,
+    ];
+    let (report, overlay, requests) = compare_catalog(&bytes, &bodies).await?;
+    assert_eq!(
+        report,
+        "apprunner/ListVpcConnectors/DescribeVpcConnector\tdifferent\t$.VpcConnectorRevision\n"
+    );
+    assert_eq!(overlay, "");
+    assert_eq!(requests.len(), 3);
+    assert!(
+        requests
+            .get(2)
+            .ok_or("second describe request missing")?
+            .contains("\"VpcConnectorArn\":\"two\"")
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn given_extra_describe_model_member_omitted_on_both_sides_when_compared_then_skip_is_refused()
+-> TestResult {
+    let bytes = extra_member_catalog()?;
+    let body = r#"{"Items":[{"Id":"one"}]}"#;
+    let (report, overlay, requests) =
+        compare_catalog_pair(&bytes, SYNTHETIC_PAIR, &[body, body]).await?;
+    assert_eq!(
+        report,
+        "bindings/ListParents0/ListChildren\tdifferent\t$.Count\n"
+    );
+    assert_eq!(overlay, "");
+    assert_eq!(requests.len(), 0);
     Ok(())
 }
 
@@ -299,8 +394,8 @@ async fn given_mismatched_list_and_describe_shapes_when_compared_then_refused_wi
 #[tokio::test]
 async fn given_child_with_two_producers_when_compared_then_no_skip_receipt_is_emitted() -> TestResult
 {
-    let bytes = mixed_producer_catalog(false)?;
-    let (report, overlay, requests) = compare_catalog(&bytes, &[]).await?;
+    let bytes = mixed_producer_catalog()?;
+    let (report, overlay, requests) = compare_catalog_pair(&bytes, SYNTHETIC_PAIR, &[]).await?;
     assert_eq!(
         report,
         "bindings/ListParents0/ListChildren\tunverified\tchild binding is not exclusive to the parent branch\n"
@@ -313,22 +408,51 @@ async fn given_child_with_two_producers_when_compared_then_no_skip_receipt_is_em
 #[tokio::test]
 async fn given_seeded_then_foreign_bound_child_branch_when_compared_then_count_is_unverified()
 -> TestResult {
-    let bytes = mixed_producer_catalog(true)?;
-    let row = r#"{"Items":[{"Id":"one","Count":7}]}"#;
-    let (report, overlay, requests) = compare_catalog(&bytes, &[row, row]).await?;
+    use catalog_tool::overlay::{Binding, ExecutionBranch, MemberPath, OperationName, Scope};
+    let arn = MemberPath::new("VpcConnectorArn")?;
+    let local = Binding::From {
+        operation: OperationName::new("ListVpcConnectors")?,
+        path: MemberPath::new("VpcConnectorArn")?,
+    };
+    let bytes = apprunner_foreign_catalog(|plan| {
+        plan.bind.clear();
+        plan.bind.insert(arn.clone(), foreign_binding()?);
+        plan.branches = vec![
+            ExecutionBranch {
+                discriminator: "bound".into(),
+                fixed: BTreeMap::new(),
+                bind: BTreeMap::from([(arn.clone(), local.clone())]),
+                emission: None,
+                row_policy: None,
+                scope: Scope::Region,
+                request_region: None,
+            },
+            ExecutionBranch {
+                discriminator: "foreign".into(),
+                fixed: BTreeMap::new(),
+                bind: BTreeMap::new(),
+                emission: None,
+                row_policy: None,
+                scope: Scope::Region,
+                request_region: None,
+            },
+        ];
+        Ok(())
+    })?;
+    let row = r#"{"VpcConnectors":[{"VpcConnectorArn":"one","VpcConnectorRevision":7}]}"#;
+    let describe = r#"{"VpcConnector":{"VpcConnectorArn":"one","VpcConnectorRevision":7}}"#;
+    let (report, overlay, requests) = compare_catalog(&bytes, &[row, describe]).await?;
     assert_eq!(
         report,
-        "bindings/ListParents0/ListChildren\tunverified\tcompared 1 before a child branch not bound exclusively to the parent\n"
+        "apprunner/ListVpcConnectors/DescribeVpcConnector\tunverified\tcompared 1 before a child branch not bound exclusively to the parent\n"
     );
     assert!(overlay.is_empty());
     assert_eq!(requests.len(), 2);
     Ok(())
 }
 
-fn mixed_producer_catalog(branched: bool) -> TestResult<Vec<u8>> {
-    use catalog_tool::overlay::{Binding, ExecutionBranch, MemberPath, OperationName, Scope};
-    let organization = MemberPath::new("OrganizationId")?;
-    let entity = MemberPath::new("EntityId")?;
+fn mixed_producer_catalog() -> TestResult<Vec<u8>> {
+    use catalog_tool::overlay::{Binding, MemberPath, OperationName};
     let binding = |operation| -> TestResult<Binding> {
         Ok(Binding::From {
             operation: OperationName::new(operation)?,
@@ -337,41 +461,27 @@ fn mixed_producer_catalog(branched: bool) -> TestResult<Vec<u8>> {
     };
     let local = binding("ListParents0")?;
     let foreign = binding("ListParents1")?;
+    let entity = MemberPath::new("EntityId")?;
+    let organization = MemberPath::new("OrganizationId")?;
     fixture::compiled(2, |child| {
-        if branched {
-            child.branches = vec![
-                ExecutionBranch {
-                    discriminator: "bound".into(),
-                    fixed: BTreeMap::new(),
-                    bind: BTreeMap::from([(organization.clone(), local.clone())]),
-                    emission: None,
-                    row_policy: None,
-                    scope: Scope::Region,
-                    request_region: None,
-                },
-                ExecutionBranch {
-                    discriminator: "mixed".into(),
-                    fixed: BTreeMap::new(),
-                    bind: BTreeMap::new(),
-                    emission: None,
-                    row_policy: None,
-                    scope: Scope::Region,
-                    request_region: None,
-                },
-            ];
-        }
         child.bind.insert(entity, local);
         child.bind.insert(organization, foreign);
     })
 }
 
-const PAIR: &str = "bindings/ListParents0/ListChildren";
-
 async fn compare_command(
     when: &str,
     pairs: &[String],
 ) -> TestResult<Result<(String, String), ProbeError>> {
-    let bytes = fixture::compiled(1, |_| {})?;
+    let bytes = catalog::compile_services(
+        &[(
+            "apprunner",
+            "apprunner",
+            "2020-05-15",
+            &["ListVpcConnectors", "DescribeVpcConnector"],
+        )],
+        |_, _, _| Ok(()),
+    )?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     inventory_sweep::validate_sdk_catalog(&catalog)?;
     let server = Server::new().await?;
@@ -429,37 +539,6 @@ async fn given_duplicate_pair_when_compare_runs_then_rejected_before_any_request
         compare_command("2026-11-24", &[PAIR.into(), PAIR.into()]).await?,
         Err(ProbeError::DuplicatePair(_))
     ));
-    Ok(())
-}
-
-#[tokio::test]
-async fn given_root_and_child_tokens_when_probed_then_only_first_pages_are_requested() -> TestResult
-{
-    let bytes = fixture::compiled(1, |_| {})?;
-    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    inventory_sweep::validate_sdk_catalog(&catalog)?;
-    let server = Server::new().await?;
-    let test_context = Context::new(&server)?;
-    let sdk_context = test_context.sdk_context().await?;
-    let probe = async {
-        Ok(crate::probe::run(
-            &catalog,
-            &sdk_context,
-            test_context.executor(),
-            test_context.region(),
-            test_context.endpoint(),
-            &[],
-        )
-        .await?)
-    };
-    let (report, requests) = server.capture_with(probe, response).await?;
-    let targets = requests
-        .iter()
-        .map(|request| server::target(request))
-        .collect::<TestResult<Vec<_>>>()?;
-    assert_eq!(targets, ["ListParents0", "ListChildren"]);
-    assert!(report.contains("bindings ListParents0 awsJson1_1 items 2"));
-    assert!(report.contains("bindings ListChildren awsJson1_1 items 1"));
     Ok(())
 }
 
@@ -549,31 +628,6 @@ async fn given_newline_comparison_date_when_command_runs_then_exact_date_error_i
     Ok(())
 }
 
-#[tokio::test]
-async fn given_difference_only_in_second_row_when_compared_then_every_resource_prevents_skip()
--> TestResult {
-    let bytes = fixture::compiled(1, |_| {})?;
-    let bodies = [
-        r#"{"Items":[{"Id":"one","Count":7},{"Id":"two","Count":8}]}"#,
-        r#"{"Items":[{"Id":"one","Count":7}]}"#,
-        r#"{"Items":[{"Id":"two","Count":9}]}"#,
-    ];
-    let (report, overlay, requests) = compare_catalog(&bytes, &bodies).await?;
-    assert_eq!(
-        report,
-        "bindings/ListParents0/ListChildren\tdifferent\t$.Count\n"
-    );
-    assert_eq!(overlay, "");
-    assert_eq!(requests.len(), 3);
-    assert!(
-        requests
-            .get(2)
-            .ok_or("second describe request missing")?
-            .contains("\"EntityId\":\"two\"")
-    );
-    Ok(())
-}
-
 fn nested_member_catalog(container: &str) -> TestResult<Vec<u8>> {
     fixture::compiled_with_model(
         1,
@@ -625,7 +679,8 @@ async fn given_extra_describe_list_element_member_when_raw_values_match_then_ski
 -> TestResult {
     let bytes = nested_member_catalog("list")?;
     let body = r#"{"Items":[{"Id":"one","Items":[]}]}"#;
-    let (report, overlay, requests) = compare_catalog(&bytes, &[body, body]).await?;
+    let (report, overlay, requests) =
+        compare_catalog_pair(&bytes, SYNTHETIC_PAIR, &[body, body]).await?;
     assert_eq!(
         report,
         "bindings/ListParents0/ListChildren\tdifferent\t$.Items[].Count\n"
@@ -640,7 +695,8 @@ async fn given_extra_describe_map_value_member_when_raw_values_match_then_skip_i
 -> TestResult {
     let bytes = nested_member_catalog("map")?;
     let body = r#"{"Items":[{"Id":"one","Items":{}}]}"#;
-    let (report, overlay, requests) = compare_catalog(&bytes, &[body, body]).await?;
+    let (report, overlay, requests) =
+        compare_catalog_pair(&bytes, SYNTHETIC_PAIR, &[body, body]).await?;
     assert_eq!(
         report,
         "bindings/ListParents0/ListChildren\tdifferent\t$.Items[].Count\n"
@@ -651,23 +707,59 @@ async fn given_extra_describe_map_value_member_when_raw_values_match_then_skip_i
 }
 
 #[tokio::test]
+async fn given_root_and_child_tokens_when_probed_then_only_first_pages_are_requested() -> TestResult
+{
+    let bytes = catalog::cognito_catalog()?;
+    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    inventory_sweep::validate_sdk_catalog(&catalog)?;
+    let server = Server::new().await?;
+    let test_context = Context::new(&server)?;
+    let sdk_context = test_context.sdk_context().await?;
+    let probe = async {
+        Ok(crate::probe::run(
+            &catalog,
+            &sdk_context,
+            test_context.executor(),
+            test_context.region(),
+            test_context.endpoint(),
+            &[],
+        )
+        .await?)
+    };
+    let (report, requests) = server.capture_with(probe, response).await?;
+    let targets = requests
+        .iter()
+        .map(|request| server::target(request))
+        .collect::<TestResult<Vec<_>>>()?;
+    assert_eq!(targets, ["ListUserPools", "ListUserPoolClients"]);
+    assert!(report.contains("cognito-identity-provider ListUserPools awsJson1_1 items 2"));
+    assert!(report.contains("cognito-identity-provider ListUserPoolClients awsJson1_1 items 1"));
+    Ok(())
+}
+
+#[tokio::test]
 async fn given_sdk_context_when_one_shot_list_probe_runs_then_items_and_request_are_exact()
 -> TestResult {
-    let bytes = fixture::compiled(1, |_| {})?;
+    let bytes = catalog::cognito_catalog()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let server = Server::new().await?;
     let context = Context::new(&server)?;
     let account = AccountId::parse("123456789012")?;
     let (answer, requests) = server
         .capture_with(
-            context.once(&catalog, "bindings", "ListChildren", Some(&account)),
+            context.once(
+                &catalog,
+                "cognito-identity-provider",
+                "ListUserPools",
+                Some(&account),
+            ),
             response,
         )
         .await?;
     let answer = answer?;
     let request = requests.first().ok_or("list request missing")?;
-    assert_eq!(answer.items, 1);
-    assert_eq!(server::target(request)?, "ListChildren");
+    assert_eq!(answer.items, 2);
+    assert_eq!(server::target(request)?, "ListUserPools");
     assert_eq!(requests.len(), 1);
     Ok(())
 }

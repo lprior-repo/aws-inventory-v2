@@ -139,7 +139,9 @@ async fn given_two_branches_when_pages_restart_then_each_keeps_its_context_curso
             assert!(!store.commit_page(checkpoint).await?.repeated_token);
         }
         store.close().await;
-        let store = crate::work_scope_routing::catalog_store::open_store(url, PgWriteConfig::default()).await?;
+        let store =
+            crate::work_scope_routing::catalog_store::open_store(url, PgWriteConfig::default())
+                .await?;
         let mut branches = BTreeSet::new();
         for _ in 0..2 {
             let lease = store
@@ -331,7 +333,9 @@ async fn given_reordered_parent_context_when_detail_is_missing_twice_then_volati
         )
         .await?;
         store.close().await;
-        let store = crate::work_scope_routing::catalog_store::open_store(url, PgWriteConfig::default()).await?;
+        let store =
+            crate::work_scope_routing::catalog_store::open_store(url, PgWriteConfig::default())
+                .await?;
         complete_context(&store, "detail-missing-once", &reordered, Vec::new(), 300).await?;
         assert!(
             projection_reads::projection_resource(&store, &resource("detail")?)

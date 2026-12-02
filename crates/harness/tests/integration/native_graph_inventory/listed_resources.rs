@@ -81,7 +81,15 @@ async fn list_vpcs(
         for vpc in page.vpcs() {
             let id = required(vpc.vpc_id(), "DescribeVpcs.vpcId")?;
             let cidr = required(vpc.cidr_block(), "DescribeVpcs.cidrBlock")?;
-            insert_resource(listed, account, region, "AWS::EC2::VPC", id, None, &[("CidrBlock", cidr)])?;
+            insert_resource(
+                listed,
+                account,
+                region,
+                "AWS::EC2::VPC",
+                id,
+                None,
+                &[("CidrBlock", cidr)],
+            )?;
         }
         if !advance(&mut cursor, page.next_token(), "DescribeVpcs")? {
             return Ok(());
@@ -108,7 +116,15 @@ async fn list_subnets(
             let id = required(subnet.subnet_id(), "DescribeSubnets.subnetId")?;
             let cidr = required(subnet.cidr_block(), "DescribeSubnets.cidrBlock")?;
             let vpc = subnet.vpc_id();
-            insert_resource(listed, account, region, "AWS::EC2::Subnet", id, vpc, &[("CidrBlock", cidr)])?;
+            insert_resource(
+                listed,
+                account,
+                region,
+                "AWS::EC2::Subnet",
+                id,
+                vpc,
+                &[("CidrBlock", cidr)],
+            )?;
         }
         if !advance(&mut cursor, page.next_token(), "DescribeSubnets")? {
             return Ok(());
@@ -212,10 +228,8 @@ async fn list_db_parameter_groups(
                 group.db_parameter_group_family(),
                 "DescribeDBParameterGroups.DBParameterGroupFamily",
             )?;
-            let description = required(
-                group.description(),
-                "DescribeDBParameterGroups.Description",
-            )?;
+            let description =
+                required(group.description(), "DescribeDBParameterGroups.Description")?;
             insert_resource(
                 listed,
                 account,
@@ -297,7 +311,12 @@ pub(super) async fn tags(native: &NativeRuntime) -> TestResult<super::tags::TagS
                 kind: Kind::parse(kind)?,
                 id: ResourceId::parse(resource_id)?,
             };
-            if listed.entry(resource).or_default().insert(key, value).is_some() {
+            if listed
+                .entry(resource)
+                .or_default()
+                .insert(key, value)
+                .is_some()
+            {
                 return Err("DescribeTags listed a duplicate tag key".into());
             }
         }
@@ -328,7 +347,10 @@ pub(super) async fn add_topic_policies(
             "GetDataProtectionPolicy.DataProtectionPolicy",
         )?;
         if fields
-            .insert("DataProtectionPolicy".into(), Value::Text(policy.to_owned()))
+            .insert(
+                "DataProtectionPolicy".into(),
+                Value::Text(policy.to_owned()),
+            )
             .is_some()
         {
             return Err("duplicate independent topic policy expectation".into());

@@ -73,8 +73,9 @@ fn root() -> PathBuf {
 }
 
 fn load(root: &Path) -> Result<(Vec<Operation>, Lock), Box<dyn Error>> {
-    let catalog: Catalog =
-        toml::from_str(&fs::read_to_string(root.join("catalog/aws-operations.toml"))?)?;
+    let catalog: Catalog = toml::from_str(&fs::read_to_string(
+        root.join("catalog/aws-operations.toml"),
+    )?)?;
     let lock: LockFile = toml::from_str(&fs::read_to_string(root.join("Cargo.lock"))?)?;
     let mut versions = Lock::new();
     for package in lock.package {

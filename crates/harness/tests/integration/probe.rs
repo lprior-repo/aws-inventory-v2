@@ -10,8 +10,6 @@ mod comparison;
 mod context;
 #[path = "probe/context_report.rs"]
 mod context_report;
-#[path = "../../../catalog-tool/tests/support/bindings.rs"]
-mod fixture;
 #[path = "probe/outcome.rs"]
 mod outcome;
 #[path = "probe/pair.rs"]
@@ -26,6 +24,8 @@ mod rest;
 mod scoped;
 #[path = "probe/server.rs"]
 mod server;
+#[path = "probe/service_catalogs.rs"]
+mod service_catalogs;
 #[path = "../../../catalog-tool/tests/support/service_fixture.rs"]
 mod service_fixture;
 #[path = "probe/service_model.rs"]
@@ -88,7 +88,7 @@ fn assert_outcome_report(report: &str) -> TestResult {
 
 #[tokio::test]
 async fn given_four_outcomes_when_probed_twice_then_rows_and_totals_are_stable() -> TestResult {
-    let bytes = catalog::cognito_outcomes_catalog()?;
+    let bytes = service_catalogs::cognito_outcomes_catalog()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let (report, requests) = proof::twice(&catalog).await?;
     assert_outcome_report(&report)?;
@@ -151,7 +151,7 @@ async fn given_child_plan_when_calling_once_then_root_contract_rejects_before_tr
 #[tokio::test]
 async fn given_no_python_when_probe_cli_runs_then_report_contains_every_enumeration() -> TestResult
 {
-    let bytes = catalog::cognito_outcomes_catalog()?;
+    let bytes = service_catalogs::cognito_outcomes_catalog()?;
     let (report, requests) = cli::run(&bytes, &[], outcome::outcome_response).await?;
     assert_eq!(
         sorted_targets(&requests)?,

@@ -3,7 +3,9 @@ use crate::model::{
 };
 use crate::sdk_source::sdk_operations;
 use inventory_core::catalog::Service;
-use inventory_core::catalog::runtime::{CallablePlan, PlanPurpose, RuntimeCatalog, RuntimeProtocol, TagPlan};
+use inventory_core::catalog::runtime::{
+    CallablePlan, PlanPurpose, RuntimeCatalog, RuntimeProtocol, TagPlan,
+};
 use std::fs;
 use std::path::{Path, PathBuf};
 type DiscoveryResult = Result<([u8; 32], Vec<ServiceModel>, Vec<ServiceModel>), CodegenError>;
@@ -391,9 +393,7 @@ fn selection_for_plan<'a>(
 
 fn tag_root_id(tags: &TagPlan) -> Option<u32> {
     match tags {
-        TagPlan::List { path, .. } | TagPlan::Map { path } => {
-            path.first().map(|id| id.value())
-        }
+        TagPlan::List { path, .. } | TagPlan::Map { path } => path.first().map(|id| id.value()),
         _ => None,
     }
 }

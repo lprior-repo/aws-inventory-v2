@@ -4,7 +4,7 @@ use inventory_core::{
     catalog::runtime::RuntimeProtocol,
     record::{Record, ValueRef},
 };
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 type Path = &'static [&'static str];
@@ -164,8 +164,8 @@ fn transfer() -> Value {
 }
 
 #[test]
-fn given_responsibility_transfers_when_stored_then_both_participant_emails_are_dropped(
-) -> TestResult {
+fn given_responsibility_transfers_when_stored_then_both_participant_emails_are_dropped()
+-> TestResult {
     let body = json!({"ResponsibilityTransfers": [transfer()]});
     for operation in [
         "ListInboundResponsibilityTransfers",

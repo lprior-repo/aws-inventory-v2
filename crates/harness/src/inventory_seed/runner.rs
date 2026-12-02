@@ -50,8 +50,8 @@ pub async fn run_scenario(
 ) -> Result<TypedSeedOracle, SeedError> {
     let models = preflight(catalog, &scenario)?;
     validate_oracle_plan(&models)?;
-    let context = seed_context(&config, credentials).await?;
-    execute_scenario(&models, &config, &context)
+    let context = seed_context(config, credentials).await?;
+    execute_scenario(&models, config, &context)
         .await?
         .oracle(&models.relationships)
 }
@@ -63,8 +63,8 @@ pub async fn run_data_scenario(
     scenario: SeedScenario,
 ) -> Result<ScenarioSeedOracle, SeedError> {
     let models = preflight(catalog, &scenario)?;
-    let context = seed_context(&config, credentials).await?;
-    execute_scenario(&models, &config, &context)
+    let context = seed_context(config, credentials).await?;
+    execute_scenario(&models, config, &context)
         .await?
         .generic_oracle(&models.relationships)
 }

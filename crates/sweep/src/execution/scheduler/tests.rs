@@ -60,9 +60,7 @@ async fn in_flight_stays_at_the_configured_number_until_the_queue_empties() -> R
                     }
                 }
             },
-            |remaining| {
-                let _ = remaining;
-            },
+            |_remaining| {},
         ),
     )
     .await;
@@ -129,9 +127,7 @@ async fn one_stalled_page_does_not_stop_the_others() -> Result<(), SweepError> {
                     }
                 }
             },
-            |remaining| {
-                let _ = remaining;
-            },
+            |_remaining| {},
         ),
     )
     .await;
@@ -177,9 +173,7 @@ async fn child_work_added_by_a_late_page_is_picked_up() -> Result<(), SweepError
                     }
                 }
             },
-            |remaining| {
-                let _ = remaining;
-            },
+            |_remaining| {},
         ),
     )
     .await;
@@ -276,9 +270,7 @@ async fn a_page_error_is_returned_after_the_in_flight_set_drains() -> Result<(),
                     }
                 }
             },
-            |remaining| {
-                let _ = remaining;
-            },
+            |_remaining| {},
         ),
     )
     .await;
@@ -329,9 +321,7 @@ async fn a_claim_error_is_returned_after_the_in_flight_set_drains() -> Result<()
                     }
                 }
             },
-            |remaining| {
-                let _ = remaining;
-            },
+            |_remaining| {},
         ),
     )
     .await;
@@ -363,15 +353,8 @@ async fn one_claim_never_asks_for_more_than_256() -> Result<(), SweepError> {
                     async move { Ok(Vec::<u32>::new()) }
                 }
             },
-            {
-                move |lease: u32| {
-                    let _ = lease;
-                    async move { Ok(SweepSummary::default()) }
-                }
-            },
-            |remaining| {
-                let _ = remaining;
-            },
+            move |_lease: u32| async move { Ok(SweepSummary::default()) },
+            |_remaining| {},
         ),
     )
     .await;
@@ -408,9 +391,7 @@ async fn writes_are_summed_across_pages() -> Result<(), SweepError> {
                     })
                 }
             },
-            |remaining| {
-                let _ = remaining;
-            },
+            |_remaining| {},
         ),
     )
     .await;
@@ -437,21 +418,13 @@ async fn zero_concurrency_claims_nothing() -> Result<(), SweepError> {
             || true,
             {
                 let claim_count = &claim_count;
-                move |limit: u16| {
-                    let _ = limit;
+                move |_limit: u16| {
                     claim_count.set(claim_count.get() + 1);
                     async move { Ok(Vec::<u32>::new()) }
                 }
             },
-            {
-                move |lease: u32| {
-                    let _ = lease;
-                    async move { Ok(SweepSummary::default()) }
-                }
-            },
-            |remaining| {
-                let _ = remaining;
-            },
+            move |_lease: u32| async move { Ok(SweepSummary::default()) },
+            |_remaining| {},
         ),
     )
     .await;

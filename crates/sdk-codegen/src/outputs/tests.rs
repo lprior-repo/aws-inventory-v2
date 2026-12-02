@@ -378,10 +378,14 @@ fn shape_helpers_distinguish_names_that_differ_only_by_case() -> Result<(), Code
 
     assert!(helper_source.contains("pub(crate) fn convert_shape_0000("));
     assert!(helper_source.contains("pub(crate) fn convert_shape_0001("));
-    assert!(operation_source
-        .contains("super::shared::output_shapes_000::convert_shape_0000(member, 0)"));
-    assert!(operation_source
-        .contains("super::shared::output_shapes_000::convert_shape_0001(member, 0)"));
+    assert!(
+        operation_source
+            .contains("super::shared::output_shapes_000::convert_shape_0000(member, 0)")
+    );
+    assert!(
+        operation_source
+            .contains("super::shared::output_shapes_000::convert_shape_0001(member, 0)")
+    );
     Ok(())
 }
 fn dynamodb_shapes() -> Vec<ShapeModel> {
@@ -457,7 +461,9 @@ fn emits_dynamodb_map_union_and_blob_conversion() -> Result<(), CodegenError> {
             source.push_str(generated);
             source
         });
-    assert!(helper_source.contains("inventory_core::record::Value::Bytes(value.as_ref().to_vec())"));
+    assert!(
+        helper_source.contains("inventory_core::record::Value::Bytes(value.as_ref().to_vec())")
+    );
     assert!(helper_source.contains("inventory_core::record::Key::Name(key.clone())"));
     assert!(helper_source.contains("aws_sdk_dynamodb::types::AttributeValue::S(member)"));
     assert!(helper_source.contains("FieldId::new(2002)"));
@@ -568,9 +574,11 @@ fn groups_service_helpers_into_bounded_modules() -> Result<(), CodegenError> {
             .collect::<Vec<_>>(),
         vec!["output_shapes_000", "output_shapes_001"]
     );
-    assert!(helpers
-        .iter()
-        .all(|(_, source)| source.lines().count() < 1000));
+    assert!(
+        helpers
+            .iter()
+            .all(|(_, source)| source.lines().count() < 1000)
+    );
     assert!(helpers.first().is_some_and(|(_, source)| {
         source.contains("super::output_shapes_001::convert_shape_0090(member, next_depth)")
     }));
@@ -615,8 +623,8 @@ fn emits_recursive_shape_helpers_with_runtime_depth_limits() -> Result<(), Codeg
     Ok(())
 }
 #[test]
-fn oversized_structures_are_chunked_without_losing_fields_or_exclusions(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn oversized_structures_are_chunked_without_losing_fields_or_exclusions()
+-> Result<(), Box<dyn std::error::Error>> {
     let members = (0..180)
         .map(|index| {
             let name = format!("field_{index:03}");
@@ -666,9 +674,11 @@ fn oversized_structures_are_chunked_without_losing_fields_or_exclusions(
     );
     let helpers = emit_service_output_helpers(&service)?;
     let operation_source = emit_output_conversion(&service, &operation)?;
-    assert!(helpers
-        .iter()
-        .all(|(_, source)| source.lines().count() <= 850));
+    assert!(
+        helpers
+            .iter()
+            .all(|(_, source)| source.lines().count() <= 850)
+    );
     let helper_source = helpers
         .iter()
         .fold(String::new(), |mut result, (_, source)| {
@@ -775,8 +785,8 @@ mod service {
 "#;
 
 #[test]
-fn sparse_collections_enum_keys_and_boxed_recursion_compile_through_shared_modules(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn sparse_collections_enum_keys_and_boxed_recursion_compile_through_shared_modules()
+-> Result<(), Box<dyn std::error::Error>> {
     let (service, operation) = sparse_output_service();
     let operation_source = emit_output_conversion(&service, &operation)?;
     let helpers = emit_service_output_helpers(&service)?;
@@ -792,7 +802,9 @@ fn sparse_collections_enum_keys_and_boxed_recursion_compile_through_shared_modul
     assert!(helper_source.contains("None => Ok(inventory_core::record::Value::Null)"));
     assert!(helper_source.contains("None => inventory_core::record::Value::Null"));
     assert!(helper_source.contains("Key::Name(key.as_str().to_owned())"));
-    assert!(operation_source.contains("convert_shape_0003(member, 0, exclusions, excluded_fields)"));
+    assert!(
+        operation_source.contains("convert_shape_0003(member, 0, exclusions, excluded_fields)")
+    );
     assert!(helper_source.contains("if let Some(member) = value.child.as_ref().filter"));
 
     compile_nested_helpers_fixture(&helpers, &operation_source)?;

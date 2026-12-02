@@ -91,17 +91,10 @@ async fn execute(
     };
     let handle = writer.as_ref().map(Writer::handle);
     let started = std::time::Instant::now();
-    let result = collect(
-        &plan,
-        &full_catalog,
-        catalog,
-        &store,
-        shard,
-        options,
-        handle,
-        cancel,
-    )
-    .await;
+    let result = match validate_store_catalog(&store, &full_catalog, &options, cancel).await {
+        Ok(()) => collect(&plan, catalog, &store, shard, options, handle, cancel).await,
+        Err(error) => Err(error),
+    };
     timings.collect_ms = elapsed_ms(started);
     let report = settle(result, writer, store, grace, timings).await?;
     Ok(Collected {
@@ -223,16 +216,12 @@ async fn open_store_inner(
     Ok(store)
 }
 
-async fn collect(
-    plan: &FleetPlan,
-    full_catalog: &RuntimeCatalog<'_>,
-    catalog: &RuntimeCatalog<'_>,
+async fn validate_store_catalog(
     store: &PgStore,
-    shard: Shard,
-    options: FleetRunArgs,
-    writer: Option<WriterHandle>,
+    full_catalog: &RuntimeCatalog<'_>,
+    options: &FleetRunArgs,
     cancel: &CancellationToken,
-) -> Result<inventory_fleet::FleetReport> {
+) -> Result<()> {
     tokio::select! {
         biased;
         () = cancel.cancelled() => anyhow::bail!("fleet cancelled during catalog validation"),
@@ -241,6 +230,18 @@ async fn collect(
             store.validate_runtime_catalog(full_catalog),
         ) => { result.context("database catalog validation exceeded startup deadline")??; },
     }
+    Ok(())
+}
+
+async fn collect(
+    plan: &FleetPlan,
+    catalog: &RuntimeCatalog<'_>,
+    store: &PgStore,
+    shard: Shard,
+    options: FleetRunArgs,
+    writer: Option<WriterHandle>,
+    cancel: &CancellationToken,
+) -> Result<inventory_fleet::FleetReport> {
     let resume = match options.resume {
         FleetResume::Fresh => ResumeMode::Fresh,
         FleetResume::IfPresent => ResumeMode::IfPresent,

@@ -211,7 +211,7 @@ pub(crate) fn elapsed(started: std::time::Instant) -> u64 {
 mod tests {
     use super::*;
     use inventory_fleet_core::{
-        Host, HostMemory, MemoryReadings, MemorySource, Parallelism, FALLBACK_PAGE_MEMORY,
+        FALLBACK_PAGE_MEMORY, Host, HostMemory, MemoryReadings, MemorySource, Parallelism,
     };
 
     fn unprobed_host() -> Host {
@@ -222,8 +222,8 @@ mod tests {
     }
 
     #[test]
-    fn admission_report_resolves_unconfigured_memory_and_workers_from_the_host(
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    fn admission_report_resolves_unconfigured_memory_and_workers_from_the_host()
+    -> Result<(), Box<dyn std::error::Error>> {
         let budget = Budget::new(BudgetSpec::default(), &unprobed_host())?;
         let report = AdmissionReport::new(&budget);
         assert_eq!(report.configured, BudgetSpec::default());
@@ -257,8 +257,8 @@ mod tests {
     }
 
     #[test]
-    fn fleet_summary_serializes_latency_percentiles_and_top_services(
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    fn fleet_summary_serializes_latency_percentiles_and_top_services()
+    -> Result<(), Box<dyn std::error::Error>> {
         let value = serde_json::to_value(report_with_telemetry()?)?;
         for (path, expected) in [
             ("/transport/requests_sent", 100),

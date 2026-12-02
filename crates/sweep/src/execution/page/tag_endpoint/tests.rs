@@ -76,7 +76,7 @@ async fn given_paged_role_tags_when_process_reopens_then_pending_pairs_finish_as
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn given_missing_or_explicit_empty_tags_when_terminal_then_sdk_default_empty_removes_known_pairs()
+async fn given_missing_or_explicit_empty_tags_when_terminal_then_only_explicit_empty_removes_known_pairs()
 -> TestResult {
     let compiled = iam()?;
     let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
@@ -84,7 +84,7 @@ async fn given_missing_or_explicit_empty_tags_when_terminal_then_sdk_default_emp
         .lookup("iam", "ListRoleTags")
         .ok_or("tag plan missing")?;
     for (sweep_id, page, expected) in [
-        ("tag-missing", None, TagCoverage::Complete),
+        ("tag-missing", None, TagCoverage::Unobserved),
         ("tag-empty", Some(&[][..]), TagCoverage::Complete),
     ] {
         let (database, store, owner, sweep) = seeded(&compiled, sweep_id).await?;

@@ -103,11 +103,14 @@ pub(crate) async fn decode_gzip_response(
     mut response: HttpResponse,
     limit: usize,
 ) -> Result<HttpResponse, BoxError> {
-    let is_gzip = response.headers().get(CONTENT_ENCODING).is_some_and(|value| {
-        value
-            .split(',')
-            .any(|encoding| encoding.trim().eq_ignore_ascii_case("gzip"))
-    });
+    let is_gzip = response
+        .headers()
+        .get(CONTENT_ENCODING)
+        .is_some_and(|value| {
+            value
+                .split(',')
+                .any(|encoding| encoding.trim().eq_ignore_ascii_case("gzip"))
+        });
     if !is_gzip {
         return Ok(response);
     }
@@ -117,7 +120,7 @@ pub(crate) async fn decode_gzip_response(
     decoder
         .take(u64_or_max(limit).saturating_add(1))
         .read_to_end(&mut decoded)
-        .map_err(|error| Box::new(error) as BoxError)?;
+        .map_err(BoxError::from)?;
     if decoded.len() > limit {
         return Err(Box::new(BodyLimitError::TooLarge { limit }));
     }

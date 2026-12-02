@@ -51,7 +51,7 @@ impl Default for Histogram {
 
 impl Histogram {
     pub(super) fn record(&self, elapsed: Duration) {
-        let nanos = u64::try_from(elapsed.as_nanos()).map_or(u64::MAX, preserve);
+        let nanos = duration_ns(elapsed);
         let bucket = bucket_index(nanos);
         if let Some(bucket_counter) = self.buckets.get(bucket) {
             add(bucket_counter, 1);
@@ -160,6 +160,12 @@ fn bucket_index(nanos: u64) -> usize {
         Err(_) => LOG_BUCKETS.saturating_sub(1),
     }
 }
+
+/// Whole nanoseconds in `elapsed`, saturating at `u64::MAX` (~584 years).
+pub fn duration_ns(elapsed: Duration) -> u64 {
+    u64::try_from(elapsed.as_nanos()).map_or(u64::MAX, preserve)
+}
+
 fn preserve<T>(value: T) -> T {
     value
 }

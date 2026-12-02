@@ -14,7 +14,8 @@ async fn given_two_facet_owners_when_pages_commit_concurrently_then_neither_fiel
 async fn concurrent(store: &PgStore, pool: &PgPool, url: &str) -> TestResult {
     parents(store).await?;
     let (left, right) = work_pages(store).await?;
-    let other = crate::postgres_page::catalog_store::open_store(url, PgWriteConfig::default()).await?;
+    let other =
+        crate::postgres_page::catalog_store::open_store(url, PgWriteConfig::default()).await?;
     let (left, right) = tokio::join!(store.commit_page(left), other.commit_page(right));
     other.close().await;
     check_stats(left?.stats, right?.stats)?;

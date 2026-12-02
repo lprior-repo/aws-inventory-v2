@@ -298,6 +298,9 @@ fn emit_converter(shape: &ShapeModel) -> Result<String, CodegenError> {
             &format!("{}::from(value.as_str())", shape.sdk_type),
         ),
         "boolean" => match_body(shape, "Bool", "*value"),
+        "byte" | "short" | "integer" | "long" if shape.sdk_type == "i64" => {
+            match_body(shape, "Int", "*value")
+        }
         "byte" | "short" | "integer" | "long" => format!(
             "match value {{ inventory_core::record::Value::Int(value) => <{}>::try_from(*value).map_err(|_| input_value_error({:?})), _ => Err(input_value_error({:?})) }}",
             shape.sdk_type, shape.name, shape.name
@@ -323,9 +326,19 @@ fn emit_converter(shape: &ShapeModel) -> Result<String, CodegenError> {
         "document" => "convert_document_value(value)".to_owned(),
         kind => return Err(unsupported(&shape.name, kind)),
     };
+    let name = converter_name(&shape.name);
+    // Nested generic targets (e.g. Vec<HashMap<String, HashMap<..>>>) trip
+    // clippy::type_complexity in the Result signature; name them instead.
+    // The alias trails the fn so callers' visibility prefixes still land on it.
+    if shape.sdk_type.matches('<').count() >= 2 {
+        let alias = format!("Converted{}", name.replace('_', ""));
+        return Ok(format!(
+            "{deprecation}fn convert_{name}(value: &inventory_core::record::Value) -> Result<{alias}, inventory_sdk_runtime::SdkServiceError> {{ {body} }}\ntype {alias} = {};",
+            shape.sdk_type
+        ));
+    }
     Ok(format!(
-        "{deprecation}fn convert_{}(value: &inventory_core::record::Value) -> Result<{}, inventory_sdk_runtime::SdkServiceError> {{ {body} }}",
-        converter_name(&shape.name),
+        "{deprecation}fn convert_{name}(value: &inventory_core::record::Value) -> Result<{}, inventory_sdk_runtime::SdkServiceError> {{ {body} }}",
         shape.sdk_type
     ))
 }

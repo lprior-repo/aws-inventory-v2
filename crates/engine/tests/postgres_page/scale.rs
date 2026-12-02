@@ -1,7 +1,7 @@
 use super::{TestResult, pages};
 use inventory_core::inventory::Observation;
 use inventory_core::record::Exclusions;
-use inventory_engine::inventory::{PgStore};
+use inventory_engine::inventory::PgStore;
 use sqlx::PgPool;
 use std::time::Instant;
 

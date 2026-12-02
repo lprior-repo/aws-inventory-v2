@@ -19,7 +19,7 @@ use inventory_core::{
     record::FieldId,
 };
 use members::*;
-pub(super) use output::{output_path, Selector};
+pub(super) use output::{Selector, output_path};
 #[cfg(test)]
 pub(super) use template::PreparedNestedBinding;
 pub(super) use template::PreparedTemplate;

@@ -112,10 +112,7 @@ impl Intercept for ResponseCaptureInterceptor {
             return Ok(());
         };
         let decode_started = body_eof;
-        let elapsed = match u64::try_from(body_eof.elapsed().as_nanos()) {
-            Ok(elapsed) => elapsed,
-            Err(_) => u64::MAX,
-        };
+        let elapsed = crate::latency::duration_ns(body_eof.elapsed());
         match self.decode_started.lock() {
             Ok(mut started) => *started = Some(decode_started),
             Err(poisoned) => *poisoned.into_inner() = Some(decode_started),

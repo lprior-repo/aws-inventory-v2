@@ -55,10 +55,11 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
 }
 
 fn elapsed_millis(started: std::time::Instant) -> u64 {
-    match u64::try_from(started.elapsed().as_millis()) {
-        Ok(millis) => millis,
-        Err(_) => u64::MAX,
-    }
+    let elapsed = started.elapsed();
+    elapsed
+        .as_secs()
+        .saturating_mul(1_000)
+        .saturating_add(u64::from(elapsed.subsec_millis()))
 }
 
 async fn collect(

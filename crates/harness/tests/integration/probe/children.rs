@@ -592,15 +592,12 @@ async fn given_sso_instance_chain_when_probed_then_assignments_get_instance_and_
             &requests,
             "ListAccountsForProvisionedPermissionSet"
         )?)?,
-        json!({"InstanceArn": SSO_INSTANCE, "PermissionSetArn": SSO_PERMISSION_SET})
+        json!({"InstanceArn": SSO_INSTANCE, "PermissionSetArn": SSO_PERMISSION_SET, "MaxResults": 100})
     );
     assert_eq!(
         body(request_for(&requests, "ListAccountAssignments")?)?,
-        json!({"AccountId": "123456789012", "InstanceArn": SSO_INSTANCE, "PermissionSetArn": SSO_PERMISSION_SET})
+        json!({"AccountId": "123456789012", "InstanceArn": SSO_INSTANCE, "PermissionSetArn": SSO_PERMISSION_SET, "MaxResults": 100})
     );
-    assert_row(
-        &report,
-        "sso-admin ListAccountAssignments awsJson1_1 items 0",
-    );
+    assert_row(&report, "sso-admin ListAccountAssignments awsJson1_1 empty");
     Ok(())
 }

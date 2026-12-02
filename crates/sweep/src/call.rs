@@ -153,7 +153,7 @@ impl Call<'_, '_> {
         )
         .await;
         self.metrics.aws_response();
-        let result = match response {
+        match response {
             Ok(page) => {
                 context.record_successful_api_latency(self.plan.service_name(), started.elapsed());
                 Ok(ValidatedResponse::Page(page))
@@ -170,8 +170,7 @@ impl Call<'_, '_> {
                     Err(error) => Err(error),
                 }
             }
-        };
-        result
+        }
     }
 }
 

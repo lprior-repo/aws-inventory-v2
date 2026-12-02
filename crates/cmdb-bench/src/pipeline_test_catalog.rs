@@ -1,7 +1,7 @@
 use super::pipeline::BenchResult;
 use inventory_core::{
-    catalog::{runtime::compiled_inputs_sha256, Catalog, Target, MAX_CATALOG_BYTES},
-    record::{encode_container, FieldId, Key, MapRef, Value, ValueRef},
+    catalog::{Catalog, MAX_CATALOG_BYTES, Target, runtime::compiled_inputs_sha256},
+    record::{FieldId, Key, MapRef, Value, ValueRef, encode_container},
 };
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;

@@ -80,7 +80,10 @@ async fn branch_fixture(base_discovery: bool) -> TestResult<BranchFixture> {
 }
 
 async fn reopen(url: &str) -> TestResult<PgStore> {
-    Ok(crate::branch_relation_authority::catalog_store::open_store(url, PgWriteConfig::default()).await?)
+    Ok(
+        crate::branch_relation_authority::catalog_store::open_store(url, PgWriteConfig::default())
+            .await?,
+    )
 }
 
 async fn stage_lease(

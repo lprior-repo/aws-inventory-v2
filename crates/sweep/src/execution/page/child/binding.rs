@@ -209,10 +209,24 @@ fn operation_value(
     row: &BindingRow<'_>,
     source: &BindingSource,
 ) -> Result<(bool, Option<Value>), SweepError> {
-    if !consumes_current(source, context.parent_plan, row.branch) {
-        return Ok((false, None));
+    if consumes_current(source, context.parent_plan, row.branch) {
+        return current_operation(context, request_region, row, source);
     }
-    current_operation(context, request_region, row, source)
+    match source {
+        BindingSource::Operation {
+            service,
+            operation,
+            path,
+        } => ancestor_value(
+            context,
+            row,
+            service,
+            operation,
+            ContextSource::SelectedItem,
+            path,
+        ),
+        _ => Ok((false, None)),
+    }
 }
 
 fn current_operation(

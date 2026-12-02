@@ -25,7 +25,10 @@ pub(super) async fn fixture() -> TestResult<(TestDatabase, PgStore)> {
 }
 
 pub(super) async fn reopen(database: &TestDatabase) -> TestResult<PgStore> {
-    Ok(crate::inventory_tags::catalog_store::open_store(database.url(), PgWriteConfig::default()).await?)
+    Ok(
+        crate::inventory_tags::catalog_store::open_store(database.url(), PgWriteConfig::default())
+            .await?,
+    )
 }
 
 pub(super) fn work(sweep: &str, region: &str) -> TestResult<WorkSpec> {

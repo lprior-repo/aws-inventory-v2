@@ -345,7 +345,7 @@ fn add(counter: &AtomicU64, amount: u64) {
 
 #[cfg(test)]
 mod scope_timing_tests {
-    use super::{slowest_scopes, Accumulators};
+    use super::{Accumulators, slowest_scopes};
 
     #[test]
     fn scope_timings_aggregate_calls_and_keep_only_the_slowest_ten() {

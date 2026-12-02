@@ -245,15 +245,13 @@ impl HttpConnector for SdkConnector {
                 .or_insert(HeaderValue::from_static("gzip"));
             let mut response = client.request(request).await.map_err(|error| {
                 activity.finish();
-                let has_timeout = std::iter::successors(
-                    Some(&error as &(dyn std::error::Error + 'static)),
-                    |source| source.source(),
-                )
-                .any(|source| {
-                    source
-                        .downcast_ref::<io::Error>()
-                        .is_some_and(|source| source.kind() == io::ErrorKind::TimedOut)
-                });
+                let root: &(dyn std::error::Error + 'static) = &error;
+                let has_timeout =
+                    std::iter::successors(Some(root), |source| source.source()).any(|source| {
+                        source
+                            .downcast_ref::<io::Error>()
+                            .is_some_and(|source| source.kind() == io::ErrorKind::TimedOut)
+                    });
                 if has_timeout {
                     telemetry.timeout();
                     ConnectorError::timeout(Box::new(error))
@@ -332,10 +330,10 @@ impl IdleRegistry {
         let active = state.active_requests.entry(host.clone()).or_default();
         *active = active.saturating_add(1);
         for connection in &state.connections {
-            if connection.host == host {
-                if let Some(connection) = connection.state.upgrade() {
-                    connection.idle.store(false, Ordering::Release);
-                }
+            if connection.host == host
+                && let Some(connection) = connection.state.upgrade()
+            {
+                connection.idle.store(false, Ordering::Release);
             }
         }
         Arc::new(RequestActivity {
@@ -373,12 +371,11 @@ impl IdleRegistry {
         };
         if last_request {
             for connection in &state.connections {
-                if connection.host.as_ref() == host {
-                    if let Some(connection) = connection.state.upgrade() {
-                        if !connection.closing.load(Ordering::Acquire) {
-                            connection.idle.store(true, Ordering::Release);
-                        }
-                    }
+                if connection.host.as_ref() == host
+                    && let Some(connection) = connection.state.upgrade()
+                    && !connection.closing.load(Ordering::Acquire)
+                {
+                    connection.idle.store(true, Ordering::Release);
                 }
             }
         }
@@ -445,7 +442,7 @@ impl AdmissionWaitGuard {
 
 impl Drop for AdmissionWaitGuard {
     fn drop(&mut self) {
-        let wait_ns = u64::try_from(self.started.elapsed().as_nanos()).map_or(u64::MAX, preserve);
+        let wait_ns = crate::latency::duration_ns(self.started.elapsed());
         self.telemetry.record_admission_wait(wait_ns);
     }
 }
@@ -578,10 +575,10 @@ impl AsyncRead for CountingStream {
         }
         let before = buffer.filled().len();
         let result = Pin::new(&mut this.inner).poll_read(context, buffer);
-        if result.is_ready() {
-            if let Ok(mut waker) = this.lifecycle.read_waker.lock() {
-                waker.take();
-            }
+        if result.is_ready()
+            && let Ok(mut waker) = this.lifecycle.read_waker.lock()
+        {
+            waker.take();
         }
         let received = buffer.filled().len().saturating_sub(before);
         this.telemetry.bytes_read(u64_or_max(received));
@@ -750,7 +747,7 @@ where
                 http::Version::HTTP_11
             };
             let handshake_ns = if tls {
-                u64::try_from(started.elapsed().as_nanos()).map_or(u64::MAX, preserve)
+                crate::latency::duration_ns(started.elapsed())
             } else {
                 0
             };
@@ -960,7 +957,7 @@ impl HttpConnector for CappedConnector {
 pub(crate) fn u64_or_max(value: usize) -> u64 {
     u64::try_from(value).map_or(u64::MAX, preserve)
 }
-fn preserve<T>(value: T) -> T {
+pub(crate) fn preserve<T>(value: T) -> T {
     value
 }
 

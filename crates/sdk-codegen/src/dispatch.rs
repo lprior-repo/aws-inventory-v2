@@ -4,8 +4,8 @@ mod service;
 
 use std::path::PathBuf;
 
-use crate::model::{CodegenError, ServiceModel};
 use crate::GeneratedFile;
+use crate::model::{CodegenError, ServiceModel};
 
 const SERVICES_PER_GROUP: usize = 5;
 

@@ -213,7 +213,9 @@ async fn gzip_response_is_decoded_with_both_size_limits() -> TestResult {
     encoder.write_all(&vec![b'a'; 1024])?;
     let compressed = Bytes::from(encoder.finish()?);
     let mut oversized = response(SdkBody::from(compressed.clone()))?;
-    oversized.headers_mut().try_insert(CONTENT_ENCODING, "gzip")?;
+    oversized
+        .headers_mut()
+        .try_insert(CONTENT_ENCODING, "gzip")?;
     let capped = bounded_response(oversized, 64, SharedStatistics::default(), false, None)?;
     ensure(
         matches!(

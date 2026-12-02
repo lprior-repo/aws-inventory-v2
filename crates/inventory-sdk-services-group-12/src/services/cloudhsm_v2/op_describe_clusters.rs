@@ -5,7 +5,8 @@ use std::time::Instant;
 fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
 
 fn convert_clustersmaxsize_436c7573746572734d617853697a65_15(value: &inventory_core::record::Value) -> Result<i32, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Int(value) => <i32>::try_from(*value).map_err(|_| input_value_error("ClustersMaxSize")), _ => Err(input_value_error("ClustersMaxSize")) } }
-fn convert_filters_46696c74657273_7(value: &inventory_core::record::Value) -> Result<std::collections::HashMap<String, Vec<String>>, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Map(values) => values.iter().map(|(key, value)| { let key_value = match key { inventory_core::record::Key::Name(name) => inventory_core::record::Value::Text(name.clone()), inventory_core::record::Key::Field(_) => return Err(input_value_error("Filters")), }; Ok((convert_field_4669656c64_5(&key_value)?, convert_strings_537472696e6773_7(value)?)) }).collect::<Result<std::collections::HashMap<String, Vec<String>>, inventory_sdk_runtime::SdkServiceError>>(), _ => Err(input_value_error("Filters")) } }
+fn convert_filters_46696c74657273_7(value: &inventory_core::record::Value) -> Result<Convertedfilters46696c746572737, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Map(values) => values.iter().map(|(key, value)| { let key_value = match key { inventory_core::record::Key::Name(name) => inventory_core::record::Value::Text(name.clone()), inventory_core::record::Key::Field(_) => return Err(input_value_error("Filters")), }; Ok((convert_field_4669656c64_5(&key_value)?, convert_strings_537472696e6773_7(value)?)) }).collect::<Result<std::collections::HashMap<String, Vec<String>>, inventory_sdk_runtime::SdkServiceError>>(), _ => Err(input_value_error("Filters")) } }
+type Convertedfilters46696c746572737 = std::collections::HashMap<String, Vec<String>>;
 fn convert_field_4669656c64_5(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("Field")) } }
 fn convert_nexttoken_4e657874546f6b656e_9(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("NextToken")) } }
 fn convert_strings_537472696e6773_7(value: &inventory_core::record::Value) -> Result<Vec<String>, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::List(values) => values.iter().map(convert_string_537472696e67_6).collect::<Result<Vec<String>, inventory_sdk_runtime::SdkServiceError>>(), _ => Err(input_value_error("Strings")) } }
@@ -42,7 +43,7 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
     let response = capture.take().map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
     let conversion_started = Instant::now();
     let record_result = convert_describe_clusters(&output, &context.exclusions());
-    let conversion_ns = u64::try_from(conversion_started.elapsed().as_nanos()).map_or(u64::MAX, |value| value);
+    let conversion_ns = inventory_sdk_runtime::duration_ns(conversion_started.elapsed());
     let decode_ns = capture.decode_ns().map(|sdk_ns| sdk_ns.saturating_add(conversion_ns));
     let record = record_result.map_err(|error| error.with_decode_ns(decode_ns))?;
     Ok(Page::new(record, response.headers, response.http_version).with_decode_ns(decode_ns))

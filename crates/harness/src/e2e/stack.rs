@@ -1,5 +1,5 @@
 use super::graph::GraphServer;
-use crate::{emulator::Emulator, HarnessError};
+use crate::{HarnessError, emulator::Emulator};
 use aws_credential_types::Credentials;
 use std::{
     io::Write,

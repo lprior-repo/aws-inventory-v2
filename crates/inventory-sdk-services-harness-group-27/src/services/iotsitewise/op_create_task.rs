@@ -44,7 +44,7 @@ let builder = match members.get(&inventory_core::record::Key::Field(inventory_co
 fn convert_mounts3accesspointarn_4d6f756e745333416363657373506f696e7441726e_21(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("MountS3AccessPointArn")) } }
 fn convert_mounts3keyprefix_4d6f756e7453334b6579507265666978_16(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("MountS3KeyPrefix")) } }
 fn convert_storageclass_53746f72616765436c617373_12(value: &inventory_core::record::Value) -> Result<aws_sdk_iotsitewise::types::StorageClass, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_iotsitewise::types::StorageClass::from(value.as_str())), _ => Err(input_value_error("StorageClass")) } }
-fn convert_timeoutseconds_54696d656f75745365636f6e6473_14(value: &inventory_core::record::Value) -> Result<i64, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Int(value) => <i64>::try_from(*value).map_err(|_| input_value_error("TimeoutSeconds")), _ => Err(input_value_error("TimeoutSeconds")) } }
+fn convert_timeoutseconds_54696d656f75745365636f6e6473_14(value: &inventory_core::record::Value) -> Result<i64, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Int(value) => Ok(*value), _ => Err(input_value_error("TimeoutSeconds")) } }
 fn convert_workspacename_576f726b73706163654e616d65_13(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("WorkspaceName")) } }
 fn convert_string_737472696e67_6(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("string")) } }
 pub(super) fn convert_create_task(output: &aws_sdk_iotsitewise::operation::create_task::CreateTaskOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
@@ -93,7 +93,7 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
     let response = capture.take().map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
     let conversion_started = Instant::now();
     let record_result = convert_create_task(&output, &context.exclusions());
-    let conversion_ns = u64::try_from(conversion_started.elapsed().as_nanos()).map_or(u64::MAX, |value| value);
+    let conversion_ns = inventory_sdk_runtime::duration_ns(conversion_started.elapsed());
     let decode_ns = capture.decode_ns().map(|sdk_ns| sdk_ns.saturating_add(conversion_ns));
     let record = record_result.map_err(|error| error.with_decode_ns(decode_ns))?;
     Ok(Page::new(record, response.headers, response.http_version).with_decode_ns(decode_ns))

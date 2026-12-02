@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex};
 
 use aws_smithy_runtime_api::box_error::BoxError;
 use aws_smithy_runtime_api::client::{
-    interceptors::{context::AfterDeserializationInterceptorContextRef, Intercept},
+    interceptors::{Intercept, context::AfterDeserializationInterceptorContextRef},
     runtime_components::RuntimeComponents,
 };
 use aws_smithy_types::config_bag::ConfigBag;
@@ -26,12 +26,8 @@ impl WirePresence {
             return false;
         };
         match self.present.lock() {
-            Ok(present) => present.get(index).copied().map_or(false, |value| value),
-            Err(poisoned) => poisoned
-                .into_inner()
-                .get(index)
-                .copied()
-                .map_or(false, |value| value),
+            Ok(present) => present.get(index).copied() == Some(true),
+            Err(poisoned) => poisoned.into_inner().get(index).copied() == Some(true),
         }
     }
 }
@@ -177,7 +173,7 @@ fn xml_members(body: &[u8], names: &[String], query_wrapped: bool) -> Vec<bool> 
         let name_end = tag
             .iter()
             .position(|byte| byte.is_ascii_whitespace() || *byte == b'/')
-            .map_or(tag.len(), |index| index);
+            .map_or(tag.len(), crate::transport::preserve);
         let name = tag
             .get(name_start..name_end)
             .map_or(&[][..], |bytes| bytes)
@@ -219,7 +215,7 @@ fn local_name_ends_result(name: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{json_members, wire_presence, xml_members, WireProtocol};
+    use super::{WireProtocol, json_members, wire_presence, xml_members};
     use aws_smithy_runtime_api::client::interceptors::Intercept;
     use aws_smithy_runtime_api::client::interceptors::context::{
         AfterDeserializationInterceptorContextRef, Input, InterceptorContext, Output,

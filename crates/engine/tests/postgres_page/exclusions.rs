@@ -11,11 +11,7 @@ async fn unavailable_child_does_not_block_sweep_completion() -> TestResult {
     run(complete_with_excluded_child).await
 }
 
-async fn complete_with_excluded_child(
-    store: &PgStore,
-    pool: &PgPool,
-    _: &str,
-) -> TestResult {
+async fn complete_with_excluded_child(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let sweep = start(store, "excluded-child").await?;
     let lease = claim(store, sweep.as_str(), 100).await?;
     let mut page = terminal_page(lease, Vec::new(), 101);
@@ -133,11 +129,7 @@ async fn exclusions_do_not_complete_a_queue_with_a_runnable_root() -> TestResult
     .await
 }
 
-async fn complete_with_excluded_roots(
-    store: &PgStore,
-    pool: &PgPool,
-    _: &str,
-) -> TestResult {
+async fn complete_with_excluded_roots(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let observed = start(store, "observed").await?;
     let lease = claim(store, observed.as_str(), 100).await?;
     let row = observation("retired", [], Exclusions::default())?;

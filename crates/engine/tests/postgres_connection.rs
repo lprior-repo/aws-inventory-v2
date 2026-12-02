@@ -62,7 +62,12 @@ async fn with_database(check: impl AsyncFn(&str, &PgPool) -> TestResult) -> Test
 async fn check_reopen(url: &str, _: &PgPool) -> TestResult {
     let (registry, bytes) = registry(1, None)?;
     let expected = *registry.digest();
-    let store = PgStore::create(&DatabaseUrl::parse(url)?, registry, PgWriteConfig::default()).await?;
+    let store = PgStore::create(
+        &DatabaseUrl::parse(url)?,
+        registry,
+        PgWriteConfig::default(),
+    )
+    .await?;
     store.validate_catalog(&bytes).await?;
     check_runtime_identity(&store, &bytes).await?;
     assert!(matches!(
@@ -70,7 +75,9 @@ async fn check_reopen(url: &str, _: &PgPool) -> TestResult {
         Err(StoreError::CatalogMismatch)
     ));
     store.close().await;
-    let reopened = crate::postgres_connection::catalog_store::open_store(url, PgWriteConfig::default()).await?;
+    let reopened =
+        crate::postgres_connection::catalog_store::open_store(url, PgWriteConfig::default())
+            .await?;
     check_runtime_identity(&reopened, &bytes).await?;
     assert_eq!(*reopened.registry().digest(), expected);
     assert_eq!(reopened.config().max_connections(), 8);
@@ -107,10 +114,14 @@ async fn check_empty(url: &str, _: &PgPool) -> TestResult {
 
 async fn create(url: &str) -> TestResult {
     let (registry, _) = registry(1, None)?;
-    PgStore::create(&DatabaseUrl::parse(url)?, registry, PgWriteConfig::default())
-        .await?
-        .close()
-        .await;
+    PgStore::create(
+        &DatabaseUrl::parse(url)?,
+        registry,
+        PgWriteConfig::default(),
+    )
+    .await?
+    .close()
+    .await;
     Ok(())
 }
 
@@ -120,7 +131,8 @@ async fn check_version(url: &str, pool: &PgPool) -> TestResult {
         .bind(b"99".as_slice())
         .execute(pool)
         .await?;
-    let result = crate::postgres_connection::catalog_store::open_store(url, PgWriteConfig::default()).await;
+    let result =
+        crate::postgres_connection::catalog_store::open_store(url, PgWriteConfig::default()).await;
     assert!(matches!(
         result,
         Err(error) if error.downcast_ref::<StoreError>()
@@ -135,7 +147,8 @@ async fn check_digest(url: &str, pool: &PgPool) -> TestResult {
         .bind(vec![0_u8; 32])
         .execute(pool)
         .await?;
-    let result = crate::postgres_connection::catalog_store::open_store(url, PgWriteConfig::default()).await;
+    let result =
+        crate::postgres_connection::catalog_store::open_store(url, PgWriteConfig::default()).await;
     assert!(matches!(
         result,
         Err(error) if error.downcast_ref::<StoreError>()
@@ -151,7 +164,12 @@ async fn postgres_given_connection_error_when_reported_then_password_is_absent()
         "postgresql://user:secret@localhost/db?host={}",
         directory.path().display()
     );
-    let error = match crate::postgres_connection::catalog_store::open_store(&address, PgWriteConfig::default()).await {
+    let error = match crate::postgres_connection::catalog_store::open_store(
+        &address,
+        PgWriteConfig::default(),
+    )
+    .await
+    {
         Err(error) => error,
         Ok(store) => {
             store.close().await;

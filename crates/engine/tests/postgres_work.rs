@@ -88,7 +88,8 @@ async fn concurrent_claim(store: &PgStore, _: &PgPool, url: &str) -> TestResult 
     store
         .seed_works(&[work("s", "us-east-1")?, work("s", "us-west-2")?])
         .await?;
-    let other = crate::postgres_work::catalog_store::open_store(url, PgWriteConfig::default()).await?;
+    let other =
+        crate::postgres_work::catalog_store::open_store(url, PgWriteConfig::default()).await?;
     let (left, right) = tokio::join!(claim(store, "s", 100), claim(&other, "s", 100));
     assert_ne!(left?.scope(), right?.scope());
     other.close().await;
@@ -102,7 +103,8 @@ async fn postgres_work_given_two_sweeps_when_seeded_then_one_identity_wins() -> 
 }
 
 async fn concurrent_seed(store: &PgStore, _: &PgPool, url: &str) -> TestResult {
-    let other = crate::postgres_work::catalog_store::open_store(url, PgWriteConfig::default()).await?;
+    let other =
+        crate::postgres_work::catalog_store::open_store(url, PgWriteConfig::default()).await?;
     let a = [work("a", "us-east-1")?];
     let b = [work("b", "us-east-1")?];
     let (a, b) = tokio::join!(store.seed_works(&a), other.seed_works(&b));

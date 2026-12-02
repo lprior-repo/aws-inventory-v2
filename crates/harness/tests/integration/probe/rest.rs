@@ -1,8 +1,8 @@
 use super::{
-    catalog,
     children::assert_row,
     context::Context,
     server::{Server, TestResult, header},
+    service_catalogs as catalog,
 };
 use inventory_core::catalog::runtime::RuntimeCatalog;
 

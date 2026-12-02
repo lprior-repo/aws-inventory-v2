@@ -94,7 +94,9 @@ async fn upgrade(url: &str, pool: &PgPool) -> TestResult {
     ordered_index(pool).await?;
     assert_eq!(snapshot(pool).await?, before);
     check_fast_reopen(url, pool).await?;
-    let store = crate::postgres_claim_index::catalog_store::open_store(url, PgWriteConfig::default()).await?;
+    let store =
+        crate::postgres_claim_index::catalog_store::open_store(url, PgWriteConfig::default())
+            .await?;
     let claimed = store
         .claim_batch(&SweepId::new("upgrade".to_owned())?, 1000, 1000, 10)
         .await;
@@ -177,7 +179,9 @@ async fn check_fast_reopen(url: &str, pool: &PgPool) -> TestResult {
 
 async fn seed(url: &str, pool: &PgPool) -> TestResult {
     let works = (1..=5).map(work).collect::<TestResult<Vec<_>>>()?;
-    let store = crate::postgres_claim_index::catalog_store::open_store(url, PgWriteConfig::default()).await?;
+    let store =
+        crate::postgres_claim_index::catalog_store::open_store(url, PgWriteConfig::default())
+            .await?;
     let seeded = store.seed_works(&works).await;
     store.close().await;
     seeded?;
