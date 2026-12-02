@@ -75,40 +75,22 @@ fn parse_arguments(arguments: &[String], config: &mut WorkerConfig) -> Result<()
     let mut arguments = arguments.iter();
     for _ in 0..64 {
         let Some(flag) = arguments.next() else { break };
-        if is_switch(flag) {
-            continue;
+        let mut value = || {
+            arguments
+                .next()
+                .ok_or_else(|| format!("missing value for {flag}"))
+        };
+        match flag.as_str() {
+            "--hot" | "--stdin-loop" => {}
+            flag if flag.starts_with("--linux-backend=") => {}
+            "--database" => config.database = Some(database_url(value()?)?),
+            "--graph-url" => config.graph_url = Some(value()?.to_owned()),
+            "--graph-name" => config.graph_name = Some(value()?.to_owned()),
+            "--frame-harness" => {
+                config.frame_harness = Some(crate::frame_harness::FrameConfig::parse(value()?)?);
+            }
+            _ => return Err(unknown_argument(flag)),
         }
-        if !is_value_flag(flag) {
-            return Err(unknown_argument(flag));
-        }
-        let value = arguments
-            .next()
-            .ok_or_else(|| format!("missing value for {flag}"))?;
-        set_argument(config, flag, value)?;
-    }
-    Ok(())
-}
-
-fn is_switch(flag: &str) -> bool {
-    matches!(flag, "--hot" | "--stdin-loop") || flag.starts_with("--linux-backend=")
-}
-
-fn is_value_flag(flag: &str) -> bool {
-    matches!(
-        flag,
-        "--database" | "--graph-url" | "--graph-name" | "--frame-harness"
-    )
-}
-
-fn set_argument(config: &mut WorkerConfig, flag: &str, value: &str) -> Result<(), String> {
-    match flag {
-        "--database" => config.database = Some(database_url(value)?),
-        "--graph-url" => config.graph_url = Some(value.to_owned()),
-        "--graph-name" => config.graph_name = Some(value.to_owned()),
-        "--frame-harness" => {
-            config.frame_harness = Some(crate::frame_harness::FrameConfig::parse(value)?)
-        }
-        _ => return Err(unknown_argument(flag)),
     }
     Ok(())
 }
