@@ -27,19 +27,12 @@ pub(super) fn validate_inputs(model: &ModelFile, file: &Path) -> Result<(), Erro
         let ShapeKind::Operation { input, .. } = &shape.kind else {
             continue;
         };
-        let (service, operation) = id.split_once('#').unwrap_or(("", id.as_str()));
-        crate::model_source::resolve_input(
-            model,
-            crate::model_source::InputSpec {
-                service,
-                operation,
-                target: input.as_ref().map(|input| input.target.as_str()),
+        operation_input(model, id, input.as_ref().map(|input| input.target.as_str())).map_err(
+            |source| Error::InvalidInput {
+                file: file.to_path_buf(),
+                source,
             },
-        )
-        .map_err(|source| Error::InvalidInput {
-            file: file.to_path_buf(),
-            source,
-        })?;
+        )?;
     }
     Ok(())
 }
@@ -51,7 +44,12 @@ pub(super) fn compute_stats(model: &ModelFile) -> Result<ModelStats, Error> {
             .arn_templates
             .saturating_add(usize::from(shape.traits.contains_key("aws.api#arn")));
         match &shape.kind {
-            ShapeKind::Operation { .. } => count_operation(&mut stats, id, shape, model)?,
+            ShapeKind::Operation { input, .. } => {
+                let (name, has_required) =
+                    operation_input(model, id, input.as_ref().map(|input| input.target.as_str()))
+                        .map_err(Error::InputResolution)?;
+                count_metrics(&mut stats, name, shape, has_required);
+            }
             ShapeKind::Resource { .. } => stats.resources = stats.resources.saturating_add(1),
             ShapeKind::Structure { members } | ShapeKind::Union { members } => {
                 stats.members = stats.members.saturating_add(members.len());
@@ -76,27 +74,21 @@ pub(super) fn service<'a>(model: &'a ModelFile, file: &Path) -> Result<&'a Shape
     Ok(first)
 }
 
-fn count_operation(
-    stats: &mut ModelStats,
-    id: &str,
-    shape: &Shape,
+fn operation_input<'a>(
     model: &ModelFile,
-) -> Result<(), Error> {
-    let (service, name) = id.split_once('#').unwrap_or(("", id));
-    let ShapeKind::Operation { input, .. } = &shape.kind else {
-        return Ok(());
-    };
-    let has_required = crate::model_source::resolve_input(
+    id: &'a str,
+    target: Option<&str>,
+) -> Result<(&'a str, bool), crate::model_source::InputError> {
+    let (service, operation) = id.split_once('#').unwrap_or(("", id));
+    crate::model_source::resolve_input(
         model,
         crate::model_source::InputSpec {
             service,
-            operation: name,
-            target: input.as_ref().map(|input| input.target.as_str()),
+            operation,
+            target,
         },
     )
-    .map_err(Error::InputResolution)?;
-    count_metrics(stats, name, shape, has_required);
-    Ok(())
+    .map(|required| (operation, required))
 }
 
 fn count_metrics(stats: &mut ModelStats, name: &str, shape: &Shape, has_required: bool) {

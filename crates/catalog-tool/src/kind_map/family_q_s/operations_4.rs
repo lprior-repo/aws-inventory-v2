@@ -1,97 +1,35 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation(
-        "route53profiles",
-        "ListProfiles",
-        "AWS::Route53Profiles::Profile",
-    ),
-    operation(
-        "route53profiles",
-        "ListProfileAssociations",
-        "AWS::Route53Profiles::ProfileAssociation",
-    ),
-    operation(
-        "route53profiles",
-        "ListProfileResourceAssociations",
-        "AWS::Route53Profiles::ProfileResourceAssociation",
-    ),
-    operation(
-        "route53resolver",
-        "ListResolverEndpoints",
-        "AWS::Route53Resolver::ResolverEndpoint",
-    ),
-    operation(
-        "route53resolver",
-        "ListResolverRules",
-        "AWS::Route53Resolver::ResolverRule",
-    ),
-    operation(
-        "route53resolver",
-        "ListResolverRuleAssociations",
-        "AWS::Route53Resolver::ResolverRuleAssociation",
-    ),
-    operation(
-        "route53resolver",
-        "ListResolverQueryLogConfigs",
-        "AWS::Route53Resolver::ResolverQueryLoggingConfig",
-    ),
-    operation(
-        "route53resolver",
-        "ListResolverQueryLogConfigAssociations",
-        "AWS::Route53Resolver::ResolverQueryLoggingConfigAssociation",
-    ),
-    operation(
-        "route53resolver",
-        "ListFirewallDomainLists",
-        "AWS::Route53Resolver::FirewallDomainList",
-    ),
-    operation(
-        "route53resolver",
-        "ListFirewallRuleGroups",
-        "AWS::Route53Resolver::FirewallRuleGroup",
-    ),
-    operation(
-        "route53resolver",
-        "ListFirewallRuleGroupAssociations",
-        "AWS::Route53Resolver::FirewallRuleGroupAssociation",
-    ),
-    operation(
-        "route53resolver",
-        "ListOutpostResolvers",
-        "AWS::ApiOnly::Route53OutpostResolver",
-    ),
-    operation(
-        "route53resolver",
-        "ListFirewallConfigs",
-        "AWS::ApiOnly::Route53FirewallConfig",
-    ),
-    operation(
-        "route53resolver",
-        "ListResolverConfigs",
-        "AWS::ApiOnly::Route53ResolverConfig",
-    ),
-    operation(
-        "route53resolver",
-        "ListResolverDnssecConfigs",
-        "AWS::Route53Resolver::ResolverDNSSECConfig",
-    ),
-    operation(
-        "rtbfabric",
-        "ListRequesterGateways",
-        "AWS::RTBFabric::RequesterGateway",
-    ),
-    operation(
-        "rtbfabric",
-        "ListResponderGateways",
-        "AWS::RTBFabric::ResponderGateway",
-    ),
-    operation("rum", "ListAppMonitors", "AWS::RUM::AppMonitor"),
-    operation("s3-control", "ListAccessPoints", "AWS::S3::AccessPoint"),
-    operation(
-        "s3-control",
-        "ListAccessPointsForObjectLambda",
-        "AWS::S3ObjectLambda::AccessPoint",
-    ),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "route53profiles" => {
+        "ListProfiles" => "AWS::Route53Profiles::Profile",
+        "ListProfileAssociations" => "AWS::Route53Profiles::ProfileAssociation",
+        "ListProfileResourceAssociations" => "AWS::Route53Profiles::ProfileResourceAssociation",
+    },
+    "route53resolver" => {
+        "ListResolverEndpoints" => "AWS::Route53Resolver::ResolverEndpoint",
+        "ListResolverRules" => "AWS::Route53Resolver::ResolverRule",
+        "ListResolverRuleAssociations" => "AWS::Route53Resolver::ResolverRuleAssociation",
+        "ListResolverQueryLogConfigs" => "AWS::Route53Resolver::ResolverQueryLoggingConfig",
+        "ListResolverQueryLogConfigAssociations" => "AWS::Route53Resolver::ResolverQueryLoggingConfigAssociation",
+        "ListFirewallDomainLists" => "AWS::Route53Resolver::FirewallDomainList",
+        "ListFirewallRuleGroups" => "AWS::Route53Resolver::FirewallRuleGroup",
+        "ListFirewallRuleGroupAssociations" => "AWS::Route53Resolver::FirewallRuleGroupAssociation",
+        "ListOutpostResolvers" => "AWS::ApiOnly::Route53OutpostResolver",
+        "ListFirewallConfigs" => "AWS::ApiOnly::Route53FirewallConfig",
+        "ListResolverConfigs" => "AWS::ApiOnly::Route53ResolverConfig",
+        "ListResolverDnssecConfigs" => "AWS::Route53Resolver::ResolverDNSSECConfig",
+    },
+    "rtbfabric" => {
+        "ListRequesterGateways" => "AWS::RTBFabric::RequesterGateway",
+        "ListResponderGateways" => "AWS::RTBFabric::ResponderGateway",
+    },
+    "rum" => {
+        "ListAppMonitors" => "AWS::RUM::AppMonitor",
+    },
+    "s3-control" => {
+        "ListAccessPoints" => "AWS::S3::AccessPoint",
+        "ListAccessPointsForObjectLambda" => "AWS::S3ObjectLambda::AccessPoint",
+    },
 ];

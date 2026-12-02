@@ -1,93 +1,39 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation(
-        "savingsplans",
-        "DescribeSavingsPlans",
-        "AWS::ApiOnly::SavingsPlan",
-    ),
-    operation(
-        "scheduler",
-        "ListScheduleGroups",
-        "AWS::Scheduler::ScheduleGroup",
-    ),
-    operation("scheduler", "ListSchedules", "AWS::Scheduler::Schedule"),
-    operation(
-        "schemas",
-        "ListDiscoverers",
-        "AWS::EventSchemas::Discoverer",
-    ),
-    operation("schemas", "ListRegistries", "AWS::EventSchemas::Registry"),
-    operation("schemas", "ListSchemas", "AWS::EventSchemas::Schema"),
-    operation(
-        "secrets-manager",
-        "ListSecrets",
-        "AWS::SecretsManager::Secret",
-    ),
-    operation(
-        "security-ir",
-        "ListMemberships",
-        "AWS::ApiOnly::SecurityIncidentResponseMembership",
-    ),
-    operation(
-        "securityagent",
-        "ListAgentSpaces",
-        "AWS::ApiOnly::SecurityAgentSpace",
-    ),
-    operation(
-        "securityagent",
-        "ListApplications",
-        "AWS::ApiOnly::SecurityAgentApplication",
-    ),
-    operation(
-        "securityagent",
-        "ListIntegrations",
-        "AWS::ApiOnly::SecurityAgentIntegration",
-    ),
-    operation(
-        "securityagent",
-        "ListPrivateConnections",
-        "AWS::ApiOnly::SecurityAgentPrivateConnection",
-    ),
-    operation(
-        "securityagent",
-        "ListSecurityRequirementPacks",
-        "AWS::ApiOnly::SecurityAgentRequirementPack",
-    ),
-    operation(
-        "securityagent",
-        "ListTargetDomains",
-        "AWS::ApiOnly::SecurityAgentTargetDomain",
-    ),
-    operation(
-        "securityhub",
-        "DescribeActionTargets",
-        "AWS::SecurityHub::ActionTarget",
-    ),
-    operation(
-        "securityhub",
-        "GetEnabledStandards",
-        "AWS::SecurityHub::Standard",
-    ),
-    operation(
-        "securityhub",
-        "ListFindingAggregators",
-        "AWS::SecurityHub::FindingAggregator",
-    ),
-    operation(
-        "securityhub",
-        "ListMembers",
-        "AWS::ApiOnly::SecurityHubMember",
-    ),
-    operation(
-        "securityhub",
-        "ListConfigurationPolicies",
-        "AWS::SecurityHub::ConfigurationPolicy",
-    ),
-    operation(
-        "securityhub",
-        "ListAutomationRules",
-        "AWS::SecurityHub::AutomationRule",
-    ),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "savingsplans" => {
+        "DescribeSavingsPlans" => "AWS::ApiOnly::SavingsPlan",
+    },
+    "scheduler" => {
+        "ListScheduleGroups" => "AWS::Scheduler::ScheduleGroup",
+        "ListSchedules" => "AWS::Scheduler::Schedule",
+    },
+    "schemas" => {
+        "ListDiscoverers" => "AWS::EventSchemas::Discoverer",
+        "ListRegistries" => "AWS::EventSchemas::Registry",
+        "ListSchemas" => "AWS::EventSchemas::Schema",
+    },
+    "secrets-manager" => {
+        "ListSecrets" => "AWS::SecretsManager::Secret",
+    },
+    "security-ir" => {
+        "ListMemberships" => "AWS::ApiOnly::SecurityIncidentResponseMembership",
+    },
+    "securityagent" => {
+        "ListAgentSpaces" => "AWS::ApiOnly::SecurityAgentSpace",
+        "ListApplications" => "AWS::ApiOnly::SecurityAgentApplication",
+        "ListIntegrations" => "AWS::ApiOnly::SecurityAgentIntegration",
+        "ListPrivateConnections" => "AWS::ApiOnly::SecurityAgentPrivateConnection",
+        "ListSecurityRequirementPacks" => "AWS::ApiOnly::SecurityAgentRequirementPack",
+        "ListTargetDomains" => "AWS::ApiOnly::SecurityAgentTargetDomain",
+    },
+    "securityhub" => {
+        "DescribeActionTargets" => "AWS::SecurityHub::ActionTarget",
+        "GetEnabledStandards" => "AWS::SecurityHub::Standard",
+        "ListFindingAggregators" => "AWS::SecurityHub::FindingAggregator",
+        "ListMembers" => "AWS::ApiOnly::SecurityHubMember",
+        "ListConfigurationPolicies" => "AWS::SecurityHub::ConfigurationPolicy",
+        "ListAutomationRules" => "AWS::SecurityHub::AutomationRule",
+    },
 ];

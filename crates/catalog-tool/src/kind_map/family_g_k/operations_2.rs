@@ -1,98 +1,42 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation(
-        "identitystore",
-        "ListIdentityStores",
-        "AWS::ApiOnly::IdentityStore",
-    ),
-    operation(
-        "identitystore",
-        "DescribeIdentityStore",
-        "AWS::ApiOnly::IdentityStore",
-    ),
-    operation(
-        "imagebuilder",
-        "ListImagePipelines",
-        "AWS::ImageBuilder::ImagePipeline",
-    ),
-    operation(
-        "imagebuilder",
-        "ListContainerRecipes",
-        "AWS::ImageBuilder::ContainerRecipe",
-    ),
-    operation(
-        "imagebuilder",
-        "ListImageRecipes",
-        "AWS::ImageBuilder::ImageRecipe",
-    ),
-    operation(
-        "imagebuilder",
-        "ListDistributionConfigurations",
-        "AWS::ImageBuilder::DistributionConfiguration",
-    ),
-    operation(
-        "imagebuilder",
-        "ListInfrastructureConfigurations",
-        "AWS::ImageBuilder::InfrastructureConfiguration",
-    ),
-    operation(
-        "imagebuilder",
-        "ListLifecyclePolicies",
-        "AWS::ImageBuilder::LifecyclePolicy",
-    ),
-    operation(
-        "imagebuilder",
-        "ListImagePackages",
-        "AWS::ApiOnly::ImageBuilderImagePackage",
-    ),
-    operation(
-        "inspector",
-        "ListAssessmentTargets",
-        "AWS::Inspector::AssessmentTarget",
-    ),
-    operation(
-        "inspector",
-        "ListAssessmentTemplates",
-        "AWS::Inspector::AssessmentTemplate",
-    ),
-    operation("inspector2", "ListFilters", "AWS::InspectorV2::Filter"),
-    operation(
-        "inspector2",
-        "ListCisScanConfigurations",
-        "AWS::InspectorV2::CisScanConfiguration",
-    ),
-    operation(
-        "inspector2",
-        "ListCodeSecurityScanConfigurations",
-        "AWS::InspectorV2::CodeSecurityScanConfiguration",
-    ),
-    operation(
-        "inspector2",
-        "ListCodeSecurityIntegrations",
-        "AWS::InspectorV2::CodeSecurityIntegration",
-    ),
-    operation(
-        "interconnect",
-        "ListConnections",
-        "AWS::Interconnect::Connection",
-    ),
-    operation(
-        "internetmonitor",
-        "ListMonitors",
-        "AWS::InternetMonitor::Monitor",
-    ),
-    operation(
-        "internetmonitor",
-        "GetMonitor",
-        "AWS::InternetMonitor::Monitor",
-    ),
-    operation(
-        "invoicing",
-        "ListInvoiceUnits",
-        "AWS::Invoicing::InvoiceUnit",
-    ),
-    operation("iot", "ListThingGroups", "AWS::IoT::ThingGroup"),
-    operation("iot", "ListThingTypes", "AWS::IoT::ThingType"),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "identitystore" => {
+        "ListIdentityStores" => "AWS::ApiOnly::IdentityStore",
+        "DescribeIdentityStore" => "AWS::ApiOnly::IdentityStore",
+    },
+    "imagebuilder" => {
+        "ListImagePipelines" => "AWS::ImageBuilder::ImagePipeline",
+        "ListContainerRecipes" => "AWS::ImageBuilder::ContainerRecipe",
+        "ListImageRecipes" => "AWS::ImageBuilder::ImageRecipe",
+        "ListDistributionConfigurations" => "AWS::ImageBuilder::DistributionConfiguration",
+        "ListInfrastructureConfigurations" => "AWS::ImageBuilder::InfrastructureConfiguration",
+        "ListLifecyclePolicies" => "AWS::ImageBuilder::LifecyclePolicy",
+        "ListImagePackages" => "AWS::ApiOnly::ImageBuilderImagePackage",
+    },
+    "inspector" => {
+        "ListAssessmentTargets" => "AWS::Inspector::AssessmentTarget",
+        "ListAssessmentTemplates" => "AWS::Inspector::AssessmentTemplate",
+    },
+    "inspector2" => {
+        "ListFilters" => "AWS::InspectorV2::Filter",
+        "ListCisScanConfigurations" => "AWS::InspectorV2::CisScanConfiguration",
+        "ListCodeSecurityScanConfigurations" => "AWS::InspectorV2::CodeSecurityScanConfiguration",
+        "ListCodeSecurityIntegrations" => "AWS::InspectorV2::CodeSecurityIntegration",
+    },
+    "interconnect" => {
+        "ListConnections" => "AWS::Interconnect::Connection",
+    },
+    "internetmonitor" => {
+        "ListMonitors" => "AWS::InternetMonitor::Monitor",
+        "GetMonitor" => "AWS::InternetMonitor::Monitor",
+    },
+    "invoicing" => {
+        "ListInvoiceUnits" => "AWS::Invoicing::InvoiceUnit",
+    },
+    "iot" => {
+        "ListThingGroups" => "AWS::IoT::ThingGroup",
+        "ListThingTypes" => "AWS::IoT::ThingType",
+    },
 ];

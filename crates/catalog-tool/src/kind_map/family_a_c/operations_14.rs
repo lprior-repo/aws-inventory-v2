@@ -1,93 +1,33 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation(
-        "cloudwatch-logs",
-        "DescribeLookupTables",
-        "AWS::ApiOnly::LogsLookupTable",
-    ),
-    operation(
-        "cloudwatch-logs",
-        "DescribeMetricFilters",
-        "AWS::Logs::MetricFilter",
-    ),
-    operation(
-        "cloudwatch-logs",
-        "DescribeResourcePolicies",
-        "AWS::Logs::ResourcePolicy",
-    ),
-    operation(
-        "cloudwatch-logs",
-        "DescribeSubscriptionFilters",
-        "AWS::Logs::SubscriptionFilter",
-    ),
-    operation(
-        "cloudwatch-logs",
-        "ListIntegrations",
-        "AWS::Logs::Integration",
-    ),
-    operation(
-        "cloudwatch-logs",
-        "ListLogAnomalyDetectors",
-        "AWS::Logs::LogAnomalyDetector",
-    ),
-    operation(
-        "cloudwatch-logs",
-        "ListScheduledQueries",
-        "AWS::Logs::ScheduledQuery",
-    ),
-    operation(
-        "cloudwatchomni",
-        "GetIntelligenceConfiguration",
-        "AWS::ApiOnly::CloudWatchOmniIntelligenceConfiguration",
-    ),
-    operation(
-        "cloudwatchomni",
-        "ListAccessGrants",
-        "AWS::ApiOnly::CloudWatchOmniAccessGrant",
-    ),
-    operation(
-        "cloudwatchomni",
-        "ListDomains",
-        "AWS::ApiOnly::CloudWatchOmniDomain",
-    ),
-    operation(
-        "cloudwatchomni",
-        "ListIntegrations",
-        "AWS::ApiOnly::CloudWatchOmniIntegration",
-    ),
-    operation(
-        "cloudwatchomni",
-        "ListSpaces",
-        "AWS::ApiOnly::CloudWatchOmniSpace",
-    ),
-    operation(
-        "cloudwatchomni",
-        "ListViews",
-        "AWS::ApiOnly::CloudWatchOmniView",
-    ),
-    operation(
-        "codeartifact",
-        "DescribeDomain",
-        "AWS::CodeArtifact::Domain",
-    ),
-    operation(
-        "codeartifact",
-        "DescribeRepository",
-        "AWS::CodeArtifact::Repository",
-    ),
-    operation("codeartifact", "ListDomains", "AWS::CodeArtifact::Domain"),
-    operation(
-        "codeartifact",
-        "ListRepositories",
-        "AWS::CodeArtifact::Repository",
-    ),
-    operation(
-        "codebuild",
-        "ListBuildBatches",
-        "AWS::ApiOnly::CodeBuildBuildBatch",
-    ),
-    operation("codebuild", "ListBuilds", "AWS::ApiOnly::CodeBuildBuild"),
-    operation("codebuild", "ListFleets", "AWS::CodeBuild::Fleet"),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "cloudwatch-logs" => {
+        "DescribeLookupTables" => "AWS::ApiOnly::LogsLookupTable",
+        "DescribeMetricFilters" => "AWS::Logs::MetricFilter",
+        "DescribeResourcePolicies" => "AWS::Logs::ResourcePolicy",
+        "DescribeSubscriptionFilters" => "AWS::Logs::SubscriptionFilter",
+        "ListIntegrations" => "AWS::Logs::Integration",
+        "ListLogAnomalyDetectors" => "AWS::Logs::LogAnomalyDetector",
+        "ListScheduledQueries" => "AWS::Logs::ScheduledQuery",
+    },
+    "cloudwatchomni" => {
+        "GetIntelligenceConfiguration" => "AWS::ApiOnly::CloudWatchOmniIntelligenceConfiguration",
+        "ListAccessGrants" => "AWS::ApiOnly::CloudWatchOmniAccessGrant",
+        "ListDomains" => "AWS::ApiOnly::CloudWatchOmniDomain",
+        "ListIntegrations" => "AWS::ApiOnly::CloudWatchOmniIntegration",
+        "ListSpaces" => "AWS::ApiOnly::CloudWatchOmniSpace",
+        "ListViews" => "AWS::ApiOnly::CloudWatchOmniView",
+    },
+    "codeartifact" => {
+        "DescribeDomain" => "AWS::CodeArtifact::Domain",
+        "DescribeRepository" => "AWS::CodeArtifact::Repository",
+        "ListDomains" => "AWS::CodeArtifact::Domain",
+        "ListRepositories" => "AWS::CodeArtifact::Repository",
+    },
+    "codebuild" => {
+        "ListBuildBatches" => "AWS::ApiOnly::CodeBuildBuildBatch",
+        "ListBuilds" => "AWS::ApiOnly::CodeBuildBuild",
+        "ListFleets" => "AWS::CodeBuild::Fleet",
+    },
 ];

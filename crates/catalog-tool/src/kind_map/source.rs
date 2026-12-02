@@ -33,6 +33,17 @@ pub struct ApiOnlyMapping<'a> {
     pub reason: &'a str,
 }
 
+macro_rules! api_only_rows {
+    ($($kind:literal => $reason:literal,)+) => {
+        &[$($crate::kind_map::ApiOnlyMapping {
+            kind: $kind,
+            reason: $reason,
+        }),+]
+    };
+}
+
+pub(super) use api_only_rows;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OperationMapping<'a> {
     pub service: &'a str,

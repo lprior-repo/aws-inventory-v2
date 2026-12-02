@@ -1,98 +1,36 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation("codebuild", "ListProjects", "AWS::CodeBuild::Project"),
-    operation(
-        "codebuild",
-        "ListReportGroups",
-        "AWS::CodeBuild::ReportGroup",
-    ),
-    operation("codebuild", "ListReports", "AWS::ApiOnly::CodeBuildReport"),
-    operation(
-        "codebuild",
-        "ListSandboxes",
-        "AWS::ApiOnly::CodeBuildSandbox",
-    ),
-    operation("codecommit", "GetRepository", "AWS::CodeCommit::Repository"),
-    operation(
-        "codecommit",
-        "ListApprovalRuleTemplates",
-        "AWS::ApiOnly::CodeCommitApprovalRuleTemplate",
-    ),
-    operation(
-        "codecommit",
-        "ListRepositories",
-        "AWS::CodeCommit::Repository",
-    ),
-    operation(
-        "codecommit",
-        "ListBranches",
-        "AWS::ApiOnly::CodeCommitBranch",
-    ),
-    operation(
-        "codeconnections",
-        "GetConnection",
-        "AWS::CodeStarConnections::Connection",
-    ),
-    operation(
-        "codeconnections",
-        "GetRepositoryLink",
-        "AWS::CodeStarConnections::RepositoryLink",
-    ),
-    operation(
-        "codeconnections",
-        "ListConnections",
-        "AWS::CodeStarConnections::Connection",
-    ),
-    operation(
-        "codeconnections",
-        "ListHosts",
-        "AWS::ApiOnly::CodeStarConnectionsHost",
-    ),
-    operation(
-        "codeconnections",
-        "ListRepositoryLinks",
-        "AWS::CodeStarConnections::RepositoryLink",
-    ),
-    operation(
-        "codedeploy",
-        "GetApplication",
-        "AWS::CodeDeploy::Application",
-    ),
-    operation(
-        "codedeploy",
-        "GetDeploymentConfig",
-        "AWS::CodeDeploy::DeploymentConfig",
-    ),
-    operation(
-        "codedeploy",
-        "ListApplications",
-        "AWS::CodeDeploy::Application",
-    ),
-    operation(
-        "codedeploy",
-        "ListDeploymentConfigs",
-        "AWS::CodeDeploy::DeploymentConfig",
-    ),
-    operation(
-        "codedeploy",
-        "ListDeployments",
-        "AWS::ApiOnly::CodeDeployDeployment",
-    ),
-    operation(
-        "codedeploy",
-        "ListOnPremisesInstances",
-        "AWS::ApiOnly::CodeDeployOnPremisesInstance",
-    ),
-    operation(
-        "codeguru-reviewer",
-        "DescribeRepositoryAssociation",
-        "AWS::CodeGuruReviewer::RepositoryAssociation",
-    ),
-    operation(
-        "codeguru-reviewer",
-        "ListRepositoryAssociations",
-        "AWS::CodeGuruReviewer::RepositoryAssociation",
-    ),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "codebuild" => {
+        "ListProjects" => "AWS::CodeBuild::Project",
+        "ListReportGroups" => "AWS::CodeBuild::ReportGroup",
+        "ListReports" => "AWS::ApiOnly::CodeBuildReport",
+        "ListSandboxes" => "AWS::ApiOnly::CodeBuildSandbox",
+    },
+    "codecommit" => {
+        "GetRepository" => "AWS::CodeCommit::Repository",
+        "ListApprovalRuleTemplates" => "AWS::ApiOnly::CodeCommitApprovalRuleTemplate",
+        "ListRepositories" => "AWS::CodeCommit::Repository",
+        "ListBranches" => "AWS::ApiOnly::CodeCommitBranch",
+    },
+    "codeconnections" => {
+        "GetConnection" => "AWS::CodeStarConnections::Connection",
+        "GetRepositoryLink" => "AWS::CodeStarConnections::RepositoryLink",
+        "ListConnections" => "AWS::CodeStarConnections::Connection",
+        "ListHosts" => "AWS::ApiOnly::CodeStarConnectionsHost",
+        "ListRepositoryLinks" => "AWS::CodeStarConnections::RepositoryLink",
+    },
+    "codedeploy" => {
+        "GetApplication" => "AWS::CodeDeploy::Application",
+        "GetDeploymentConfig" => "AWS::CodeDeploy::DeploymentConfig",
+        "ListApplications" => "AWS::CodeDeploy::Application",
+        "ListDeploymentConfigs" => "AWS::CodeDeploy::DeploymentConfig",
+        "ListDeployments" => "AWS::ApiOnly::CodeDeployDeployment",
+        "ListOnPremisesInstances" => "AWS::ApiOnly::CodeDeployOnPremisesInstance",
+    },
+    "codeguru-reviewer" => {
+        "DescribeRepositoryAssociation" => "AWS::CodeGuruReviewer::RepositoryAssociation",
+        "ListRepositoryAssociations" => "AWS::CodeGuruReviewer::RepositoryAssociation",
+    },
 ];

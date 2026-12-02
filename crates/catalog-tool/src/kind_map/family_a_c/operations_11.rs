@@ -1,97 +1,37 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation(
-        "chime-sdk-voice",
-        "GetVoiceConnector",
-        "AWS::Chime::VoiceConnector",
-    ),
-    operation(
-        "chime-sdk-voice",
-        "GetVoiceConnectorGroup",
-        "AWS::ApiOnly::ChimeVoiceConnectorGroup",
-    ),
-    operation(
-        "chime-sdk-voice",
-        "ListSipMediaApplications",
-        "AWS::Chime::SipMediaApplication",
-    ),
-    operation(
-        "chime-sdk-voice",
-        "ListSipRules",
-        "AWS::ApiOnly::ChimeSipRule",
-    ),
-    operation(
-        "chime-sdk-voice",
-        "ListVoiceConnectorGroups",
-        "AWS::ApiOnly::ChimeVoiceConnectorGroup",
-    ),
-    operation(
-        "chime-sdk-voice",
-        "ListVoiceConnectors",
-        "AWS::Chime::VoiceConnector",
-    ),
-    operation("chime", "ListAccounts", "AWS::ApiOnly::ChimeAccount"),
-    operation(
-        "cleanrooms",
-        "GetCollaboration",
-        "AWS::CleanRooms::Collaboration",
-    ),
-    operation(
-        "cleanrooms",
-        "GetConfiguredTable",
-        "AWS::CleanRooms::ConfiguredTable",
-    ),
-    operation("cleanrooms", "GetMembership", "AWS::CleanRooms::Membership"),
-    operation(
-        "cleanrooms",
-        "ListCollaborations",
-        "AWS::CleanRooms::Collaboration",
-    ),
-    operation(
-        "cleanrooms",
-        "ListConfiguredTables",
-        "AWS::CleanRooms::ConfiguredTable",
-    ),
-    operation(
-        "cleanrooms",
-        "ListMemberships",
-        "AWS::CleanRooms::Membership",
-    ),
-    operation(
-        "cleanroomsml",
-        "ListAudienceGenerationJobs",
-        "AWS::ApiOnly::CleanRoomsMLAudienceGenerationJob",
-    ),
-    operation(
-        "cleanroomsml",
-        "ListAudienceModels",
-        "AWS::ApiOnly::CleanRoomsMLAudienceModel",
-    ),
-    operation(
-        "cleanroomsml",
-        "ListConfiguredAudienceModels",
-        "AWS::ApiOnly::CleanRoomsMLConfiguredAudienceModel",
-    ),
-    operation(
-        "cleanroomsml",
-        "ListConfiguredModelAlgorithms",
-        "AWS::ApiOnly::CleanRoomsMLConfiguredModelAlgorithm",
-    ),
-    operation(
-        "cleanroomsml",
-        "ListTrainingDatasets",
-        "AWS::ApiOnly::CleanRoomsMLTrainingDataset",
-    ),
-    operation(
-        "cloud9",
-        "ListEnvironments",
-        "AWS::ApiOnly::Cloud9Environment",
-    ),
-    operation(
-        "clouddirectory",
-        "ListDevelopmentSchemaArns",
-        "AWS::ApiOnly::CloudDirectorySchema",
-    ),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "chime-sdk-voice" => {
+        "GetVoiceConnector" => "AWS::Chime::VoiceConnector",
+        "GetVoiceConnectorGroup" => "AWS::ApiOnly::ChimeVoiceConnectorGroup",
+        "ListSipMediaApplications" => "AWS::Chime::SipMediaApplication",
+        "ListSipRules" => "AWS::ApiOnly::ChimeSipRule",
+        "ListVoiceConnectorGroups" => "AWS::ApiOnly::ChimeVoiceConnectorGroup",
+        "ListVoiceConnectors" => "AWS::Chime::VoiceConnector",
+    },
+    "chime" => {
+        "ListAccounts" => "AWS::ApiOnly::ChimeAccount",
+    },
+    "cleanrooms" => {
+        "GetCollaboration" => "AWS::CleanRooms::Collaboration",
+        "GetConfiguredTable" => "AWS::CleanRooms::ConfiguredTable",
+        "GetMembership" => "AWS::CleanRooms::Membership",
+        "ListCollaborations" => "AWS::CleanRooms::Collaboration",
+        "ListConfiguredTables" => "AWS::CleanRooms::ConfiguredTable",
+        "ListMemberships" => "AWS::CleanRooms::Membership",
+    },
+    "cleanroomsml" => {
+        "ListAudienceGenerationJobs" => "AWS::ApiOnly::CleanRoomsMLAudienceGenerationJob",
+        "ListAudienceModels" => "AWS::ApiOnly::CleanRoomsMLAudienceModel",
+        "ListConfiguredAudienceModels" => "AWS::ApiOnly::CleanRoomsMLConfiguredAudienceModel",
+        "ListConfiguredModelAlgorithms" => "AWS::ApiOnly::CleanRoomsMLConfiguredModelAlgorithm",
+        "ListTrainingDatasets" => "AWS::ApiOnly::CleanRoomsMLTrainingDataset",
+    },
+    "cloud9" => {
+        "ListEnvironments" => "AWS::ApiOnly::Cloud9Environment",
+    },
+    "clouddirectory" => {
+        "ListDevelopmentSchemaArns" => "AWS::ApiOnly::CloudDirectorySchema",
+    },
 ];

@@ -1,71 +1,41 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation(
-        "clouddirectory",
-        "ListDirectories",
-        "AWS::ApiOnly::CloudDirectoryDirectory",
-    ),
-    operation(
-        "clouddirectory",
-        "ListPublishedSchemaArns",
-        "AWS::ApiOnly::CloudDirectorySchema",
-    ),
-    operation(
-        "cloudextensions",
-        "ListProfiles",
-        "AWS::ApiOnly::CloudExtensionsProfile",
-    ),
-    operation(
-        "cloudextensions",
-        "ListProfileEntries",
-        "AWS::ApiOnly::CloudExtensionsProfileEntry",
-    ),
-    operation(
-        "cloudformation",
-        "ListGeneratedTemplates",
-        "AWS::ApiOnly::CloudFormationGeneratedTemplate",
-    ),
-    operation(
-        "cloudformation",
-        "ListResourceScans",
-        "AWS::ApiOnly::CloudFormationResourceScan",
-    ),
-    operation("cloudformation", "ListStacks", "AWS::CloudFormation::Stack"),
-    operation(
-        "cloudformation",
-        "ListStackSets",
-        "AWS::CloudFormation::StackSet",
-    ),
-    operation(
-        "cloudhsm-v2",
-        "DescribeBackups",
-        "AWS::ApiOnly::CloudHSMV2Backup",
-    ),
-    operation("cloudhsm", "DescribeHapg", "AWS::ApiOnly::CloudHSMHAPG"),
-    operation("cloudhsm", "DescribeHsm", "AWS::ApiOnly::CloudHSMHSM"),
-    operation("cloudhsm", "ListHapgs", "AWS::ApiOnly::CloudHSMHAPG"),
-    operation("cloudhsm", "ListHsms", "AWS::ApiOnly::CloudHSMHSM"),
-    operation(
-        "cloudhsm",
-        "ListLunaClients",
-        "AWS::ApiOnly::CloudHSMClient",
-    ),
-    operation(
-        "cloudsearch",
-        "DescribeDomains",
-        "AWS::ApiOnly::CloudSearchDomain",
-    ),
-    operation("cloudtrail", "DescribeTrails", "AWS::CloudTrail::Trail"),
-    operation("cloudtrail", "GetChannel", "AWS::CloudTrail::Channel"),
-    operation(
-        "cloudtrail",
-        "GetEventDataStore",
-        "AWS::CloudTrail::EventDataStore",
-    ),
-    operation("cloudtrail", "GetTrail", "AWS::CloudTrail::Trail"),
-    operation("cloudtrail", "ListTrails", "AWS::CloudTrail::Trail"),
-    operation("cloudtrail", "ListChannels", "AWS::CloudTrail::Channel"),
-    operation("cloudtrail", "ListDashboards", "AWS::CloudTrail::Dashboard"),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "clouddirectory" => {
+        "ListDirectories" => "AWS::ApiOnly::CloudDirectoryDirectory",
+        "ListPublishedSchemaArns" => "AWS::ApiOnly::CloudDirectorySchema",
+    },
+    "cloudextensions" => {
+        "ListProfiles" => "AWS::ApiOnly::CloudExtensionsProfile",
+        "ListProfileEntries" => "AWS::ApiOnly::CloudExtensionsProfileEntry",
+    },
+    "cloudformation" => {
+        "ListGeneratedTemplates" => "AWS::ApiOnly::CloudFormationGeneratedTemplate",
+        "ListResourceScans" => "AWS::ApiOnly::CloudFormationResourceScan",
+        "ListStacks" => "AWS::CloudFormation::Stack",
+        "ListStackSets" => "AWS::CloudFormation::StackSet",
+    },
+    "cloudhsm-v2" => {
+        "DescribeBackups" => "AWS::ApiOnly::CloudHSMV2Backup",
+    },
+    "cloudhsm" => {
+        "DescribeHapg" => "AWS::ApiOnly::CloudHSMHAPG",
+        "DescribeHsm" => "AWS::ApiOnly::CloudHSMHSM",
+        "ListHapgs" => "AWS::ApiOnly::CloudHSMHAPG",
+        "ListHsms" => "AWS::ApiOnly::CloudHSMHSM",
+        "ListLunaClients" => "AWS::ApiOnly::CloudHSMClient",
+    },
+    "cloudsearch" => {
+        "DescribeDomains" => "AWS::ApiOnly::CloudSearchDomain",
+    },
+    "cloudtrail" => {
+        "DescribeTrails" => "AWS::CloudTrail::Trail",
+        "GetChannel" => "AWS::CloudTrail::Channel",
+        "GetEventDataStore" => "AWS::CloudTrail::EventDataStore",
+        "GetTrail" => "AWS::CloudTrail::Trail",
+        "ListTrails" => "AWS::CloudTrail::Trail",
+        "ListChannels" => "AWS::CloudTrail::Channel",
+        "ListDashboards" => "AWS::CloudTrail::Dashboard",
+    },
 ];
