@@ -8,7 +8,7 @@ const RESOURCE_CURSOR: &str = " AND ($7::text IS NULL OR (r.account COLLATE \"C\
 const NODE_EDGES: &str = "((from_account,from_region,from_kind,from_id)=($1,$2,$3,$4) OR (to_account,to_region,to_kind,to_id)=($1,$2,$3,$4))";
 const EDGE_PAGE: &str = " AND ($5::text IS NULL OR (from_account COLLATE \"C\",from_region COLLATE \"C\",from_kind COLLATE \"C\",from_id COLLATE \"C\",to_account COLLATE \"C\",to_region COLLATE \"C\",to_kind COLLATE \"C\",to_id COLLATE \"C\",relation COLLATE \"C\",source COLLATE \"C\")>($5,$6,$7,$8,$9,$10,$11,$12,$13,$14)) ORDER BY from_account COLLATE \"C\",from_region COLLATE \"C\",from_kind COLLATE \"C\",from_id COLLATE \"C\",to_account COLLATE \"C\",to_region COLLATE \"C\",to_kind COLLATE \"C\",to_id COLLATE \"C\",relation COLLATE \"C\",source COLLATE \"C\" LIMIT $15";
 
-fn pattern(text: &str) -> String {
+pub(super) fn pattern(text: &str) -> String {
     let mut pattern = String::with_capacity(text.len().saturating_mul(2).saturating_add(2));
     pattern.push('%');
     for character in text.chars() {
