@@ -1,148 +1,52 @@
-use super::super::empty;
+use super::super::lowering::denied;
 use crate::classes::DenyReason;
-use crate::overlay::{NameError, OperationOverlay, OverlayClass};
+use crate::overlay::{NameError, OperationOverlay};
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
         (
             "DeleteBucketIntelligentTieringConfiguration",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
         (
             "DeleteBucketInventoryConfiguration",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
-        (
-            "DeleteBucketLifecycle",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("DeleteBucketLifecycle", denied(DenyReason::Mutating)),
         (
             "DeleteBucketMetadataConfiguration",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
         (
             "DeleteBucketMetadataTableConfiguration",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
         (
             "DeleteBucketMetricsConfiguration",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
         (
             "DeleteBucketOwnershipControls",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
-        (
-            "DeleteBucketPolicy",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeleteBucketReplication",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeleteBucketTagging",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeleteBucketWebsite",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeleteObject",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeleteObjectAnnotation",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeleteObjectTagging",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeleteObjects",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeletePublicAccessBlock",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "PutBucketAbac",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("DeleteBucketPolicy", denied(DenyReason::Mutating)),
+        ("DeleteBucketReplication", denied(DenyReason::Mutating)),
+        ("DeleteBucketTagging", denied(DenyReason::Mutating)),
+        ("DeleteBucketWebsite", denied(DenyReason::Mutating)),
+        ("DeleteObject", denied(DenyReason::Mutating)),
+        ("DeleteObjectAnnotation", denied(DenyReason::Mutating)),
+        ("DeleteObjectTagging", denied(DenyReason::Mutating)),
+        ("DeleteObjects", denied(DenyReason::Mutating)),
+        ("DeletePublicAccessBlock", denied(DenyReason::Mutating)),
+        ("PutBucketAbac", denied(DenyReason::Mutating)),
         (
             "PutBucketAccelerateConfiguration",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
-        (
-            "PutBucketAcl",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("PutBucketAcl", denied(DenyReason::Mutating)),
         (
             "PutBucketAnalyticsConfiguration",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
     ])
 }

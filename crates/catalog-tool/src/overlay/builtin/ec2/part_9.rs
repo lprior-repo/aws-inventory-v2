@@ -1,4 +1,4 @@
-use super::super::{empty, name, path};
+use super::super::{empty, lowering::denied, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
     Binding, Identity, IdentityField, ItemSelector, NameError, OperationOverlay, OverlayClass,
@@ -85,10 +85,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         bind: [(path("ServiceId")?, Binding::From { operation: name("DescribeVpcEndpointServiceConfigurations")?, path: path("ServiceId")? })].into_iter().collect(),
         ..empty()
     }),
-("DescribeVpcEndpointServices", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-        ..empty()
-    }),
+("DescribeVpcEndpointServices", denied(DenyReason::ReferenceData)),
 ("DescribeVpnConcentrators", OperationOverlay {
         class: Some(OverlayClass::Enumerate),
         scope: Some(Scope::Region),
@@ -144,18 +141,12 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         bind: [(path("PoolId")?, Binding::From { operation: name("DescribeIpv6Pools")?, path: path("PoolId")? })].into_iter().collect(),
         ..empty()
     }),
-("GetAwsNetworkPerformanceData", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
+("GetAwsNetworkPerformanceData", denied(DenyReason::Content)),
 ("GetCapacityManagerAttributes", OperationOverlay {
         class: Some(OverlayClass::Defer),
         defer_reason: Some("CapacityManagerStatus, OrganizationsAccess and IngestionStatus are mutable account settings without an output identifier; requires contextual singleton identity and home-region handling.".to_owned()),
         ..empty()
     }),
-("GetCapacityManagerMetricData", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    })
+("GetCapacityManagerMetricData", denied(DenyReason::Content)),
     ])
 }

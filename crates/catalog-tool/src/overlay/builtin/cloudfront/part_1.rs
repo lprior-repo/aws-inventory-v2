@@ -1,3 +1,4 @@
+use super::super::lowering::{deferred, denied};
 use super::super::{empty, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
@@ -103,13 +104,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                 ..empty()
             },
         ),
-        (
-            "GetDistributionConfig",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Secret)),
-                ..empty()
-            },
-        ),
+        ("GetDistributionConfig", denied(DenyReason::Secret)),
         (
             "ListDistributions",
             OperationOverlay {
@@ -131,107 +126,47 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         ),
         (
             "ListDistributionsByAnycastIpListId",
-            OperationOverlay {
-                class: Some(OverlayClass::Defer),
-                defer_reason: Some("Filtered subset of ListDistributions, which already enumerates every distribution with secret exclusions; per-anycast-list fan-out adds calls without new inventory.".to_owned()),
-                ..empty()
-            },
+            deferred(
+                "Filtered subset of ListDistributions, which already enumerates every distribution with secret exclusions; per-anycast-list fan-out adds calls without new inventory.",
+            ),
         ),
         (
             "ListDistributionsByConnectionFunction",
-            OperationOverlay {
-                class: Some(OverlayClass::Defer),
-                defer_reason: Some("ConnectionFunctionIdentifier needs the ListConnectionFunctions parent, which is deferred. The filtered set is a subset of ListDistributions, which already enumerates every distribution with exclusions.".to_owned()),
-                ..empty()
-            },
+            deferred(
+                "ConnectionFunctionIdentifier needs the ListConnectionFunctions parent, which is deferred. The filtered set is a subset of ListDistributions, which already enumerates every distribution with exclusions.",
+            ),
         ),
         (
             "ListDistributionsByConnectionMode",
-            OperationOverlay {
-                class: Some(OverlayClass::Defer),
-                defer_reason: Some("ConnectionMode is an enum (direct, tenant-only) and a single fixed input cannot fan out both values. The filtered set is a subset of ListDistributions, which already enumerates every distribution with exclusions.".to_owned()),
-                ..empty()
-            },
+            deferred(
+                "ConnectionMode is an enum (direct, tenant-only) and a single fixed input cannot fan out both values. The filtered set is a subset of ListDistributions, which already enumerates every distribution with exclusions.",
+            ),
         ),
         (
             "ListDistributionsByRealtimeLogConfig",
-            OperationOverlay {
-                class: Some(OverlayClass::Defer),
-                defer_reason: Some("Filtered subset of ListDistributions, which already enumerates every distribution with secret exclusions; per-realtime-log-config fan-out adds calls without new inventory.".to_owned()),
-                ..empty()
-            },
+            deferred(
+                "Filtered subset of ListDistributions, which already enumerates every distribution with secret exclusions; per-realtime-log-config fan-out adds calls without new inventory.",
+            ),
         ),
         (
             "ListDistributionsByTrustStore",
-            OperationOverlay {
-                class: Some(OverlayClass::Defer),
-                defer_reason: Some("Filtered subset of ListDistributions, which already enumerates every distribution with secret exclusions; per-trust-store fan-out adds calls without new inventory.".to_owned()),
-                ..empty()
-            },
+            deferred(
+                "Filtered subset of ListDistributions, which already enumerates every distribution with secret exclusions; per-trust-store fan-out adds calls without new inventory.",
+            ),
         ),
         (
             "ListDistributionsByWebACLId",
-            OperationOverlay {
-                class: Some(OverlayClass::Defer),
-                defer_reason: Some("WebACLId is a WAF web ACL identifier with no modeled parent list in this catalog. The filtered set is a subset of ListDistributions, which already enumerates every distribution with exclusions.".to_owned()),
-                ..empty()
-            },
+            deferred(
+                "WebACLId is a WAF web ACL identifier with no modeled parent list in this catalog. The filtered set is a subset of ListDistributions, which already enumerates every distribution with exclusions.",
+            ),
         ),
-        (
-            "GetPublicKey",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Secret)),
-                ..empty()
-            },
-        ),
-        (
-            "GetPublicKeyConfig",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Secret)),
-                ..empty()
-            },
-        ),
-        (
-            "ListPublicKeys",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Secret)),
-                ..empty()
-            },
-        ),
-        (
-            "GetFunction",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Content)),
-                ..empty()
-            },
-        ),
-        (
-            "GetConnectionFunction",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Content)),
-                ..empty()
-            },
-        ),
-        (
-            "GetManagedCertificateDetails",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Secret)),
-                ..empty()
-            },
-        ),
-        (
-            "ListConflictingAliases",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-                ..empty()
-            },
-        ),
-        (
-            "ListDomainConflicts",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-                ..empty()
-            },
-        ),
+        ("GetPublicKey", denied(DenyReason::Secret)),
+        ("GetPublicKeyConfig", denied(DenyReason::Secret)),
+        ("ListPublicKeys", denied(DenyReason::Secret)),
+        ("GetFunction", denied(DenyReason::Content)),
+        ("GetConnectionFunction", denied(DenyReason::Content)),
+        ("GetManagedCertificateDetails", denied(DenyReason::Secret)),
+        ("ListConflictingAliases", denied(DenyReason::ReferenceData)),
+        ("ListDomainConflicts", denied(DenyReason::ReferenceData)),
     ])
 }

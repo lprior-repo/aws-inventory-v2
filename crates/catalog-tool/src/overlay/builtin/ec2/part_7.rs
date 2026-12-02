@@ -1,4 +1,4 @@
-use super::super::{empty, name, path};
+use super::super::{empty, lowering::denied, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
     Binding, FixedValue, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass,
@@ -74,18 +74,9 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         defer_reason: Some("Required SpotFleetRequestId has a denied content-bearing parent and StartTime requires an explicit history window; HistoryRecords[] also lacks a stable event ID.".to_owned()),
         ..empty()
     }),
-("DescribeSpotFleetRequests", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("DescribeSpotInstanceRequests", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("DescribeSpotPriceHistory", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-        ..empty()
-    }),
+("DescribeSpotFleetRequests", denied(DenyReason::Content)),
+("DescribeSpotInstanceRequests", denied(DenyReason::Content)),
+("DescribeSpotPriceHistory", denied(DenyReason::ReferenceData)),
 ("DescribeStaleSecurityGroups", OperationOverlay {
         class: Some(OverlayClass::Expand),
         scope: Some(Scope::Region),
