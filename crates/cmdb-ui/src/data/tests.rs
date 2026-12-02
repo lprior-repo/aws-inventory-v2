@@ -403,3 +403,40 @@ fn given_next_page_for_replaced_filter_then_it_is_ignored() -> Result<(), &'stat
     assert_eq!(data.visible_len(), 1);
     Ok(())
 }
+
+#[test]
+fn given_replaced_and_appended_pages_when_observing_facets_then_only_accepted_values_keep_arrival_order()
+-> Result<(), &'static str> {
+    let mut data = Data::default();
+    let first = row("333333333333", "AWS::S3::Bucket", "bucket");
+    let second = Row {
+        region: "eu-west-1".into(),
+        ..row("111111111111", "AWS::EC2::VPC", "vpc")
+    };
+    let ignored = Row {
+        region: "us-west-2".into(),
+        ..row("222222222222", "AWS::EC2::Subnet", "subnet")
+    };
+    data.replace_page(vec![first.clone()], 3, true);
+    let filter = data.begin_more().ok_or("missing continuation")?;
+    let stale = Filter {
+        query: "stale".into(),
+        ..filter.clone()
+    };
+    assert!(!data.apply_more(&stale, vec![ignored.clone()], true, None));
+    assert!(data.apply_more(&filter, vec![first, second.clone()], true, None));
+    let filter = data.begin_more().ok_or("missing second continuation")?;
+    assert!(data.apply_more(&filter, vec![ignored], false, Some("query failed".into())));
+    data.replace_page(vec![second], 1, false);
+
+    assert_eq!(
+        data.options(Facet::Account),
+        ["333333333333", "111111111111"]
+    );
+    assert_eq!(data.options(Facet::Region), ["us-east-1", "eu-west-1"]);
+    assert_eq!(
+        data.options(Facet::Kind),
+        ["AWS::S3::Bucket", "AWS::EC2::VPC"]
+    );
+    Ok(())
+}

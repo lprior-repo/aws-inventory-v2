@@ -69,11 +69,7 @@ pub struct Data {
 impl Data {
     pub fn replace_page(&mut self, rows: Vec<Row>, total_matching: u64, has_more: bool) {
         let previous = self.selected.as_ref().map(|row| row.key.clone());
-        rows.iter().for_each(|row| {
-            add_option(&mut self.accounts, &row.account);
-            add_option(&mut self.regions, &row.region);
-            add_option(&mut self.kinds, &row.kind);
-        });
+        self.observe_facets(&rows);
         self.rows = rows;
         self.total_matching = total_matching;
         self.has_more = has_more;
@@ -120,14 +116,18 @@ impl Data {
             return true;
         }
         self.set_error(None);
-        rows.iter().for_each(|row| {
-            add_option(&mut self.accounts, &row.account);
-            add_option(&mut self.regions, &row.region);
-            add_option(&mut self.kinds, &row.kind);
-        });
+        self.observe_facets(&rows);
         self.rows.extend(rows);
         self.has_more = has_more;
         true
+    }
+
+    fn observe_facets(&mut self, rows: &[Row]) {
+        for row in rows {
+            add_option(&mut self.accounts, &row.account);
+            add_option(&mut self.regions, &row.region);
+            add_option(&mut self.kinds, &row.kind);
+        }
     }
 
     pub fn set_counts(&mut self, counts: Counts) {
