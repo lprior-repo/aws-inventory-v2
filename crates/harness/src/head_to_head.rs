@@ -195,7 +195,7 @@ async fn execute_with_snapshot(
         signal.as_mut(),
     )
     .await;
-    let result = finish_stop(result, stop_stack(stack), signal).await;
+    let result = finish_stop(result, stack.finish_async(), signal).await;
     write_outcome(&args.work, result, &failures)
 }
 
@@ -229,21 +229,14 @@ impl StopSignals {
 }
 
 async fn start_stack(work: PathBuf, signals: &mut StopSignals) -> Result<Stack, HarnessError> {
-    let task = tokio::task::spawn_blocking(move || Stack::start(&work));
-    let startup = async move {
-        task.await
-            .map_err(|error| HarnessError::invalid(format!("stack startup task failed: {error}")))?
-    };
+    let startup = Stack::start_owned(work);
     tokio::pin!(startup);
     tokio::select! {
         biased;
         signal = signals.received() => {
-            let interrupted = match signal {
-                Ok(()) => Err(HarnessError::invalid("head-to-head run interrupted")),
-                Err(error) => Err(error.into()),
-            };
+            let interrupted = Err(stop_error(signal));
             match startup.await {
-                Ok(stack) => finish_result(interrupted, stop_stack(stack).await),
+                Ok(stack) => finish_result(interrupted, stack.finish_async().await),
                 Err(error) => Err(HarnessError::invalid(format!(
                     "{error}; head-to-head run interrupted during startup",
                 ))),
@@ -251,12 +244,6 @@ async fn start_stack(work: PathBuf, signals: &mut StopSignals) -> Result<Stack, 
         }
         stack = &mut startup => stack,
     }
-}
-
-async fn stop_stack(stack: Stack) -> Result<(), HarnessError> {
-    tokio::task::spawn_blocking(move || stack.finish())
-        .await
-        .map_err(|error| HarnessError::invalid(format!("stack shutdown task failed: {error}")))?
 }
 
 async fn until_stop<T>(
