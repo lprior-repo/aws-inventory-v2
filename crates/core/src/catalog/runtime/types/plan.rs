@@ -146,6 +146,15 @@ impl<'a> CallablePlan<'a> {
         self.parts.excluded_members
     }
 
+    pub(in crate::catalog::runtime) fn execution_scopes(
+        &self,
+    ) -> impl Iterator<Item = Option<&ExecutionBranch>> {
+        self.branches()
+            .iter()
+            .map(Some)
+            .chain(self.branches().is_empty().then_some(None))
+    }
+
     pub fn effective_bindings<'p>(
         &'p self,
         branch: Option<&'p ExecutionBranch>,

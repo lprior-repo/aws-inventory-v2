@@ -14,12 +14,7 @@ pub(super) fn depths(plans: &[CallablePlan<'_>]) -> Result<Vec<u16>, RuntimeCata
     let mut nodes = Vec::new();
     let mut keys = BTreeMap::new();
     for plan in plans {
-        for branch in plan
-            .branches()
-            .iter()
-            .map(Some)
-            .chain(std::iter::once(None).filter(|_| plan.branches().is_empty()))
-        {
+        for branch in plan.execution_scopes() {
             let key = (
                 plan.service_name(),
                 plan.operation_name(),
@@ -83,12 +78,7 @@ pub(super) fn depths(plans: &[CallablePlan<'_>]) -> Result<Vec<u16>, RuntimeCata
         .map_err(|_| RuntimeCatalogError::Bounds)?;
     for plan in plans {
         let mut maximum = 0;
-        for branch in plan
-            .branches()
-            .iter()
-            .map(Some)
-            .chain(std::iter::once(None).filter(|_| plan.branches().is_empty()))
-        {
+        for branch in plan.execution_scopes() {
             let key = (
                 plan.service_name(),
                 plan.operation_name(),
