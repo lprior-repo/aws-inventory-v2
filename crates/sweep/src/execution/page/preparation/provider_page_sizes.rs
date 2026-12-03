@@ -58,6 +58,9 @@ fn response_body(plan: &CallablePlan<'_>) -> TestResult<bytes::Bytes> {
         ("route-53", "ListHealthChecks") => {
             "<ListHealthChecksResponse xmlns='https://route53.amazonaws.com/doc/2013-04-01/'><HealthChecks/><Marker/><IsTruncated>false</IsTruncated><MaxItems>50</MaxItems></ListHealthChecksResponse>".to_owned()
         }
+        ("route-53", "ListQueryLoggingConfigs") => {
+            "<ListQueryLoggingConfigsResponse xmlns='https://route53.amazonaws.com/doc/2013-04-01/'><QueryLoggingConfigs/></ListQueryLoggingConfigsResponse>".to_owned()
+        }
         ("cloudfront", "ListCloudFrontOriginAccessIdentities") => {
             "<CloudFrontOriginAccessIdentityList xmlns='http://cloudfront.amazonaws.com/doc/2020-05-31/'><Marker/><MaxItems>100</MaxItems><IsTruncated>false</IsTruncated><Quantity>0</Quantity></CloudFrontOriginAccessIdentityList>".to_owned()
         }
@@ -244,3 +247,4 @@ async fn given_ec2_page_caps_when_sdk_requests_are_captured_then_caps_and_next_t
 }
 
 mod health_checks;
+mod query_logging;
