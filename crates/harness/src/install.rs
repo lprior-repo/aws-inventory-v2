@@ -225,14 +225,9 @@ fn output(arguments: &[&str]) -> Result<String, HarnessError> {
 }
 
 fn output_owned(arguments: &[String]) -> Result<String, HarnessError> {
-    let (program, rest) = arguments
-        .split_first()
-        .ok_or_else(|| HarnessError::invalid("empty command"))?;
-    let output = Command::new(program).args(rest).output()?;
-    if !output.status.success() {
-        return Err(HarnessError::invalid(format!("{program} failed")));
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    Ok(String::from_utf8_lossy(&run_capture(arguments)?)
+        .trim()
+        .to_owned())
 }
 
 fn path_text(path: &Path) -> Result<String, HarnessError> {
