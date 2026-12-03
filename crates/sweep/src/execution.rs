@@ -113,7 +113,7 @@ pub(super) struct RuntimeContext<'a, 'catalog, C: CredentialSource, S: Inventory
     pub lease_ms: i64,
     pub endpoints: discovery::EndpointCache,
     pub consumers: page::consumer_index::ConsumerIndexRef<'a, 'catalog>,
-    pub page_slots: Option<&'a std::sync::Arc<tokio::sync::Semaphore>>,
+    page_slots: Option<&'a shared::PageSlots>,
     pub progress: &'a crate::control::Progress,
 }
 
