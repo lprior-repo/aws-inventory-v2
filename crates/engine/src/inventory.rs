@@ -27,7 +27,7 @@ pub use work::persisted_scope as decode_scope_key;
 mod scope_key_tests;
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_core::inventory::{Edge, KindSchema, Observation, UnresolvedReference};
-pub use inventory_core::inventory::{Tag, TagCoverage, TagObservation};
+pub use inventory_core::inventory::{Tag, TagCoverage, TagObservation, TagSource};
 pub use projection::{ProjectionError, ProjectionReport, run_projection};
 pub use relation_permissions::admits_reference;
 use std::collections::BTreeSet;

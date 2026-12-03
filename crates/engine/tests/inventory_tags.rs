@@ -30,6 +30,8 @@ mod constructors;
 mod lifecycle;
 #[path = "inventory_tags/scopes.rs"]
 mod scopes;
+#[path = "inventory_tags/source_order.rs"]
+mod source_order;
 #[path = "inventory_tags/state.rs"]
 mod state;
 

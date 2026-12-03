@@ -61,18 +61,56 @@ impl TagCoverage {
     }
 }
 
+/// Where a tag snapshot was read. A dedicated tag endpoint read outranks the
+/// tags embedded in the owner's own response, but only within the sweep that
+/// observed it; the store enforces that ordering regardless of arrival order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TagSource {
+    Inline,
+    Dedicated,
+}
+
+impl TagSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Inline => "inline",
+            Self::Dedicated => "dedicated",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TagObservation {
     resource: ResourceKey,
     coverage: TagCoverage,
     tags: Vec<Tag>,
+    source: TagSource,
 }
 
 impl TagObservation {
+    /// Tags embedded in the owner's own response.
     pub fn new(
         resource: ResourceKey,
         coverage: TagCoverage,
+        tags: Vec<Tag>,
+    ) -> Result<Self, InventoryError> {
+        Self::with_source(resource, coverage, tags, TagSource::Inline)
+    }
+
+    /// Tags read from a dedicated tag endpoint.
+    pub fn dedicated(
+        resource: ResourceKey,
+        coverage: TagCoverage,
+        tags: Vec<Tag>,
+    ) -> Result<Self, InventoryError> {
+        Self::with_source(resource, coverage, tags, TagSource::Dedicated)
+    }
+
+    fn with_source(
+        resource: ResourceKey,
+        coverage: TagCoverage,
         mut tags: Vec<Tag>,
+        source: TagSource,
     ) -> Result<Self, InventoryError> {
         if tags.len() > MAX_RESOURCE_TAGS {
             return Err(InventoryError::TagCount);
@@ -88,6 +126,7 @@ impl TagObservation {
             resource,
             coverage,
             tags,
+            source,
         })
     }
 
@@ -97,6 +136,10 @@ impl TagObservation {
 
     pub fn coverage(&self) -> TagCoverage {
         self.coverage
+    }
+
+    pub fn source(&self) -> TagSource {
+        self.source
     }
 
     pub fn tags(&self) -> &[Tag] {

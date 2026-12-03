@@ -27,4 +27,5 @@ pub use schema::{Column, KindSchema, MAX_INVENTORY_COLUMNS, ScalarType};
 pub use sql_name::{MAX_DERIVED_SQL_NAME_BYTES, MAX_SQL_NAME_BYTES, shorten_sql_name};
 pub use tag::{
     MAX_RESOURCE_TAGS, MAX_TAG_KEY_CHARS, MAX_TAG_VALUE_CHARS, Tag, TagCoverage, TagObservation,
+    TagSource,
 };

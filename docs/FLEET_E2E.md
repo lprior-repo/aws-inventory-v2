@@ -36,6 +36,8 @@ printf '{}\n' > "$work/budget.json"
 
 Use a dedicated PostgreSQL 18 or newer database. For a remote server, set `INVENTORY_DATABASE_URL` through your usual secret mechanism to a dedicated database owner's URL with `sslmode=verify-full` and the correct CA. Keep credentials out of command arguments, shell history and reports. Skip the local setup if using that server.
 
+When upgrading collectors that share a database, finish or stop the old writers before starting a new sweep. Use one collector version throughout a sweep: older writers do not honor the precedence of a dedicated tag read over inline tags.
+
 For a private local PostgreSQL instance on Linux, run as a non-root user with `initdb`, `pg_ctl` and `createdb` on `PATH`. Trust authentication is confined to the owner-only Unix socket directory; there is no TCP listener. The database and its log stay under `$work` for inspection.
 
 ```sh

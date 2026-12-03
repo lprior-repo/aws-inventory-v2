@@ -7,12 +7,42 @@ use inventory_core::inventory::ResourceKey;
 use sqlx::{Postgres, Row, Transaction, postgres::PgRow};
 use std::collections::BTreeSet;
 
-const LOAD: &str = "WITH input AS (SELECT * FROM UNNEST($1::text[],$2::text[],$3::text[],$4::text[],$5::text[]) WITH ORDINALITY u(a,r,k,id,c,ordinal)), coverage AS (INSERT INTO tag_observations(account,region,kind,id,coverage,observed_at,last_complete_at) SELECT i.a,i.r,i.k,i.id,i.c,$6,CASE WHEN i.c='complete' THEN $6::bigint END FROM input i JOIN resources x ON x.account=i.a AND x.region=i.r AND x.kind=i.k AND x.id=i.id ON CONFLICT(account,region,kind,id) DO UPDATE SET coverage=EXCLUDED.coverage,observed_at=EXCLUDED.observed_at,last_complete_at=COALESCE(EXCLUDED.last_complete_at,tag_observations.last_complete_at)) SELECT i.ordinal,x.id IS NOT NULL AS present,t.tag_key,t.tag_value FROM input i LEFT JOIN resources x ON x.account=i.a AND x.region=i.r AND x.kind=i.k AND x.id=i.id LEFT JOIN LATERAL(SELECT tag_key,tag_value FROM tags WHERE account=i.a AND region=i.r AND kind=i.k AND id=i.id AND i.c='complete' ORDER BY tag_key COLLATE \"C\" LIMIT 101) t ON true ORDER BY i.ordinal,t.tag_key COLLATE \"C\"";
+const LOAD: &str = "
+WITH input AS (
+    SELECT * FROM UNNEST($1::text[],$2::text[],$3::text[],$4::text[],$5::text[],$6::text[])
+        WITH ORDINALITY u(a,r,k,id,c,s,ordinal)
+), accepted AS (
+    INSERT INTO tag_observations AS old
+        (account,region,kind,id,coverage,observed_at,last_complete_at,dedicated_sweep,dedicated_coverage)
+    SELECT i.a,i.r,i.k,i.id,i.c,$7::bigint,CASE WHEN i.c='complete' THEN $7::bigint END,
+        CASE WHEN i.s='dedicated' THEN $8::text ELSE '' END,
+        CASE WHEN i.s='dedicated' THEN i.c ELSE '' END
+    FROM input i JOIN resources x ON (x.account,x.region,x.kind,x.id)=(i.a,i.r,i.k,i.id)
+    ON CONFLICT(account,region,kind,id) DO UPDATE SET
+        coverage=CASE WHEN EXCLUDED.dedicated_coverage='' AND old.dedicated_sweep=$8
+            THEN old.dedicated_coverage ELSE EXCLUDED.coverage END,
+        observed_at=EXCLUDED.observed_at,
+        last_complete_at=COALESCE(EXCLUDED.last_complete_at,old.last_complete_at),
+        dedicated_sweep=CASE WHEN EXCLUDED.dedicated_coverage<>'' THEN $8 ELSE old.dedicated_sweep END,
+        dedicated_coverage=COALESCE(NULLIF(EXCLUDED.dedicated_coverage,''),old.dedicated_coverage)
+    WHERE EXCLUDED.dedicated_coverage<>'' OR old.dedicated_sweep<>$8 OR old.dedicated_coverage<>'complete'
+    RETURNING account,region,kind,id
+)
+SELECT i.ordinal,x.id IS NOT NULL AS present,c.id IS NULL AS shadowed,t.tag_key,t.tag_value
+FROM input i
+LEFT JOIN resources x ON (x.account,x.region,x.kind,x.id)=(i.a,i.r,i.k,i.id)
+LEFT JOIN accepted c ON (c.account,c.region,c.kind,c.id)=(i.a,i.r,i.k,i.id)
+LEFT JOIN LATERAL (
+    SELECT tag_key,tag_value FROM tags
+    WHERE (account,region,kind,id)=(c.account,c.region,c.kind,c.id) AND i.c='complete'
+    ORDER BY tag_key COLLATE \"C\" LIMIT 101
+) t ON true ORDER BY i.ordinal,t.tag_key COLLATE \"C\"";
 
 #[derive(Clone, Default)]
 struct Comparison {
     count: usize,
     changed: bool,
+    shadowed: bool,
 }
 
 pub(super) async fn persist<'a>(
@@ -40,13 +70,20 @@ async fn load(
         .iter()
         .map(|tags| tags.coverage().as_str())
         .collect();
+    let sources: Vec<_> = page
+        .tags
+        .iter()
+        .map(|tags| tags.source().as_str())
+        .collect();
     let mut rows = sqlx::query(LOAD)
         .bind(&keys.accounts)
         .bind(&keys.regions)
         .bind(&keys.kinds)
         .bind(&keys.ids)
         .bind(coverage)
+        .bind(sources)
         .bind(page.observed_at_ms)
+        .bind(page.lease.sweep().as_str())
         .fetch(&mut **tx);
     while let Some(row) = rows.try_next().await? {
         compare(&row, &page.tags, compared)?;
@@ -68,10 +105,11 @@ fn compare(
     let observation = tags
         .get(index)
         .ok_or(StoreError::Invalid("tag index exceeds bounds"))?;
-    if observation.coverage() == TagCoverage::Complete {
-        let state = compared
-            .get_mut(index)
-            .ok_or(StoreError::Invalid("tag index exceeds bounds"))?;
+    let state = compared
+        .get_mut(index)
+        .ok_or(StoreError::Invalid("tag index exceeds bounds"))?;
+    state.shadowed = row.try_get("shadowed")?;
+    if observation.coverage() == TagCoverage::Complete && !state.shadowed {
         compare_tag(row, observation, state)?;
     }
     Ok(())
@@ -103,6 +141,7 @@ fn selected<'a>(tags: &'a [TagObservation], compared: &[Comparison]) -> Vec<&'a 
         .zip(compared)
         .filter(|(tags, state)| {
             tags.coverage() == TagCoverage::Complete
+                && !state.shadowed
                 && (state.changed || state.count != tags.tags().len())
         })
         .map(|(tags, _)| tags)
