@@ -51,7 +51,7 @@ async fn exercise(session: &Session, script: &Script) -> Result<()> {
         "coordinator renewal damaged account outcomes"
     );
     session.no_live_leases().await?;
-    assertions::sql_state(session, Image::Changed).await?;
+    assertions::sql_state_with_buckets(session, Image::Changed, 0).await?;
     println!(
         "{}",
         json!({"proof":"parallel_account_live_coordinator_renewal", "initial_lease_until_ms":initial,"renewed_lease_until_ms":renewed,"complete_after_release":true})

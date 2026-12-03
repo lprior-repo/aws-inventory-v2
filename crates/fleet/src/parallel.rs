@@ -23,6 +23,10 @@ pub enum ParallelError {
     Panicked,
 }
 
+// Debug account-future frames exceed the platform's default worker stack.
+#[cfg(debug_assertions)]
+const DEBUG_ACCOUNT_WORKER_STACK_SIZE: usize = 8_388_608;
+
 /// Run one bounded account stream on each scoped OS thread. Network/timer work
 /// uses the caller's Tokio runtime; decoding and assembly can use multiple CPU
 /// cores. Cancellation must be signalled through `cancel` from an independently
@@ -93,26 +97,27 @@ fn scoped(
             )?;
             let queue = &queue;
             let token = cancel.clone();
-            let spawned = std::thread::Builder::new()
-                .name(format!("inventory-{ordinal}"))
-                .spawn_scoped(scope, move || {
-                    let mut guard = WorkerGuard {
-                        cancel: token.clone(),
-                        armed: true,
-                    };
-                    let rows = handle.block_on(worker(
-                        queue,
-                        active,
-                        runner,
-                        &token,
-                        Duration::from_secs(u64::from(spec.account_timeout_seconds)),
-                        Duration::from_secs(u64::from(spec.shutdown_grace_seconds)),
-                    ));
-                    if rows.is_ok() {
-                        guard.armed = false;
-                    }
-                    rows
-                });
+            let builder = std::thread::Builder::new().name(format!("inventory-{ordinal}"));
+            #[cfg(debug_assertions)]
+            let builder = builder.stack_size(DEBUG_ACCOUNT_WORKER_STACK_SIZE);
+            let spawned = builder.spawn_scoped(scope, move || {
+                let mut guard = WorkerGuard {
+                    cancel: token.clone(),
+                    armed: true,
+                };
+                let rows = handle.block_on(worker(
+                    queue,
+                    active,
+                    runner,
+                    &token,
+                    Duration::from_secs(u64::from(spec.account_timeout_seconds)),
+                    Duration::from_secs(u64::from(spec.shutdown_grace_seconds)),
+                ));
+                if rows.is_ok() {
+                    guard.armed = false;
+                }
+                rows
+            });
             match spawned {
                 Ok(worker) => handles.push(worker),
                 Err(error) => {

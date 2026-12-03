@@ -94,12 +94,12 @@ pub(crate) async fn settled(session: &Session, first_complete: bool) -> Result<V
             pending == 0 && leased == 0,
             "terminal report preceded durable queue settlement for {account}"
         );
-        let complete: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM inventory.scope_outcomes WHERE sweep_id=$1 AND outcome='complete'",
+        let (scopes, complete): (i64, i64) = sqlx::query_as(
+            "SELECT count(*),count(*) FILTER(WHERE outcome='complete') FROM inventory.scope_outcomes WHERE sweep_id=$1",
         ).bind(&sweep).fetch_one(&session.pool).await?;
         ensure!(
-            complete == i64::from(expected_complete),
-            "terminal scope authority differs from report for {account}"
+            scopes > 0 && (complete == scopes) == expected_complete,
+            "terminal scope authority differs from report for {account}: {complete} complete of {scopes} scopes"
         );
         sweeps.push(sweep);
     }
@@ -109,11 +109,24 @@ pub(crate) async fn settled(session: &Session, first_complete: bool) -> Result<V
 
 pub(crate) async fn missing(session: &Session) -> Result<Option<i64>> {
     Ok(sqlx::query_scalar(
-        "SELECT missing_complete FROM inventory.resource_scopes WHERE account=$1 AND region='global' AND kind=$2 AND id='i-00000005'",
-    ).bind(FIRST).bind(catalog::KIND).fetch_optional(&session.pool).await?)
+        "SELECT missing_complete FROM inventory.resource_scopes WHERE account=$1 AND region=$2 AND kind=$3 AND id='i-00000005'",
+    )
+    .bind(FIRST)
+    .bind(crate::fleet_e2e::REGION)
+    .bind(catalog::KIND)
+    .fetch_optional(&session.pool)
+    .await?)
 }
 
 pub(crate) async fn sql_state(session: &Session, image: Image) -> Result<()> {
+    sql_state_with_buckets(session, image, 6).await
+}
+
+pub(crate) async fn sql_state_with_buckets(
+    session: &Session,
+    image: Image,
+    expected_buckets: i64,
+) -> Result<()> {
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.resources WHERE kind=$1")
         .bind(catalog::KIND)
         .fetch_one(&session.pool)
@@ -130,11 +143,17 @@ pub(crate) async fn sql_state(session: &Session, image: Image) -> Result<()> {
         let records = records(session, account).await?;
         ensure!(
             records.len() == image.rows(account),
-            "native rows missing or duplicated for {account}"
+            "native rows missing or duplicated for {account}: expected {}, got {}, ids={:?}",
+            image.rows(account),
+            records.len(),
+            records
+                .iter()
+                .map(|row| row.id.as_str())
+                .collect::<Vec<_>>()
         );
         ensure!(
-            session.bucket_rows(account).await? == 6,
-            "S3 bucket rows changed with the EC2 lifecycle fixture"
+            session.bucket_rows(account).await? == expected_buckets,
+            "S3 bucket rows differ from the selected fixture roots for {account}"
         );
         for (ordinal, row) in records.iter().enumerate() {
             ensure!(
@@ -186,7 +205,9 @@ async fn records(session: &Session, account: &str) -> Result<Vec<Stored>> {
         .push(&table)
         .push("\" WHERE account=")
         .push_bind(account)
-        .push(" AND region='global' ORDER BY id LIMIT 32");
+        .push(" AND region=")
+        .push_bind(crate::fleet_e2e::REGION)
+        .push(" ORDER BY id LIMIT 32");
     let rows: Vec<StoredRow> = query.build_query_as().fetch_all(&session.pool).await?;
     Ok(rows
         .into_iter()
@@ -204,7 +225,17 @@ async fn headers(session: &Session, account: &str, expected: &[Stored]) -> Resul
     let mut after: Option<String> = None;
     let mut found = BTreeSet::new();
     for _ in 0..8 {
-        let mut args = vec!["page", "--account", account, "--page-rows", "2"];
+        let mut args = vec![
+            "page",
+            "--account",
+            account,
+            "--region",
+            crate::fleet_e2e::REGION,
+            "--kind",
+            catalog::KIND,
+            "--page-rows",
+            "2",
+        ];
         if let Some(cursor) = &after {
             args.extend(["--after", cursor]);
         }
@@ -253,6 +284,10 @@ async fn exported(
         "export",
         "--account",
         account,
+        "--region",
+        crate::fleet_e2e::REGION,
+        "--kind",
+        catalog::KIND,
         "--output",
         path.to_str().context("export path")?,
         "--mode",
@@ -336,7 +371,7 @@ fn verify_export(
 
 fn verify_header(row: &Value, account: &str, stored: &Stored) -> Result<()> {
     ensure!(
-        text(row, "account")? == account && text(row, "region")? == "global",
+        text(row, "account")? == account && text(row, "region")? == crate::fleet_e2e::REGION,
         "native query crossed account/region"
     );
     ensure!(

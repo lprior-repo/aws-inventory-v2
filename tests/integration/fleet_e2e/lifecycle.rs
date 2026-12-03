@@ -136,7 +136,7 @@ async fn changed_and_denied(
     let changed = worker
         .run(Phase::ChangedMissing.label(), session.fixture.root.path())
         .await?;
-    check_job(&changed, JobState::Complete, 11, 1)?;
+    check_job(&changed, JobState::Complete, 23, 1)?;
     let _sweeps = assertions::settled(session, true).await?;
     assertions::sql_state(session, Image::Changed).await?;
     ensure!(
@@ -154,7 +154,7 @@ async fn changed_and_denied(
     let denied = worker
         .run(Phase::DeniedMissing.label(), session.fixture.root.path())
         .await?;
-    check_job(&denied, JobState::Partial, 9, 0)?;
+    check_job(&denied, JobState::Partial, 21, 0)?;
     let _sweeps = assertions::settled(session, false).await?;
     assertions::sql_state(session, Image::Changed).await?;
     ensure!(
@@ -209,7 +209,7 @@ fn check_job(job: &Completed, state: JobState, rows: u64, writes: u64) -> Result
     );
     ensure!(
         number(&job.report, "/fleet/totals/rows")? == rows,
-        "job row accounting: {}",
+        "job row accounting expected {rows}: {}",
         job.report
     );
     ensure!(

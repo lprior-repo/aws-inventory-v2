@@ -292,19 +292,14 @@ async fn connection(
         if flight.is_some() && !scenario.delay.is_zero() {
             tokio::time::sleep(scenario.delay).await;
         }
-        match reply {
+        let bytes = match reply {
             protocol::Response::Bytes(bytes) => {
                 request.reply_ready = Some(Instant::now());
                 scenario.record(request)?;
-                tls.write_all(bytes.as_bytes()).await?;
-                tls.flush().await?;
+                bytes
             }
-            protocol::Response::Blocked(gate) => {
+            protocol::Response::Blocked { gate, reply } => {
                 scenario.record(request)?;
-                gate.wait().await;
-                return Ok(());
-            }
-        }
                 gate.wait().await;
                 let Some(bytes) = reply else {
                     return Ok(());
