@@ -31,7 +31,7 @@ async fn exercise(session: &Session, script: &Script) -> Result<()> {
         .collect(&session.peer, session.database.url())
         .await?;
     ensure!(baseline.code == Some(0), "heartbeat baseline failed");
-    script.set_phase(Phase::Blocked)?;
+    script.set_phase(Phase::HoldResponse)?;
     let (collected, observed) = tokio::join!(
         session
             .fixture
@@ -68,12 +68,9 @@ async fn observe(session: &Session, script: &Script) -> Result<(i64, i64)> {
         Ok((initial, renewal(session, initial).await?))
     })
     .await;
-    // Releasing this fault gate closes its response connection. Allow the
-    // collector's retry of the same cursor to receive a valid response.
-    let recovered = script.set_phase(Phase::Recovered);
+    // Resume the same pending response; this test isolates renewal from retries.
     // Release on either outcome, then let join! collect and reap the CLI.
     script.release();
-    recovered?;
     result.context("coordinator heartbeat observation deadline")?
 }
 
